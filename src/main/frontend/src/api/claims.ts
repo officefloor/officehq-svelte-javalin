@@ -166,7 +166,8 @@ export function unlockClaim(sheetId: string, id: number): Promise<void> {
 /**
  * Open, settle, approve, reject or void a claim; the store refuses (409) a change its status does
  * not allow, (403) settling or approving by the user who opened the claim, and (403) approving or
- * rejecting by anyone but a steward. A reject carries its reason.
+ * rejecting by anyone but a steward. A reject carries its reason; a void, the reason chosen from
+ * the sheet's void reasons (required while the sheet has any).
  */
 export function changeClaimStatus(sheetId: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });

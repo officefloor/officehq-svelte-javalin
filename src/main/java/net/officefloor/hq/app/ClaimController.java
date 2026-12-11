@@ -530,7 +530,12 @@ public final class ClaimController {
                 throw new BadRequestResponse("A reason is at most " + REASON_MAX + " characters");
             }
         }
-        ctx.json(change(sheet, user, id, t, reason));
+        String voidReason = null;
+        if (t.event().equals("CLAIM_VOIDED")) {
+            RejectRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RejectRequest.class);
+            voidReason = body == null || body.reason() == null || body.reason().isBlank() ? null : body.reason().strip();
+        }
+        ctx.json(change(sheet, user, id, t, reason, voidReason));
     }
 
     /** Body of POST /api/sheets/{id}/claims-open: the ids of the claims selected. */
@@ -610,7 +615,7 @@ public final class ClaimController {
         }
         for (long id : ordered) {
             try {
-                changed.add(change(sheet, user, id, t, null));
+                changed.add(change(sheet, user, id, t, null, null));
             } catch (io.javalin.http.HttpResponseException refused) {
                 // left as it is
             }
@@ -622,8 +627,8 @@ public final class ClaimController {
      * Makes one status change in its own transaction, with its own audit records; a change that is
      * not allowed is refused (an HTTP response exception) and writes nothing.
      */
-    private static Claim change(String sheet, String user, long id, Transition t, String reason)
-            throws SQLException {
+    private static Claim change(String sheet, String user, long id, Transition t, String reason,
+            String voidReason) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
@@ -672,6 +677,21 @@ public final class ClaimController {
                     throw new ConflictResponse("A settled claim can be voided only within " + VOID_SETTLED_DAYS
                             + " days of its settlement");
                 }
+            }
+            // While the sheet has void reasons, a void needs one of them; without any, none is kept.
+            if (t.to().equals("VOID")) {
+                List<String> reasons = VoidReasonController.reasons(c, sheet);
+                if (reasons.isEmpty()) {
+                    voidReason = null;
+                } else if (voidReason == null) {
+                    c.rollback();
+                    throw new BadRequestResponse("Choose a reason to void this claim");
+                } else if (!reasons.contains(voidReason)) {
+                    c.rollback();
+                    throw new BadRequestResponse(voidReason + " is not a void reason on this sheet");
+                }
+            } else {
+                voidReason = null;
             }
             boolean approving = t.event().equals("CLAIM_APPROVED");
             // Four eyes: whoever opened a claim may not settle or approve it.
@@ -743,15 +763,18 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
+                    "UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ?, "
+                            + "void_reason = CASE WHEN ? THEN ? ELSE void_reason END "
                             + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setString(1, to);
                 ps.setString(2, newNumber);
                 ps.setBigDecimal(3, settledDue);
                 ps.setString(4, openedBy);
-                ps.setLong(5, id);
-                ps.setString(6, sheet);
-                ps.setString(7, claim.status());
+                ps.setBoolean(5, to.equals("VOID"));
+                ps.setString(6, voidReason);
+                ps.setLong(7, id);
+                ps.setString(8, sheet);
+                ps.setString(9, claim.status());
                 if (ps.executeUpdate() == 0) {
                     c.rollback();
                     throw new ConflictResponse("The claim's status changed meanwhile");
@@ -768,6 +791,9 @@ public final class ClaimController {
             }
             if (voidingSettled) {
                 entry += " reversed=" + (settledDue == null ? "n/a" : settledDue.toPlainString());
+            }
+            if (voidReason != null) {
+                entry += " reason=" + voidReason;
             }
             List<String> more = new ArrayList<>();
             if (to.equals("SETTLED")) {

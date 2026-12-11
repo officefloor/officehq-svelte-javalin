@@ -41,6 +41,8 @@
     selected,
     onselect,
     refTaken,
+    voidReasons,
+    onvoided,
   }: {
     sheetId: string;
     personId: number;
@@ -66,6 +68,10 @@
     onselect: (id: number, on: boolean) => void;
     /** Whether `ref` is already on a claim of the sheet other than `exceptId` (regardless of case). */
     refTaken: (ref: string, exceptId: number | null) => boolean;
+    /** The sheet's void reasons; while there are any, a void needs one of them. */
+    voidReasons: string[];
+    /** A claim was voided with this reason. */
+    onvoided: (reason: string) => void;
   } = $props();
 
   const CLOSED = 'This claim is due by a day in a closed period and cannot be changed.';
@@ -87,6 +93,8 @@
   let changing = $state<number | null>(null);
   // The reason typed for rejecting each pending claim, by claim id.
   let rejectReasons = $state<Record<number, string>>({});
+  // The void reason chosen for each claim, by claim id.
+  let voidChoices = $state<Record<number, string>>({});
 
   const DONE: Record<ClaimAction, string> = {
     open: 'opened',
@@ -103,15 +111,25 @@
       claimErrors[claim.id] = CLOSED;
       return;
     }
-    const reason = action === 'reject' ? (rejectReasons[claim.id] ?? '').trim() : undefined;
+    const voidReason = action === 'void' && voidReasons.length > 0 ? (voidChoices[claim.id] ?? '') : undefined;
+    const reason = action === 'reject' ? (rejectReasons[claim.id] ?? '').trim() : voidReason;
     if (action === 'reject' && claim.status === 'PENDING' && reason === '') {
       claimErrors[claim.id] = 'Give a reason to reject this claim.';
       return;
     }
+    if (action === 'void' && voidReasons.length > 0 && !voidReasons.includes(voidReason ?? '')) {
+      claimErrors[claim.id] = 'Choose a reason to void this claim.';
+      return;
+    }
     changing = claim.id;
     try {
-      onsaved(await changeClaimStatus(sheetId, claim.id, action, reason));
+      const saved = await changeClaimStatus(sheetId, claim.id, action, reason);
+      onsaved(saved);
       if (action === 'reject') delete rejectReasons[claim.id];
+      if (action === 'void') {
+        if (voidReason && saved.status === 'VOID') onvoided(voidReason);
+        delete voidChoices[claim.id];
+      }
     } catch (e) {
       claimErrors[claim.id] =
         e instanceof HttpError && e.status === 403 && (action === 'settle' || action === 'approve') && claim.openedBy === session.user
@@ -135,6 +153,8 @@
           ? 'A settled claim can be voided only within 7 days of its settlement.'
           : e instanceof HttpError && e.status === 409
           ? `A ${claim.status} claim cannot be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 400 && action === 'void'
+          ? 'Choose a reason from the sheet\'s void reasons to void this claim.'
           : e instanceof HttpError && e.status === 400 && action === 'reject'
           ? 'Give a reason (at most 200 characters) to reject this claim.'
           : 'Could not change this claim.';
@@ -674,6 +694,19 @@
                 onclick={() => redate(claim)}>Re-date</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
+              {#if voidReasons.length > 0}
+                <select data-testid="claim-void-reason" aria-label="Reason to void"
+                  value={voidChoices[claim.id] ?? ''}
+                  onchange={(e) => {
+                    voidChoices[claim.id] = e.currentTarget.value;
+                    delete claimErrors[claim.id];
+                  }}>
+                  <option value="">Void reason…</option>
+                  {#each voidReasons as r (r)}
+                    <option value={r}>{r}</option>
+                  {/each}
+                </select>
+              {/if}
               <select data-testid="claim-reassign-to" aria-label="Move to"
                 value={reassignTo[claim.id] ?? ''}
                 onchange={(e) => {

@@ -2,6 +2,7 @@
   import { CLAIM_STATUSES, countByStatus, formatCents, type Claim } from '../api/claims';
   import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
+  import type { VoidReason } from '../api/voidReasons';
 
   // The sheet's summary: per grade, the people on it today (retired people excluded) and their
   // due-totals added up; per period, its due-total; per status, how many claims have it. Every
@@ -10,6 +11,7 @@
     people,
     claims,
     periods,
+    voidReasons,
     today,
     personDue,
     personActive,
@@ -18,6 +20,8 @@
     people: Person[];
     claims: Claim[];
     periods: Period[];
+    /** The sheet's void reasons, each with how many VOID claims were voided with it. */
+    voidReasons: VoidReason[];
     today: string;
     /** A person's due-total in cents, as the list shows it; null for n/a. */
     personDue: (person: Person) => number | null;
@@ -85,4 +89,17 @@
       {/each}
     </tbody>
   </table>
+  {#if voidReasons.length > 0}
+    <table>
+      <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+      <tbody>
+        {#each voidReasons as r (r.reason)}
+          <tr>
+            <td>{r.reason}</td>
+            <td data-testid="summary-void-{r.reason}-count">{r.voided}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </section>

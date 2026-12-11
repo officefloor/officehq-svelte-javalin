@@ -6,6 +6,8 @@
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import Holidays from './Holidays.svelte';
+  import VoidReasons from './VoidReasons.svelte';
+  import { listVoidReasons, type VoidReason } from '../api/voidReasons';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { listPeriods, periodOn, type Period } from '../api/periods';
@@ -394,6 +396,13 @@
   // Every tag ever used on the sheet's claims, as the store last reported them; a tag a claim
   // carries now is always among the sheet's tags.
   let usedTags = $state<string[]>([]);
+  // The sheet's void reasons, each with how many VOID claims were voided with it.
+  let voidReasons = $state<VoidReason[]>([]);
+
+  function claimVoided(reason: string): void {
+    const entry = voidReasons.find((r) => r.reason === reason);
+    if (entry) entry.voided += 1;
+  }
   const sheetTags = $derived([...new Set([...usedTags, ...claims.flatMap((c) => c.tags ?? [])])].sort());
 
   // Per tag, the dues of the claims that count which carry it, in cents (a claim with two tags
@@ -757,7 +766,7 @@
   onMount(async () => {
     try {
       let watchIds: number[];
-      [people, claims, rates, periods, patrons, watchIds, usedTags] = await Promise.all([
+      [people, claims, rates, periods, patrons, watchIds, usedTags, voidReasons] = await Promise.all([
         listPeople(sheetId),
         listClaims(sheetId),
         listRates(sheetId),
@@ -765,6 +774,7 @@
         listPatrons(sheetId),
         listWatches(sheetId),
         listTags(sheetId),
+        listVoidReasons(sheetId),
       ]);
       watched = Object.fromEntries(watchIds.map((id) => [id, true]));
     } catch {
@@ -932,6 +942,7 @@
 <Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
 
 <Holidays {sheetId} />
+<VoidReasons {sheetId} reasons={voidReasons} onadded={(r) => voidReasons.push(r)} />
 
 <section data-testid="people">
   <h3>People</h3>
@@ -1166,6 +1177,8 @@
                 selected={selectedClaims}
                 onselect={selectClaim}
                 {refTaken}
+                voidReasons={voidReasons.map((r) => r.reason)}
+                onvoided={claimVoided}
               />
             </td>
           </tr>
@@ -1199,4 +1212,4 @@
   {/if}
 </section>
 
-<Summary {people} {claims} {periods} today={session.today} personDue={personDueCents} personActive={isActive} periodDue={periodDueCents} />
+<Summary {people} {claims} {periods} {voidReasons} today={session.today} personDue={personDueCents} personActive={isActive} periodDue={periodDueCents} />
