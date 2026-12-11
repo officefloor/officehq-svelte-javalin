@@ -552,6 +552,14 @@
     return quotient;
   }
 
+  /** A person's band by their score: HIGH at or above the high threshold, MID at or above the mid one, else LOW; blank while either threshold is unset. */
+  function bandOf(score: number): string {
+    if (session.scoreMid === '' || session.scoreHigh === '') return '';
+    if (score >= Number(session.scoreHigh)) return 'HIGH';
+    if (score >= Number(session.scoreMid)) return 'MID';
+    return 'LOW';
+  }
+
   /** The overdue claims that count (not unbound ones dated within a hold of their person), with the sum of their dues. */
   function overdueOf(list: Claim[]): { count: number; cents: number } {
     let count = 0;
@@ -2318,6 +2326,7 @@
               open <span data-testid="person-open-total">{fig(formatCents(split.open))}</span>
               cut <span data-testid="person-cut-total">{fig(formatCents(cutCentsById.get(person.id) ?? 0))}</span>
               score <span data-testid="person-score">{String(scoreOf(split.settled, personOverdue.count) || 0)}</span>
+              band <span data-testid="person-band">{bandOf(scoreOf(split.settled, personOverdue.count) || 0)}</span>
             </td>
             <td>
               {#each sortedPeriods as period (period.id)}

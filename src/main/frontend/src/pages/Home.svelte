@@ -153,6 +153,8 @@
     session.parent = sheet.parent;
     session.fiscalStartMonth = sheet.fiscalStartMonth;
     session.reviewSla = sheet.reviewSla;
+    session.scoreMid = sheet.scoreMid;
+    session.scoreHigh = sheet.scoreHigh;
     loads += 1;
     shownAsOf = session.asOf;
     todayInput = sheet.today;

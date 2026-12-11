@@ -95,7 +95,8 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+            String scoreMid, String scoreHigh) {
     }
 
     /**
@@ -120,7 +121,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
             String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -378,6 +379,10 @@ public final class SettingsController {
                 reviewSla = Integer.parseInt(text);
             }
         }
+        boolean setScoreMid = body != null && body.scoreMid() != null;
+        Integer scoreMid = setScoreMid ? scoreThreshold(body.scoreMid(), "mid") : null;
+        boolean setScoreHigh = body != null && body.scoreHigh() != null;
+        Integer scoreHigh = setScoreHigh ? scoreThreshold(body.scoreHigh(), "high") : null;
         boolean setEntry = body != null && body.entryDate() != null;
         java.time.LocalDate entryDate = null;
         if (setEntry) {
@@ -541,6 +546,24 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=review-sla",
                         "value=" + (reviewSla == null ? "" : reviewSla.toString())));
+            }
+            if (setScoreMid) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_mid = ? WHERE id = ?")) {
+                    ps.setObject(1, scoreMid, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=score-mid",
+                        "value=" + (scoreMid == null ? "" : scoreMid.toString())));
+            }
+            if (setScoreHigh) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_high = ? WHERE id = ?")) {
+                    ps.setObject(1, scoreHigh, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=score-high",
+                        "value=" + (scoreHigh == null ? "" : scoreHigh.toString())));
             }
             if (setProofKinds) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
@@ -770,6 +793,32 @@ public final class SettingsController {
         }
     }
 
+    /** A score threshold as typed: a whole number (may be negative); null when blank (unset). */
+    private static Integer scoreThreshold(String typed, String which) {
+        String text = typed.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (!text.matches("-?\\d{1,9}")) {
+            throw new BadRequestResponse("The " + which + " score threshold is a whole number, or blank for none");
+        }
+        return Integer.parseInt(text);
+    }
+
+    /** The sheet's score threshold ({@code score_mid} or {@code score_high}) as text; blank when unset. */
+    static String scoreThreshold(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return "";
+                }
+                int value = rs.getInt(1);
+                return rs.wasNull() ? "" : String.valueOf(value);
+            }
+        }
+    }
+
     /** The sheet's review SLA in days; null when blank (none). */
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
@@ -924,7 +973,8 @@ public final class SettingsController {
                 escalateAfter(c, sheet) == null ? "" : String.valueOf(escalateAfter(c, sheet)),
                 reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)),
                 String.join(",", proofKinds(c, sheet)),
-                Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""));
+                Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""),
+                scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"));
     }
 
     /** The rounding mode in force on {@code date} as its setting text; null for none. */

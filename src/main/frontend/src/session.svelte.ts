@@ -17,10 +17,11 @@
 //   session.fiscalStartMonth // the loaded sheet's fiscal year start month (1 to 12, 1 unless set):
 //                     // a fiscal year FY<yyyy> starts on that month's first day in year yyyy
 //   session.reviewSla // the loaded sheet's review SLA in days, '' for none (see isReviewLate)
+//   session.scoreMid, session.scoreHigh // the loaded sheet's score thresholds, '' while unset (see People's band)
 //   session.proofKinds // the loaded sheet's proof kinds, comma separated, '' for none (see missingProofKinds)
 //   session.lastBatch // the number of the loaded sheet's last bulk settle batch, 0 for none
 //   session.locale    // the signed-in user's locale (en, de): how figures are shown (see locale.svelte.ts)
 
 import type { DatedValues } from './api/settings';
 
-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', proofKinds: '', locale: 'en' });
+export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', scoreMid: '', scoreHigh: '', proofKinds: '', locale: 'en' });

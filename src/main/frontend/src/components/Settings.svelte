@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
-  import { getSettings, isLimit, isRounding, isMonth, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
+  import { getSettings, isLimit, isRounding, isMonth, isPermRoles, isPolicyDate, isScoreThreshold, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
   import { GRADES, type Grade } from '../api/people';
   import { PROOF_KINDS } from '../api/claims';
   import { session } from '../session.svelte';
@@ -93,6 +93,12 @@
   // The review SLA in days (blank: none), as typed; the one in force is session.reviewSla. Not dated.
   let reviewSlaInput = $state('');
   let reviewSlaTyped = $state(false);
+  // The score thresholds (whole numbers, blank: unset), as typed; those in force are session.scoreMid
+  // and session.scoreHigh. Not dated.
+  let scoreMidInput = $state('');
+  let scoreMidTyped = $state(false);
+  let scoreHighInput = $state('');
+  let scoreHighTyped = $state(false);
   // The proof kinds (comma separated receipt, photo; blank: none), as typed; the ones in force are
   // session.proofKinds. Not dated.
   let proofKindsInput = $state('');
@@ -144,7 +150,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'score-mid' | 'score-high' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -181,6 +187,10 @@
       escalateNow = s.escalateAfter;
       reviewSlaInput = s.reviewSla;
       session.reviewSla = s.reviewSla;
+      scoreMidInput = s.scoreMid;
+      session.scoreMid = s.scoreMid;
+      scoreHighInput = s.scoreHigh;
+      session.scoreHigh = s.scoreHigh;
       proofKindsInput = s.proofKinds;
       session.proofKinds = s.proofKinds;
       defaultGradeInput = s.defaultGrade;
@@ -218,7 +228,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || GRADES.some((g) => gradeLimitTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -235,6 +245,10 @@
     const sendEscalate = escalateTyped || touched('escalate');
     const reviewSla = reviewSlaInput.trim();
     const sendReviewSla = reviewSlaTyped || touched('review-sla');
+    const scoreMid = scoreMidInput.trim();
+    const sendScoreMid = scoreMidTyped || touched('score-mid');
+    const scoreHigh = scoreHighInput.trim();
+    const sendScoreHigh = scoreHighTyped || touched('score-high');
     const proofKinds = proofKindsInput.split(',').map((k) => k.trim()).join(',');
     const sendProofKinds = proofKindsTyped || touched('proof-kinds');
     const defaultGrade = defaultGradeInput.trim();
@@ -265,7 +279,7 @@
     const sendGradeLimits = GRADES.filter((g) => gradeLimitTyped[g] || touched(`clerk-limit-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendGradeLimits.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -357,6 +371,14 @@
       settingsError = 'The review SLA is a whole number of days, 0 or more, or blank for none.';
       return;
     }
+    if (sendScoreMid && scoreMid !== '' && !isScoreThreshold(scoreMid)) {
+      settingsError = 'The mid score threshold is a whole number, or blank for none.';
+      return;
+    }
+    if (sendScoreHigh && scoreHigh !== '' && !isScoreThreshold(scoreHigh)) {
+      settingsError = 'The high score threshold is a whole number, or blank for none.';
+      return;
+    }
     if (sendProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k))) {
       settingsError = 'Proof kinds are a comma separated list of receipt and photo, or blank for none.';
       return;
@@ -417,6 +439,8 @@
         ...(sendGrace ? { graceDays: grace } : {}),
         ...(sendEscalate ? { escalateAfter: escalate } : {}),
         ...(sendReviewSla ? { reviewSla } : {}),
+        ...(sendScoreMid ? { scoreMid } : {}),
+        ...(sendScoreHigh ? { scoreHigh } : {}),
         ...(sendProofKinds ? { proofKinds } : {}),
         ...(sendDefaultGrade ? { defaultGrade } : {}),
         ...(sendEntry ? { entryDate: entry } : {}),
@@ -452,6 +476,8 @@
       graceNow = s.graceDays;
       escalateNow = s.escalateAfter;
       session.reviewSla = s.reviewSla;
+      session.scoreMid = s.scoreMid;
+      session.scoreHigh = s.scoreHigh;
       session.proofKinds = s.proofKinds;
       defaultGradeNow = s.defaultGrade;
       entryNow = s.entryDate;
@@ -476,6 +502,8 @@
       if (sendGrace) graceTyped = false;
       if (sendEscalate) escalateTyped = false;
       if (sendReviewSla) reviewSlaTyped = false;
+      if (sendScoreMid) scoreMidTyped = false;
+      if (sendScoreHigh) scoreHighTyped = false;
       if (sendProofKinds) proofKindsTyped = false;
       if (sendDefaultGrade) defaultGradeTyped = false;
       if (sendEntry) entryTyped = false;
@@ -834,6 +862,36 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-review-sla-current">{session.reviewSla}</strong></span>
+    <label>
+      Score threshold, mid
+      <input
+        data-testid="setting-score-mid"
+        inputmode="numeric"
+        placeholder="none"
+        bind:value={scoreMidInput}
+        onfocus={() => (lastFocused = 'score-mid')}
+        oninput={() => {
+          settingsError = '';
+          scoreMidTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-score-mid-current">{session.scoreMid}</strong></span>
+    <label>
+      Score threshold, high
+      <input
+        data-testid="setting-score-high"
+        inputmode="numeric"
+        placeholder="none"
+        bind:value={scoreHighInput}
+        onfocus={() => (lastFocused = 'score-high')}
+        oninput={() => {
+          settingsError = '';
+          scoreHighTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-score-high-current">{session.scoreHigh}</strong></span>
     <label>
       Proof kinds (each needed above the proof threshold)
       <input

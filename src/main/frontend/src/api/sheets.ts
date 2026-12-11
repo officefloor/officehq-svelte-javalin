@@ -27,6 +27,10 @@ export interface Sheet {
   fiscalStartMonth: number;
   /** The review SLA in days: a REVIEW claim whose review day plus it is before the sheet's today is review-late; blank for none. */
   reviewSla: string;
+  /** The mid score threshold, a whole number; blank while unset. */
+  scoreMid: string;
+  /** The high score threshold, a whole number; blank while unset. */
+  scoreHigh: string;
 }
 
 /**
