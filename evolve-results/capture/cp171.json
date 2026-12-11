@@ -1,0 +1,64 @@
+{
+  "checkpoint": 171,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp171_review-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "185638cabbf5cd4d0efef4df4d25167f0bce042a",
+  "reset_sha": "",
+  "preagent_sha": "b95a5be49bf499232eb98975f652c133786f00a9",
+  "prev_sha": "b95a5be49bf499232eb98975f652c133786f00a9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.042762,
+    "input_tokens": 48,
+    "output_tokens": 10868,
+    "cache_read_tokens": 1323970,
+    "cache_creation_tokens": 70052,
+    "num_turns": 25,
+    "duration_ms": 224220,
+    "duration_api_ms": 100571,
+    "model": "claude-opus-5-5",
+    "session_id": "470c7c81-4cfc-48a6-b197-57d67b0baab6",
+    "stop_reason": "success",
+    "result_text": "The review SLA is in place, and `bin/e2e` passes all 4 tests in the spec. The type check (`svelte-check`) also finds no errors.\n\n**How it works**\n- **Setting:** The sheet has a new review SLA setting, stored as a whole number of days. It isn't dated, and blank means none. Saving it writes `SETTING_CHANGED key=review-sla value=<days>` to the audit file, and a clone of the sheet copies it.\n- **Settings screen:** There's a new field (`setting-review-sla`) with the current value shown next to it (`setting-review-sla-current`). It accepts blank or a whole number of 0 or more, and shows an error otherwise.\n- **Review day:** I didn't add a new date column to claims. The review day is the date on the most recent REVIEW entry in the claim's status log, which already records the sheet's today at each status change. The server already reads dates from that log in a similar way elsewhere.\n- **Claim row:** Each row shows `claim-review-late` as `yes` when the claim is in REVIEW and its review day plus the SLA is before the sheet's today. Otherwise it shows `no`, including when no SLA is set.\n- **Summary:** A new \"Review late\" line (`summary-review-late-count`) counts those claims.\n\n**Main changes**\n- New database migration `V95__review_sla.sql`.\n- Server: `SettingsController`, `SheetController` (the loaded sheet now includes the SLA) and `CloneController`.\n- Front end: `api/claims.ts` (the review-day and late check), `Settings.svelte`, `PersonClaims.svelte`, `Summary.svelte`, plus small additions to the session state, `Home.svelte`, `api/sheets.ts` and `api/settings.ts`.\n\n**One thing to know:** in the claims table, the column headings are already out of order with the cells beneath them (the cells run Proofs, Batch, Status; the headings run Proofs, Status, Batch). I put the new \"Review late\" heading after Proofs and its cell just before Batch, so it lines up the same way. I didn't fix the existing mismatch.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.042762,
+        "num_turns": 25,
+        "duration_ms": 224220,
+        "duration_api_ms": 100571,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp171.agent.jsonl",
+  "agent_diff_file": "cp171.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
