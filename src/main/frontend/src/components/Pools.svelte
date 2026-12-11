@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { addPool, listPools, type Pool } from '../api/pools';
+  import { addPool, listPools, parseShare, type Pool } from '../api/pools';
   import type { Person } from '../api/people';
   import PoolRow from './PoolRow.svelte';
+  import { downloadCsv, toCsv } from '../csv';
 
   // The sheet's pools: the form that adds one, and a row for each with its members.
   // The pools are bindable, so the people's cut totals can follow them.
@@ -39,6 +40,32 @@
     const i = pools.findIndex((p) => p.id === pool.id);
     if (i >= 0) pools[i] = pool;
     else pools.push(pool);
+  }
+
+  /** The cut a member's row shows: blank unless the pool's current shares total exactly 100.00 and the member is current. */
+  function shownCut(pool: Pool, m: Pool['members'][number]): string {
+    const total = pool.members.reduce((sum, x) => sum + (x.current ? (parseShare(x.share) ?? 0) : 0), 0);
+    return total === 10000 && m.current ? (m.cut ?? '') : '';
+  }
+
+  /** Download the pools, re-read from the store, as CSV: one line per member, pools and members in the order added. */
+  async function exportPools(): Promise<void> {
+    try {
+      pools = await listPools(sheetId);
+      listError = '';
+    } catch {
+      listError = 'Could not load the pools on this sheet.';
+      return;
+    }
+    const rows = pools.flatMap((pool) =>
+      pool.members.map((m) => [
+        pool.name,
+        m.poolId !== null ? `pool:${m.name}` : m.name,
+        m.share,
+        shownCut(pool, m),
+      ]),
+    );
+    downloadCsv(`pools-${sheetId}.csv`, toCsv([['pool', 'member', 'share', 'cut'], ...rows]));
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -78,6 +105,7 @@
       <p role="alert" data-testid="pool-form-error">{error}</p>
     {/if}
   </form>
+  <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools (CSV)</button>
   {#if listError}
     <p role="alert">{listError}</p>
   {/if}
