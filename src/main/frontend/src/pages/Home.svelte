@@ -8,6 +8,7 @@
   import TreeSearch from '../components/TreeSearch.svelte';
   import { loadLocale, saveLocale } from '../api/user';
   import { LOCALES } from '../locale.svelte';
+  import { COLUMNS, readColumns, resetColumns, setShown, shows } from '../columns.svelte';
 
   let signinName = $state('');
 
@@ -65,7 +66,9 @@
     session.locale = 'en';
     localeInput = 'en';
     shownId = '';
+    resetColumns();
     void readLocale();
+    void readColumns();
   }
 
   /** Re-reads the signed-in user's locale from the store. */
@@ -104,6 +107,7 @@
     session.today = '';
     session.asOf = '';
     session.locale = 'en';
+    resetColumns();
     shownId = '';
     signinName = '';
   }
@@ -128,7 +132,7 @@
 
   /** Loads the sheet and shows it, as of the screen's as-of date when one is set. */
   async function show(id: string): Promise<void> {
-    const [sheet] = await Promise.all([loadSheet(id), readLocale()]);
+    const [sheet] = await Promise.all([loadSheet(id), readLocale(), readColumns()]);
     session.sheetId = sheet.id;
     session.today = sheet.today;
     session.policyDate = sheet.policyDate;
@@ -336,6 +340,16 @@
           {/each}
         </select>
       </label>
+      <fieldset data-testid="people-columns">
+        <legend>Columns shown</legend>
+        {#each COLUMNS as column (column)}
+          <label>
+            <input type="checkbox" data-testid="column-{column}" checked={shows(column)}
+              onchange={(e) => void setShown(column, e.currentTarget.checked)} />
+            {column}
+          </label>
+        {/each}
+      </fieldset>
       {#key loads}
         <People sheetId={session.sheetId} {showRetired} {sortKey} onready={(id) => {
           if (id === session.sheetId) shownId = id;

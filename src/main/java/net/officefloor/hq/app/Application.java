@@ -52,6 +52,10 @@ public class Application {
             config.routes.get("/api/user/locale", UserLocaleController::get);
             config.routes.post("/api/user/locale", UserLocaleController::save);
 
+            // The signed-in user's own choice of people-list columns (not a change to any sheet).
+            config.routes.get("/api/user/columns", UserColumnsController::get);
+            config.routes.post("/api/user/columns", UserColumnsController::save);
+
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);

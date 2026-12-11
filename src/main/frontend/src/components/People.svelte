@@ -21,6 +21,7 @@
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
+  import { shows } from '../columns.svelte';
   import { settingOn } from '../api/settings';
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
@@ -1760,7 +1761,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Plans</th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th>{#if shows('terms')}<th>Terms</th>{/if}{#if shows('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if shows('claimed')}<th>Claimed</th>{/if}<th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Plans</th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each sortedListed as person (person.id)}
@@ -1779,7 +1780,7 @@
                 disabled={moving === person.id} onclick={() => move(person, 'up')}>↑</button>
               <button type="button" data-testid="person-move-down" aria-label="Move {person.name} down"
                 disabled={moving === person.id} onclick={() => move(person, 'down')}>↓</button>
-              aka <span data-testid="person-aliases">{(person.aliases ?? []).join(', ')}</span>
+              {#if shows('aliases')}aka <span data-testid="person-aliases">{(person.aliases ?? []).join(', ')}</span>{/if}
               clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span>
               from <span data-testid="person-origin">{person.origin ?? ''}</span>
               <input data-testid="person-alias-input" aria-label="Alias of {person.name}"
@@ -1803,13 +1804,13 @@
                 onclick={() => saveInlineGrade(person)}>Save grade</button>
             </td>
             <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
-            <td data-testid="person-terms">{person.terms ?? ''}</td>
-            <td data-testid="person-contact">{person.contact ?? ''}</td>
+            {#if shows('terms')}<td data-testid="person-terms">{person.terms ?? ''}</td>{/if}
+            {#if shows('contact')}<td data-testid="person-contact">{person.contact ?? ''}</td>{/if}
             <td data-testid="person-tags">{(person.tags ?? []).join(', ')}</td>
-            <td data-testid="person-claimed">{fig(formatCents(claimedCents(person.id)))}</td>
+            {#if shows('claimed')}<td data-testid="person-claimed">{fig(formatCents(claimedCents(person.id)))}</td>{/if}
             <td>
-              <span data-testid="person-due-total">{fig(formatDue(personDueCents(person)))}</span>
-              excess <span data-testid="person-excess">{fig(formatCents(excessCents(person)))}</span>
+              {#if shows('due-total')}<span data-testid="person-due-total">{fig(formatDue(personDueCents(person)))}</span>{/if}
+              {#if shows('excess')}excess <span data-testid="person-excess">{fig(formatCents(excessCents(person)))}</span>{/if}
               settled <span data-testid="person-settled-total">{fig(formatCents(split.settled))}</span>
               open <span data-testid="person-open-total">{fig(formatCents(split.open))}</span>
               cut <span data-testid="person-cut-total">{fig(formatCents(cutCentsById.get(person.id) ?? 0))}</span>
@@ -1820,8 +1821,8 @@
               {/each}
             </td>
             <td>
-              <span data-testid="person-overdue-count">{personOverdue.count}</span>
-              overdue, <span data-testid="person-overdue-total">{fig(formatCents(personOverdue.cents))}</span>
+              {#if shows('overdue-count')}<span data-testid="person-overdue-count">{personOverdue.count}</span> overdue{/if}
+              {#if shows('overdue-total')}total <span data-testid="person-overdue-total">{fig(formatCents(personOverdue.cents))}</span>{/if}
             </td>
             <td>
               0–30 <span data-testid="person-aged-0-30">{fig(formatCents(aged.upTo30))}</span>
@@ -1829,9 +1830,9 @@
               61+ <span data-testid="person-aged-61">{fig(formatCents(aged.over60))}</span>
             </td>
             <td>
-              <span data-testid="person-statement-count">{person.statementCount}</span>
-              last <span data-testid="person-stated-total">{fig(person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : '')}</span>
-              on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>
+              {#if shows('statement-count')}<span data-testid="person-statement-count">{person.statementCount}</span>{/if}
+              {#if shows('stated-total')}last <span data-testid="person-stated-total">{fig(person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : '')}</span>{/if}
+              {#if shows('statement-date')}on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>{/if}
               <input type="date" data-testid="person-statement-asof" aria-label="Statement as of"
                 bind:value={statementAsOfs[person.id]} oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-statement" disabled={stating === person.id}
@@ -1843,7 +1844,7 @@
               {/if}
             </td>
             <td>
-              <span data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</span>
+              {#if shows('retired')}<span data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</span>{/if}
               from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span>
               <input type="date" data-testid="person-retire-date" bind:value={retireDates[person.id]}
                 oninput={() => delete personErrors[person.id]} />
@@ -1873,7 +1874,7 @@
                 onclick={() => transfer(person)}>Transfer</button>
             </td>
             <td>
-              <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+              {#if shows('hold')}<span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>{/if}
               <ul>
                 {#each person.holds ?? [] as h, i (i)}
                   <li data-testid="person-hold-line">{h.from} to {h.to ?? '…'}</li>
@@ -1887,8 +1888,8 @@
                 onclick={() => addHold(person)}>Hold</button>
             </td>
             <td>
-              <span data-testid="person-patrons">{patronNames(person.id)}</span>
-              backing <span data-testid="person-backing">{fig(formatCents(backingCents(person.id)))}</span>
+              {#if shows('patrons')}<span data-testid="person-patrons">{patronNames(person.id)}</span>{/if}
+              {#if shows('backing')}backing <span data-testid="person-backing">{fig(formatCents(backingCents(person.id)))}</span>{/if}
               <select data-testid="person-patron-select" bind:value={patronChoice[person.id]}
                 onchange={() => delete patronErrors[person.id]}>
                 <option value="">Choose…</option>
