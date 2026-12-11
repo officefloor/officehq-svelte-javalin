@@ -191,8 +191,36 @@
   const personById = $derived(new Map(people.map((p) => [p.id, p])));
 
   /**
+   * The claim's status at the end of `end` (YYYY-MM-DD), as its status log records it: the status of
+   * its last log line dated on or before `end`; null when it has none (it was added after `end`).
+   */
+  function statusOn(claim: Claim, end: string): string | null {
+    let status: string | null = null;
+    for (const line of claim.log ?? []) {
+      const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S+$/.exec(line);
+      if (m && m[2] <= end) status = m[1];
+    }
+    return status;
+  }
+
+  /**
+   * Whether the claim counts in a period's totals: by the status it had at the end of the period's
+   * last day, OPEN, PENDING or SETTLED; not when it is deferred now, nor when it was open then,
+   * is dated within one of its person's holds and no statement binds it.
+   */
+  function countsAtEnd(claim: Claim, end: string): boolean {
+    const status = statusOn(claim, end);
+    if (status === null || isDeferred(claim, session.today)) return false;
+    if (status === 'SETTLED') return true;
+    if (status !== 'OPEN' && status !== 'PENDING') return false;
+    if (boundByStatement(claim)) return true;
+    return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
+  }
+
+  /**
    * A person's due-total for a period: once it is closed, the figure fixed for them then (0.00 for
-   * someone added since); otherwise the dues of their claims that count dated in it.
+   * someone added since); otherwise the dues (as they are now) of their claims dated in it that
+   * count by their status at the period's end.
    */
   function personPeriodDueCents(person: Person, period: Period): number {
     if (period.closed) {
@@ -201,7 +229,7 @@
     }
     let sum = 0;
     for (const claim of claimsByPerson.get(person.id) ?? []) {
-      if (!countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
+      if (claim.date < period.from || claim.date > period.to || !countsAtEnd(claim, period.to)) continue;
       sum += claimDueCents(claim, person) ?? 0;
     }
     return sum;

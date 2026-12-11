@@ -136,9 +136,9 @@ final class Rollup {
     }
 
     /**
-     * A period's due-total as the screen works it out: the figures of the claims that count (OPEN
-     * and SETTLED, but not the unbound OPEN claims dated within a hold of their person) dated from {@code from} to {@code to}, both inclusive; a claim with no figure
-     * adds nothing.
+     * A period's due-total as the screen works it out: the dues of the claims dated from {@code from}
+     * to {@code to}, both inclusive, that count by their status at the end of {@code to} (see
+     * {@link #periodTotals}); a claim with no figure adds nothing.
      */
     static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         BigDecimal total = zero();
@@ -149,9 +149,9 @@ final class Rollup {
     }
 
     /**
-     * Each person's due-total for the period from {@code from} to {@code to}: the due of their
-     * claims that count dated in it, for every person on the sheet (0.00 when none), by person id
-     * in the order they were added.
+     * Each person's due-total for the period from {@code from} to {@code to}: the due (as it is now)
+     * of their claims dated in it that count {@link #countsAtEnd at the period's end}, for every
+     * person on the sheet (0.00 when none), by person id in the order they were added.
      */
     static Map<Long, BigDecimal> periodTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<RateRow> rates = rates(c, sheet);
@@ -170,15 +170,15 @@ final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
-                        + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ? "
-                        + "AND status IN ('OPEN', 'PENDING', 'SETTLED')")) {
+                        + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, Date.valueOf(to));
+            Map<Long, String> atEnd = statusesOn(c, sheet, to);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimController.Claim claim = ClaimController.claimOf(rs);
-                    if (!countsLive(claim, holds.get(claim.personId()), late.today())) {
+                    if (!countsAtEnd(claim, atEnd.get(claim.id()), holds.get(claim.personId()), late.today())) {
                         continue;
                     }
                     String grade = Grades.on(rs.getString(16), grades.get(claim.personId()),
@@ -206,6 +206,45 @@ final class Rollup {
             return true;
         }
         return isOpen(claim)
+                && (boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
+    }
+
+    /**
+     * Each claim's status at the end of {@code end}, as its status log records it: the status of its
+     * last log line dated on or before {@code end}, by claim id; a claim with no such line (added
+     * after {@code end}) has none.
+     */
+    static Map<Long, String> statusesOn(Connection c, String sheet, LocalDate end) throws SQLException {
+        Map<Long, String> by = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT l.claim_id, l.status FROM claim_log l JOIN claim k ON k.id = l.claim_id "
+                        + "WHERE k.sheet_id = ? AND l.on_date <= ? ORDER BY l.id")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    by.put(rs.getLong(1), rs.getString(2));
+                }
+            }
+        }
+        return by;
+    }
+
+    /**
+     * Whether the claim counts in a period's totals, given its status at the end of the period's
+     * last day ({@code statusAtEnd}, null when it did not exist then): it does when that status was
+     * OPEN, PENDING or SETTLED, except that a claim deferred now does not, and one open then dated
+     * within one of its person's holds does not unless a statement binds it.
+     */
+    static boolean countsAtEnd(ClaimController.Claim claim, String statusAtEnd, List<Holds.Hold> personHolds,
+            LocalDate today) {
+        if (statusAtEnd == null || deferred(claim, today)) {
+            return false;
+        }
+        if (statusAtEnd.equals("SETTLED")) {
+            return true;
+        }
+        return (statusAtEnd.equals("OPEN") || statusAtEnd.equals("PENDING"))
                 && (boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
     }
 
