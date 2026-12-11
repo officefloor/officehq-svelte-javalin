@@ -145,3 +145,14 @@ export function holdCovers(hold: Hold, date: string): boolean {
 export function holdPerson(sheetId: string, id: number, from: string, to: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/hold`, { from, to });
 }
+
+/** What a bulk grade returns: how many people were changed, and each as they now show. */
+export interface BulkGraded {
+  changed: number;
+  people: Person[];
+}
+
+/** Give each of the people `grade` from `from` (YYYY-MM-DD; blank for the sheet's today), in list order. */
+export function bulkGradePeople(sheetId: string, ids: number[], grade: Grade, from: string): Promise<BulkGraded> {
+  return postJson<BulkGraded>(`${base(sheetId)}/grade`, { ids, grade, from });
+}

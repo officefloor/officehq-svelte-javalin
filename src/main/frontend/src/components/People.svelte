@@ -14,7 +14,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -611,6 +611,54 @@
     }
   }
 
+  // The people selected for a bulk action, by person id.
+  let selectedPeople = $state<Record<number, boolean>>({});
+
+  function selectPerson(id: number, on: boolean): void {
+    if (on) selectedPeople[id] = true;
+    else delete selectedPeople[id];
+    bulkGradeError = '';
+  }
+
+  // The bulk grade bar: a grade, a from-date (blank: the sheet's today), and the last result.
+  let bulkGradeChoice = $state<Grade>('A');
+  let bulkGradeFrom = $state('');
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGrading = $state(false);
+
+  /** Give every selected person the chosen grade from the chosen date, in list order. */
+  async function bulkGrade(): Promise<void> {
+    if (bulkGrading) return; // a second press before the first has answered
+    bulkGraded = null;
+    bulkGradeError = '';
+    const ids = people.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkGradeError = 'Select at least one person.';
+      return;
+    }
+    const from = bulkGradeFrom.trim();
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      bulkGradeError = 'Type a from-date as YYYY-MM-DD.';
+      return;
+    }
+    bulkGrading = true;
+    try {
+      const done = await bulkGradePeople(sheetId, ids, bulkGradeChoice, from);
+      for (const saved of done.people) {
+        const i = people.findIndex((p) => p.id === saved.id);
+        if (i >= 0) people[i] = saved;
+      }
+      selectedPeople = {};
+      bulkGradeFrom = '';
+      bulkGraded = done.changed;
+    } catch {
+      bulkGradeError = 'Could not grade the selected people.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
   // The one person form: adds a person, or saves the person being edited (`editingId`), as of the
   // version of that person the editor loaded (`editingVersion`).
   let editingId = $state<number | null>(null);
@@ -886,6 +934,28 @@
     {/if}
   </div>
 
+  <div data-testid="bulk-grade-bar">
+    <label>
+      Grade selected people
+      <select data-testid="bulk-grade" bind:value={bulkGradeChoice} onchange={() => (bulkGradeError = '')}>
+        {#each GRADES as g (g)}
+          <option value={g}>{g}</option>
+        {/each}
+      </select>
+    </label>
+    <label>
+      From
+      <input type="date" data-testid="bulk-grade-from" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={bulkGrade}>Grade selected</button>
+    {#if bulkGraded !== null}
+      <span>Changed <strong data-testid="bulk-graded">{bulkGraded}</strong></span>
+    {/if}
+    {#if bulkGradeError}
+      <p role="alert" data-testid="person-error">{bulkGradeError}</p>
+    {/if}
+  </div>
+
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
 
   {#if listError}
@@ -895,12 +965,17 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
           {@const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? [])}
           <tr data-testid="person-row-{person.id}">
+            <td>
+              <input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+                checked={selectedPeople[person.id] === true}
+                onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
+            </td>
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
             <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>

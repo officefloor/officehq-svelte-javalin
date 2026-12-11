@@ -202,6 +202,63 @@ public final class PersonController {
         ctx.json(saved);
     }
 
+    /** Body of POST /api/sheets/{id}/people/grade: the people to grade, the grade, and its from-date (blank: today). */
+    public record BulkGradeRequest(List<Long> ids, String grade, String from) {
+    }
+
+    /** What a bulk grade returns: how many people were changed, and each as they now show, in list order. */
+    public record BulkGraded(int changed, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/grade — give each selected person, in list order, the grade from
+     * the from-date (blank: the sheet's today), exactly as the person form would save it with their
+     * name and terms unchanged: each is a PERSON_EDITED record followed by its rollup lines. All or
+     * nothing: an unknown person, a bad grade or a bad date refuses the lot.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkGradeRequest body = ctx.bodyAsClass(BulkGradeRequest.class);
+        if (body == null || body.ids() == null || body.ids().isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        if (body.grade() == null || !GRADES.contains(body.grade())) {
+            throw new BadRequestResponse("A grade is one of A, B or C");
+        }
+        LocalDate given = gradeFrom(new PersonRequest("-", body.grade(), null, body.from(), null));
+        List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(body.ids())); // list order: by id
+        List<Person> people = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            LocalDate from = given == null ? SheetController.today(c, sheet) : given;
+            for (long id : ids) {
+                Rollup.Snapshot before = Rollup.take(c, sheet);
+                Person current = lockPerson(c, sheet, id);
+                if (current == null) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such person");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, current.version() + 1);
+                    ps.setLong(2, id);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Grades.record(c, id, from, body.grade());
+                Person saved = lockPerson(c, sheet, id);
+                people.add(saved);
+                lines.add(Audit.entry("PERSON_EDITED", sheet, user, "name=" + saved.name(), "grade=" + saved.grade()));
+                lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            }
+            Audit.commitAndRecord(c, lines);
+        }
+        ctx.json(new BulkGraded(people.size(), people));
+    }
+
     /** A statement taken: the person as they now show, and their claims as they now are, newest first. */
     public record StatementTaken(Person person, List<ClaimController.Claim> claims) {
     }
