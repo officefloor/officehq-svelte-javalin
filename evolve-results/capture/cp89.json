@@ -1,0 +1,64 @@
+{
+  "checkpoint": 89,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp89_claim-tags",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim may carry tags: a comma separated text on the claim form, each tag trimmed and lower-cased,\nrepeats dropped; the claim shows its tags sorted, comma and space separated. The form can change a\nclaim's tags when it can edit the claim. For every tag ever used on the sheet, the sheet shows a\ndue-total per tag: the due of the claims that count which carry it (a claim with two tags counts in\nboth). CLAIM_ADDED gains tags=<comma separated, sorted> at its end when any were given. A claim\nsplit off another carries the original's tags.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim may carry tags: a comma separated text on the claim form, each tag trimmed and lower-cased,\nrepeats dropped; the claim shows its tags sorted, comma and space separated. The form can change a\nclaim's tags when it can edit the claim. For every tag ever used on the sheet, the sheet shows a\ndue-total per tag: the due of the claims that count which carry it (a claim with two tags counts in\nboth). CLAIM_ADDED gains tags=<comma separated, sorted> at its end when any were given. A claim\nsplit off another carries the original's tags.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c750ee9af34c3ecb28fe901fd24b247ee8aff156",
+  "reset_sha": "",
+  "preagent_sha": "d9ba8bf4f74f97c5c40d7b882ebb5d096e43b7ce",
+  "prev_sha": "d9ba8bf4f74f97c5c40d7b882ebb5d096e43b7ce",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3873820000000001,
+    "input_tokens": 56,
+    "output_tokens": 16176,
+    "cache_read_tokens": 1769910,
+    "cache_creation_tokens": 88707,
+    "num_turns": 29,
+    "duration_ms": 212819,
+    "duration_api_ms": 153135,
+    "model": "claude-opus-5-5",
+    "session_id": "e94806d5-cc83-4f8a-ad76-4c523c3eabe6",
+    "stop_reason": "success",
+    "result_text": "Claim tags are in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What a user sees**\n- The claim form has a new **Tags** field. Commas separate tags; each tag is trimmed and lower-cased, and repeats and blanks are dropped. So typing `a, B ,a` gives `a, b`.\n- Each claim row shows its tags sorted and separated by a comma and a space. A claim with no tags shows nothing there.\n- Under the sheet totals there is a due-total for every tag ever used on the sheet. It counts only the claims that already count toward the sheet's totals, so it leaves out the same claims the sheet total leaves out (void, held and so on). A claim with two tags counts in both.\n- Tags can be changed only through the existing editor. That editor only opens drafts, so tags on an opened claim can't be changed.\n- A claim split off another gets the original's tags.\n- The audit record for a new claim ends with ` tags=a,b` when the claim has tags, and is unchanged when it has none. Edit records are unchanged.\n\n**How it's built**\n- **Storage** (`V54__claim_tags.sql`): claims get a `tags` column, stored as `a,b` or empty. A new `sheet_tag` table remembers every tag a sheet has used, so a tag keeps its total (0.00) after the last claim carrying it is edited to drop it. The migration also re-creates the claim history trigger, as the previous migration did.\n- **Server** (`ClaimController`):\n  - Adding, editing and splitting a claim now handle tags.\n  - Every claim the server sends back includes its tags, including after open, settle, void, re-date, move and defer.\n  - A new endpoint, `GET /api/sheets/{id}/tags`, lists the sheet's tags.\n  - One tag can be at most 50 characters and a claim's tags 1000 together; anything longer is refused.\n- **Front end**: the form field and row cell are in `PersonClaims.svelte`. The changing-the-amount-in-the-row path now sends the claim's tags too, so it can't wipe them. The per-tag totals are in `People.svelte` and use the same counting and due rules as the sheet's due-total.\n\n**Behaviour to be aware of**\n- **Paste and quick-add:** claims added these ways have no tags, because neither input has a place for them.\n- **References on statements:** fixing tags turned up an older bug. After a statement, the claims it covered came back without their external reference. They now keep both their reference and their tags.\n- **As-of view:** the list of tags isn't kept in the sheet's history, so the as-of view shows today's list. The tags on each claim do follow the history.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3873820000000001,
+        "num_turns": 29,
+        "duration_ms": 212819,
+        "duration_api_ms": 153135,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp89.agent.jsonl",
+  "agent_diff_file": "cp89.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
