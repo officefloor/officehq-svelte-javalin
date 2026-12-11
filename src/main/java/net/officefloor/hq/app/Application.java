@@ -77,6 +77,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", PersonController::cancelStatement);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+            config.routes.post("/api/sheets/{id}/people/{personId}/flag", PersonController::flag);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);

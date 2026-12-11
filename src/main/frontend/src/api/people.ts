@@ -67,6 +67,11 @@ export interface Person {
   /** The person's statements still standing, oldest first by date (those a merge or transfer
    *  brought over among them), as "<statement date> <due-total>". */
   statementLines: string[];
+  /** Why a steward flagged the person; null when never flagged. */
+  flagReason: string | null;
+  /** The last day (YYYY-MM-DD) the flag is in force: while the sheet's today is on or before it,
+   *  only a steward may open a claim of the person; null when never flagged. */
+  flagUntil: string | null;
 }
 
 /** A past retirement: from its from-date to the day the person was unretired (both YYYY-MM-DD). */
@@ -207,6 +212,12 @@ export interface BulkGraded {
 /** Give each of the people `grade` from `from` (YYYY-MM-DD; blank for the sheet's today), in list order. */
 export function bulkGradePeople(sheetId: string, ids: number[], grade: Grade, from: string): Promise<BulkGraded> {
   return postJson<BulkGraded>(`${base(sheetId)}/grade`, { ids, grade, from });
+}
+
+/** Flag the person with a reason until a date (YYYY-MM-DD; blank for the sheet's today); only a
+ *  steward may, and a blank reason is refused. */
+export function flagPerson(sheetId: string, id: number, reason: string, until: string): Promise<Person> {
+  return postJson<Person>(`${base(sheetId)}/${id}/flag`, { reason, until });
 }
 
 /** Unretire a retired person on the sheet's today; anyone not retired is refused. */

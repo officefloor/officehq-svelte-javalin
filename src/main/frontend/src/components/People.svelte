@@ -29,7 +29,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -1164,6 +1164,46 @@
     }
   }
 
+  // The flag reason and until-date typed on each person's row, by person id, and the row being flagged.
+  let flagReasons = $state<Record<number, string>>({});
+  let flagUntils = $state<Record<number, string>>({});
+  let flagging = $state<number | null>(null);
+
+  /** The reason the person's flag shows: while the sheet's today is on or before its until-date. */
+  function flagShown(person: Person): string {
+    return person.flagReason !== null && person.flagUntil !== null && session.today <= person.flagUntil
+      ? person.flagReason
+      : '';
+  }
+
+  async function flag(person: Person): Promise<void> {
+    if (flagging === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const reason = (flagReasons[person.id] ?? '').trim();
+    const until = (flagUntils[person.id] ?? '').trim();
+    if (reason === '') {
+      personErrors[person.id] = 'Type a reason to flag this person.';
+      return;
+    }
+    if (until !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      personErrors[person.id] = 'Type an until date as YYYY-MM-DD.';
+      return;
+    }
+    flagging = person.id;
+    try {
+      const saved = await flagPerson(sheetId, person.id, reason, until);
+      const i = people.findIndex((p) => p.id === saved.id);
+      if (i >= 0) people[i] = saved;
+      delete flagReasons[person.id];
+      delete flagUntils[person.id];
+    } catch {
+      personErrors[person.id] = 'Could not flag this person: only a steward may.';
+    } finally {
+      flagging = null;
+    }
+  }
+
   let unretiring = $state<number | null>(null);
 
   async function unretire(person: Person): Promise<void> {
@@ -2022,6 +2062,13 @@
                 onclick={() => retire(person)}>Retire</button>
               <button type="button" data-testid="person-unretire" disabled={unretiring === person.id}
                 onclick={() => unretire(person)}>Unretire</button>
+              flagged <span data-testid="person-flag-shown">{flagShown(person)}</span>
+              <input type="text" data-testid="person-flag-reason" aria-label="Flag reason for {person.name}"
+                bind:value={flagReasons[person.id]} oninput={() => delete personErrors[person.id]} />
+              <input type="date" data-testid="person-flag-until" aria-label="Flag until"
+                bind:value={flagUntils[person.id]} oninput={() => delete personErrors[person.id]} />
+              <button type="button" data-testid="person-flag" disabled={flagging === person.id}
+                onclick={() => flag(person)}>Flag</button>
               {#each person.retirements as past, i (i)}
                 <div data-testid="person-retirement-line">{past.from} to {past.to}</div>
               {/each}

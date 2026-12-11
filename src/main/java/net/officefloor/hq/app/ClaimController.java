@@ -1227,6 +1227,10 @@ public final class ClaimController {
                 throw new ForbiddenResponse("Only a steward can review a claim");
             }
             // A period with a cap takes no more than that many OPEN or PENDING claims of a person.
+            // While a flag on the person is in force, only a steward opens a claim of theirs.
+            if (opening) {
+                PersonController.refuseIfFlagged(c, sheet, user, claim.personId());
+            }
             if (opening || reviewing) {
                 PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
             }
