@@ -995,7 +995,7 @@
           : e instanceof HttpError && e.status === 404
             ? 'There is no sheet with that id.'
             : e instanceof HttpError && e.status === 409
-              ? 'This person cannot be transferred there: they are retired, it is this sheet, or a name, alias or contact is already on it.'
+              ? 'This person cannot be transferred there: they are retired, it is this sheet, a name, alias or contact is already on it, or the person they would merge into is retired.'
               : 'Could not transfer this person.';
     } finally {
       transferring = null;

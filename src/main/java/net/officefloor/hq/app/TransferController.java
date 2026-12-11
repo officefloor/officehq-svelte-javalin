@@ -25,8 +25,13 @@ import java.util.List;
  * count starts again at 0, and a claim's reference is not carried. The person leaves this sheet
  * entirely: their patron links, pool memberships, holds, watches, statements and closed-period
  * figures are dropped. A sheet never loaded is started empty, as loading it would. Anyone but a
- * steward, a retired person, this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet is refused and nothing
+ * steward, a retired person, this sheet's own id, an archived sheet, or (unless merged, below) a name, alias or contact already on the other sheet is refused and nothing
  * changes. A name or alias already used on any sheet of the other sheet's tree is refused too.
+ * Where the person's name or an alias is (regardless of case) the name or an alias of one person on
+ * the other sheet, they are merged into that person instead, as a merge does: their claims are
+ * listed after that person's (numbered as above, any bound figure lost), their name and aliases
+ * become that person's aliases, and their grades, contact and the rest are dropped; that person
+ * retired, or more than one such person, is refused.
  * The person keeps, on the other sheet, the id of the sheet they came from (their origin).
  */
 public final class TransferController {
@@ -89,23 +94,44 @@ public final class TransferController {
                     throw new ConflictResponse("The other sheet is archived: it can not be changed");
                 }
                 List<String> aliases = PersonController.aliasesOf(c, personId);
-                PersonController.refuseNameInUse(c, target, who.name(), personId);
-                for (String alias : aliases) {
-                    PersonController.refuseNameInUse(c, target, alias, personId);
+                Into into = mergeTarget(c, target, who.name(), aliases);
+                if (into == null) {
+                    PersonController.refuseNameInUse(c, target, who.name(), personId);
+                    for (String alias : aliases) {
+                        PersonController.refuseNameInUse(c, target, alias, personId);
+                    }
+                    PersonController.refuseContactInUse(c, target, who.contact(), null);
+                } else {
+                    if (into.retired()) {
+                        throw new ConflictResponse("A retired person cannot be merged");
+                    }
+                    // the other sheet's tree is checked as for any name (the merged contact is dropped)
+                    for (String name : names(who.name(), aliases)) {
+                        if (PersonController.usedInTree(c, target, name)) {
+                            throw new ConflictResponse("That name is already in use on a sheet of the other sheet's tree");
+                        }
+                    }
                 }
-                PersonController.refuseContactInUse(c, target, who.contact(), null);
 
                 Rollup.Snapshot sheetBefore = Rollup.take(c, sheet);
                 Rollup.Snapshot targetBefore = Rollup.take(c, target);
 
-                long newId = copyPerson(c, sheet, target, who, aliases);
-                copyClaims(c, sheet, target, personId, newId);
+                if (into == null) {
+                    long newId = copyPerson(c, sheet, target, who, aliases);
+                    copyClaims(c, sheet, target, personId, newId);
+                } else {
+                    copyClaims(c, sheet, target, personId, into.id());
+                    mergeAliases(c, target, into.id(), names(who.name(), aliases));
+                }
                 remove(c, personId);
 
                 List<String> lines = new ArrayList<>();
                 lines.add(Audit.entry("PERSON_TRANSFERRED", sheet, user, "name=" + who.name(), "to=" + target));
                 lines.addAll(Rollup.lines(sheetBefore, Rollup.take(c, sheet), sheet, user));
                 lines.add(Audit.entry("PERSON_TRANSFERRED", target, user, "name=" + who.name(), "from=" + sheet));
+                if (into != null) {
+                    lines.add(Audit.entry("PERSON_MERGED", target, user, "from=" + who.name(), "into=" + into.name()));
+                }
                 lines.addAll(Rollup.lines(targetBefore, Rollup.take(c, target), target, user));
                 Audit.commitAndRecord(c, lines);
             } catch (RuntimeException | SQLException e) {
@@ -114,6 +140,86 @@ public final class TransferController {
             }
         }
         ctx.status(204);
+    }
+
+    /** The person on the other sheet a transferred person merges into. */
+    private record Into(long id, String name, boolean retired) {
+    }
+
+    /** The name and the aliases, in that order. */
+    private static List<String> names(String name, List<String> aliases) {
+        List<String> all = new ArrayList<>();
+        all.add(name);
+        all.addAll(aliases);
+        return all;
+    }
+
+    /**
+     * The one person on the other sheet whose name or alias is (regardless of case) the arriving
+     * person's name or one of their aliases, locked until the transaction ends; null when there is
+     * none. More than one such person is refused.
+     */
+    private static Into mergeTarget(Connection c, String target, String name, List<String> aliases)
+            throws SQLException {
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
+        for (String n : names(name, aliases)) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?) "
+                            + "UNION SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+                ps.setString(1, target);
+                ps.setString(2, n.strip());
+                ps.setString(3, target);
+                ps.setString(4, n.strip());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ids.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return null;
+        }
+        if (ids.size() > 1) {
+            throw new ConflictResponse("The person's name and aliases match more than one person on the other sheet");
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, ids.iterator().next());
+            ps.setString(2, target);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new Into(rs.getLong(1), rs.getString(2), rs.getDate(3) != null);
+            }
+        }
+    }
+
+    /**
+     * The arriving name and aliases become aliases of the person merged into, as a merge does;
+     * one written exactly as their name or an alias they already have is not repeated.
+     */
+    private static void mergeAliases(Connection c, String target, long intoId, List<String> names)
+            throws SQLException {
+        java.util.Set<String> have = new java.util.HashSet<>(PersonController.aliasesOf(c, intoId));
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ?")) {
+            ps.setLong(1, intoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    have.add(rs.getString(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+            for (String n : names) {
+                if (have.add(n)) {
+                    ps.setString(1, target);
+                    ps.setLong(2, intoId);
+                    ps.setString(3, n);
+                    PersonController.insertOrUpdate(ps);
+                }
+            }
+        }
     }
 
     /** The person on the sheet, locked until the transaction ends; null when there is none. */

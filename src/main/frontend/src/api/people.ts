@@ -221,7 +221,8 @@ export function mergePerson(sheetId: string, id: number, into: number): Promise<
 
 /**
  * Transfer the person to another sheet by id (a steward only): they arrive there with their grades,
- * terms, contact, aliases and claims, and leave this sheet.
+ * terms, contact, aliases and claims, and leave this sheet. One whose name or alias is already a
+ * person's there is merged into that person instead, as a merge does.
  */
 export function transferPerson(sheetId: string, id: number, to: string): Promise<void> {
   return postJson<void>(`${base(sheetId)}/${id}/transfer`, { to });
