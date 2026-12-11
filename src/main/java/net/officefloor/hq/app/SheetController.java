@@ -92,12 +92,17 @@ public final class SheetController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, id);
             Rollup.Snapshot before = Rollup.take(c, id);
+            LocalDate was = today(c, id);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
                 ps.setString(2, id);
                 if (ps.executeUpdate() == 0) {
                     throw new NotFoundResponse("No such sheet");
                 }
+            }
+            // A change of today releases every claim's editor lock.
+            if (!today.equals(was)) {
+                ClaimController.releaseLocks(c, id);
             }
             // No record of its own: the periods it closes automatically, then the figures it moves.
             List<String> lines = new java.util.ArrayList<>(PeriodController.autoClose(c, id, user, today));

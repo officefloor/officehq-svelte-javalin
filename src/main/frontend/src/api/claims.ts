@@ -49,6 +49,11 @@ export interface Claim {
   proofs: number;
   /** For a claim split off another: the number of the claim it was split from; else null. */
   splitFrom: string | null;
+  /**
+   * The user whose open editor locks the claim for everyone else, until it is saved or cancelled or
+   * the sheet's today changes; null when none does. Only the sheet's load reports it.
+   */
+  lockedBy?: string | null;
 }
 
 /**
@@ -121,6 +126,19 @@ export function addClaim(sheetId: string, personId: number, input: ClaimInput): 
 
 export function updateClaim(sheetId: string, id: number, input: ClaimInput): Promise<Claim> {
   return putJson<Claim>(`${sheetBase(sheetId)}/claims/${id}`, input);
+}
+
+/**
+ * Lock a claim for its editor (the edit button): the store refuses (409) a claim that cannot be
+ * edited, (423) one whose editor another user has open, and (403) a viewer.
+ */
+export function lockClaim(sheetId: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/lock`, {});
+}
+
+/** Release the lock this user's open editor holds on a claim (the editor was cancelled). */
+export function unlockClaim(sheetId: string, id: number): Promise<void> {
+  return postJson<void>(`${sheetBase(sheetId)}/claims/${id}/unlock`, {});
 }
 
 /**

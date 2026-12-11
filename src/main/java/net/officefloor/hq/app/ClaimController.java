@@ -34,16 +34,25 @@ public final class ClaimController {
 
     /**
      * A claim as the screen shows it. {@code settledDue} is the due fixed when the claim was settled
-     * (null when it is not settled, or its grade had no rate then).
+     * (null when it is not settled, or its grade had no rate then). {@code lockedBy} is the user whose open
+     * editor locks the claim (null when none does).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom) {
+            String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy) {
+
+        /** A claim no editor locks. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom) {
+            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, proofs, splitFrom, null);
+        }
 
         /** This claim with the given status log (oldest first). */
         Claim withLog(List<String> lines) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, List.copyOf(lines), deferredUntil, proofs, splitFrom);
+                    statedDue, corrects, dueBy, List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy);
         }
 
         /** Whether this claim is a correction: its amount is negative. */
@@ -54,7 +63,7 @@ public final class ClaimController {
 
     /** The columns {@link #claimOf} reads, in order. */
     static final String CLAIM_COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by";
 
     /** How many columns {@link #CLAIM_COLUMNS} names: a query may select more after them. */
     static final int CLAIM_COLUMN_COUNT = CLAIM_COLUMNS.split(",").length;
@@ -67,7 +76,7 @@ public final class ClaimController {
                 plain(rs.getBigDecimal(11)), rs.getString(12),
                 rs.getDate(13).toLocalDate().toString(), List.of(),
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
-                rs.getString(16));
+                rs.getString(16), rs.getString(17));
     }
 
     /**
@@ -197,12 +206,13 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("A " + was.status() + " claim cannot be edited; only a DRAFT can");
             }
+            refuseIfLockedByOther(c, sheet, id, user);
             long personId = was.personId();
             PersonController.refuseIfRetired(c, sheet, personId, date);
             refuseIfNotCorrecting(c, sheet, personId, body);
             String number = was.number();
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? "
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL "
                             + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, body.amount());
                 ps.setDate(2, Date.valueOf(date));
@@ -220,6 +230,97 @@ public final class ClaimController {
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
                     was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(),
                     body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs(), was.splitFrom()));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/lock — opening a claim's editor locks it for other users
+     * until the editor is saved or cancelled, or the sheet's today changes. A claim that cannot be
+     * edited (not a draft, or dated in a closed period) is refused and takes no lock; a claim locked
+     * by another user is refused (423). The lock's holder may lock it again.
+     */
+    public static void lock(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Claim was = claimById(c, sheet, id);
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(was.date()));
+            if (!was.status().equals("DRAFT")) {
+                c.rollback();
+                throw new ConflictResponse("A " + was.status() + " claim cannot be edited; only a DRAFT can");
+            }
+            refuseIfLockedByOther(c, sheet, id, user);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET locked_by = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, user);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            c.commit();
+            ctx.json(was);
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/unlock — cancelling a claim's editor releases the lock
+     * its user holds on it; a lock held by anyone else is left as it is.
+     */
+    public static void unlock(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET locked_by = NULL WHERE id = ? AND sheet_id = ? AND locked_by = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            ps.setString(3, user);
+            ps.executeUpdate();
+        }
+        ctx.status(204);
+    }
+
+    /** Release every claim lock on the sheet (its today changed). */
+    static void releaseLocks(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+            ps.setString(1, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Refuse (423, rolling back) when another user's open editor locks the claim. */
+    private static void refuseIfLockedByOther(Connection c, String sheet, long id, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT locked_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String by = rs.next() ? rs.getString(1) : null;
+                if (by != null && !by.equals(user)) {
+                    c.rollback();
+                    throw new io.javalin.http.HttpResponseException(423, "The claim is being edited by " + by);
+                }
+            }
+        }
+    }
+
+    private static Claim claimById(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such claim");
+                }
+                return claimOf(rs).withLog(ClaimLog.of(c, id));
+            }
         }
     }
 

@@ -9,6 +9,8 @@
     isAmount,
     isDeferred,
     isCorrection,
+    lockClaim,
+    unlockClaim,
     reassignClaim,
     redateClaim,
     resettleClaim,
@@ -330,7 +332,7 @@
     try {
       const moved = await reassignClaim(sheetId, claim.id, to);
       delete reassignTo[claim.id];
-      if (editingId === claim.id) resetForm();
+      if (editingId === claim.id) cancelEditor();
       onsaved(moved);
     } catch (e) {
       claimErrors[claim.id] =
@@ -353,7 +355,34 @@
     formError = '';
   }
 
-  function openEditor(claim: Claim): void {
+  /** Close the editor (the cancel button), releasing the lock it holds on its claim. */
+  function cancelEditor(): void {
+    const id = editingId;
+    resetForm();
+    if (id !== null) unlockClaim(sheetId, id).catch(() => undefined);
+  }
+
+  // A claim this user's editor still locks (opened before the sheet was loaded again) comes back
+  // with its editor open, once, when the claims first arrive.
+  let restored = false;
+  $effect(() => {
+    if (restored || claims.length === 0) return;
+    restored = true;
+    const mine = claims.find((c) => c.lockedBy && c.lockedBy === session.user && c.status === 'DRAFT');
+    if (mine && editingId === null) fillEditor(mine);
+  });
+
+  function fillEditor(claim: Claim): void {
+    editingId = claim.id;
+    amount = claim.amount;
+    date = claim.date;
+    note = claim.note;
+    corrects = claim.corrects ?? '';
+    formError = '';
+  }
+
+  async function openEditor(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
     delete claimErrors[claim.id];
     if (closedOn(claim.date)) {
       claimErrors[claim.id] = CLOSED;
@@ -363,12 +392,27 @@
       claimErrors[claim.id] = NOT_DRAFT(claim.status);
       return;
     }
-    editingId = claim.id;
-    amount = claim.amount;
-    date = claim.date;
-    note = claim.note;
-    corrects = claim.corrects ?? '';
-    formError = '';
+    changing = claim.id;
+    try {
+      await lockClaim(sheetId, claim.id);
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 423
+          ? 'Another user is editing this claim; try again once they have saved or cancelled.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not edit a claim on this sheet.'
+          : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
+          ? CLOSED
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be edited (it is no longer a draft, or is dated in a closed period); reload the sheet.'
+          : 'Could not open this claim for editing.';
+      return;
+    } finally {
+      changing = null;
+    }
+    // Moving the editor to another claim releases the lock on the one it had.
+    if (editingId !== null && editingId !== claim.id) unlockClaim(sheetId, editingId).catch(() => undefined);
+    fillEditor(claim);
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -400,7 +444,9 @@
     } catch (e) {
       const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
       formError =
-        e instanceof HttpError && e.status === 409 && correction && !claims.some(
+        e instanceof HttpError && e.status === 423
+          ? 'Another user is now editing this claim; cancel and try again once they are done.'
+          : e instanceof HttpError && e.status === 409 && correction && !claims.some(
           (c) => c.status === 'SETTLED' && c.number === input.corrects)
           ? `Claim ${input.corrects} is not a settled claim of this person; a correction must correct one.`
           : e instanceof HttpError && e.status === 409 && retiredFrom !== null && (input.date === '' || input.date > retiredFrom)
@@ -546,9 +592,10 @@
             </td>
             <td>
               {#if editingId === claim.id}
-                <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
+                <button type="button" data-testid="claim-cancel" onclick={cancelEditor}>Cancel</button>
               {:else}
-                <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
+                <button type="button" data-testid="claim-edit" disabled={changing === claim.id}
+                  onclick={() => openEditor(claim)}>Edit</button>
               {/if}
             </td>
           </tr>
