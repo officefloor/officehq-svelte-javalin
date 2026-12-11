@@ -19,21 +19,21 @@ import java.util.Set;
  * {@link Parents}). The screen shows figures over the sheet and all its descendants; it works out
  * the loaded sheet's own figures itself, and this gives the descendants' part: their people (retired
  * included) counted, and each descendant's due-total and overdue-total as that sheet shows them
- * ({@link Rollup#take}), added up.
+ * ({@link Rollup#take}), added up. While the screen shows the sheet as of a date, every sheet of the
+ * tree is taken as it stood at the end of that date, with that date as its today (see {@link AsOf}).
  */
 final class ConsolidatedController {
 
     private ConsolidatedController() {
     }
 
-    /** The sheet's own figures as the store holds them now (never as of a date); the totals two decimals. */
+    /** The sheet's own figures (as of the date the request carries, if any); the totals two decimals. */
     record Own(int peopleCount, String dueTotal, String overdueTotal) {
     }
 
     /**
-     * The descendants' figures; the totals two decimals. {@code own} is the sheet's own figures as the
-     * store holds them now, which the screen shows in place of its own while it shows the sheet as of
-     * a date (the consolidated figures are always the current ones).
+     * The descendants' figures; the totals two decimals. {@code own} is the sheet's own figures, taken
+     * the same way.
      */
     record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own) {
     }
@@ -45,7 +45,7 @@ final class ConsolidatedController {
         if (sheet.isEmpty()) {
             throw new BadRequestResponse("A sheet id is required");
         }
-        try (Connection c = Database.dataSource().getConnection()) {
+        try (Connection c = AsOf.treeConnection(ctx, sheet)) {
             int people = 0;
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);

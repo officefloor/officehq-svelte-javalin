@@ -35,10 +35,17 @@ public final class PeriodController {
      * (null while it is open), and {@code personTotals} each person's due-total for it fixed then, by
      * person id (empty while it is open; a person added since has none, so 0.00). A soft-closed period
      * ({@code soft}) has its figures fixed in the same way, but is not closed: claims dated in it may
-     * still change.
+     * still change. {@code personCarried} is each person's carried figure for it fixed at the same
+     * time, by person id (empty while it is open; a person added since has none, so 0.00).
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-                         Map<Long, String> personTotals, boolean soft, Integer cap) {
+                         Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried) {
+
+        /** A period with no carried figures fixed. */
+        public Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+                      Map<Long, String> personTotals, boolean soft, Integer cap) {
+            this(id, name, from, to, closed, closedTotal, personTotals, soft, cap, Map.of());
+        }
 
         /** A period that is not soft-closed. */
         public Period(long id, String name, String from, String to, boolean closed, String closedTotal,
@@ -66,19 +73,26 @@ public final class PeriodController {
                 }
             }
             Map<Long, Map<Long, String>> fixed = new HashMap<>();
+            Map<Long, Map<Long, String>> carried = new HashMap<>();
             try (PreparedStatement totals = c.prepareStatement(
-                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t "
+                    "SELECT t.period_id, t.person_id, t.total, t.carried FROM period_person_total t "
                             + "JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
                 totals.setString(1, sheet);
                 try (ResultSet rs = totals.executeQuery()) {
                     while (rs.next()) {
                         fixed.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
                                 .put(rs.getLong(2), ClaimController.plain(rs.getBigDecimal(3)));
+                        BigDecimal kept = rs.getBigDecimal(4);
+                        if (kept != null) {
+                            carried.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
+                                    .put(rs.getLong(2), ClaimController.plain(kept));
+                        }
                     }
                 }
             }
             periods.replaceAll(p -> new Period(p.id(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
-                    fixed.getOrDefault(p.id(), Map.of()), p.soft(), p.cap()));
+                    fixed.getOrDefault(p.id(), Map.of()), p.soft(), p.cap(),
+                    carried.getOrDefault(p.id(), Map.of())));
         }
         ctx.json(periods);
     }
@@ -310,11 +324,12 @@ public final class PeriodController {
                 throw new ConflictResponse("Period " + period.name() + " is already soft-closed");
             }
             Map<Long, String> personTotals = new LinkedHashMap<>();
-            BigDecimal total = fix(c, sheet, period, personTotals, soft);
+            Map<Long, String> personCarried = new LinkedHashMap<>();
+            BigDecimal total = fix(c, sheet, period, personTotals, personCarried, soft);
             Audit.commitAndRecord(c, Audit.entry(soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED", sheet, user,
                     "period=" + period.name(), "total=" + total.toPlainString()));
             ctx.json(new Period(id, period.name(), period.from(), period.to(), !soft, total.toPlainString(),
-                    personTotals, soft, period.cap()));
+                    personTotals, soft, period.cap(), personCarried));
         }
     }
 
@@ -340,22 +355,27 @@ public final class PeriodController {
      * close, and its due-total, which it returns. Within the caller's transaction.
      */
     private static BigDecimal fix(Connection c, String sheet, Period period, Map<Long, String> personTotals,
-                                  boolean soft) throws SQLException {
+                                  Map<Long, String> personCarried, boolean soft) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
             ps.setLong(1, period.id());
             ps.executeUpdate();
         }
         Map<Long, BigDecimal> figures = Rollup.periodTotals(c, sheet, LocalDate.parse(period.from()),
                 LocalDate.parse(period.to()));
+        Map<Long, BigDecimal> carried = Rollup.periodCarried(c, sheet, LocalDate.parse(period.from()),
+                LocalDate.parse(period.to()));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                "INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, BigDecimal> figure : figures.entrySet()) {
                 total = total.add(figure.getValue());
                 personTotals.put(figure.getKey(), figure.getValue().toPlainString());
                 ps.setLong(1, period.id());
                 ps.setLong(2, figure.getKey());
                 ps.setBigDecimal(3, figure.getValue());
+                BigDecimal kept = carried.getOrDefault(figure.getKey(), BigDecimal.ZERO.setScale(2));
+                personCarried.put(figure.getKey(), kept.toPlainString());
+                ps.setBigDecimal(4, kept);
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -396,7 +416,7 @@ public final class PeriodController {
             }
         }
         for (Period period : due) {
-            BigDecimal total = fix(c, sheet, period, new LinkedHashMap<>(), false);
+            BigDecimal total = fix(c, sheet, period, new LinkedHashMap<>(), new LinkedHashMap<>(), false);
             lines.add(Audit.entry("PERIOD_CLOSED", sheet, user,
                     "period=" + period.name(), "total=" + total.toPlainString(), "auto=yes"));
         }

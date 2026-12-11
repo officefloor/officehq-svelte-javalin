@@ -423,11 +423,16 @@
   }
 
   /**
-   * A person's carried figure for a period: the dues (as they are now) of their claims that count,
-   * belonging to a period that ends before this one starts, and still OPEN or PENDING at this
-   * period's end by the status log.
+   * A person's carried figure for a period: once it is closed or soft-closed, the figure fixed for
+   * them then (0.00 for someone added since); otherwise the dues (as they are now) of their claims
+   * that count, belonging to a period that ends before this one starts, and still OPEN or PENDING at
+   * this period's end by the status log.
    */
   function personPeriodCarriedCents(person: Person, period: Period): number {
+    if (period.closed || period.soft) {
+      const fixed = period.personCarried?.[String(person.id)];
+      return fixed === undefined ? 0 : toCents(fixed);
+    }
     let sum = 0;
     for (const claim of claimsByPerson.get(person.id) ?? []) {
       const own = periodOn(periods, claim.dueBy);

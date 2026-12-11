@@ -9,6 +9,7 @@
   // overdue-total (as the rollup shows them). The parent passes in the figures it already works out.
   // Beside them, the consolidated figures over the sheet and all its descendants: the sheet's own
   // figures as shown here, plus each descendant's as that sheet shows it (read when the sheet loads).
+  // While an as-of date is set, every sheet of the tree is shown as it stood at the end of that day.
   let {
     sheetId,
     peopleCount,
@@ -32,13 +33,7 @@
 
   // The descendants' part of the consolidated figures; none until read (or when it can not be).
   let below = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
-  // The sheet's own current figures, as the store holds them; used while the screen shows the sheet
-  // as of a date, since the consolidated figures are always the current ones.
-  let current = $state<{ peopleCount: number; dueTotal: number; overdueTotal: number } | null>(null);
-
-  const own = $derived(
-    session.asOf && current !== null ? current : { peopleCount, dueTotal, overdueTotal },
-  );
+  const own = $derived({ peopleCount, dueTotal, overdueTotal });
 
   // Read when the sheet loads, and again whenever the as-of date changes.
   $effect(() => {
@@ -52,11 +47,6 @@
           peopleCount: figures.peopleCount,
           dueTotal: toCents(figures.dueTotal),
           overdueTotal: toCents(figures.overdueTotal),
-        };
-        current = {
-          peopleCount: figures.own.peopleCount,
-          dueTotal: toCents(figures.own.dueTotal),
-          overdueTotal: toCents(figures.own.overdueTotal),
         };
       })
       .catch(() => {

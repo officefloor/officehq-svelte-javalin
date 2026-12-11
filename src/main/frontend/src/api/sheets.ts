@@ -57,11 +57,12 @@ export interface DescendantFigures {
   dueTotal: string;
   /** Each descendant's overdue-total as that sheet shows it, added up (two decimals). */
   overdueTotal: string;
-  /** The sheet's own figures as the store holds them now (never as of a date). */
+  /** The sheet's own figures, taken the same way. */
   own: { peopleCount: number; dueTotal: string; overdueTotal: string };
 }
 
-/** The figures of the sheet's descendants, as the store holds them now. */
+/** The figures of the sheet's descendants: as the store holds them now, or, while an as-of date is
+ *  set, each as it stood at the end of that day (with that date as its today). */
 export function loadDescendantFigures(id: string): Promise<DescendantFigures> {
   return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants`);
 }

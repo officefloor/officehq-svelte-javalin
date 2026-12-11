@@ -79,6 +79,44 @@ final class AsOf {
         return view(c);
     }
 
+    /**
+     * A connection to read the sheet's whole tree through (see {@link ConsolidatedController}): the
+     * store as it is now, or, when the request carries an as-of date, every sheet of the tree (the
+     * sheet, its descendants and their ancestors) as it stood at the end of that date, with that date
+     * as each sheet's today. Close it (try-with-resources) as usual.
+     */
+    static Connection treeConnection(Context ctx, String sheet) throws SQLException {
+        LocalDate asOf = of(ctx);
+        Connection c = Database.dataSource().getConnection();
+        if (asOf == null) {
+            return c;
+        }
+        try {
+            c.setAutoCommit(false);
+            java.util.Set<String> restored = new java.util.HashSet<>();
+            java.util.List<String> sheets = new java.util.ArrayList<>();
+            sheets.add(sheet);
+            sheets.addAll(ConsolidatedController.descendantsOf(c, sheet));
+            for (String at : sheets) {
+                if (restored.add(at)) {
+                    History.restore(c, at, asOf);
+                }
+                // the rates a grade takes from the sheet's ancestors are theirs as they stood then too
+                for (String ancestor : Parents.ancestors(c, at)) {
+                    if (restored.add(ancestor)) {
+                        History.restore(c, ancestor, asOf);
+                    }
+                }
+            }
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            c.setAutoCommit(true);
+            c.close();
+            throw e;
+        }
+        return view(c);
+    }
+
     /** The restored connection: nothing made through it is ever committed; closing it rolls back. */
     private static Connection view(Connection c) {
         InvocationHandler handler = (proxy, method, args) -> {
