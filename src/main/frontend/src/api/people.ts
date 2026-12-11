@@ -55,6 +55,8 @@ export interface Person {
   /** The person's past retirements, oldest first: no claim of theirs may be dated after one's
    *  from-date and before its to-date (the day they were unretired). */
   retirements: Retirement[];
+  /** The person's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
+  tags: string[];
 }
 
 /** A past retirement: from its from-date to the day the person was unretired (both YYYY-MM-DD). */
@@ -72,6 +74,8 @@ export interface PersonInput {
   terms: string;
   /** The person's contact; blank for none. */
   contact: string;
+  /** The person's tags, comma separated (the store trims, lower-cases and de-duplicates them); blank for none. */
+  tags: string;
 }
 
 /** The person's grade in force on `date` (YYYY-MM-DD): the one with the latest from-date on or before it. */

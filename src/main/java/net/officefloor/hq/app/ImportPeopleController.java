@@ -106,7 +106,7 @@ public final class ImportPeopleController {
                         audit.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                         people.add(new PersonController.Person(id, line.name(), line.grade(), 0, 0, null, null, null,
                                 false, Grades.history(line.grade(), null), List.of(), line.termsDays(),
-                                line.contactKey(), List.of(), false, null, List.of()));
+                                line.contactKey(), List.of(), false, null, List.of(), List.of()));
                         added++;
                     } else {
                         Integer terms = line.termsDays() == null ? current.terms() : line.termsDays();

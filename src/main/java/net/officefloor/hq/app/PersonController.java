@@ -40,11 +40,12 @@ public final class PersonController {
      * {@code contact} is the person's contact, stripped and lower-cased; null when they have none.
      * {@code aliases} are the other names the person goes by, sorted as names are compared.
      * {@code origin} is the sheet a transferred person came from; null for anyone else.
+     * {@code tags} are the person's tags, sorted; empty for none.
      */
     public record Person(long id, String name, String grade, long version, long statementCount,
             String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact,
-            List<String> aliases, boolean clashing, String origin, List<Retirement> retirements) {
+            List<String> aliases, boolean clashing, String origin, List<Retirement> retirements, List<String> tags) {
 
         /**
      * A person with a retirement date set is retired at once, whatever the date; from the day it is
@@ -65,7 +66,7 @@ public final class PersonController {
             }
             boolean clash = sheet != null && PersonController.clashing(c, sheet, name, aliases);
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                    held, grades, holds, terms, contact, aliases, clash, origin, retirements);
+                    held, grades, holds, terms, contact, aliases, clash, origin, retirements, tags);
         }
     }
 
@@ -92,7 +93,7 @@ public final class PersonController {
     static final String PERSON_SELECT =
             "SELECT p.id, p.name, " + Grades.todaySql("p") + ", p.version, "
                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
-                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms, p.contact, p.origin FROM person p LEFT JOIN statement last ON last.id = "
+                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms, p.contact, p.origin, p.tags FROM person p LEFT JOIN statement last ON last.id = "
                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
 
     static Person personOf(Connection c, ResultSet rs) throws SQLException {
@@ -106,14 +107,26 @@ public final class PersonController {
                 on == null ? null : on.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.isEmpty(),
                 Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class), rs.getString(12),
-                aliasesOf(c, rs.getLong(1)), false, rs.getString(13), retirementsOf(c, rs.getLong(1))).withClashing(c);
+                aliasesOf(c, rs.getLong(1)), false, rs.getString(13), retirementsOf(c, rs.getLong(1)),
+                ClaimController.tagList(rs.getString(14))).withClashing(c);
     }
 
     /**
      * Body of POST /api/sheets/{id}/people and PUT /api/sheets/{id}/people/{personId}; on a PUT,
      * {@code version} is the version of the person the editor loaded.
      */
-    public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact) {
+    public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact,
+            String tags) {
+
+        /** A request without tags. */
+        public PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact) {
+            this(name, grade, version, gradeFrom, terms, contact, null);
+        }
+
+        /** The tags the request gives: trimmed, lower-cased, without repeats, sorted; empty for none. */
+        List<String> tagList() {
+            return ClaimController.parseTags(tags);
+        }
 
         /** The contact the request gives, stripped and lower-cased; null when blank. */
         String contactKey() {
@@ -161,7 +174,7 @@ public final class PersonController {
             refuseNameInUse(c, sheet, body.name(), null);
             refuseContactInUse(c, sheet, body.contactKey(), null);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms, contact, list_pos) VALUES (?, ?, ?, ?, ?, "
+                    "INSERT INTO person (sheet_id, name, grade, terms, contact, tags, list_pos) VALUES (?, ?, ?, ?, ?, ?, "
                     + "(SELECT COALESCE(MAX(e.list_pos), 0) + 1 FROM person e WHERE e.sheet_id = ?))",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
@@ -169,17 +182,19 @@ public final class PersonController {
                 ps.setString(3, body.grade());
                 ps.setObject(4, body.termsDays(), java.sql.Types.INTEGER);
                 ps.setString(5, body.contactKey());
-                ps.setString(6, sheet);
+                ps.setString(6, ClaimController.tagText(body.tagList()));
+                ps.setString(7, sheet);
                 insertOrUpdate(ps);
                 long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     id = keys.getLong(1);
                 }
+                ClaimController.recordTags(c, sheet, body.tagList());
                 Audit.commitAndRecord(c, addedEntry(sheet, user, body),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
-                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false, null, List.of()));
+                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false, null, List.of(), body.tagList()));
             }
         }
     }
@@ -238,15 +253,17 @@ public final class PersonController {
             }
             next = current.version() + 1;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, version = ?, terms = ?, contact = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE person SET name = ?, version = ?, terms = ?, contact = ?, tags = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, body.name());
                 ps.setLong(2, next);
                 ps.setObject(3, body.termsDays(), java.sql.Types.INTEGER);
                 ps.setString(4, body.contactKey());
-                ps.setLong(5, id);
-                ps.setString(6, sheet);
+                ps.setString(5, ClaimController.tagText(body.tagList()));
+                ps.setLong(6, id);
+                ps.setString(7, sheet);
                 insertOrUpdate(ps);
             }
+            ClaimController.recordTags(c, sheet, body.tagList());
             // The form's grade is recorded from its from-date (blank: the sheet's today), unless
             // the save leaves the grade as the row showed it with no from-date given.
             LocalDate from = gradeFrom(body);
@@ -450,7 +467,7 @@ public final class PersonController {
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
                     takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
                     person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin(),
-                    person.retirements());
+                    person.retirements(), person.tags());
             List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
                     "claims=" + stated.counted()));
@@ -637,7 +654,7 @@ public final class PersonController {
             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
                     person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin(),
-                    person.retirements()));
+                    person.retirements(), person.tags()));
         }
     }
 
@@ -1164,7 +1181,8 @@ public final class PersonController {
         if (body == null || body.name() == null || body.name().isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
-        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom(), body.terms(), body.contact());
+        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom(), body.terms(), body.contact(), body.tags());
+        body.tagList(); // refuses an over-long tag
         if (body.name().length() > 200) {
             throw new BadRequestResponse("A name is at most 200 characters");
         }

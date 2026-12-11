@@ -519,17 +519,20 @@
     const entry = voidReasons.find((r) => r.reason === reason);
     if (entry) entry.voided += 1;
   }
-  const sheetTags = $derived([...new Set([...usedTags, ...claims.flatMap((c) => c.tags ?? [])])].sort());
+  const sheetTags = $derived([...new Set([...usedTags, ...claims.flatMap((c) => c.tags ?? []),
+    ...people.flatMap((p) => p.tags ?? [])])].sort());
 
-  // Per tag, the dues of the claims that count which carry it, in cents (a claim with two tags
-  // counts in both); a claim with no figure adds nothing.
+  // Per tag, the dues of the claims that count which carry it, or whose person carries it, in
+  // cents (a claim counts once in each of its own and its person's tags); a claim with no figure
+  // adds nothing.
   const tagDue = $derived.by(() => {
     const by = new Map<string, number>(sheetTags.map((t) => [t, 0]));
     for (const claim of claims) {
-      if ((claim.tags ?? []).length === 0 || !countsLive(claim)) continue;
       const person = personById.get(claim.personId);
+      const carried = new Set([...(claim.tags ?? []), ...(person?.tags ?? [])]);
+      if (carried.size === 0 || !countsLive(claim)) continue;
       const due = person === undefined ? 0 : (claimDueCents(claim, person) ?? 0);
-      for (const tag of claim.tags) by.set(tag, (by.get(tag) ?? 0) + due);
+      for (const tag of carried) by.set(tag, (by.get(tag) ?? 0) + due);
     }
     return by;
   });
@@ -1173,6 +1176,8 @@
   let terms = $state('');
   // The person's contact; blank for none.
   let contact = $state('');
+  // The person's tags, comma separated; blank for none.
+  let tags = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -1318,6 +1323,7 @@
     gradeFrom = '';
     terms = '';
     contact = '';
+    tags = '';
     formError = '';
   }
 
@@ -1331,6 +1337,7 @@
     gradeFrom = '';
     terms = person.terms === null ? '' : String(person.terms);
     contact = person.contact ?? '';
+    tags = (person.tags ?? []).join(', ');
     formError = '';
   }
 
@@ -1358,7 +1365,7 @@
       refuse('Terms are a whole number of days, 0 or more, or blank for none.');
       return;
     }
-    const input = { name, grade, gradeFrom: from, terms: days, contact: contact.trim() };
+    const input = { name, grade, gradeFrom: from, terms: days, contact: contact.trim(), tags };
     saving = true;
     try {
       if (editingId === null) {
@@ -1382,6 +1389,7 @@
           grade = gradeOn(current, session.today);
           terms = current.terms === null ? '' : String(current.terms);
           contact = current.contact ?? '';
+          tags = (current.tags ?? []).join(', ');
         }
         formError = 'Someone else has saved this person since you opened it; the form now shows their values.';
         return;
@@ -1439,6 +1447,10 @@
     <label>
       Contact
       <input data-testid="person-form-contact" bind:value={contact} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" bind:value={tags} placeholder="comma separated" oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save person'}
@@ -1594,7 +1606,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Plans</th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Plans</th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -1625,6 +1637,7 @@
             <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
             <td data-testid="person-terms">{person.terms ?? ''}</td>
             <td data-testid="person-contact">{person.contact ?? ''}</td>
+            <td data-testid="person-tags">{(person.tags ?? []).join(', ')}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td>
               <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>
