@@ -1,0 +1,224 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 2db5d7a..83b2f26 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,7 +1,11 @@
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
++import { session } from '../session.svelte';
++
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+-  const res = await fetch(path, init);
++  const headers = new Headers(init?.headers);
++  if (session.user) headers.set('X-User', session.user);
++  const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
+   }
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+new file mode 100644
+index 0000000..3bf241d
+--- /dev/null
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -0,0 +1,10 @@
++import { postJson } from './http';
++
++export interface Sheet {
++  id: string;
++}
++
++/** Load the sheet with this id; a never-used id starts an empty sheet. */
++export function loadSheet(id: string): Promise<Sheet> {
++  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
++}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index c17bc8a..2f4ef8f 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1 +1,86 @@
+-<p data-testid="home-empty">Nothing here yet.</p>
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { loadSheet } from '../api/sheets';
++
++  let signinName = $state('');
++  let signinError = $state('');
++
++  let sheetInput = $state('');
++  let sheetError = $state('');
++  let loading = $state(false);
++
++  function signIn(event: SubmitEvent): void {
++    event.preventDefault();
++    const name = signinName.trim();
++    if (name === '') {
++      signinError = 'Type a name to sign in.';
++      return;
++    }
++    signinError = '';
++    session.user = name;
++    session.sheetId = '';
++  }
++
++  function signOut(): void {
++    session.user = '';
++    session.sheetId = '';
++    signinName = '';
++  }
++
++  async function load(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    const id = sheetInput.trim();
++    sheetError = '';
++    if (id === '') {
++      sheetError = 'Type a sheet id to load.';
++      return;
++    }
++    loading = true;
++    try {
++      const sheet = await loadSheet(id);
++      session.sheetId = sheet.id;
++    } catch {
++      sheetError = `Could not load sheet ${id}.`;
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++{#if session.user === ''}
++  <form data-testid="signin-form" onsubmit={signIn}>
++    <label>
++      Name
++      <input data-testid="signin-name" bind:value={signinName} oninput={() => (signinError = '')} />
++    </label>
++    <button type="submit" data-testid="signin-submit">Sign in</button>
++    {#if signinError}
++      <p role="alert" data-testid="signin-error">{signinError}</p>
++    {/if}
++  </form>
++{:else}
++  <header>
++    <span>Signed in as <strong data-testid="current-user">{session.user}</strong></span>
++    <button type="button" data-testid="signout" onclick={signOut}>Sign out</button>
++  </header>
++
++  <form data-testid="sheet-form" onsubmit={load}>
++    <label>
++      Sheet id
++      <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} />
++    </label>
++    <button type="submit" data-testid="sheet-load" disabled={loading}>Load</button>
++    {#if sheetError}
++      <p role="alert" data-testid="sheet-load-error">{sheetError}</p>
++    {/if}
++  </form>
++
++  {#if session.sheetId === ''}
++    <p data-testid="sheet-none">Load a sheet to begin.</p>
++  {:else}
++    <section data-testid="sheet">
++      <h2>Sheet <span data-testid="sheet-current-id">{session.sheetId}</span></h2>
++      <p data-testid="home-empty">Nothing here yet.</p>
++    </section>
++  {/if}
++{/if}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+new file mode 100644
+index 0000000..273c8a4
+--- /dev/null
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -0,0 +1,7 @@
++// The session: who is signed in and which sheet is active. Shared reactive state.
++//
++//   import { session } from './session.svelte';
++//   session.user      // '' until someone signs in
++//   session.sheetId   // '' until a sheet is loaded
++
++export const session = $state({ user: '', sheetId: '' });
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 42cae43..d8efc31 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -34,6 +34,7 @@ public class Application {
+             config.routes.get("/actuator/health", Application::health);
+ 
+             // REST endpoints.
++            config.routes.post("/api/sheets/{id}/load", SheetController::load);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+new file mode 100644
+index 0000000..68b197d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -0,0 +1,55 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.SQLException;
++import java.sql.SQLIntegrityConstraintViolationException;
++
++/**
++ * Sheets: a sheet is chosen by its id. Loading an id that was never used starts an empty sheet;
++ * loading it again re-reads what the store holds for it.
++ */
++public final class SheetController {
++
++    /** The signed-in user's name, sent by the SPA on every request. */
++    public static final String USER_HEADER = "X-User";
++
++    private SheetController() {
++    }
++
++    /** The sheet as the screen shows it. */
++    public record Sheet(String id) {
++    }
++
++    /** POST /api/sheets/{id}/load — load (creating when new) the sheet with this id. */
++    public static void load(Context ctx) throws SQLException {
++        String user = user(ctx);
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "INSERT INTO sheet (id, created_by) "
++                             + "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
++            ps.setString(1, id);
++            ps.setString(2, user);
++            ps.setString(3, id);
++            ps.executeUpdate();
++        } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
++            // Another user started the same sheet at the same moment: it exists now, as wanted.
++        }
++        ctx.json(new Sheet(id));
++    }
++
++    /** The signed-in user's name; a request without one is refused. */
++    static String user(Context ctx) {
++        String user = ctx.header(USER_HEADER);
++        if (user == null || user.isBlank()) {
++            throw new BadRequestResponse("Sign in first");
++        }
++        return user.trim();
++    }
++}
+diff --git a/src/main/resources/db/migration/V1__sheet.sql b/src/main/resources/db/migration/V1__sheet.sql
+new file mode 100644
+index 0000000..66bd069
+--- /dev/null
++++ b/src/main/resources/db/migration/V1__sheet.sql
+@@ -0,0 +1,7 @@
++-- A sheet: everything else in the app is kept per sheet. A sheet row is created the first time
++-- its id is loaded, and starts empty.
++CREATE TABLE sheet (
++    id         VARCHAR(200) PRIMARY KEY,
++    created_by VARCHAR(200) NOT NULL,
++    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
