@@ -254,7 +254,7 @@ public final class ClaimController {
     /**
      * {@code amount} at the rate of the person's grade in force on {@code date} (the one with the
      * latest from-date on or before it; a rate with no from-date applies from the beginning of
-     * time), rounded half up to cents; null when no rate of the grade applies on that date.
+     * time), rounded half to even to cents; null when no rate of the grade applies on that date.
      */
     private static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date) throws SQLException {
@@ -269,7 +269,7 @@ public final class ClaimController {
                 if (!rs.next()) {
                     return null;
                 }
-                return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+                return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
             }
         }
     }

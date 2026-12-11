@@ -37,11 +37,14 @@ export function isPct(text: string): boolean {
 
 /**
  * `cents` times a percent (given in hundredths, so 12.50% is 1250), divided by 100, in whole cents
- * rounded half up (away from zero). Exact: worked in integers.
+ * rounded half to even (1.025 becomes 1.02, 1.035 becomes 1.04). Exact: worked in integers.
  */
 export function applyRate(cents: number, pctHundredths: number): number {
   const product = BigInt(cents) * BigInt(pctHundredths);
-  return Number((product + 5000n) / 10000n);
+  const quotient = product / 10000n;
+  const remainder = product % 10000n;
+  if (remainder > 5000n || (remainder === 5000n && quotient % 2n === 1n)) return Number(quotient + 1n);
+  return Number(quotient);
 }
 
 /**
