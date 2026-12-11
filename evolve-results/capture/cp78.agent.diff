@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6c64ea4..ab28054 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -203,6 +203,24 @@
+     return sum;
+   }
+ 
++  /**
++   * A person's due split by age: the dues of their OPEN and PENDING claims that count, by the days
++   * from the claim's date to the sheet's today — 0 to 30 (a claim dated after today too), 31 to 60,
++   * and 61 or more — in cents.
++   */
++  function agedCents(person: Person): { upTo30: number; upTo60: number; over60: number } {
++    const aged = { upTo30: 0, upTo60: 0, over60: 0 };
++    for (const claim of claimsByPerson.get(person.id) ?? []) {
++      if (!isOpen(claim) || !countsLive(claim)) continue;
++      const due = claimDueCents(claim, person) ?? 0;
++      const age = daysBetween(claim.date, session.today);
++      if (age <= 30) aged.upTo30 += due;
++      else if (age <= 60) aged.upTo60 += due;
++      else aged.over60 += due;
++    }
++    return aged;
++  }
++
+   // the cap in force on the sheet's today
+   const capCents = $derived.by(() => {
+     const cap = settingOn(session.dated, 'cap', session.today);
+@@ -965,11 +983,12 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each listed as person (person.id)}
+           {@const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? [])}
++          {@const aged = agedCents(person)}
+           <tr data-testid="person-row-{person.id}">
+             <td>
+               <input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+@@ -994,6 +1013,11 @@
+               <span data-testid="person-overdue-count">{personOverdue.count}</span>
+               overdue, <span data-testid="person-overdue-total">{formatCents(personOverdue.cents)}</span>
+             </td>
++            <td>
++              0–30 <span data-testid="person-aged-0-30">{formatCents(aged.upTo30)}</span>
++              31–60 <span data-testid="person-aged-31-60">{formatCents(aged.upTo60)}</span>
++              61+ <span data-testid="person-aged-61">{formatCents(aged.over60)}</span>
++            </td>
+             <td>
+               <span data-testid="person-statement-count">{person.statementCount}</span>
+               last <span data-testid="person-stated-total">{person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : ''}</span>

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 78,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp78_age-buckets",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person the due of their OPEN and PENDING claims that count, split by the age of\nthe claim on the sheet's today (the days from the claim's date): aged 0 to 30 days, 31 to 60, and\n61 or more. A claim dated after today counts as 0 to 30.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person the due of their OPEN and PENDING claims that count, split by the age of\nthe claim on the sheet's today (the days from the claim's date): aged 0 to 30 days, 31 to 60, and\n61 or more. A claim dated after today counts as 0 to 30.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "79408a81418ee5c1239c7b1c0e966323ab2fb5d0",
+  "reset_sha": "",
+  "preagent_sha": "79411e2df3ab50f98c539dd1978bd66fd3f1fa75",
+  "prev_sha": "79411e2df3ab50f98c539dd1978bd66fd3f1fa75",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.37891980000000003,
+    "input_tokens": 20,
+    "output_tokens": 3184,
+    "cache_read_tokens": 284239,
+    "cache_creation_tokens": 32289,
+    "num_turns": 10,
+    "duration_ms": 157048,
+    "duration_api_ms": 31223,
+    "model": "claude-opus-5-5",
+    "session_id": "fa13b410-e6c4-4d0f-a680-4745d0e218e3",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their due split by age into three buckets: 0\u201330 days, 31\u201360 days and 61 or more. All 4 tests in `bin/e2e` pass.\n\nThe change is all in `src/main/frontend/src/components/People.svelte`. The app already works out a person's figures in the browser, so I didn't need to touch the server, the database or the audit file.\n\n- **What counts:** a new `agedCents(person)` adds up the due of each OPEN or PENDING claim that counts, using the same rules as the existing totals. So settled, deferred and held claims are left out, and so are claims of a person who has retired.\n- **How age is worked out:** age is the number of days from the claim's date to the sheet's today. A claim dated after today goes into 0\u201330, as the request asks.\n- **On screen:** there's a new \"Aged due\" column in the people table. The values carry the test's ids `person-aged-0-30`, `person-aged-31-60` and `person-aged-61`.\n\nTwo behaviours to be aware of:\n- **No cap:** the buckets aren't held to the sheet's cap the way the person's due-total is, so with a cap set they can add up to more than the due-total shown.\n- **No n/a:** a claim with no rate adds 0.00 rather than showing \"n/a\". The request didn't say either way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.37891980000000003,
+        "num_turns": 10,
+        "duration_ms": 157048,
+        "duration_api_ms": 31223,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp78.agent.jsonl",
+  "agent_diff_file": "cp78.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
