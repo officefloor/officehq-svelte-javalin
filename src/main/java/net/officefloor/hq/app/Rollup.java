@@ -360,16 +360,21 @@ final class Rollup {
         return due(claim, grade, rates(c, sheet), late.settings(), late);
     }
 
-    /** A counting claim's due: its figure, plus the late charge on it when it is overdue; null for n/a. */
+    /**
+     * A counting claim's due: a settled claim's frozen due; otherwise the greater of the floor in force
+     * on its date and its figure plus the late charge on it (a correction: its figure alone); null for n/a.
+     */
     private static BigDecimal due(ClaimController.Claim claim, String grade, List<RateRow> rates,
             DatedSettings floor, Late late) {
-        BigDecimal figure = figure(claim, grade, rates, floor, late.rounding());
-        return figure == null ? null : figure.add(late.charge(claim, figure));
+        if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
+            return new BigDecimal(claim.settledDue());
+        }
+        return late.liveDue(claim, figure(claim, grade, rates, floor, late.rounding()));
     }
 
     /**
-     * A counting claim's figure: its settled due, else its stated figure (not while PENDING), else its live due (at
-     * least the floor in force on the claim's date).
+     * A counting claim's figure: its settled due, else its stated figure (not while PENDING), else its
+     * amount at its rate (before any late charge or floor).
      */
     private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,
             DatedSettings floor, Rounding rounding) {
@@ -383,10 +388,8 @@ final class Rollup {
         if (rate == null) {
             return null;
         }
-        BigDecimal due = new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
+        return new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
                 .setScale(2, rounding.modeOf(claim));
-        // a correction (a negative amount) has no floor
-        return claim.correction() ? due : ClaimController.floored(due, floor.floorOn(LocalDate.parse(claim.date())));
     }
 
     /**

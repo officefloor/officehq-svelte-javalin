@@ -82,14 +82,13 @@
   }
 
   /**
-   * `cents` at the rate for `grade` in force on `date`, in cents, and at least the floor in force on `date`
-   * (a correction, with negative cents, has no floor); null when no rate applies.
+   * `cents` at the rate for `grade` in force on `date`, in cents: the rate figure, before any late
+   * charge or floor; null when no rate applies.
    */
   function dueCents(cents: number, grade: Grade, date: string, halfUp: boolean): number | null {
     const rate = rateOn(rates, grade, date);
     if (rate === undefined) return null;
-    const due = applyRate(cents, toCents(rate.pct), halfUp);
-    return cents < 0 ? due : Math.max(due, toCents(settingOn(session.dated, 'floor', date) ?? '1.00'));
+    return applyRate(cents, toCents(rate.pct), halfUp);
   }
 
   function formatDue(cents: number | null): string {
@@ -135,10 +134,18 @@
     return total;
   }
 
-  /** A claim's due: its figure, plus the late charge on it when it is overdue (null when n/a). */
+  /**
+   * A claim's due (null when n/a): a settled claim's frozen due; a correction's figure alone (no
+   * floor, no charge); otherwise the greater of the floor in force on its date and its figure (its
+   * rate figure, or the one a statement bound) plus the late charge on it.
+   */
   function claimDueCents(claim: Claim, person: Person): number | null {
     const figure = claimFigureCents(claim, person);
-    return figure === null ? null : figure + lateCents(claim, figure);
+    if (figure === null) return null;
+    if (claim.status === 'SETTLED' && claim.settledDue !== null) return figure;
+    if (isCorrection(claim.amount)) return figure;
+    const floor = toCents(settingOn(session.dated, 'floor', claim.date) ?? '1.00');
+    return Math.max(floor, figure + lateCents(claim, figure));
   }
 
   /** Whether the claim keeps a figure whatever the rates do: a settled or a stated one. */

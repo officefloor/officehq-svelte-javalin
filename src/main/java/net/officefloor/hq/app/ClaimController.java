@@ -505,7 +505,7 @@ public final class ClaimController {
                         ? new BigDecimal(claim.statedDue())
                         : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
                                 LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
-                settledDue = figure == null ? null : figure.add(Late.of(c, sheet).charge(claim, figure));
+                settledDue = Late.of(c, sheet).liveDue(claim, figure);
                 // A claim whose due is above the proof threshold in force on its date needs a proof
                 // before it is settled or approved; this is decided before the clerk limit.
                 if (claim.proofs() == 0 && settledDue != null) {
@@ -603,7 +603,7 @@ public final class ClaimController {
                     claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null, claim.proofs(), claim.splitFrom());
             BigDecimal figure = dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
                     Rounding.of(c, sheet).modeOf(asOpen));
-            BigDecimal settledDue = figure == null ? null : figure.add(Late.of(c, sheet).charge(asOpen, figure));
+            BigDecimal settledDue = Late.of(c, sheet).liveDue(asOpen, figure);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
                 ps.setBigDecimal(1, settledDue);
@@ -928,8 +928,8 @@ public final class ClaimController {
     /**
      * {@code amount} at the rate of the person's grade in force on {@code date} (the one with the
      * latest from-date on or before it; a rate with no from-date applies from the beginning of
-     * time, and through its to-date when it has one), rounded to cents by {@code mode}, and at least the sheet's floor (a correction, with a
-     * negative amount, has no floor); null when no rate of
+     * time, and through its to-date when it has one), rounded to cents by {@code mode} — the rate
+     * figure, before any late charge or floor; null when no rate of
      * the grade applies on that date.
      */
     static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
@@ -951,9 +951,8 @@ public final class ClaimController {
                 if (to != null && to.toLocalDate().isBefore(date)) {
                     return null; // the rate ended before this date, and no later one is in force
                 }
-                BigDecimal due = amount.multiply(rs.getBigDecimal(1)).movePointLeft(2)
-                        .setScale(2, mode);
-                return amount.signum() < 0 ? due : floored(due, DatedSettings.of(c, sheet).floorOn(date));
+                // the rate figure alone: the late charge and then the floor are applied to it later
+                return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, mode);
             }
         }
     }

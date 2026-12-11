@@ -21,6 +21,22 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding) {
     }
 
     /**
+     * A live (unsettled) claim's due from its figure (its rate figure, or the one a statement bound):
+     * the greater of the floor in force on the claim's date and the figure plus its late charge; a
+     * correction is its figure alone (no floor, no charge). Null when it has no figure.
+     */
+    BigDecimal liveDue(ClaimController.Claim claim, BigDecimal figure) {
+        if (figure == null) {
+            return null;
+        }
+        if (claim.correction()) {
+            return figure;
+        }
+        return ClaimController.floored(figure.add(charge(claim, figure)),
+                settings.floorOn(LocalDate.parse(claim.date())));
+    }
+
+    /**
      * The late charge on a claim whose figure is {@code figure}; zero when it is not overdue, has no
      * figure or is a correction.
      */

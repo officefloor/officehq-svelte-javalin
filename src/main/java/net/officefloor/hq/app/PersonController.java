@@ -249,8 +249,10 @@ public final class PersonController {
                         counted++;
                         figure = figureOf(c, sheet, claim, late.rounding());
                         if (figure != null) {
-                            // the statement binds the figure; the late charge keeps following today
-                            sum = sum.add(figure).add(late.charge(claim, figure));
+                            // the statement binds the rate figure; the late charge keeps following
+                            // today and the floor is applied last
+                            sum = sum.add(claim.status().equals("SETTLED") && claim.settledDue() != null
+                                    ? figure : late.liveDue(claim, figure));
                             anyFigure = true;
                         }
                     }
