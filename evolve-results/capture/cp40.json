@@ -1,0 +1,93 @@
+{
+  "checkpoint": 40,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp40_hold-interval",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    22,
+    26,
+    27,
+    29,
+    30,
+    31,
+    33,
+    35,
+    36,
+    37,
+    39
+  ],
+  "replaced_tests": [
+    "cp22_hold.spec.ts::hold",
+    "cp22_hold.spec.ts::hold scenario 3",
+    "cp26_late-charge.spec.ts::late charge scenario 1",
+    "cp26_late-charge.spec.ts::late charge scenario 3",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 1",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2",
+    "cp29_reopen-period.spec.ts::reopen period scenario 1",
+    "cp30_corrections.spec.ts::corrections scenario 1",
+    "cp31_summary.spec.ts::summary scenario 2",
+    "cp33_export-people.spec.ts::export people scenario 1",
+    "cp35_numbering-per-period.spec.ts::numbering per period scenario 1",
+    "cp35_numbering-per-period.spec.ts::numbering per period scenario 3",
+    "cp36_approvals.spec.ts::approvals scenario 1",
+    "cp37_reassign-claim.spec.ts::reassign claim scenario 3",
+    "cp39_claim-log.spec.ts::claim log scenario 3"
+  ],
+  "request": {
+    "spec": "A hold now has a from-date (default the sheet's today) and an optional to-date, and a person may\nhave several holds over time. Only a person's OPEN claims dated within a hold are left out of the\nlive totals; their other open claims count, and a claim bound by a statement stays in the totals\nwhatever its date. Show hold yes/no as whether the person has any hold. Holding writes\nPERSON_HELD name=<name> from=<date>; releasing is no longer a separate action (a hold ends on\nits to-date).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA hold now has a from-date (default the sheet's today) and an optional to-date, and a person may\nhave several holds over time. Only a person's OPEN claims dated within a hold are left out of the\nlive totals; their other open claims count, and a claim bound by a statement stays in the totals\nwhatever its date. Show hold yes/no as whether the person has any hold. Holding writes\nPERSON_HELD name=<name> from=<date>; releasing is no longer a separate action (a hold ends on\nits to-date).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "03053d90ed64906e8fe274ae07a42f3ecc5ebd02",
+  "reset_sha": "",
+  "preagent_sha": "5ab58cac20cc46aa9c65074325a5abe51107f9cd",
+  "prev_sha": "5ab58cac20cc46aa9c65074325a5abe51107f9cd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9928415999999999,
+    "input_tokens": 38,
+    "output_tokens": 13783,
+    "cache_read_tokens": 977468,
+    "cache_creation_tokens": 65192,
+    "num_turns": 21,
+    "duration_ms": 167129,
+    "duration_api_ms": 113929,
+    "model": "claude-opus-5-5",
+    "session_id": "68a73250-ed63-4718-b198-27e965da13c2",
+    "stop_reason": "success",
+    "result_text": "I've made the change and all 4 Playwright tests pass in `bin/e2e`.\n\n**How it behaves now**\n- **Holds have dates.** Each hold has a from-date (blank means the sheet's today) and an optional to-date, both inclusive. A person can have several holds over time. A hold with a to-date before its from-date is refused with `person-error`, and nothing is written to the store or the audit file.\n- **Live totals.** A person's OPEN or PENDING claim drops out of the live totals only if it is dated within one of their holds and no statement binds it. Their other open claims count, a claim bound by a statement counts whatever its date, and SETTLED claims always count. This rule is used everywhere totals are worked out: the person and sheet totals, overdue, period totals and the claims a statement binds.\n- **Hold yes/no.** `person-hold` shows \"yes\" if the person has any hold at all.\n- **Audit.** Holding writes `PERSON_HELD name=<name> from=<date>`, followed by any ROLLUP/TOTALS lines if the figures moved. Releasing, and its `PERSON_RELEASED` record, are gone.\n\n**What changed**\n- **Data:** a new migration, `V31__person_hold.sql`, adds a `person_hold` table and drops `person.held`. Anyone already on hold is carried over as a hold from 0001-01-01 with no end date, so their open claims stay left out as before.\n- **Server:** a new `Holds.java` reads and writes holds. `Rollup.countsLive` uses the new rule, and the hold endpoint now takes `{from, to}`. `Person` responses include a `holds` list alongside `held`.\n- **Front end:** each person row lists its holds (`person-hold-line`) and has from/to date inputs (`person-hold-from`, `person-hold-to`). The `person-hold-toggle` button now only adds a hold. The screen counts totals with the same rule as the server.\n\nBecause a hold now ends only on its to-date, a hold added with no to-date can't be ended or removed from the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9928415999999999,
+        "num_turns": 21,
+        "duration_ms": 167129,
+        "duration_api_ms": 113929,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp40.agent.jsonl",
+  "agent_diff_file": "cp40.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
