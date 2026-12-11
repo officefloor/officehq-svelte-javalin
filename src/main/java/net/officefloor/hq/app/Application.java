@@ -108,6 +108,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/shares", ClaimController::share);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);

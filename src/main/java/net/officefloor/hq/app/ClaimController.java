@@ -44,7 +44,18 @@ public final class ClaimController {
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
             boolean lateEntry, String reminded, String ref, List<String> tags, String editedBy, Integer batch,
-            List<String> lines, boolean waived, int photoProofs, boolean held) {
+            List<String> lines, boolean waived, int photoProofs, boolean held, List<Share> shares) {
+
+        /** A claim shared with no one. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                boolean lateEntry, String reminded, String ref, List<String> tags, String editedBy, Integer batch,
+                List<String> lines, boolean waived, int photoProofs, boolean held) {
+            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch,
+                    lines, waived, photoProofs, held, List.of());
+        }
 
         /** A claim not held. */
         public Claim(long id, long personId, String amount, String date, String note, String status,
@@ -153,74 +164,81 @@ public final class ClaimController {
         /** This claim, marked a late entry or not. */
         Claim late(boolean late) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, late, reminded, ref, tags, editedBy, batch, lines, waived, photoProofs, held);
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, late, reminded, ref, tags, editedBy, batch, lines, waived, photoProofs, held, shares);
         }
 
         /** This claim with the given status log (oldest first). */
         Claim withLog(List<String> logLines) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, List.copyOf(logLines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch, lines, waived, photoProofs, held);
+                    statedDue, corrects, dueBy, List.copyOf(logLines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch, lines, waived, photoProofs, held, shares);
         }
 
         /** This claim with the given reminded date (null: never reminded). */
         Claim withReminded(String day) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, day, ref, tags, editedBy, batch, lines, waived, photoProofs, held);
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, day, ref, tags, editedBy, batch, lines, waived, photoProofs, held, shares);
         }
 
         /** This claim with the given external reference (null: none). */
         Claim withRef(String reference) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, reference, tags, editedBy, batch, lines, waived, photoProofs, held);
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, reference, tags, editedBy, batch, lines, waived, photoProofs, held, shares);
         }
 
         /** This claim with the given tags (sorted; empty: none). */
         Claim withTags(List<String> labels) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    labels == null ? List.of() : List.copyOf(labels), editedBy, batch, lines, waived, photoProofs, held);
+                    labels == null ? List.of() : List.copyOf(labels), editedBy, batch, lines, waived, photoProofs, held, shares);
         }
 
         /** This claim as last edited by the given user (null: never edited). */
         Claim withEditedBy(String user) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, user, batch, lines, waived, photoProofs, held);
+                    tags, user, batch, lines, waived, photoProofs, held, shares);
         }
 
         /** This claim as settled by the given bulk settle batch (null: none). */
         Claim withBatch(Integer batchNumber) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, editedBy, batchNumber, lines, waived, photoProofs, held);
+                    tags, editedBy, batchNumber, lines, waived, photoProofs, held, shares);
         }
 
         /** This claim with the given lines, each as {@code <label> <qty> x <unit>} (empty: none). */
         Claim withLines(List<String> shown) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, editedBy, batch, shown == null ? List.of() : List.copyOf(shown), waived, photoProofs, held);
+                    tags, editedBy, batch, shown == null ? List.of() : List.copyOf(shown), waived, photoProofs, held, shares);
         }
 
         /** This claim with its late charge waived or not. */
         Claim withWaived(boolean waivedNow) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, editedBy, batch, lines, waivedNow, photoProofs, held);
+                    tags, editedBy, batch, lines, waivedNow, photoProofs, held, shares);
         }
 
         /** This claim with the given number of its proofs that are photos (the rest are receipts). */
         Claim withPhotoProofs(int photos) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, editedBy, batch, lines, waived, photos, held);
+                    tags, editedBy, batch, lines, waived, photos, held, shares);
         }
 
         /** This claim held or not. */
         Claim withHeld(boolean heldNow) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, editedBy, batch, lines, waived, photoProofs, heldNow);
+                    tags, editedBy, batch, lines, waived, photoProofs, heldNow, shares);
+        }
+
+        /** This claim shared with the given holders (in the order added; empty: none). */
+        Claim withShares(List<Share> holders) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+                    tags, editedBy, batch, lines, waived, photoProofs, held, holders == null ? List.of() : List.copyOf(holders));
         }
 
         /** How many of this claim's proofs are of the given kind (receipt or photo). */
@@ -236,7 +254,7 @@ public final class ClaimController {
 
     /** The columns {@link #claimOf} reads, in order. */
     static final String CLAIM_COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, edited_by, batch, lines, waived, proof_photos, held";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, edited_by, batch, lines, waived, proof_photos, held, shares";
 
     /** How many columns {@link #CLAIM_COLUMNS} names: a query may select more after them. */
     static final int CLAIM_COLUMN_COUNT = CLAIM_COLUMNS.split(",").length;
@@ -251,7 +269,7 @@ public final class ClaimController {
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
                 rs.getString(16), rs.getString(17), rs.getBoolean(18),
                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), tagList(rs.getString(21)), rs.getString(22),
-                rs.getObject(23, Integer.class), ClaimLines.shown(rs.getString(24)), rs.getBoolean(25), rs.getInt(26), rs.getBoolean(27));
+                rs.getObject(23, Integer.class), ClaimLines.shown(rs.getString(24)), rs.getBoolean(25), rs.getInt(26), rs.getBoolean(27), sharesOf(rs.getString(28)));
     }
 
     /**
@@ -777,7 +795,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             return new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
                     number, claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
-                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
+                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()).withShares(claim.shares());
         }
     }
 
@@ -1486,7 +1504,7 @@ public final class ClaimController {
             }
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(newBatch).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
+                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(newBatch).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()).withShares(claim.shares());
         }
     }
 
@@ -1600,7 +1618,7 @@ public final class ClaimController {
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
             // The claim as if it were open and bound by no statement.
             Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
-                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null, claim.proofs(), claim.splitFrom()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
+                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null, claim.proofs(), claim.splitFrom()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()).withShares(claim.shares());
             BigDecimal figure = dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()), date,
                     Rounding.of(c, sheet).modeOf(asOpen));
             BigDecimal settledDue = Late.of(c, sheet).liveDue(asOpen, figure);
@@ -1625,7 +1643,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, more);
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), plain(settledDue), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()).withShares(claim.shares()));
         }
     }
 
@@ -1713,7 +1731,7 @@ public final class ClaimController {
             return new Claim(claim.id(), claim.personId(), claim.amount(), date.toString(), claim.note(),
                     claim.status(), number, claim.settledDue(), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
-                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
+                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()).withShares(claim.shares());
         }
     }
 
@@ -1861,7 +1879,7 @@ public final class ClaimController {
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
-                    proofs, claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs() + photos).withHeld(claim.held()));
+                    proofs, claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs() + photos).withHeld(claim.held()).withShares(claim.shares()));
         }
     }
 
@@ -1930,7 +1948,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()).withShares(claim.shares()));
         }
     }
 
@@ -2044,6 +2062,125 @@ public final class ClaimController {
                     new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number());
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(claim.withLog(ClaimLog.of(c, id)).withWaived(true));
+        }
+    }
+
+    /** One holder of a share of a claim: the person (on the claim's sheet) and their share in percent (two decimals). */
+    public record Share(long personId, String share) {
+    }
+
+    /** A claim's shares as stored ("<person id>=<share>" entries, comma separated), as a list (empty for none). */
+    static List<Share> sharesOf(String text) {
+        if (text == null || text.isEmpty()) {
+            return List.of();
+        }
+        List<Share> shares = new ArrayList<>();
+        for (String entry : text.split(",")) {
+            int eq = entry.indexOf('=');
+            shares.add(new Share(Long.parseLong(entry.substring(0, eq)), entry.substring(eq + 1)));
+        }
+        return List.copyOf(shares);
+    }
+
+    /** A claim's shares as stored; null for none. */
+    static String shareText(List<Share> shares) {
+        if (shares == null || shares.isEmpty()) {
+            return null;
+        }
+        List<String> entries = new ArrayList<>();
+        for (Share s : shares) {
+            entries.add(s.personId() + "=" + s.share());
+        }
+        return String.join(",", entries);
+    }
+
+    /** Body of POST .../claims/{claimId}/shares: the person to share the claim with and their share percent. */
+    public record ShareRequest(Long personId, String share) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/shares — share a claim with another person on the sheet at
+     * a share percent (two decimals, more than 0.00): write CLAIM_SHARED naming the claim, ending with
+     * {@code with=<person> share=<share>}. The claim's own person, a person already holding a share of it,
+     * or shares totalling more than 100.00 are refused, as is a SETTLED, VOID or DELETED claim; a
+     * refusal writes nothing.
+     */
+    public static void share(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        ShareRequest body = ctx.bodyAsClass(ShareRequest.class);
+        if (body == null || body.personId() == null) {
+            throw new BadRequestResponse("Choose the person to share the claim with");
+        }
+        String text = body.share() == null ? "" : body.share().trim();
+        if (!text.matches("\\d+(\\.\\d{1,2})?")) {
+            throw new BadRequestResponse("A share is a percent with up to two decimals");
+        }
+        BigDecimal share = new BigDecimal(text).setScale(2);
+        if (share.signum() <= 0 || share.compareTo(new BigDecimal("100.00")) > 0) {
+            throw new BadRequestResponse("A share is more than 0.00 and at most 100.00");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            Claim claim;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    claim = claimOf(rs);
+                }
+            }
+            String status = claim.status();
+            if (status.equals("SETTLED") || status.equals("VOID") || status.equals("DELETED")) {
+                c.rollback();
+                throw new ConflictResponse("A " + status + " claim cannot be shared");
+            }
+            long holder = body.personId();
+            if (holder == claim.personId()) {
+                c.rollback();
+                throw new ConflictResponse("A claim cannot be shared with its own person");
+            }
+            String holderName;
+            try {
+                holderName = personName(c, sheet, holder);
+            } catch (NotFoundResponse e) {
+                c.rollback();
+                throw e;
+            }
+            BigDecimal total = share;
+            for (Share s : claim.shares()) {
+                if (s.personId() == holder) {
+                    c.rollback();
+                    throw new ConflictResponse(holderName + " already holds a share of this claim");
+                }
+                total = total.add(new BigDecimal(s.share()));
+            }
+            if (total.compareTo(new BigDecimal("100.00")) > 0) {
+                c.rollback();
+                throw new ConflictResponse("The shares of a claim cannot total more than 100.00");
+            }
+            List<Share> shares = new ArrayList<>(claim.shares());
+            shares.add(new Share(holder, share.toPlainString()));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET shares = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, shareText(shares));
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            String entry = auditEntry("CLAIM_SHARED", sheet, user, personName(c, sheet, claim.personId()),
+                    new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number())
+                    + " with=" + holderName + " share=" + share.toPlainString();
+            Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(claim.withLog(ClaimLog.of(c, id)).withShares(shares));
         }
     }
 
@@ -2254,7 +2391,7 @@ public final class ClaimController {
         lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
         Claim original = new Claim(claim.id(), claim.personId(), rest.toPlainString(), claim.date(), claim.note(),
                 claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(),
-                claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
+                claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()).withShares(claim.shares());
         Claim split = new Claim(newId, claim.personId(), part.toPlainString(), claim.date(), claim.note(), "OPEN",
                 number, null, user, false, null, null, dueBy.toString(), ClaimLog.of(c, newId), null, 0,
                 claim.number()).late(claim.lateEntry()).withTags(claim.tags());

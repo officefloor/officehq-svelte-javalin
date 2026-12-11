@@ -23,6 +23,7 @@
     remindClaim,
     waiveClaim,
     holdClaim,
+    shareClaim,
     resettleClaim,
     splitClaim,
     settleClaimPart,
@@ -55,6 +56,7 @@
     retiredFrom,
     retirements,
     others,
+    everyone,
     selected,
     onselect,
     refTaken,
@@ -87,6 +89,8 @@
     retirements: Retirement[];
     /** The other people on the sheet, any of whom a claim may be moved to. */
     others: { id: number; name: string }[];
+    /** Everyone on the sheet, any of whom (but the claim's own person) a claim may be shared with. */
+    everyone: { id: number; name: string }[];
     /** The claims selected for a bulk action, by claim id. */
     selected: Record<number, boolean>;
     /** Select (true) or unselect (false) a claim for a bulk action. */
@@ -281,6 +285,64 @@
           : e instanceof HttpError && e.status === 409
           ? 'This claim cannot be reminded (it is not open or pending, or was already reminded today); reload the sheet.'
           : 'Could not remind this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  // The person chosen to share each claim with (their id) and the share percent typed, by claim id.
+  let shareTo = $state<Record<number, string>>({});
+  let sharePcts = $state<Record<number, string>>({});
+
+  /** The claim's holders as shown: `<name> <share>`, comma and space separated. */
+  function sharesText(claim: Claim): string {
+    return (claim.shares ?? [])
+      .map((s) => `${everyone.find((p) => p.id === s.personId)?.name ?? '?'} ${s.share}`)
+      .join(', ');
+  }
+
+  /** Share the claim with the person chosen at the share percent typed. */
+  async function share(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const to = shareTo[claim.id] ?? '';
+    const pct = (sharePcts[claim.id] ?? '').trim();
+    if (to === '') {
+      claimErrors[claim.id] = 'Choose a person to share this claim with.';
+      return;
+    }
+    const holderId = Number(to);
+    if (claim.status === 'SETTLED' || claim.status === 'VOID' || claim.status === 'DELETED') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be shared.`;
+      return;
+    }
+    if (holderId === claim.personId) {
+      claimErrors[claim.id] = 'A claim cannot be shared with its own person.';
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(pct) || toCents(pct) <= 0) {
+      claimErrors[claim.id] = 'A share is a percent more than 0.00, with up to two decimals.';
+      return;
+    }
+    const shares = claim.shares ?? [];
+    if (shares.some((s) => s.personId === holderId)) {
+      claimErrors[claim.id] = 'That person already holds a share of this claim.';
+      return;
+    }
+    if (shares.reduce((sum, s) => sum + toCents(s.share), toCents(pct)) > 10000) {
+      claimErrors[claim.id] = 'The shares of a claim cannot total more than 100.00.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await shareClaim(sheetId, claim.id, holderId, pct));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Your role may not share a claim on this sheet.'
+          : e instanceof HttpError && (e.status === 409 || e.status === 400)
+          ? 'This claim cannot be shared so (its own person, a holder already, over 100.00 in all, or it is settled, void or deleted); reload the sheet.'
+          : 'Could not share this claim.';
     } finally {
       changing = null;
     }
@@ -992,6 +1054,28 @@
               <span data-testid="claim-held">{claim.held ? 'yes' : 'no'}</span>
               <button type="button" data-testid="claim-hold" disabled={changing === claim.id}
                 onclick={() => toggleHold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>
+            </td>
+            <td>
+              <span data-testid="claim-shares">{sharesText(claim)}</span>
+              <select data-testid="claim-share-select" aria-label="Share with"
+                value={shareTo[claim.id] ?? ''}
+                onchange={(e) => {
+                  shareTo[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }}>
+                <option value="">Share with…</option>
+                {#each everyone as p (p.id)}
+                  <option value={String(p.id)}>{p.name}</option>
+                {/each}
+              </select>
+              <input data-testid="claim-share-pct" inputmode="decimal" aria-label="Share percent"
+                placeholder="Share %" value={sharePcts[claim.id] ?? ''}
+                oninput={(e) => {
+                  sharePcts[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-share-add" disabled={changing === claim.id}
+                onclick={() => share(claim)}>Share</button>
             </td>
             <td>
               <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>

@@ -289,6 +289,40 @@
     return floored + lateCents(claim, floored);
   }
 
+  /**
+   * The parts of the shared claims that count: each holder's part of a claim is its due times their
+   * share divided by 100, rounded half to even. `given` is, by claim id, what the claim's own person
+   * gives up of its due; `taken` is, by holder id, what they take of SETTLED claims and of OPEN and
+   * PENDING ones, in cents.
+   */
+  const shareParts = $derived.by(() => {
+    const given = new Map<number, number>();
+    const taken = new Map<number, { settled: number; open: number }>();
+    for (const claim of claims) {
+      if (!claim.shares?.length || !countsLive(claim)) continue;
+      const person = personById.get(claim.personId);
+      if (person === undefined) continue;
+      const due = claimDueCents(claim, person);
+      if (due === null) continue;
+      for (const s of claim.shares) {
+        if (!personById.has(s.personId)) continue;
+        const part = applyRate(due, toCents(s.share));
+        given.set(claim.id, (given.get(claim.id) ?? 0) + part);
+        const into = taken.get(s.personId) ?? { settled: 0, open: 0 };
+        if (claim.status === 'SETTLED') into.settled += part;
+        else if (isOpen(claim)) into.open += part;
+        taken.set(s.personId, into);
+      }
+    }
+    return { given, taken };
+  });
+
+  /** The claim's due less the parts its holders take of it, in cents (null when it has no due). */
+  function ownDueCents(claim: Claim, person: Person): number | null {
+    const due = claimDueCents(claim, person);
+    return due === null ? null : due - (shareParts.given.get(claim.id) ?? 0);
+  }
+
   /** Whether the claim keeps a figure whatever the rates do: a settled or a stated one. */
   function keepsFigure(claim: Claim): boolean {
     return (claim.status === 'SETTLED' && claim.settledDue !== null) || (boundByStatement(claim) && claim.statedDue !== null);
@@ -306,13 +340,19 @@
     let settledFigure = false;
     for (const claim of claimsByPerson.get(person.id) ?? []) {
       if (!countsLive(claim)) continue;
-      const due = claimDueCents(claim, person);
+      const due = ownDueCents(claim, person);
       if (due === null) continue;
       sum += due;
       // a figure worked at a grade other than today's, or dated on or before today (at a rate that
       // has since ended), is kept whatever today's grade's rate does
       if (keepsFigure(claim) || gradeOn(person, claim.date) !== gradeOn(person, session.today) || claim.date <= session.today)
         settledFigure = true;
+    }
+    // a holder's parts of the claims shared with them are kept whatever their own rate does
+    const taken = shareParts.taken.get(person.id);
+    if (taken !== undefined) {
+      sum += taken.settled + taken.open;
+      settledFigure = true;
     }
     if (rateIn(rateLevels, gradeOn(person, session.today), session.today) === undefined && !settledFigure) return null;
     return sum;
@@ -329,10 +369,17 @@
     for (const claim of claimsByPerson.get(person.id) ?? []) {
       if (!countsLive(claim)) continue;
       const due = claimDueCents(claim, person) ?? 0;
+      const own = ownDueCents(claim, person) ?? 0;
       if (claim.status === 'SETTLED') {
-        split.settled += due;
+        split.settled += own;
         if (!claim.corrects) split.scored += due;
-      } else if (isOpen(claim)) split.open += due;
+      } else if (isOpen(claim)) split.open += own;
+    }
+    // a holder's parts of the claims shared with them
+    const taken = shareParts.taken.get(person.id);
+    if (taken !== undefined) {
+      split.settled += taken.settled;
+      split.open += taken.open;
     }
     return split;
   }
@@ -2468,6 +2515,7 @@
                 retirements={person.retirements}
                 onsaved={claimSaved}
                 others={people.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, name: p.name }))}
+                everyone={people.map((p) => ({ id: p.id, name: p.name }))}
                 selected={selectedClaims}
                 onselect={selectClaim}
                 {refTaken}

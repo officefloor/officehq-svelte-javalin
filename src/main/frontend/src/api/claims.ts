@@ -1,5 +1,11 @@
 import { getJson, postJson, putJson } from './http';
 
+/** One holder of a share of a claim: the person and their share in percent (two decimals). */
+export interface ClaimShare {
+  personId: number;
+  share: string;
+}
+
 export interface Claim {
   id: number;
   personId: number;
@@ -77,6 +83,11 @@ export interface Claim {
    * counts in every total, as a held person's claims do.
    */
   held: boolean;
+  /**
+   * The people the claim is shared with, in the order added, each with their share in percent (two
+   * decimals). Each holder's due-total takes their part of the claim's due; its own person keeps the rest.
+   */
+  shares: ClaimShare[];
   /** The claim's external reference (unique on the sheet regardless of case); null when none. */
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
@@ -258,6 +269,15 @@ export function remindClaim(sheetId: string, id: number): Promise<Claim> {
  * Hold (`held` true) or release an OPEN or PENDING claim. The store refuses (409) a claim in any other
  * status, or one already in that state.
  */
+/**
+ * Share a claim with another person on the sheet at a share percent (more than 0.00). The store
+ * refuses the claim's own person, a person already holding a share, shares totalling more than
+ * 100.00, and a SETTLED, VOID or DELETED claim.
+ */
+export function shareClaim(sheetId: string, id: number, personId: number, share: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/shares`, { personId, share });
+}
+
 export function holdClaim(sheetId: string, id: number, held: boolean): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/hold`, { held });
 }

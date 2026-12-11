@@ -119,73 +119,124 @@ final class Rollup {
         BigDecimal claimedTotal = zero();
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
+        List<PersonRow> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    long id = rs.getLong(1);
-                    String first = rs.getString(3);
-                    java.util.NavigableMap<LocalDate, String> dated = grades.get(id);
-                    List<Holds.Hold> held = holds.get(id);
-                    LocalDate retiredFrom = localDate(rs.getDate(4));
-                    BigDecimal claimed = zero();
-                    BigDecimal due = zero();
-                    BigDecimal overdue = zero();
-                    BigDecimal settled = zero();
-                    int overdueCount = 0;
-                    boolean keepsFigure = false;
-                    for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
-                        // a correction counts toward due but not toward claimed; a hold leaves the
-                        // claim in claimed and takes only its due out
-                        if (claim.corrects() == null && countsClaimed(claim, retiredFrom, today)) {
-                            claimed = claimed.add(new BigDecimal(claim.amount()));
-                        }
-                        if (!countsLive(claim, held, retiredFrom, today)) {
-                            continue;
-                        }
-                        String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
-                        BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
-                        if (late.overdue(claim)) {
-                            overdueCount++;
-                        }
-                        if (figure == null) {
-                            continue;
-                        }
-                        due = due.add(figure);
-                        // a correction is left out of the score's settled figures
-                        if (claim.status().equals("SETTLED") && claim.corrects() == null) {
-                            settled = settled.add(figure);
-                        }
-                        if (late.overdue(claim)) {
-                            overdue = overdue.add(figure);
-                        }
-                        // a settled or stated figure, one worked at a grade other than today's, or
-                        // one dated on or before today (at a rate that has since ended) is kept
-                        // whatever today's grade's rate does
-                        if ((claim.status().equals("SETTLED") && claim.settledDue() != null)
-                                || (boundByStatement(claim) && claim.statedDue() != null)
-                                || !grade.equals(Grades.on(first, dated, today))
-                                || !LocalDate.parse(claim.date()).isAfter(today)) {
-                            keepsFigure = true;
-                        }
-                    }
-                    if (rateOn(rates, Grades.on(first, dated, today), today, null) == null && !keepsFigure) {
-                        due = null;
-                    }
-                    due = capped(due, cap);
-                    people.put(id, new Figures(rs.getString(2), claimed, due, overdue,
-                            score(settled, overdueCount)));
-                    claimedTotal = claimedTotal.add(claimed);
-                    overdues.add(overdue);
-                    if (due != null) {
-                        dues.add(due);
-                    }
+                    rows.add(new PersonRow(rs.getLong(1), rs.getString(2), rs.getString(3), localDate(rs.getDate(4))));
                 }
+            }
+        }
+        // the parts of shared claims: what each holder takes of the claims that count, and what each
+        // claim's own person gives up of them
+        Map<Long, BigDecimal> sharedIn = new HashMap<>();
+        Map<Long, BigDecimal> sharedOut = new HashMap<>();
+        java.util.Set<Long> onSheet = new java.util.HashSet<>();
+        for (PersonRow row : rows) {
+            onSheet.add(row.id());
+        }
+        for (PersonRow row : rows) {
+            for (ClaimController.Claim claim : claimsByPerson.getOrDefault(row.id(), List.of())) {
+                if (claim.shares().isEmpty() || !countsLive(claim, holds.get(row.id()), row.retiredFrom(), today)) {
+                    continue;
+                }
+                String grade = Grades.on(row.grade(), grades.get(row.id()), LocalDate.parse(claim.date()));
+                BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
+                if (figure == null) {
+                    continue;
+                }
+                for (ClaimController.Share share : claim.shares()) {
+                    if (!onSheet.contains(share.personId())) {
+                        continue;
+                    }
+                    BigDecimal part = sharePart(figure, share.share());
+                    sharedIn.merge(share.personId(), part, BigDecimal::add);
+                    sharedOut.merge(claim.id(), part, BigDecimal::add);
+                }
+            }
+        }
+        for (PersonRow row : rows) {
+            long id = row.id();
+            String first = row.grade();
+            java.util.NavigableMap<LocalDate, String> dated = grades.get(id);
+            List<Holds.Hold> held = holds.get(id);
+            LocalDate retiredFrom = row.retiredFrom();
+            BigDecimal claimed = zero();
+            BigDecimal due = zero();
+            BigDecimal overdue = zero();
+            BigDecimal settled = zero();
+            int overdueCount = 0;
+            boolean keepsFigure = false;
+            for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
+                // a correction counts toward due but not toward claimed; a hold leaves the
+                // claim in claimed and takes only its due out
+                if (claim.corrects() == null && countsClaimed(claim, retiredFrom, today)) {
+                    claimed = claimed.add(new BigDecimal(claim.amount()));
+                }
+                if (!countsLive(claim, held, retiredFrom, today)) {
+                    continue;
+                }
+                String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
+                BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
+                if (late.overdue(claim)) {
+                    overdueCount++;
+                }
+                if (figure == null) {
+                    continue;
+                }
+                due = due.add(figure.subtract(sharedOut.getOrDefault(claim.id(), zero())));
+                // a correction is left out of the score's settled figures
+                if (claim.status().equals("SETTLED") && claim.corrects() == null) {
+                    settled = settled.add(figure);
+                }
+                if (late.overdue(claim)) {
+                    overdue = overdue.add(figure);
+                }
+                // a settled or stated figure, one worked at a grade other than today's, or
+                // one dated on or before today (at a rate that has since ended) is kept
+                // whatever today's grade's rate does
+                if ((claim.status().equals("SETTLED") && claim.settledDue() != null)
+                        || (boundByStatement(claim) && claim.statedDue() != null)
+                        || !grade.equals(Grades.on(first, dated, today))
+                        || !LocalDate.parse(claim.date()).isAfter(today)) {
+                    keepsFigure = true;
+                }
+            }
+            BigDecimal taken = sharedIn.get(id);
+            if (taken != null) {
+                // a holder's parts of the claims shared with them are kept whatever their own rate does
+                due = due.add(taken);
+                keepsFigure = true;
+            }
+            if (rateOn(rates, Grades.on(first, dated, today), today, null) == null && !keepsFigure) {
+                due = null;
+            }
+            due = capped(due, cap);
+            people.put(id, new Figures(row.name(), claimed, due, overdue,
+                    score(settled, overdueCount)));
+            claimedTotal = claimedTotal.add(claimed);
+            overdues.add(overdue);
+            if (due != null) {
+                dues.add(due);
             }
         }
         return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues),
                 SettingsController.alertThreshold(c, sheet));
+    }
+
+    /** A person as {@link #take} reads them. */
+    private record PersonRow(long id, String name, String grade, LocalDate retiredFrom) {
+    }
+
+    /**
+     * A holder's part of a claim's due: the due times their share (a percent) divided by 100,
+     * rounded to the cent half to even.
+     */
+    static BigDecimal sharePart(BigDecimal due, String share) {
+        return due.multiply(new BigDecimal(share)).divide(new BigDecimal(100))
+                .setScale(2, java.math.RoundingMode.HALF_EVEN);
     }
 
     /**
