@@ -30,8 +30,9 @@ import java.util.regex.Pattern;
  * <p>Each member of a balanced pool has a cut of the sheet's pot (see {@link SettingsController}): the
  * pot times their share divided by 100, rounded half to even to two decimals. A retired member is
  * left out of the cuts (0.00) and the pot is spread over the other members as for a held one (below);
- * a pool whose every current member is retired has no cuts (blank). The remainder (the pot minus the cuts added up) goes to the member, not retired, with the
- * largest share (the earliest added on a tie), so the cuts total exactly the pot. A person with a hold
+ * a pool whose every current member is retired has no cuts (blank). The remainder (the pot minus the cuts added up) goes to the member with the
+ * smallest non-zero cut (the latest added on a tie), so the cuts total exactly the pot; a member with
+ * no cut gets none, and a pool with no non-zero cut gives it to the last member with a cut. A person with a hold
  * in force on the sheet's today has no cut (0.00) either, and the pot is spread over the members with
  * a cut: each one's cut is the pot times their share divided by the shares of the members with a cut
  * added up (all 0.00 when no member has a cut). The total share and balance ignore holds. An unbalanced pool,
@@ -372,7 +373,7 @@ public final class PoolController {
     }
 
     /**
-     * The members of a balanced pool with their cuts of the pot, the remainder to the largest share.
+     * The members of a balanced pool with their cuts of the pot, the remainder to the smallest non-zero cut.
      * A retired member, or a person with a hold in force on the sheet's today ({@code held}), has no
      * cut (0.00); the pot is spread over the other members in proportion to their shares. A pool
      * whose every current member is retired has no cuts (blank).
@@ -380,8 +381,8 @@ public final class PoolController {
     private static List<Member> withCuts(List<Member> members, BigDecimal pot, Set<Long> held) {
         List<BigDecimal> cuts = new ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO;
-        int largest = -1;
-        int largestShare = -1;
+        int smallest = -1;
+        int lastWithCut = -1;
         int cutShares = 0;
         boolean allRetired = true;
         for (Member m : members) {
@@ -406,15 +407,18 @@ public final class PoolController {
             BigDecimal cut = !hasCut ? BigDecimal.ZERO.setScale(2)
                     : pot.multiply(BigDecimal.valueOf(share)).divide(BigDecimal.valueOf(cutShares), 2,
                             RoundingMode.HALF_EVEN);
-            if (hasCut && share > largestShare) {
-                largest = i;
-                largestShare = share;
+            if (hasCut) {
+                lastWithCut = i;
+                if (cut.signum() > 0 && (smallest < 0 || cut.compareTo(cuts.get(smallest)) <= 0)) {
+                    smallest = i;
+                }
             }
             cuts.add(cut);
             sum = sum.add(cut);
         }
-        if (largest >= 0) {
-            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)).setScale(2));
+        int target = smallest >= 0 ? smallest : lastWithCut;
+        if (target >= 0) {
+            cuts.set(target, cuts.get(target).add(pot.subtract(sum)).setScale(2));
         }
         List<Member> out = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
