@@ -1,0 +1,64 @@
+{
+  "checkpoint": 183,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp183_period-lock",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "718da7a035e3286d5f3ee241971e311104dd73d3",
+  "reset_sha": "",
+  "preagent_sha": "d2ac916799726545076cb427d5b9a5c8ba6a1d70",
+  "prev_sha": "d2ac916799726545076cb427d5b9a5c8ba6a1d70",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6914536,
+    "input_tokens": 38,
+    "output_tokens": 8827,
+    "cache_read_tokens": 732648,
+    "cache_creation_tokens": 46029,
+    "num_turns": 20,
+    "duration_ms": 211176,
+    "duration_api_ms": 86440,
+    "model": "claude-opus-5-5",
+    "session_id": "bbb0204c-d95f-4363-90bd-9c09af57d987",
+    "stop_reason": "success",
+    "result_text": "Stewards can now lock and unlock periods, and a locked period can't be reopened. `bin/e2e` builds and runs, and all 4 acceptance tests pass.\n\n**What it does**\n- **Who can do it:** only someone acting as a steward can lock or unlock, and that includes a user to whom a steward has delegated. Anyone else gets an error on the period's row and nothing is saved. The rule is fixed in the code: the settings that control who may close or reopen a period don't affect it.\n- **Refusals:** locking a period that is already locked, or unlocking one that isn't locked, is refused with an error on the period.\n- **Reopen:** trying to reopen a locked period is refused until a steward unlocks it.\n- **Audit:** each lock writes `PERIOD_LOCKED sheet=<id> by=<user> period=<name>`, and each unlock writes `PERIOD_UNLOCKED` in the same form. A refused action writes nothing.\n- **On screen:** each period row has a new \"Locked\" column showing `yes`/`no`, with Lock and Unlock buttons.\n\n**Choices I made where the request didn't say**\n- A period can be locked whether or not it is closed.\n- Locking does nothing except block reopening. It doesn't stop the period being closed or soft-closed, and it doesn't stop changes to claims in it.\n- A cloned sheet starts with all its periods unlocked.\n\n**Where the changes are**\n- **Database:** a new migration, `V105__period_locked.sql`, adds a `locked` column to periods. It also re-creates the period history trigger so the \"as of a date\" view still works.\n- **Server:** in `PeriodController.java`, a period now carries `locked`, there are new lock and unlock endpoints (registered in `Application.java`), and reopen is refused while the period is locked.\n- **Front end:** `api/periods.ts` gets the `locked` field and the two new calls, and `Periods.svelte` gets the new column and buttons.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6914536,
+        "num_turns": 20,
+        "duration_ms": 211176,
+        "duration_api_ms": 86440,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp183.agent.jsonl",
+  "agent_diff_file": "cp183.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
