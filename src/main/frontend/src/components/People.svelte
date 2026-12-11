@@ -969,6 +969,43 @@
     }
   }
 
+  // The grade chosen in each person's row select, by person id; unset shows the grade in force.
+  let inlineGrades = $state<Record<number, Grade>>({});
+  let inlineGrading = $state<number | null>(null);
+
+  /** Save the row's chosen grade from the sheet's today, exactly as the person form would. */
+  async function saveInlineGrade(person: Person): Promise<void> {
+    if (inlineGrading === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const chosen = inlineGrades[person.id] ?? gradeOn(person, session.today);
+    const input = {
+      name: person.name,
+      grade: chosen,
+      gradeFrom: '',
+      terms: person.terms === null ? '' : String(person.terms),
+      contact: person.contact ?? '',
+      tags: (person.tags ?? []).join(', '),
+    };
+    inlineGrading = person.id;
+    try {
+      const saved = await updatePerson(sheetId, person.id, input, person.version);
+      const i = people.findIndex((p) => p.id === saved.id);
+      if (i >= 0) people[i] = saved;
+      delete inlineGrades[person.id];
+    } catch (e) {
+      if (e instanceof StaleEditError) {
+        const i = people.findIndex((p) => p.id === e.current.id);
+        if (i >= 0) people[i] = e.current;
+        personErrors[person.id] = 'Someone else has saved this person; their values are now shown.';
+      } else {
+        personErrors[person.id] = 'Could not save the grade for this person.';
+      }
+    } finally {
+      inlineGrading = null;
+    }
+  }
+
   // The retire-from date typed on each person's row, by person id; blank is the sheet's today.
   let retireDates = $state<Record<number, string>>({});
   let retiring = $state<number | null>(null);
@@ -1660,7 +1697,21 @@
               <button type="button" data-testid="person-alias-add" disabled={aliasing === person.id}
                 onclick={() => submitAlias(person)}>Add alias</button>
             </td>
-            <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
+            <td>
+              <span data-testid="person-grade">{gradeOn(person, session.today)}</span>
+              <select data-testid="person-inline-grade" aria-label="Grade of {person.name}"
+                value={inlineGrades[person.id] ?? gradeOn(person, session.today)}
+                onchange={(e) => {
+                  inlineGrades[person.id] = e.currentTarget.value as Grade;
+                  delete personErrors[person.id];
+                }}>
+                {#each GRADES as g (g)}
+                  <option value={g}>{g}</option>
+                {/each}
+              </select>
+              <button type="button" data-testid="person-inline-grade-save" disabled={inlineGrading === person.id}
+                onclick={() => saveInlineGrade(person)}>Save grade</button>
+            </td>
             <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
             <td data-testid="person-terms">{person.terms ?? ''}</td>
             <td data-testid="person-contact">{person.contact ?? ''}</td>
