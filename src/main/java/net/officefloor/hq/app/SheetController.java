@@ -134,4 +134,30 @@ public final class SheetController {
         }
         return user.trim();
     }
+
+    /**
+     * Before every change to a sheet: a viewer may change nothing, so a viewer's form submission or
+     * action is refused, writing nothing. Loading a sheet is not a change; the bulk status changes
+     * go through for a viewer with every selected claim refused (see ClaimController).
+     */
+    static void refuseViewer(Context ctx) throws java.sql.SQLException {
+        String method = ctx.method().name();
+        if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS")) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")) {
+            return;
+        }
+        String user = ctx.header(USER_HEADER);
+        if (user == null || user.isBlank()) {
+            return;
+        }
+        String sheet = ctx.pathParam("id");
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user.trim())) {
+                throw new io.javalin.http.ForbiddenResponse("A viewer can change nothing");
+            }
+        }
+    }
 }

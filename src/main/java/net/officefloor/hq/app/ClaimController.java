@@ -409,6 +409,12 @@ public final class ClaimController {
             }
         }
         List<Claim> changed = new ArrayList<>();
+        // A viewer changes nothing: the bulk goes through with every selected claim refused.
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user)) {
+                return new Bulk(changed, selected.size());
+            }
+        }
         for (long id : ordered) {
             try {
                 changed.add(change(sheet, user, id, t, null));

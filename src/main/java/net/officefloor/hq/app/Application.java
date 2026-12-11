@@ -33,6 +33,9 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
+            // A viewer may change nothing: every change to a sheet is refused for one.
+            config.routes.before("/api/sheets/{id}/*", SheetController::refuseViewer);
+
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);

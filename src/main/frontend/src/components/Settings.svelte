@@ -261,7 +261,7 @@
       return;
     }
     if (!isRole(role)) {
-      roleError = 'A role is clerk or steward.';
+      roleError = 'A role is clerk, steward or viewer.';
       return;
     }
     savingRole = true;

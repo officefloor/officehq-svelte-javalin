@@ -42,7 +42,11 @@ public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    /** A viewer sees everything and can change nothing. */
+    static final String VIEWER = "viewer";
+    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    /** The roles a permission entry may list: a viewer may take no action. */
+    private static final Set<String> PERM_ROLES = Set.of(CLERK, STEWARD);
     /** The actions of the permission matrix, in its order. */
     static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The standing rule: who may take an action whose permission entry is blank. */
@@ -298,7 +302,7 @@ public final class SettingsController {
             throw new BadRequestResponse("A user name is required, without spaces");
         }
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("A role is clerk or steward");
+            throw new BadRequestResponse("A role is clerk, steward or viewer");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -328,7 +332,7 @@ public final class SettingsController {
         List<String> roles = new ArrayList<>();
         for (String part : text.split(",", -1)) {
             String role = part.trim();
-            if (!ROLES.contains(role)) {
+            if (!PERM_ROLES.contains(role)) {
                 throw new BadRequestResponse("A permission is a comma separated list of clerk and steward, or blank");
             }
             if (!roles.contains(role)) {
@@ -361,6 +365,11 @@ public final class SettingsController {
         String roles = permissions(c, sheet).get(action);
         List<String> may = roles == null ? STANDING.get(action) : List.of(roles.split(","));
         return may.contains(roleOf(c, sheet, user));
+    }
+
+    /** Whether the user name is a viewer on the sheet, who may change nothing. */
+    static boolean isViewer(Connection c, String sheet, String user) throws SQLException {
+        return VIEWER.equals(roleOf(c, sheet, user));
     }
 
     /** The user name's role on the sheet: clerk unless set otherwise. */

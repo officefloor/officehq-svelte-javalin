@@ -1,8 +1,10 @@
 import { getJson, postJson } from './http';
 import type { Grade } from './people';
 
-/** clerk is every name's role unless it was set to steward. */
-export const ROLES = ['clerk', 'steward'] as const;
+/** clerk is every name's role unless it was set to steward or viewer (who can change nothing). */
+export const ROLES = ['clerk', 'steward', 'viewer'] as const;
+/** The roles a permission entry may list: a viewer may take no action. */
+const PERM_ROLES: readonly string[] = ['clerk', 'steward'];
 export type RoleName = (typeof ROLES)[number];
 
 export interface Role {
@@ -75,7 +77,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
 /** A permission entry: a comma separated list of roles (clerk, steward), or blank for the standing rule. */
 export function isPermRoles(text: string): boolean {
   const t = text.trim();
-  return t === '' || t.split(',').every((r) => isRole(r.trim()));
+  return t === '' || t.split(',').every((r) => PERM_ROLES.includes(r.trim()));
 }
 
 function base(sheetId: string): string {
@@ -94,7 +96,7 @@ export function saveSettings(sheetId: string, input: { clerkLimit?: string; floo
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 
-/** Assign a role to a user name; refused unless the role is clerk or steward. */
+/** Assign a role to a user name; refused unless the role is clerk, steward or viewer. */
 export function setRole(sheetId: string, input: { user: string; role: string }): Promise<Role> {
   return postJson<Role>(`${base(sheetId)}/roles`, input);
 }
