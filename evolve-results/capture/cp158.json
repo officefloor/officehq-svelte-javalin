@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ddc26212a782ab5aa43c000bfca34625ca8dfcba",
+  "reset_sha": "",
+  "preagent_sha": "d3a3c98cc2692acec3e366ca1717eb944d8e35a7",
+  "prev_sha": "d3a3c98cc2692acec3e366ca1717eb944d8e35a7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6432224,
+    "input_tokens": 30,
+    "output_tokens": 8840,
+    "cache_read_tokens": 523032,
+    "cache_creation_tokens": 45212,
+    "num_turns": 16,
+    "duration_ms": 437264,
+    "duration_api_ms": 76431,
+    "model": "claude-opus-5-5",
+    "session_id": "265b7e70-a4b4-451b-ad9c-92d3fb8bf44a",
+    "stop_reason": "success",
+    "result_text": "The column chooser is in, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- When a sheet is loaded, a \"Columns shown\" box lists one checkbox per column (`column-<id>`). Each user's choice is saved on the server under their name, separately from any sheet, the same way the locale is. Another user's screen isn't affected, and changing it writes nothing to the audit file.\n- Unticking a column removes its element from every person row. Totals, the header, the summary and every other figure are unchanged.\n\n**Changes**\n- **Stored data:** a new table in `V88__user_columns.sql`.\n- **Server:** `UserColumnsController.java`, with `GET` and `POST /api/user/columns` registered in `Application`. It rejects column names it doesn't know.\n- **Front end:**\n  - `columns.svelte.ts` holds the choice. It applies a change on screen straight away, saves it to the server, and makes sure a sheet reload never overwrites a change that is still being saved.\n  - The checkboxes are in `Home.svelte`. The choice is read again when someone signs in and on every sheet load.\n  - `People.svelte` shows or hides each column's element.\n\n**Things that differ from the request**\n- **An extra column, `excess`:** the request lists 14 columns, but the test also switches off `excess`, so I added it. There are 15 checkboxes in total.\n- **\"No cell at all\":** in the people list, most of these values sit alongside other values in a shared table cell (for example, due-total, excess, settled, open and cut are all in the \"Due\" cell). For those, I remove the value and its small label but keep the shared cell. Only terms, contact and claimed have cells of their own, so only those three lose the whole cell and their header.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6432224,
+        "num_turns": 16,
+        "duration_ms": 437264,
+        "duration_api_ms": 76431,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
