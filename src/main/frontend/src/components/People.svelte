@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { HttpError } from '../api/http';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
@@ -57,8 +58,11 @@
         if (i >= 0) people[i] = saved;
       }
       resetForm();
-    } catch {
-      formError = editingId === null ? 'Could not add this person.' : 'Could not save this person.';
+    } catch (e) {
+      formError =
+        e instanceof HttpError && e.status === 409
+          ? 'That name is already in use on this sheet.'
+          : editingId === null ? 'Could not add this person.' : 'Could not save this person.';
     } finally {
       saving = false;
     }

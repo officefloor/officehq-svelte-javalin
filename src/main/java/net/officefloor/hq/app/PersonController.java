@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
@@ -12,7 +13,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** People on a sheet: each has a name (required) and a grade (A, B or C). */
+/**
+ * People on a sheet: each has a name (required, unique on the sheet regardless of case, stored
+ * without surrounding spaces) and a grade (A, B or C).
+ */
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -53,13 +57,14 @@ public final class PersonController {
         PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses an unknown sheet
+            refuseNameInUse(c, sheet, body.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
-                ps.executeUpdate();
+                insertOrUpdate(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
@@ -74,24 +79,56 @@ public final class PersonController {
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("personId", Long.class).get();
         PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
-        try (Connection c = Database.dataSource().getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
-            ps.setString(1, body.name());
-            ps.setString(2, body.grade());
-            ps.setLong(3, id);
-            ps.setString(4, sheet);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("No such person");
+        try (Connection c = Database.dataSource().getConnection()) {
+            refuseNameInUse(c, sheet, body.name(), id);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, body.name());
+                ps.setString(2, body.grade());
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
+                if (insertOrUpdate(ps) == 0) {
+                    throw new NotFoundResponse("No such person");
+                }
             }
         }
         ctx.json(new Person(id, body.name(), body.grade()));
     }
 
+    /** Refuses a name another person on the sheet (other than {@code exceptId}) already has. */
+    private static void refuseNameInUse(Connection c, String sheet, String name, Long exceptId)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setLong(3, exceptId == null ? -1 : exceptId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("That name is already in use on this sheet");
+                }
+            }
+        }
+    }
+
+    /** Runs the write; a name taken concurrently (the unique constraint) is refused as a conflict. */
+    private static int insertOrUpdate(PreparedStatement ps) throws SQLException {
+        try {
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                throw new ConflictResponse("That name is already in use on this sheet");
+            }
+            throw e;
+        }
+    }
+
+    /** Checks the request, returning it with the name's surrounding spaces removed. */
     private static PersonRequest valid(PersonRequest body) {
         if (body == null || body.name() == null || body.name().isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
+        body = new PersonRequest(body.name().strip(), body.grade());
         if (body.name().length() > 200) {
             throw new BadRequestResponse("A name is at most 200 characters");
         }
