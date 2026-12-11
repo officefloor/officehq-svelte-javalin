@@ -59,18 +59,7 @@ final class Rollup {
     /** The sheet's figures as the store (and this transaction) holds them now. */
     static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
-        List<RateRow> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate()));
-                }
-            }
-        }
+        List<RateRow> rates = rates(c, sheet);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
@@ -122,6 +111,49 @@ final class Rollup {
             }
         }
         return new Snapshot(people, claimedTotal, dueTotal);
+    }
+
+    /**
+     * A period's due-total as the screen works it out: the figures of the claims that count (OPEN
+     * and SETTLED) dated from {@code from} to {@code to}, both inclusive; a claim with no figure
+     * adds nothing.
+     */
+    static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        List<RateRow> rates = rates(c, sheet);
+        BigDecimal total = zero();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
+                        + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ? "
+                        + "AND status IN ('OPEN', 'SETTLED')")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setDate(3, Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal figure = figure(ClaimController.claimOf(rs), rs.getString(12), rates);
+                    if (figure != null) {
+                        total = total.add(figure);
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    private static List<RateRow> rates(Connection c, String sheet) throws SQLException {
+        List<RateRow> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
+                            from == null ? null : from.toLocalDate()));
+                }
+            }
+        }
+        return rates;
     }
 
     /** The audit lines for what moved between {@code before} and {@code after}; empty when nothing did. */

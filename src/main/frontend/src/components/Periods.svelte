@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { addPeriod, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, type Period } from '../api/periods';
 
   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
   // store returns goes to `onsaved`, which keeps the sheet's periods.
@@ -26,6 +26,30 @@
   let to = $state('');
   let formError = $state('');
   let saving = $state(false);
+
+  // The error of the last action refused on each period's row, by period id.
+  let periodErrors = $state<Record<number, string>>({});
+  let closing = $state<number | null>(null);
+
+  async function close(period: Period): Promise<void> {
+    if (closing === period.id) return; // a second press before the first has answered
+    delete periodErrors[period.id];
+    if (period.closed) {
+      periodErrors[period.id] = `Period ${period.name} is already closed.`;
+      return;
+    }
+    closing = period.id;
+    try {
+      onsaved(await closePeriod(sheetId, period.id));
+    } catch (e) {
+      periodErrors[period.id] =
+        e instanceof HttpError && e.status === 409
+          ? `Period ${period.name} is already closed.`
+          : 'Could not close this period.';
+    } finally {
+      closing = null;
+    }
+  }
 
   function overlapping(f: string, t: string): Period | undefined {
     return periods.find((p) => p.from <= t && f <= p.to);
@@ -100,7 +124,7 @@
 
   <table data-testid="period-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due</th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Due</th><th>Closed</th></tr>
     </thead>
     <tbody>
       {#each sorted as p (p.id)}
@@ -109,6 +133,14 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{dueTotal(p)}</td>
+          <td>
+            <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span>
+            <button type="button" data-testid="period-close" disabled={closing === p.id}
+              onclick={() => close(p)}>Close</button>
+            {#if periodErrors[p.id]}
+              <p role="alert" data-testid="period-error">{periodErrors[p.id]}</p>
+            {/if}
+          </td>
         </tr>
       {/each}
     </tbody>

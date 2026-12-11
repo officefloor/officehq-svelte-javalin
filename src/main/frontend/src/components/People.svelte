@@ -95,13 +95,19 @@
   let periods = $state<Period[]>([]);
 
   function periodSaved(saved: Period): void {
-    periods.push(saved);
+    const i = periods.findIndex((p) => p.id === saved.id);
+    if (i >= 0) periods[i] = saved;
+    else periods.push(saved);
   }
 
   const gradeOf = $derived(new Map(people.map((p) => [p.id, p.grade])));
 
-  /** A period's due-total: the figures of the claims that count (OPEN and SETTLED) dated in it. */
+  /**
+   * A period's due-total: once closed, the total fixed then; otherwise the figures of the claims
+   * that count (OPEN and SETTLED) dated in it.
+   */
   function periodDueCents(period: Period): number {
+    if (period.closed && period.closedTotal !== null) return toCents(period.closedTotal);
     let sum = 0;
     for (const claim of claims) {
       const grade = gradeOf.get(claim.personId);
@@ -291,6 +297,7 @@
                 claims={claimsByPerson.get(person.id) ?? []}
                 due={(claim) => formatDue(claimDueCents(claim, person.grade))}
                 period={(claim) => periodOn(periods, claim.date)?.name ?? ''}
+                closedOn={(date) => periodOn(periods, date)?.closed === true}
                 onsaved={claimSaved}
               />
             </td>

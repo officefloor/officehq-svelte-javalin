@@ -8,6 +8,10 @@ export interface Period {
   from: string;
   /** The last day of the period (YYYY-MM-DD), inclusive. */
   to: string;
+  /** Whether the period is closed: no claim dated in it can be added, edited, opened, settled or voided. */
+  closed: boolean;
+  /** The due-total fixed when the period was closed (two decimals); null while it is open. */
+  closedTotal: string | null;
 }
 
 /** What the period form sends: a blank `from` takes the sheet's today. */
@@ -29,6 +33,11 @@ export function listPeriods(sheetId: string): Promise<Period[]> {
 /** Add a period; refused when its name is taken or it overlaps another period. */
 export function addPeriod(sheetId: string, input: PeriodInput): Promise<Period> {
   return postJson<Period>(base(sheetId), input);
+}
+
+/** Close a period, fixing its due-total; refused (409) when it is already closed. */
+export function closePeriod(sheetId: string, id: number): Promise<Period> {
+  return postJson<Period>(`${base(sheetId)}/${id}/close`, {});
 }
 
 /** The period whose dates contain `date` (YYYY-MM-DD), or undefined when none does. */

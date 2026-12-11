@@ -48,6 +48,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+            config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
         }).start(port);
     }
 

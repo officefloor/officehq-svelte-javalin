@@ -19,6 +19,7 @@
     onsaved,
     due,
     period,
+    closedOn,
   }: {
     sheetId: string;
     personId: number;
@@ -28,7 +29,11 @@
     due: (claim: Claim) => string;
     /** The name of the period the claim belongs to; empty when none. */
     period: (claim: Claim) => string;
+    /** Whether `date` (YYYY-MM-DD) lies in a closed period, where no claim may change. */
+    closedOn: (date: string) => boolean;
   } = $props();
+
+  const CLOSED = 'This claim is dated in a closed period and cannot be changed.';
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -44,6 +49,10 @@
   async function changeStatus(claim: Claim, action: ClaimAction): Promise<void> {
     if (changing === claim.id) return; // a second press before the first has answered
     delete claimErrors[claim.id];
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
     changing = claim.id;
     try {
       onsaved(await changeClaimStatus(sheetId, claim.id, action));
@@ -51,6 +60,8 @@
       claimErrors[claim.id] =
         e instanceof HttpError && e.status === 403 && action === 'settle'
           ? 'Whoever opened a claim cannot settle it; another user must.'
+          : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
+          ? CLOSED
           : e instanceof HttpError && e.status === 409
           ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
           : 'Could not change this claim.';
@@ -69,6 +80,10 @@
 
   function openEditor(claim: Claim): void {
     delete claimErrors[claim.id];
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
     editingId = claim.id;
     amount = claim.amount;
     date = claim.date;
@@ -85,6 +100,10 @@
       return;
     }
     const input = { amount: amount.trim(), date: date.trim(), note };
+    if (input.date !== '' && closedOn(input.date)) {
+      formError = 'That date is in a closed period; no claim dated there can be added or changed.';
+      return;
+    }
     saving = true;
     try {
       const saved =
@@ -93,8 +112,11 @@
           : await updateClaim(sheetId, editingId, input);
       onsaved(saved);
       resetForm();
-    } catch {
-      formError = editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
+    } catch (e) {
+      formError =
+        e instanceof HttpError && e.status === 409
+          ? 'That claim is dated in a closed period, so it cannot be added or changed.'
+          : editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
     } finally {
       saving = false;
     }

@@ -90,6 +90,7 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.take(c, sheet);
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
             String personName = personName(c, sheet, personId);
+            PeriodController.refuseIfClosed(c, sheet, date);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -136,6 +137,8 @@ public final class ClaimController {
                     was = claimOf(rs);
                 }
             }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(was.date()));
+            PeriodController.refuseIfClosed(c, sheet, date);
             long personId = was.personId();
             Long number = was.number();
             try (PreparedStatement ps = c.prepareStatement(
@@ -194,6 +197,7 @@ public final class ClaimController {
                     claim = claimOf(rs);
                 }
             }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.date()));
             if (!t.from().contains(claim.status())) {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot be changed to " + t.to());
