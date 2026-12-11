@@ -8,6 +8,7 @@
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
+  import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { GRADES, StaleEditError, addPerson, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
@@ -190,6 +191,67 @@
   // Everyone's due-total added up, skipping those with no rate.
   const dueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
 
+  // Who names whom as a patron on this sheet.
+  let patrons = $state<Patron[]>([]);
+
+  const nameOf = $derived(new Map(people.map((p) => [p.id, p.name])));
+
+  const patronIdsOf = $derived.by(() => {
+    const by = new Map<number, number[]>();
+    for (const p of patrons) {
+      const list = by.get(p.personId);
+      if (list) list.push(p.patronId);
+      else by.set(p.personId, [p.patronId]);
+    }
+    return by;
+  });
+
+  /** A person's patrons' names, sorted, comma and space separated. */
+  function patronNames(personId: number): string {
+    return (patronIdsOf.get(personId) ?? [])
+      .map((id) => nameOf.get(id) ?? '')
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join(', ');
+  }
+
+  /** A person's backing: their patrons' due-totals added up, skipping n/a; 0 with no patrons. */
+  function backingCents(personId: number): number {
+    let sum = 0;
+    for (const id of patronIdsOf.get(personId) ?? []) {
+      const patron = people.find((p) => p.id === id);
+      sum += (patron && personDueCents(patron)) ?? 0;
+    }
+    return sum;
+  }
+
+  // The patron chosen on each person's row, and the error of the last add refused there.
+  let patronChoice = $state<Record<number, string>>({});
+  let patronErrors = $state<Record<number, string>>({});
+  let addingPatron = $state<number | null>(null);
+
+  async function submitPatron(person: Person): Promise<void> {
+    if (addingPatron === person.id) return; // a second press before the first has answered
+    delete patronErrors[person.id];
+    delete personErrors[person.id];
+    const patronId = Number(patronChoice[person.id] ?? '');
+    if (!patronId) {
+      patronErrors[person.id] = 'Choose a patron.';
+      return;
+    }
+    addingPatron = person.id;
+    try {
+      patrons.push(await addPatron(sheetId, person.id, patronId));
+      delete patronChoice[person.id];
+    } catch (e) {
+      patronErrors[person.id] =
+        e instanceof HttpError && e.status === 409
+          ? 'That person cannot be added: they are this person, or already a patron.'
+          : 'Could not add this patron.';
+    } finally {
+      addingPatron = null;
+    }
+  }
+
   function claimSaved(saved: Claim): void {
     const i = claims.findIndex((c) => c.id === saved.id);
     if (i >= 0) claims[i] = saved;
@@ -203,6 +265,7 @@
   async function statement(person: Person): Promise<void> {
     if (stating === person.id) return; // a second press before the first has answered
     delete personErrors[person.id];
+    delete patronErrors[person.id];
     stating = person.id;
     try {
       const taken = await takeStatement(sheetId, person.id);
@@ -222,6 +285,7 @@
   async function toggleHold(person: Person): Promise<void> {
     if (holding === person.id) return; // a second press before the first has answered
     delete personErrors[person.id];
+    delete patronErrors[person.id];
     holding = person.id;
     try {
       const saved = await holdPerson(sheetId, person.id, !person.held);
@@ -245,6 +309,7 @@
   async function retire(person: Person): Promise<void> {
     if (retiring === person.id) return; // a second press before the first has answered
     delete personErrors[person.id];
+    delete patronErrors[person.id];
     const from = (retireDates[person.id] ?? '').trim();
     if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
       personErrors[person.id] = 'Type a retirement date as YYYY-MM-DD.';
@@ -274,11 +339,12 @@
 
   onMount(async () => {
     try {
-      [people, claims, rates, periods] = await Promise.all([
+      [people, claims, rates, periods, patrons] = await Promise.all([
         listPeople(sheetId),
         listClaims(sheetId),
         listRates(sheetId),
         listPeriods(sheetId),
+        listPatrons(sheetId),
       ]);
     } catch {
       listError = 'Could not load the people on this sheet.';
@@ -331,6 +397,7 @@
 
   function openEditor(person: Person): void {
     delete personErrors[person.id];
+    delete patronErrors[person.id];
     editingId = person.id;
     editingVersion = person.version;
     name = person.name;
@@ -435,7 +502,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -471,6 +538,22 @@
               <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
               <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id}
                 onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
+            </td>
+            <td>
+              <span data-testid="person-patrons">{patronNames(person.id)}</span>
+              backing <span data-testid="person-backing">{formatCents(backingCents(person.id))}</span>
+              <select data-testid="person-patron-select" bind:value={patronChoice[person.id]}
+                onchange={() => delete patronErrors[person.id]}>
+                <option value="">Choose…</option>
+                {#each people as other (other.id)}
+                  <option value={String(other.id)}>{other.name}</option>
+                {/each}
+              </select>
+              <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id}
+                onclick={() => submitPatron(person)}>Add patron</button>
+              {#if patronErrors[person.id]}
+                <p role="alert" data-testid="person-patron-error">{patronErrors[person.id]}</p>
+              {/if}
             </td>
             <td>
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
