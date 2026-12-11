@@ -3,6 +3,7 @@
   import { session } from '../session.svelte';
   import {
     addClaim,
+    addClaimProof,
     changeClaimStatus,
     deferClaim,
     isAmount,
@@ -107,6 +108,9 @@
           ? 'Only a steward can approve or reject a pending claim.'
           : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
           ? CLOSED
+          : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && claim.proofs === 0
+            && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.today)
+          ? `This claim is due above the proof threshold; add a proof before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)
           ? `This claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
           : e instanceof HttpError && e.status === 409
@@ -177,6 +181,30 @@
           : e instanceof HttpError && e.status === 400
           ? "A claim is deferred to a date after the sheet's today."
           : 'Could not defer this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  async function addProof(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    if (claim.status === 'SETTLED' || claim.status === 'VOID') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot take a proof.`;
+      return;
+    }
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await addClaimProof(sheetId, claim.id));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 409
+          ? 'This claim cannot take a proof (its status or a closed period forbids it); reload the sheet.'
+          : 'Could not add a proof to this claim.';
     } finally {
       changing = null;
     }
@@ -320,7 +348,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Status</th><th>Corrects</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -342,7 +370,12 @@
             <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-deferred">{isDeferred(claim, session.today) ? 'yes' : 'no'}</span>
-              <span data-testid="claim-deferred-until">{isDeferred(claim, session.today) ? claim.deferredUntil : ''}</span>
+              <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+            </td>
+            <td>
+              <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+              <button type="button" data-testid="claim-proof" disabled={changing === claim.id}
+                onclick={() => addProof(claim)}>Add proof</button>
             </td>
             <td>
               <span data-testid="claim-status">{claim.status}</span>

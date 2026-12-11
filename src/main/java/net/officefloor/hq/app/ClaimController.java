@@ -38,12 +38,12 @@ public final class ClaimController {
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String dueBy, List<String> log, String deferredUntil) {
+            String dueBy, List<String> log, String deferredUntil, int proofs) {
 
         /** This claim with the given status log (oldest first). */
         Claim withLog(List<String> lines) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, List.copyOf(lines), deferredUntil);
+                    statedDue, corrects, dueBy, List.copyOf(lines), deferredUntil, proofs);
         }
 
         /** Whether this claim is a correction: its amount is negative. */
@@ -54,7 +54,7 @@ public final class ClaimController {
 
     /** The columns {@link #claimOf} reads, in order. */
     static final String CLAIM_COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs";
 
     /** The claim in the current row of a query selecting {@link #CLAIM_COLUMNS}. */
     static Claim claimOf(ResultSet rs) throws SQLException {
@@ -63,7 +63,7 @@ public final class ClaimController {
                 rs.getString(7), plain(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 plain(rs.getBigDecimal(11)), rs.getString(12),
                 rs.getDate(13).toLocalDate().toString(), List.of(),
-                rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString());
+                rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15));
     }
 
     /**
@@ -155,7 +155,7 @@ public final class ClaimController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
                         date.toString(), body.note(), "DRAFT", null, null, null, false, null, body.corrects(),
-                        dueBy.toString(), ClaimLog.of(c, id), null));
+                        dueBy.toString(), ClaimLog.of(c, id), null, 0));
             }
         }
     }
@@ -212,7 +212,7 @@ public final class ClaimController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
                     was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(),
-                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil()));
+                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs()));
         }
     }
 
@@ -291,7 +291,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
-                    ClaimLog.of(c, id), claim.deferredUntil()));
+                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs()));
         }
     }
 
@@ -485,6 +485,16 @@ public final class ClaimController {
                         : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
                                 LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
                 settledDue = figure == null ? null : figure.add(Late.of(c, sheet).charge(claim, figure));
+                // A claim whose due is above the proof threshold in force on its date needs a proof
+                // before it is settled or approved; this is decided before the clerk limit.
+                if (claim.proofs() == 0 && settledDue != null) {
+                    BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOn(LocalDate.parse(claim.date()));
+                    if (threshold != null && settledDue.compareTo(threshold) > 0) {
+                        c.rollback();
+                        throw new ConflictResponse("A claim due above the proof threshold (" + threshold.toPlainString()
+                                + ") needs a proof before it is settled or approved");
+                    }
+                }
                 // A clerk settling above the clerk limit leaves the claim PENDING a steward's approval.
                 if (!approving && SettingsController.overClerkLimit(c, sheet, user, settledDue)) {
                     event = CLAIM_PENDING;
@@ -520,7 +530,7 @@ public final class ClaimController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil());
+                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs());
         }
     }
 
@@ -564,7 +574,7 @@ public final class ClaimController {
             PeriodController.refuseIfClosed(c, sheet, date);
             // The claim as if it were open and bound by no statement.
             Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
-                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null);
+                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null, claim.proofs());
             BigDecimal figure = dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
                     Rounding.of(c, sheet).modeOf(asOpen));
             BigDecimal settledDue = figure == null ? null : figure.add(Late.of(c, sheet).charge(asOpen, figure));
@@ -586,7 +596,60 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), plain(settledDue), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs()));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/proof — raise the claim's proofs count by one. A SETTLED
+     * or VOID claim, or one dated in a closed period, is refused and writes nothing.
+     */
+    public static void addProof(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            Claim claim;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    claim = claimOf(rs);
+                }
+            }
+            LocalDate date = LocalDate.parse(claim.date());
+            PeriodController.refuseIfClosed(c, sheet, date);
+            if (claim.status().equals("SETTLED") || claim.status().equals("VOID")) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status() + " claim cannot take a proof");
+            }
+            int proofs = claim.proofs() + 1;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET proofs = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setInt(1, proofs);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.setString(4, claim.status());
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("The claim's status changed meanwhile");
+                }
+            }
+            String entry = auditEntry("CLAIM_PROOF_ADDED", sheet, user, personName(c, sheet, claim.personId()),
+                    new BigDecimal(claim.amount()), date, claim.number()) + " proofs=" + proofs;
+            Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                    claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
+                    proofs));
         }
     }
 
@@ -655,7 +718,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs()));
         }
     }
 

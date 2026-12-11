@@ -13,10 +13,10 @@ import java.util.TreeMap;
 
 /**
  * A sheet's dated settings as the store holds them: for each key (floor, late-pct, terms, terms-A,
- * terms-B, terms-C, clerk-limit, cap) the values recorded, each from a from-date. The value in force
+ * terms-B, terms-C, clerk-limit, cap, proof-threshold) the values recorded, each from a from-date. The value in force
  * on a date is the one with the latest from-date on or before it; before every from-date it is the
  * sheet's starting value (floor 1.00, late-pct 0.00, terms 14; none for the others). A value
- * recorded blank (null) is no clerk limit, no cap, or a grade using the sheet's terms.
+ * recorded blank (null) is no clerk limit, no cap, no proof threshold, or a grade using the sheet's terms.
  */
 final class DatedSettings {
 
@@ -25,6 +25,7 @@ final class DatedSettings {
     static final String TERMS = "terms";
     static final String CLERK_LIMIT = "clerk-limit";
     static final String CAP = "cap";
+    static final String PROOF_THRESHOLD = "proof-threshold";
 
     static final BigDecimal START_FLOOR = BigDecimal.ONE.setScale(2);
     static final BigDecimal START_LATE_PCT = BigDecimal.ZERO.setScale(2);
@@ -118,6 +119,12 @@ final class DatedSettings {
     /** The cap in force on {@code date}; null for none. */
     BigDecimal capOn(LocalDate date) {
         String v = on(CAP, date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The proof threshold in force on {@code date}; null for none. */
+    BigDecimal proofThresholdOn(LocalDate date) {
+        String v = on(PROOF_THRESHOLD, date);
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 

@@ -10,7 +10,8 @@
   // the sheet's), the late percent and the policy
   // date (how a claim's live figures round; blank for the sheet's today), the period numbering
   // from-date (blank: off; numbers opened claims within their period), the cap (the most a
-  // person's due-total can be; blank: none) — the figures' ones shared through the session so
+  // person's due-total can be; blank: none), the proof threshold (a claim due above the one in
+  // force on its date needs a proof before it is settled or approved; blank: none) — the figures' ones shared through the session so
   // the figures follow them — and the role each user name has (clerk
   // unless set).
   // The settings that carry a figure (the clerk limit, the floor, the terms — the sheet's and each
@@ -26,11 +27,12 @@
   const termsNow = $derived(inForce('terms') ?? '');
   const latePctNow = $derived(inForce('late-pct') ?? '');
   const capNow = $derived(inForce('cap') ?? '');
+  const proofThresholdNow = $derived(inForce('proof-threshold') ?? '');
   const gradeTermsNow = (g: Grade): string => inForce(`terms-${g}`) ?? termsNow;
 
   // The from-date typed beside each dated setting, by key; blank: the sheet's today.
   let fromInput = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
   });
   let roles = $state<Role[]>([]);
   let loadError = $state('');
@@ -54,9 +56,11 @@
   let numberingTyped = $state(false);
   let capInput = $state('');
   let capTyped = $state(false);
+  let proofThresholdInput = $state('');
+  let proofThresholdTyped = $state(false);
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'cap' | `terms-${Grade}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'cap' | 'proof-threshold' | `terms-${Grade}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -80,6 +84,7 @@
       numberingInput = s.periodNumberingFrom;
       numberingFrom = s.periodNumberingFrom;
       capInput = s.cap;
+      proofThresholdInput = s.proofThreshold;
       for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
     } catch {
       loadError = 'Could not load the settings.';
@@ -94,7 +99,7 @@
     const floor = floorInput.trim();
     const terms = termsInput.trim();
     const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || capTyped
-      || GRADES.some((g) => gradeTermsTyped[g]);
+      || proofThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -106,15 +111,21 @@
     const sendNumbering = numberingTyped || touched('numbering');
     const cap = capInput.trim();
     const sendCap = capTyped || touched('cap');
+    const proofThreshold = proofThresholdInput.trim();
+    const sendProofThreshold = proofThresholdTyped || touched('proof-threshold');
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendCap && sendGrades.length === 0);
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendCap && !sendProofThreshold && sendGrades.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
       return;
     }
     if (sendCap && cap !== '' && !isLimit(cap)) {
       settingsError = 'A cap is an amount of 0.00 or more with at most two decimals, or blank for none.';
+      return;
+    }
+    if (sendProofThreshold && proofThreshold !== '' && !isLimit(proofThreshold)) {
+      settingsError = 'A proof threshold is an amount of 0.00 or more with at most two decimals, or blank for none.';
       return;
     }
     if (sendFloor && !isLimit(floor)) {
@@ -151,6 +162,7 @@
       ...sendGrades.map((g) => `terms-${g}` as const),
       ...(sendLate ? (['late-pct'] as const) : []),
       ...(sendCap ? (['cap'] as const) : []),
+      ...(sendProofThreshold ? (['proof-threshold'] as const) : []),
     ];
     for (const key of sendKeys) {
       if (!isPolicyDate(fromInput[key])) {
@@ -171,6 +183,7 @@
         ...(sendPolicy ? { policyDate: policy } : {}),
         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
         ...(sendCap ? { cap } : {}),
+        ...(sendProofThreshold ? { proofThreshold } : {}),
         ...(sendGrades.length > 0
           ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
           : {}),
@@ -189,6 +202,7 @@
       if (sendPolicy) policyTyped = false;
       if (sendNumbering) numberingTyped = false;
       if (sendCap) capTyped = false;
+      if (sendProofThreshold) proofThresholdTyped = false;
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -204,6 +218,7 @@
     else if (key === 'terms') termsTyped = true;
     else if (key === 'late') lateTyped = true;
     else if (key === 'cap') capTyped = true;
+    else if (key === 'proof-threshold') proofThresholdTyped = true;
     else if (key.startsWith('terms-')) gradeTermsTyped[key.slice(6) as Grade] = true;
   }
 
@@ -421,6 +436,31 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-cap-current">{capNow}</strong></span>
+    <label>
+      Proof threshold
+      <input
+        data-testid="setting-proof-threshold"
+        inputmode="decimal"
+        placeholder="none"
+        bind:value={proofThresholdInput}
+        onfocus={() => (lastFocused = 'proof-threshold')}
+        oninput={() => {
+          settingsError = '';
+          proofThresholdTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      From
+      <input
+        data-testid="setting-proof-threshold-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['proof-threshold']}
+        onfocus={() => (lastFocused = 'proof-threshold')}
+        oninput={() => fromTyped('proof-threshold')}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-proof-threshold-current">{proofThresholdNow}</strong></span>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}
       <p role="alert" data-testid="settings-error">{settingsError}</p>

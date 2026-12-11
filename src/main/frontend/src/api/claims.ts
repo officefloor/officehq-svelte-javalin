@@ -42,6 +42,11 @@ export interface Claim {
    * sheet's today is before it the claim is deferred (see `isDeferred`).
    */
   deferredUntil: string | null;
+  /**
+   * How many proofs the claim has. While it is 0, a claim whose due is above the proof threshold in
+   * force on its date cannot be settled or approved.
+   */
+  proofs: number;
 }
 
 /**
@@ -140,6 +145,14 @@ export function resettleClaim(sheetId: string, id: number): Promise<Claim> {
  */
 export function deferClaim(sheetId: string, id: number, until: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/defer`, { until });
+}
+
+/**
+ * Raise a claim's proofs count by one. The store refuses (409) a SETTLED or VOID claim and one
+ * dated in a closed period.
+ */
+export function addClaimProof(sheetId: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/proof`, {});
 }
 
 /**

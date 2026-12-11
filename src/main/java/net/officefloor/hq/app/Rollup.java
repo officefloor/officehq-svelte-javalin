@@ -181,7 +181,7 @@ final class Rollup {
                     if (!countsLive(claim, holds.get(claim.personId()), late.today())) {
                         continue;
                     }
-                    String grade = Grades.on(rs.getString(15), grades.get(claim.personId()),
+                    String grade = Grades.on(rs.getString(16), grades.get(claim.personId()),
                             LocalDate.parse(claim.date()));
                     BigDecimal figure = due(claim, grade, rates, floor, late);
                     if (figure != null) {

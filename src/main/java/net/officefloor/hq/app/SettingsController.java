@@ -33,7 +33,9 @@ import java.util.regex.Pattern;
  * grade's), the late percent and the cap — are dated: a save records the value from a from-date
  * (the sheet's today when none is given), keeping the values already recorded. See
  * {@link DatedSettings}. A claim's floor, late percent and terms are those in force on its date; the
- * clerk limit and the cap those in force on the sheet's today. The policy date and the period
+ * clerk limit and the cap those in force on the sheet's today. The proof threshold (an amount with two
+ * decimals, or blank for none) is dated too: a claim whose due is above the one in force on its date
+ * cannot be settled or approved while its proofs count is 0. The policy date and the period
  * numbering from-date are not dated.
  */
 public final class SettingsController {
@@ -60,7 +62,7 @@ public final class SettingsController {
      */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate,
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
-            Map<String, List<DatedSettings.Value>> dated) {
+            Map<String, List<DatedSettings.Value>> dated, String proofThreshold) {
     }
 
     /**
@@ -68,10 +70,11 @@ public final class SettingsController {
      * as it is; a blank clerk limit means no limit; a floor and terms are required when sent.
      * {@code gradeTerms} are the terms of grades by grade; a blank one makes the grade use the sheet's terms.
      * {@code from} is the from-date of each dated setting sent, by key (floor, late-pct, terms,
-     * terms-A, terms-B, terms-C, clerk-limit, cap); an absent or blank one is the sheet's today.
+     * terms-A, terms-B, terms-C, clerk-limit, cap, proof-threshold); an absent or blank one is the sheet's today.
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-            String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from) {
+            String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+            String proofThreshold) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -167,6 +170,14 @@ public final class SettingsController {
             }
             dated.put(DatedSettings.CAP, text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
         }
+        if (body != null && body.proofThreshold() != null) {
+            String text = body.proofThreshold().trim();
+            if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("A proof threshold is an amount of 0.00 or more with at most two decimals");
+            }
+            dated.put(DatedSettings.PROOF_THRESHOLD,
+                    text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
+        }
         // Each dated value's from-date: the one given, else (blank) the sheet's today.
         Map<String, java.time.LocalDate> given = new LinkedHashMap<>();
         for (String key : dated.keySet()) {
@@ -197,10 +208,13 @@ public final class SettingsController {
                 datedLines.add(Audit.entry("SETTING_CHANGED", sheet, user, fields.toArray(String[]::new)));
             }
             // The audit lines in the order the settings have always gone: clerk limit, floor, terms,
-            // the grades' terms, late percent, policy date, period numbering, cap.
+            // the grades' terms, late percent, policy date, period numbering, cap, proof threshold.
+            Map<String, String> trailing = new LinkedHashMap<>();
             int i = 0;
             for (String key : dated.keySet()) {
-                if (!key.equals(DatedSettings.CAP)) {
+                if (key.equals(DatedSettings.CAP) || key.equals(DatedSettings.PROOF_THRESHOLD)) {
+                    trailing.put(key, datedLines.get(i));
+                } else {
                     lines.add(datedLines.get(i));
                 }
                 i++;
@@ -225,9 +239,7 @@ public final class SettingsController {
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=period-numbering-from",
                         "value=" + (numberingFrom == null ? "" : numberingFrom.toString())));
             }
-            if (dated.containsKey(DatedSettings.CAP)) {
-                lines.add(datedLines.get(datedLines.size() - 1));
-            }
+            lines.addAll(trailing.values());
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
             ctx.json(settings(c, sheet));
@@ -323,6 +335,7 @@ public final class SettingsController {
         DatedSettings dated = DatedSettings.of(c, sheet);
         BigDecimal limit = dated.clerkLimitOn(today);
         BigDecimal cap = dated.capOn(today);
+        BigDecimal proofThreshold = dated.proofThresholdOn(today);
         Map<String, Integer> gradeTerms = new TreeMap<>();
         for (String g : GRADES) {
             Integer own = dated.gradeTermsOn(g, today);
@@ -334,7 +347,8 @@ public final class SettingsController {
         return new Settings(limit == null ? null : limit.toPlainString(), dated.floorOn(today).toPlainString(),
                 dated.termsOn(today), dated.latePctOn(today).toPlainString(), policyDate(c, sheet), roles,
                 periodNumberingFrom == null ? "" : periodNumberingFrom.toString(), gradeTerms,
-                cap == null ? "" : cap.toPlainString(), dated.history());
+                cap == null ? "" : cap.toPlainString(), dated.history(),
+                proofThreshold == null ? "" : proofThreshold.toPlainString());
     }
 
     private static String sheetId(Context ctx) {
