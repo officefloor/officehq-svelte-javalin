@@ -1,0 +1,78 @@
+{
+  "checkpoint": 148,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp148_claimed-without-corrections",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    30,
+    32,
+    36,
+    51,
+    56,
+    144
+  ],
+  "replaced_tests": [
+    "cp144_numbering-per-fiscal-year.spec.ts::numbering per fiscal year",
+    "cp30_corrections.spec.ts::corrections",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date",
+    "cp36_approvals.spec.ts::approvals scenario 2",
+    "cp51_proofs.spec.ts::proofs scenario 1",
+    "cp56_late-per-boundary.spec.ts::late per boundary scenario 1"
+  ],
+  "request": {
+    "spec": "A person's claimed, and the sheet's claimed-total, no longer include corrections: claimed is the\namounts of the person's claims that count, leaving out claims that correct another. Everything that\nreads claimed (the rollup lines included) follows; due figures are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's claimed, and the sheet's claimed-total, no longer include corrections: claimed is the\namounts of the person's claims that count, leaving out claims that correct another. Everything that\nreads claimed (the rollup lines included) follows; due figures are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f45cbcd56c7c6d3ea10e953a9617c808d007f1af",
+  "reset_sha": "",
+  "preagent_sha": "d39e2a778c60f26d0915a396da74e3f29e773d23",
+  "prev_sha": "d39e2a778c60f26d0915a396da74e3f29e773d23",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3723068,
+    "input_tokens": 20,
+    "output_tokens": 2966,
+    "cache_read_tokens": 307934,
+    "cache_creation_tokens": 31415,
+    "num_turns": 10,
+    "duration_ms": 180668,
+    "duration_api_ms": 29374,
+    "model": "claude-opus-5-5",
+    "session_id": "4b0644d9-b7fa-4f1f-ba04-199575daa463",
+    "stop_reason": "success",
+    "result_text": "A person's claimed and the sheet's claimed-total no longer include corrections, and `bin/e2e` passes all 4 tests.\n\nClaimed was worked out in two places, and I changed both the same way: a claim that names another claim it corrects is left out of claimed. Due figures still include it.\n\n- **Server** (`Rollup.java`): the per-person loop now skips corrections when adding up claimed. The `ROLLUP` and `TOTALS` audit lines use these figures, so they now show claimed without corrections.\n- **Front end** (`People.svelte`): a new `countsClaimed` check is used for each person's claimed and for `rollup-claimed-total`.\n\nI found nothing else that reads claimed, and no stored data or migration needed changing.\n\nOne thing I left alone: the doc comment on `counts()` in `api/claims.ts` still says it decides what counts toward claimed. That is now slightly out of date, because claimed also drops corrections.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3723068,
+        "num_turns": 10,
+        "duration_ms": 180668,
+        "duration_api_ms": 29374,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp148.agent.jsonl",
+  "agent_diff_file": "cp148.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

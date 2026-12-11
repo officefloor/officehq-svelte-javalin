@@ -1,0 +1,41 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index abb9fad..0bb4111 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -144,12 +144,17 @@
+     });
+   }
+ 
+-  /** A person's claimed: the sum of their counting claims' amounts, in cents. */
++  /** Whether a claim adds to claimed: it counts and does not correct another claim. */
++  function countsClaimed(c: Claim): boolean {
++    return countsLive(c) && !c.corrects;
++  }
++
++  /** A person's claimed: the sum of their counting claims' amounts, leaving out corrections, in cents. */
+   function claimedCents(personId: number): number {
+-    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0);
++    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (countsClaimed(c) ? toCents(c.amount) : 0), 0);
+   }
+ 
+-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0));
++  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (countsClaimed(c) ? toCents(c.amount) : 0), 0));
+ 
+   // The sheet's rates, each for a grade from a from-date (or from the beginning of time).
+   let rates = $state<Rate[]>([]);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 21f6f65..02c4fcc 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -105,7 +105,10 @@ final class Rollup {
+                         if (!countsLive(claim, held, retiredFrom, today)) {
+                             continue;
+                         }
+-                        claimed = claimed.add(new BigDecimal(claim.amount()));
++                        // a correction counts toward due but not toward claimed
++                        if (claim.corrects() == null) {
++                            claimed = claimed.add(new BigDecimal(claim.amount()));
++                        }
+                         String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
+                         BigDecimal figure = due(claim, grade, rates, floor, late);
+                         if (figure == null) {
