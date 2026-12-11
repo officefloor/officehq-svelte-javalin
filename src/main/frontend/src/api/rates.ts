@@ -9,6 +9,8 @@ export interface Rate {
   from: string | null;
   /** The date (YYYY-MM-DD) the rate is in force through; null: until the next one. */
   to: string | null;
+  /** How many versions the rate has; `pct` and `to` are the newest one's, the one in force. */
+  version: number;
 }
 
 /** What the rate form sends: a blank `from` means no from-date, a blank `to` no to-date. */
@@ -36,7 +38,7 @@ export function listInheritedRates(sheetId: string): Promise<Rate[][]> {
   return getJson<Rate[][]>(`${base(sheetId)}/inherited`);
 }
 
-/** Set a grade's rate from a from-date, replacing the one it had for that grade and from-date. */
+/** Set a grade's rate from a from-date: a new version of the one it had for that grade and from-date, if any. */
 export function setRate(sheetId: string, input: RateInput): Promise<Rate> {
   return postJson<Rate>(base(sheetId), input);
 }

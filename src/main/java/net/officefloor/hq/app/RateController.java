@@ -20,8 +20,10 @@ import java.util.regex.Pattern;
  * The sheet's rates for each grade: a percent of 0.00 or more with two decimals, each with an
  * optional from-date (YYYY-MM-DD) it is in force from; a rate with no from-date applies from the
  * beginning of time. A rate may also carry a to-date it is in force through (not before its
- * from-date); a claim dated after it, with no later rate in force then, has no rate. Setting a rate for a grade and from-date that already have one replaces it.
- * Rates travel as strings with two decimals.
+ * from-date); a claim dated after it, with no later rate in force then, has no rate. Setting a rate
+ * for a grade and from-date that already have one keeps the value it replaces as an older version
+ * (in {@code rate_version}) and makes the new value the next version, the one in force. Rates travel
+ * as strings with two decimals, each with its version count.
  */
 public final class RateController {
 
@@ -31,8 +33,11 @@ public final class RateController {
     private RateController() {
     }
 
-    /** A grade's rate as the screen shows it; {@code from} is null for a rate with no from-date. */
-    public record Rate(String grade, String pct, String from, String to) {
+    /**
+     * A grade's rate as the screen shows it: its newest version, and how many versions it has;
+     * {@code from} is null for a rate with no from-date.
+     */
+    public record Rate(String grade, String pct, String from, String to, int version) {
     }
 
     /** Body of POST /api/sheets/{id}/rates; a blank or absent {@code from} means no from-date. */
@@ -69,7 +74,7 @@ public final class RateController {
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+                "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -77,7 +82,7 @@ public final class RateController {
                     Date to = rs.getDate(4);
                     rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2).toPlainString(),
                             from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString()));
+                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
                 }
             }
         }
@@ -181,7 +186,7 @@ public final class RateController {
     }
 
     /**
-     * Sets a checked rate, replacing the grade's rate with the same from-date, and writes RATE_SET
+     * Sets a checked rate as the newest version of the grade's rate with the same from-date, and writes RATE_SET
      * with the rollup lines it changes.
      */
     private static Rate apply(String sheet, String user, Checked rate) throws SQLException {
@@ -194,20 +199,51 @@ public final class RateController {
             Rollup.lockSheet(c, sheet);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             SheetController.today(c, sheet); // refuses an unknown sheet
-            // Replace the grade's rate with this from-date, or add it when there is none.
-            int updated;
+            // Keep the grade's rate with this from-date as an older version and make this the next
+            // one, or add it as the first version when there is none.
+            int version = 0;
+            BigDecimal oldPct = null;
+            Date oldTo = null;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
-                ps.setBigDecimal(1, pct);
-                ps.setDate(2, to == null ? null : Date.valueOf(to));
-                ps.setString(3, sheet);
-                ps.setString(4, grade);
-                ps.setDate(5, from == null ? null : Date.valueOf(from));
-                updated = ps.executeUpdate();
+                    "SELECT version, pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.setDate(3, from == null ? null : Date.valueOf(from));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        version = rs.getInt(1);
+                        oldPct = rs.getBigDecimal(2);
+                        oldTo = rs.getDate(3);
+                    }
+                }
             }
-            if (updated == 0) {
+            if (oldPct != null) {
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+                        "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setString(3, from == null ? "start" : from.toString());
+                    ps.setInt(4, version);
+                    ps.setBigDecimal(5, oldPct);
+                    ps.setDate(6, from == null ? null : Date.valueOf(from));
+                    ps.setDate(7, oldTo);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE rate SET pct = ?, to_date = ?, version = ? "
+                                + "WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setBigDecimal(1, pct);
+                    ps.setDate(2, to == null ? null : Date.valueOf(to));
+                    ps.setInt(3, version + 1);
+                    ps.setString(4, sheet);
+                    ps.setString(5, grade);
+                    ps.setDate(6, from == null ? null : Date.valueOf(from));
+                    ps.executeUpdate();
+                }
+            } else {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, 1)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, grade);
                     ps.setBigDecimal(3, pct);
@@ -232,9 +268,9 @@ public final class RateController {
             }
             Audit.commitAndRecord(c, entry,
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            return new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
+                    to == null ? null : to.toString(), version + 1);
         }
-        return new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
-                to == null ? null : to.toString());
     }
 
     /** Body of POST /api/sheets/{id}/rates/preview. */

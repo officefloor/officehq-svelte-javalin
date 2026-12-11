@@ -112,8 +112,11 @@ public final class CloneController {
                         + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 "INSERT INTO sheet_permission (sheet_id, action, roles) "
                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ? ORDER BY action",
-                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) "
-                        + "SELECT ?, grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key",
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
+                        + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_key",
+                "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date) "
+                        + "SELECT ?, grade, from_key, version, pct, from_date, to_date FROM rate_version WHERE sheet_id = ? "
+                        + "ORDER BY grade, from_key, version",
                 "INSERT INTO holiday (sheet_id, holiday_date) "
                         + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO void_reason (sheet_id, reason) "
