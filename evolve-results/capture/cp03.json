@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e4bc01f14ebc0ee790fc49bbed0dc88f343353d7",
+  "reset_sha": "",
+  "preagent_sha": "974c7343af70573f8551a5e76ea2cf5f39e11085",
+  "prev_sha": "974c7343af70573f8551a5e76ea2cf5f39e11085",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.46774299999999996,
+    "input_tokens": 16,
+    "output_tokens": 7124,
+    "cache_read_tokens": 216515,
+    "cache_creation_tokens": 35237,
+    "num_turns": 8,
+    "duration_ms": 79738,
+    "duration_api_ms": 58873,
+    "model": "claude-opus-5-5",
+    "session_id": "bb601565-e68b-4b3b-84b8-ef9d7a6374fc",
+    "stop_reason": "success",
+    "result_text": "I've added the people list to the sheet, and the Playwright test (`bin/e2e`) passes.\n\n**What it does now:**\n- On a loaded sheet there's one form with a name field, a grade dropdown (A, B or C) and a submit button.\n- Pressing a person's Edit button fills the form with their values and switches it to save that person. A Cancel button puts the form back to adding.\n- An empty or all-spaces name is refused with an error under the form, and nothing is saved. The error goes away as soon as the form is changed or submitted again.\n- People are listed in the order they were added, showing name and grade. Every sheet load re-reads them, including re-loading the same sheet.\n\n**Changes:**\n- **Stored data:** a new `person` table (`V3__person.sql`) holding the sheet, name and grade. The database itself rejects any grade other than A, B or C.\n- **Server:** a new `PersonController` with three endpoints, registered in `Application`: list a sheet's people, add a person, and update a person. The server also refuses a blank name or an invalid grade, so the check doesn't depend on the screen alone.\n- **Front end:** a new `components/People.svelte` and `api/people.ts`, plus a PUT helper in `http.ts`. `Home.svelte` shows the people section in place of the old placeholder text and re-opens it on every sheet load.\n\n**Choices worth knowing:**\n- **Names are stored exactly as typed.** \" ada \" keeps its spaces, as the test expects; only a name that is empty or all spaces is refused.\n- **The \"Nothing here yet.\" text** (`home-empty`) now shows only while the sheet has no people. I kept it because test ids must not be removed.\n- **Nothing is written to the audit file.** Neither the request nor the test asks for an audit record.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.46774299999999996,
+        "num_turns": 8,
+        "duration_ms": 79738,
+        "duration_api_ms": 58873,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
