@@ -184,3 +184,17 @@ export function formatCents(cents: number): string {
   const abs = Math.abs(cents);
   return `${cents < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
+
+/** What a paste returns: how many claims it added, and those claims in the order of the lines. */
+export interface PasteResult {
+  added: number;
+  claims: Claim[];
+}
+
+/**
+ * Add a DRAFT claim for every line of `text` (name,amount,date,note) for the named person; every
+ * line is checked first, and a refusal adds none.
+ */
+export function pasteClaims(sheetId: string, text: string): Promise<PasteResult> {
+  return postJson<PasteResult>(`${sheetBase(sheetId)}/paste-claims`, { text });
+}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { boundByStatement, bulkOpenClaims, bulkSettleClaims, counts, formatCents, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -524,6 +524,39 @@
     }
   }
 
+  // The paste box: lines of name,amount,date,note each make a draft claim for a person on the sheet.
+  let pasteText = $state('');
+  let pasteError = $state('');
+  let pasteAdded = $state<number | null>(null);
+  let pasting = $state(false);
+
+  async function submitPaste(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pasting) return; // a second submit before the first has answered
+    pasteError = '';
+    pasteAdded = null;
+    if (pasteText.trim() === '') {
+      pasteError = 'Paste at least one line of name,amount,date,note.';
+      return;
+    }
+    pasting = true;
+    try {
+      const done = await pasteClaims(sheetId, pasteText);
+      for (const claim of done.claims) claimSaved(claim);
+      pasteAdded = done.added;
+      pasteText = '';
+    } catch (e) {
+      pasteError =
+        e instanceof HttpError && e.status === 409
+          ? 'Nothing was added: a name is not on the sheet, a date is in a closed period, a person is retired before it, or an amount is negative.'
+          : e instanceof HttpError && e.status === 400
+            ? 'Nothing was added: check every line is name,amount,date,note (amount 0.00 or more, at most two decimals; date YYYY-MM-DD or blank).'
+            : 'Could not add these claims.';
+    } finally {
+      pasting = false;
+    }
+  }
+
   function resetForm(): void {
     editingId = null;
     name = '';
@@ -641,6 +674,20 @@
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add claim</button>
     {#if quickError}
       <p role="alert" data-testid="quick-error">{quickError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="paste-box" onsubmit={submitPaste}>
+    <label>
+      Paste claims (name,amount,date,note per line)
+      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
+    {#if pasteAdded !== null}
+      <span>Added <strong data-testid="paste-added">{pasteAdded}</strong></span>
+    {/if}
+    {#if pasteError}
+      <p role="alert" data-testid="paste-error">{pasteError}</p>
     {/if}
   </form>
 
