@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fcea566a82a79ab5cfe74b2f82aaf86f8a8d19f3",
+  "reset_sha": "",
+  "preagent_sha": "8bd441a243fc793995aef82fec4582a752aa2965",
+  "prev_sha": "8bd441a243fc793995aef82fec4582a752aa2965",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7410984,
+    "input_tokens": 32,
+    "output_tokens": 8279,
+    "cache_read_tokens": 606752,
+    "cache_creation_tokens": 56755,
+    "num_turns": 16,
+    "duration_ms": 212498,
+    "duration_api_ms": 76049,
+    "model": "claude-opus-5-5",
+    "session_id": "6453c1ad-5a5a-45ed-a844-42eed91c4188",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own proof threshold, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works now**\n- **Saving the setting:** you set it like any other dated setting, e.g. `SETTING_CHANGED key=proof-threshold-B value=5.00 from=2026-03-05`. Leaving it blank means the grade has none of its own. These audit lines go out with the sheet-wide proof-threshold line, near the end of a save.\n- **Settling or approving a claim:** the grade used is the one the person had on the claim's date. If that grade has a threshold in force on that date, it applies; otherwise the sheet-wide threshold applies. The rest of the check hasn't changed: a claim with no proofs and a due above the threshold is refused.\n- **Settings screen:** each grade (A, B, C) has a threshold field, a from-date field, and an \"In force\" value. Their test ids are `setting-proof-threshold-<grade>`, `-from` and `-current`. The fields are pre-filled with the value in force on the sheet's today.\n\n**What changed**\n- `DatedSettings.java`: two new methods. One reads a grade's own threshold on a date; the other returns the grade's threshold if set, else the sheet's.\n- `Late.java`: new `gradeOf(claim)`. It finds the person's grade on the claim's date the same way the grace-days rule does.\n- `ClaimController.java`: the settle/approve check uses the person's grade.\n- `SettingsController.java`: the save request takes a new `gradeProofThreshold` map, checked the same way as the sheet-wide threshold.\n- `Settings.svelte` and `api/settings.ts`: the new fields and their wiring.\n\nNo database migration was needed: the new values are stored in the existing dated-settings table under the keys `proof-threshold-A`, `-B` and `-C`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7410984,
+        "num_turns": 16,
+        "duration_ms": 212498,
+        "duration_api_ms": 76049,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
