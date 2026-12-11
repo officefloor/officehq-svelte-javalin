@@ -1,0 +1,64 @@
+{
+  "checkpoint": 207,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp207_year-end-rollover",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6229e73c103b45f92446d01c8f6d3a6bd9122afa",
+  "reset_sha": "",
+  "preagent_sha": "174caefdd126670ae769ff36c6352c6ac37020a0",
+  "prev_sha": "174caefdd126670ae769ff36c6352c6ac37020a0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.0399089999999998,
+    "input_tokens": 96,
+    "output_tokens": 21323,
+    "cache_read_tokens": 3834845,
+    "cache_creation_tokens": 105762,
+    "num_turns": 49,
+    "duration_ms": 713051,
+    "duration_api_ms": 219165,
+    "model": "claude-opus-5-5",
+    "session_id": "3b64cf89-e3d7-4f4b-9441-9e6ae594f5f2",
+    "stop_reason": "success",
+    "result_text": "Year rollover is in and `bin/e2e` passes all 4 tests on two runs in a row, with no deadlocks in the app log on the second run.\n\n**How it works:** a steward types a fiscal year and presses Roll over. The server then:\n1. Refuses anything that isn't a four-digit year, anyone who isn't a steward, and a year with no periods. A refusal shows an error and writes nothing.\n2. Makes the next fiscal year's twelve monthly periods using the same code as \"Generate fiscal year\", so the `PERIOD_ADDED` lines are the same.\n3. Works out each person's open figure: the due on their claims in the old year's periods that were OPEN or PENDING at the end of the old year's last period, using the same counting rules as the carried figure.\n4. Adds that figure to the person's opening balance for the new year's first period, writing one `OPENING_SET` line each, then writes `ROLLOVER fy=FY<year> periods=<made>`.\n\nEverything happens in one transaction. The screen shows how many periods were made, and the periods reload afterwards.\n\n**A fix outside the request:** the first test kept failing before it reached rollover, when steward `vic` settled a claim. It was an intermittent database deadlock that was already in the code; this test was the first to trigger it. Every time a sheet loads, the pools list replays the sheet's history for each period that has ended, and that replay rewrites rows without first locking the sheet. Settle locks the sheet and then the claim, so the two could block each other. The test sets \"today\" to December, so 11 periods had ended and the replay ran on every load. I made the replay lock the sheet first, like every change does (`PoolController.java`). It means a sheet load can briefly wait behind a change in progress.\n\n**Choices the request didn't settle, which you may want to check:**\n- **\"At that period's end\":** I read this as the end of the old year's last period, not each claim's own period. That is what makes the test's figure come out at 2.00 for Ada.\n- **\"Periods of the old year\":** these are the periods that start within that fiscal year, which matches the year shown in the period list.\n- **Zero amounts:** people whose open figure is 0.00 get no `OPENING_SET` line. The test doesn't cover this either way.\n- **New year's first period:** if a period already covers the new year's first month, the openings go to the earliest existing period in the new year. If the new year ends up with no periods at all, the rollover still goes through but adds no openings.\n\n**Where the changes are:**\n- **Server:** `PeriodController.rollover`, routed at `POST /api/sheets/{id}/periods/rollover`, and `Rollup.openAtEnd`.\n- **Front end:** `rolloverYear` in `api/periods.ts` and a rollover box in `People.svelte` next to the opening-balance box, with the `rollover-year`, `rollover`, `rollover-made` and `rollover-error` test ids.\n\nNo migration was needed, because it reuses the existing `period_opening` table.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.0399089999999998,
+        "num_turns": 49,
+        "duration_ms": 713051,
+        "duration_api_ms": 219165,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp207.agent.jsonl",
+  "agent_diff_file": "cp207.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

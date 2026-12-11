@@ -1,0 +1,315 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index eff33e3..e59b884 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -68,6 +68,14 @@ export function generateFiscalYear(sheetId: string, year: string): Promise<Perio
+   return postJson<Period[]>(`${base(sheetId)}/generate-fy`, { year });
+ }
+ 
++/** Roll the fiscal year FY`year` over, by a steward only (403 otherwise): makes the next fiscal year's
++ *  periods as generateFiscalYear does and adds each person's open figure at the old year's end to their
++ *  opening balance for the new year's first period. Refused (400) when the year is not YYYY, (409) when
++ *  the year has no periods. Answers how many periods were made. */
++export function rolloverYear(sheetId: string, year: string): Promise<{ made: number; periods: Period[] }> {
++  return postJson<{ made: number; periods: Period[] }>(`${base(sheetId)}/rollover`, { year });
++}
++
+ /** Close a period (open or soft-closed), fixing its due-total afresh; refused (409) when it is already closed. */
+ export function closePeriod(sheetId: string, id: number): Promise<Period> {
+   return postJson<Period>(`${base(sheetId)}/${id}/close`, {});
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index dcfa6e0..0474c3c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -21,7 +21,7 @@
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+   import Dashboard from './Dashboard.svelte';
+-  import { listPeriods, pasteOpenings, periodOn, type Period } from '../api/periods';
++  import { listPeriods, pasteOpenings, periodOn, rolloverYear, type Period } from '../api/periods';
+   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
+   import { session } from '../session.svelte';
+   import { shows } from '../columns.svelte';
+@@ -1786,6 +1786,42 @@
+     }
+   }
+ 
++  // The year-end rollover: a steward rolls a fiscal year over into the next.
++  let rolloverYearText = $state('');
++  let rolloverError = $state('');
++  /** How many periods the last rollover made; blank while one runs. */
++  let rolloverMade = $state('');
++  let rollingOver = $state(false);
++
++  async function submitRollover(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (rollingOver) return; // a second press before the first has answered
++    rolloverError = '';
++    rolloverMade = '';
++    const y = rolloverYearText.trim();
++    if (!/^\d{4}$/.test(y)) {
++      rolloverError = 'Type the fiscal year as YYYY.';
++      return;
++    }
++    rollingOver = true;
++    try {
++      const done = await rolloverYear(sheetId, y);
++      periods = await listPeriods(sheetId);
++      rolloverMade = String(done.made);
++    } catch (e) {
++      rolloverError =
++        e instanceof HttpError && e.status === 403
++          ? 'Only a steward may roll the year over.'
++          : e instanceof HttpError && e.status === 409
++            ? 'That fiscal year has no periods.'
++            : e instanceof HttpError && e.status === 400
++              ? 'Type the fiscal year as YYYY.'
++              : 'Could not roll the year over.';
++    } finally {
++      rollingOver = false;
++    }
++  }
++
+   // The people import box: lines of name,grade,terms,contact each add a person, all or none.
+   let importText = $state('');
+   let importError = $state('');
+@@ -2018,6 +2054,21 @@
+     {/if}
+   </form>
+ 
++  <form data-testid="rollover-box" onsubmit={submitRollover}>
++    <label>
++      Roll over fiscal year
++      <input data-testid="rollover-year" inputmode="numeric" placeholder="YYYY" bind:value={rolloverYearText}
++        oninput={() => (rolloverError = '')} />
++    </label>
++    <button type="submit" data-testid="rollover" disabled={rollingOver}>Roll over</button>
++    {#if rolloverMade !== ''}
++      <span>Periods made <strong data-testid="rollover-made">{rolloverMade}</strong></span>
++    {/if}
++    {#if rolloverError}
++      <p role="alert" data-testid="rollover-error">{rolloverError}</p>
++    {/if}
++  </form>
++
+   <form data-testid="opening-box" onsubmit={submitOpenings}>
+     <label>
+       Paste opening balances (name,period,amount per line)
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f94b685..32f88cf 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -152,6 +152,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFy);
++            config.routes.post("/api/sheets/{id}/periods/rollover", PeriodController::rollover);
+             config.routes.post("/api/sheets/{id}/periods/generate-quarters", PeriodController::generateQuarters);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index a585a4a..fe86b02 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -267,6 +267,112 @@ public final class PeriodController {
+         }
+     }
+ 
++    /** Body of POST /api/sheets/{id}/periods/rollover. */
++    public record RolloverRequest(String year) {
++    }
++
++    /** A rollover done: how many periods it made. */
++    public record Rollover(int made, List<Period> periods) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/periods/rollover — a steward rolls the fiscal year FY&lt;year&gt; over: the
++     * next fiscal year's twelve periods are made exactly as {@link #generateFy} makes them, and each
++     * person's open figure at the end of the old year's last period ({@link Rollup#openAtEnd}) is added
++     * to their opening balance for the new year's first period (OPENING_SET, one per person with an
++     * open figure above 0.00); then ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt;. A year that is not
++     * YYYY is refused (400), anyone but a steward (403), a year with no periods (409).
++     */
++    public static void rollover(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        RolloverRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RolloverRequest.class);
++        String text = body == null || body.year() == null ? "" : body.year().trim();
++        if (!text.matches("\\d{4}")) {
++            throw new BadRequestResponse("A fiscal year is a year as YYYY");
++        }
++        int year = Integer.parseInt(text);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup.lockSheet(c, sheet);
++                SheetController.today(c, sheet); // refuses an unknown sheet
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("Only a steward may roll the year over");
++                }
++                YearMonth oldFirst = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
++                LocalDate oldFrom = oldFirst.atDay(1);
++                LocalDate oldTo = oldFirst.plusMonths(11).atEndOfMonth();
++                LocalDate oldEnd = null;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT MAX(to_date) FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?")) {
++                    ps.setString(1, sheet);
++                    ps.setDate(2, Date.valueOf(oldFrom));
++                    ps.setDate(3, Date.valueOf(oldTo));
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next() && rs.getDate(1) != null) {
++                            oldEnd = rs.getDate(1).toLocalDate();
++                        }
++                    }
++                }
++                if (oldEnd == null) {
++                    throw new ConflictResponse("FY" + year + " has no periods");
++                }
++                Map<Long, BigDecimal> open = Rollup.openAtEnd(c, sheet, oldFrom, oldTo, oldEnd);
++                YearMonth newFirst = oldFirst.plusMonths(12);
++                List<Period> made = new ArrayList<>();
++                List<String> lines = new ArrayList<>();
++                makeMonths(c, sheet, user, newFirst, newFirst.plusMonths(11), made, lines);
++                Long firstId = null;
++                String firstName = null;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, name FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ? "
++                                + "ORDER BY from_date LIMIT 1")) {
++                    ps.setString(1, sheet);
++                    ps.setDate(2, Date.valueOf(newFirst.atDay(1)));
++                    ps.setDate(3, Date.valueOf(newFirst.plusMonths(11).atEndOfMonth()));
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next()) {
++                            firstId = rs.getLong(1);
++                            firstName = rs.getString(2);
++                        }
++                    }
++                }
++                if (firstId != null) {
++                    try (PreparedStatement ins = c.prepareStatement(
++                            "INSERT INTO period_opening (sheet_id, period_id, person_id, amount) VALUES (?, ?, ?, ?)");
++                         PreparedStatement name = c.prepareStatement("SELECT name FROM person WHERE id = ?")) {
++                        for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
++                            BigDecimal amount = e.getValue().setScale(2, java.math.RoundingMode.HALF_UP);
++                            if (amount.signum() <= 0) {
++                                continue;
++                            }
++                            ins.setString(1, sheet);
++                            ins.setLong(2, firstId);
++                            ins.setLong(3, e.getKey());
++                            ins.setBigDecimal(4, amount);
++                            ins.executeUpdate();
++                            name.setLong(1, e.getKey());
++                            String personName;
++                            try (ResultSet rs = name.executeQuery()) {
++                                rs.next();
++                                personName = rs.getString(1);
++                            }
++                            lines.add(Audit.entry("OPENING_SET", sheet, user, "name=" + personName,
++                                    "period=" + firstName, "amount=" + amount.toPlainString()));
++                        }
++                    }
++                }
++                lines.add(Audit.entry("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made.size()));
++                Audit.commitAndRecord(c, lines);
++                ctx.json(new Rollover(made.size(), made));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * Makes one period per calendar month from {@code from} to {@code last}, each named yyyy-mm, leaving
+      * out a month whose name is taken or whose days overlap a period; adds each made to {@code made} and
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index f6bea5e..a4a919c 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -441,6 +441,11 @@ public final class PoolController {
+             c.setAutoCommit(false);
+         }
+         try {
++            // the rebuild rewrites the sheet's rows: take the sheet first, as every change does, so it
++            // cannot deadlock with a change running at the same time
++            if (autoCommit) {
++                Rollup.lockSheet(c, sheet);
++            }
+             for (LocalDate end : ends) {
+                 Map<String, String> cuts = new HashMap<>();
+                 Savepoint savepoint = c.setSavepoint();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 9617861..382095d 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -257,6 +257,68 @@ final class Rollup {
+         return totals;
+     }
+ 
++    /**
++     * Each person's open figure at {@code end}: the due (as it is now) of their claims belonging to a
++     * period of the sheet that starts from {@code first} to {@code last} (a fiscal year's periods), OPEN
++     * or PENDING at the end of {@code end} by the status log, that count {@link #countsAtEnd at its end},
++     * for every person on the sheet (0.00 when none), by person id in the order they were added.
++     */
++    static Map<Long, BigDecimal> openAtEnd(Connection c, String sheet, LocalDate first, LocalDate last, LocalDate end)
++            throws SQLException {
++        List<RateRow> rates = rates(c, sheet);
++        Map<Long, Long> seqs = addedSeqs(c, sheet);
++        Late late = Late.of(c, sheet);
++        DatedSettings floor = late.settings();
++        Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
++        Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
++        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
++        Map<Long, LocalDate> retired = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    totals.put(rs.getLong(1), zero());
++                    LocalDate retiredFrom = localDate(rs.getDate(2));
++                    if (retiredFrom != null) {
++                        retired.put(rs.getLong(1), retiredFrom);
++                    }
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
++                        + "FROM claim WHERE sheet_id = ? AND EXISTS (SELECT 1 FROM period o WHERE o.sheet_id = claim.sheet_id "
++                        + "AND o.from_date <= claim.due_by AND o.to_date >= claim.due_by AND o.from_date >= ? "
++                        + "AND o.from_date <= ?)")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(first));
++            ps.setDate(3, Date.valueOf(last));
++            Map<Long, String> atEnd = statusesOn(c, sheet, end);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    ClaimController.Claim claim = ClaimController.claimOf(rs);
++                    String status = atEnd.get(claim.id());
++                    if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
++                        continue;
++                    }
++                    if (!totals.containsKey(claim.personId())
++                            || !countsAtEnd(claim, status, holds.get(claim.personId()), retired.get(claim.personId()),
++                                    late.today())) {
++                        continue;
++                    }
++                    String grade = Grades.on(rs.getString(ClaimController.CLAIM_COLUMN_COUNT + 1), grades.get(claim.personId()),
++                            LocalDate.parse(claim.date()));
++                    BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
++                    if (figure != null) {
++                        totals.merge(claim.personId(), figure, BigDecimal::add);
++                    }
++                }
++            }
++        }
++        return totals;
++    }
++
+     /**
+      * Each person's carried figure for the period from {@code from} to {@code to}: the due (as it is
+      * now) of their claims belonging to a period of the sheet that ends before this one starts, OPEN or
