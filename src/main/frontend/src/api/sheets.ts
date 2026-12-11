@@ -2,9 +2,16 @@ import { postJson } from './http';
 
 export interface Sheet {
   id: string;
+  /** The sheet's today (YYYY-MM-DD): every date decision and default date uses it. */
+  today: string;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */
 export function loadSheet(id: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+}
+
+/** Change the sheet's today. */
+export function setSheetToday(id: string, today: string): Promise<Sheet> {
+  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/today`, { today });
 }

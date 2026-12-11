@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { loadSheet } from '../api/sheets';
+  import { loadSheet, setSheetToday } from '../api/sheets';
 
   let signinName = $state('');
   let signinError = $state('');
@@ -8,6 +8,10 @@
   let sheetInput = $state('');
   let sheetError = $state('');
   let loading = $state(false);
+
+  let todayInput = $state('');
+  let todayError = $state('');
+  let savingToday = $state(false);
 
   function signIn(event: SubmitEvent): void {
     event.preventDefault();
@@ -19,11 +23,13 @@
     signinError = '';
     session.user = name;
     session.sheetId = '';
+    session.today = '';
   }
 
   function signOut(): void {
     session.user = '';
     session.sheetId = '';
+    session.today = '';
     signinName = '';
   }
 
@@ -39,10 +45,33 @@
     try {
       const sheet = await loadSheet(id);
       session.sheetId = sheet.id;
+      session.today = sheet.today;
+      todayInput = sheet.today;
+      todayError = '';
     } catch {
       sheetError = `Could not load sheet ${id}.`;
     } finally {
       loading = false;
+    }
+  }
+
+  async function saveToday(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const date = todayInput.trim();
+    todayError = '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      todayError = 'Type a date as YYYY-MM-DD.';
+      return;
+    }
+    const sheetId = session.sheetId;
+    savingToday = true;
+    try {
+      const sheet = await setSheetToday(sheetId, date);
+      if (session.sheetId === sheet.id) session.today = sheet.today;
+    } catch {
+      todayError = `Could not set today to ${date}.`;
+    } finally {
+      savingToday = false;
     }
   }
 </script>
@@ -80,6 +109,22 @@
   {:else}
     <section data-testid="sheet">
       <h2>Sheet <span data-testid="sheet-current-id">{session.sheetId}</span></h2>
+      <form data-testid="sheet-today-form" onsubmit={saveToday}>
+        <span>Today <strong data-testid="sheet-today">{session.today}</strong></span>
+        <label>
+          Change to
+          <input
+            type="date"
+            data-testid="sheet-today-input"
+            bind:value={todayInput}
+            oninput={() => (todayError = '')}
+          />
+        </label>
+        <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
+        {#if todayError}
+          <p role="alert" data-testid="sheet-error">{todayError}</p>
+        {/if}
+      </form>
       <p data-testid="home-empty">Nothing here yet.</p>
     </section>
   {/if}

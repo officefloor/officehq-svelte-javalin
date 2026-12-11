@@ -2,14 +2,23 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 
 /**
  * Sheets: a sheet is chosen by its id. Loading an id that was never used starts an empty sheet;
  * loading it again re-reads what the store holds for it.
+ *
+ * <p>Each sheet has its own "today" ({@link #today(Connection, String)}): every decision that
+ * depends on the date, and every default date, uses it and never the real clock. It starts as the
+ * real date when the sheet is first loaded.
  */
 public final class SheetController {
 
@@ -20,28 +29,74 @@ public final class SheetController {
     }
 
     /** The sheet as the screen shows it. */
-    public record Sheet(String id) {
+    public record Sheet(String id, String today) {
+    }
+
+    /** Body of POST /api/sheets/{id}/today. */
+    public record TodayRequest(String today) {
     }
 
     /** POST /api/sheets/{id}/load — load (creating when new) the sheet with this id. */
     public static void load(Context ctx) throws SQLException {
         String user = user(ctx);
+        String id = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO sheet (id, created_by, today) "
+                            + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+                ps.setString(1, id);
+                ps.setString(2, user);
+                ps.setDate(3, Date.valueOf(LocalDate.now()));
+                ps.setString(4, id);
+                ps.executeUpdate();
+            } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
+                // Another user started the same sheet at the same moment: it exists now, as wanted.
+            }
+            ctx.json(new Sheet(id, today(c, id).toString()));
+        }
+    }
+
+    /** POST /api/sheets/{id}/today — change the sheet's today. */
+    public static void setToday(Context ctx) throws SQLException {
+        user(ctx);
+        String id = sheetId(ctx);
+        TodayRequest body = ctx.bodyAsClass(TodayRequest.class);
+        LocalDate today;
+        try {
+            today = LocalDate.parse(body == null || body.today() == null ? "" : body.today().trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("Today must be a date (YYYY-MM-DD)");
+        }
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, Date.valueOf(today));
+            ps.setString(2, id);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("No such sheet");
+            }
+        }
+        ctx.json(new Sheet(id, today.toString()));
+    }
+
+    /** The sheet's today: use this, never the real clock, for anything that depends on the date. */
+    static LocalDate today(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                return rs.getDate(1).toLocalDate();
+            }
+        }
+    }
+
+    private static String sheetId(Context ctx) {
         String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {
             throw new BadRequestResponse("A sheet id is required");
         }
-        try (Connection c = Database.dataSource().getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "INSERT INTO sheet (id, created_by) "
-                             + "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
-            ps.setString(1, id);
-            ps.setString(2, user);
-            ps.setString(3, id);
-            ps.executeUpdate();
-        } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
-            // Another user started the same sheet at the same moment: it exists now, as wanted.
-        }
-        ctx.json(new Sheet(id));
+        return id;
     }
 
     /** The signed-in user's name; a request without one is refused. */
