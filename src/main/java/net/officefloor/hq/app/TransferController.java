@@ -21,15 +21,17 @@ import java.util.List;
  * sheet with their grades (each with its from-date), terms, contact and aliases, and their claims with
  * their status, dates, notes, tags, frozen figures and logs. Each numbered claim takes the other
  * sheet's next number, in the order the claims were opened (by the sheet's today when each was
- * opened, then in the order they were added); any figure a statement bound is lost, the statement
- * count starts again at 0, and a claim's reference is not carried. The person leaves this sheet
- * entirely: their patron links, pool memberships, holds, watches, statements and closed-period
+ * opened, then in the order they were added); any figure a statement bound is kept, their statements
+ * go with them, and a claim's reference is not carried. The person leaves this sheet
+ * entirely: their patron links, pool memberships, holds, watches and closed-period
  * figures are dropped. A sheet never loaded is started empty, as loading it would. Anyone but a
  * steward, a retired person, this sheet's own id, an archived sheet, or (unless merged, below) a name, alias or contact already on the other sheet is refused and nothing
  * changes. A name or alias already used on any sheet of the other sheet's tree is refused too.
  * Where the person's name or an alias is (regardless of case) the name or an alias of one person on
  * the other sheet, they are merged into that person instead, as a merge does: their claims are
- * listed after that person's (numbered as above, any bound figure lost), their name and aliases
+ * listed after that person's (numbered as above, any bound figure kept), their statements are added
+ * to that person's (whose last statement stays theirs, or, having none, becomes the transferred
+ * person's last), their name and aliases
  * become that person's aliases, and their grades, contact and the rest are dropped; that person
  * retired, or more than one such person, is refused.
  * The person keeps, on the other sheet, the id of the sheet they came from (their origin).
@@ -119,8 +121,10 @@ public final class TransferController {
                 if (into == null) {
                     long newId = copyPerson(c, sheet, target, who, aliases);
                     copyClaims(c, sheet, target, personId, newId);
+                    Statements.carry(c, personId, target, newId);
                 } else {
                     copyClaims(c, sheet, target, personId, into.id());
+                    Statements.carry(c, personId, target, into.id());
                     mergeAliases(c, target, into.id(), names(who.name(), aliases));
                 }
                 remove(c, personId);
@@ -306,7 +310,7 @@ public final class TransferController {
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due, "
                             + "opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, "
                             + "locked_by, late_entry, reminded, ref, tags, void_reason, edited_by, batch, terms) "
-                            + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, FALSE, NULL, "
+                            + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, stated, stated_due, "
                             + "corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, "
                             + "NULL, tags, void_reason, edited_by, NULL, terms FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {

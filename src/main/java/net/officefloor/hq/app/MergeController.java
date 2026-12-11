@@ -15,11 +15,13 @@ import java.util.List;
 /**
  * Merging one person into another on the same sheet, by a steward. The merged person's claims move
  * to the other (numbers and dates kept, listed after the other's claims in the order they were
- * added, each losing any figure a statement bound); their name and aliases become the other's
+ * added, each keeping any figure a statement bound); their statements are added to the other's
+ * (the other's last statement stays theirs, or, having none, becomes the merged person's last);
+ * their name and aliases become the other's
  * aliases; their patrons are added to the other's (never the other themselves, no repeats), and
  * whoever named them as patron names the other instead (no repeats); their pool memberships move
  * to the other (shares added where the other is already a member, at most 100.00); their figures in
- * closed periods are added to the other's. Their statements, holds, grades, watchers and contact are
+ * closed periods are added to the other's. Their holds, grades, watchers and contact are
  * dropped, and the person is removed. Anyone but a steward, the person themselves, or either of them
  * retired, is refused and nothing changes.
  */
@@ -65,6 +67,7 @@ public final class MergeController {
                     throw new ConflictResponse("A retired person cannot be merged");
                 }
                 moveClaims(c, sheet, fromId, intoId);
+                Statements.carry(c, fromId, sheet, intoId);
                 moveAliases(c, sheet, from, intoId);
                 movePatrons(c, sheet, fromId, intoId);
                 movePools(c, fromId, intoId);
@@ -109,8 +112,8 @@ public final class MergeController {
 
     /**
      * Moves the claims, listed after the other's claims in the order they were added (as if each
-     * were added to the other now, so the newest of them is listed first), each unbound from any
-     * statement.
+     * were added to the other now, so the newest of them is listed first), each keeping any figure
+     * a statement bound.
      */
     private static void moveClaims(Connection c, String sheet, long fromId, long intoId) throws SQLException {
         List<Long> moved = new ArrayList<>();
@@ -128,7 +131,7 @@ public final class MergeController {
             return;
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                "UPDATE claim SET person_id = ?, "
                         + "list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ?")) {
             for (long id : moved) {
                 ps.setLong(1, intoId);
