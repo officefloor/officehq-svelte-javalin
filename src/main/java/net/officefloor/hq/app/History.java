@@ -31,7 +31,7 @@ final class History {
 
     /** The tables restored, parents first; they are emptied children first. */
     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
-            "statement", "person_patron", "person_watch", "person_grade", "person_hold", "person_retirement", "period_person_total",
+            "statement", "person_patron", "person_watch", "person_grade", "person_terms", "person_hold", "person_retirement", "period_person_total",
             "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member", "plan", "plan_claim",
             "crew", "crew_member");
 
@@ -40,11 +40,13 @@ final class History {
             "rate", List.of("SHEET_ID", "GRADE", "FROM_DATE"),
             "setting_value", List.of("SHEET_ID", "SETTING_KEY", "FROM_DATE"),
             "person_grade", List.of("PERSON_ID", "FROM_DATE"),
+            "person_terms", List.of("PERSON_ID", "FROM_DATE"),
             "period_person_total", List.of("PERIOD_ID", "PERSON_ID"));
 
     /** How a table without a sheet id reaches its sheet: its column naming the parent, and the parent. */
     private static final Map<String, String[]> PARENTS = Map.of(
             "person_grade", new String[] {"PERSON_ID", "person"},
+            "person_terms", new String[] {"PERSON_ID", "person"},
             "person_hold", new String[] {"PERSON_ID", "person"},
             "person_retirement", new String[] {"PERSON_ID", "person"},
             "period_person_total", new String[] {"PERIOD_ID", "period"},
@@ -234,6 +236,7 @@ final class History {
                     "DELETE FROM person_hold WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
                     "DELETE FROM person_retirement WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
                     "DELETE FROM person_grade WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
+                    "DELETE FROM person_terms WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
                     "DELETE FROM crew_member WHERE sheet_id = ?",
                     "DELETE FROM crew WHERE sheet_id = ?",
                     "DELETE FROM pool_member WHERE sheet_id = ?",

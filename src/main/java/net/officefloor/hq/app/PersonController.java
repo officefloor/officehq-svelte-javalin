@@ -36,7 +36,7 @@ public final class PersonController {
      * {@code grade} is the grade in force on the sheet's today; {@code grades} every grade they
      * were given, the first (from the beginning of time, {@code from} null) first, then by from-date.
      * {@code holds} are the person's holds by from-date; {@code held} is whether they have any.
-     * {@code terms} are the person's own terms in days; null when they have none.
+     * {@code terms} are the person's own terms in days in force on the sheet's today (see {@link PersonTerms}); null when they have none then.
      * {@code contact} is the person's contact, stripped and lower-cased; null when they have none.
      * {@code aliases} are the other names the person goes by, sorted as names are compared.
      * {@code origin} is the sheet a transferred person came from; null for anyone else.
@@ -130,7 +130,7 @@ public final class PersonController {
     static final String PERSON_SELECT =
             "SELECT p.id, p.name, " + Grades.todaySql("p") + ", p.version, "
                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
-                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms, p.contact, p.origin, p.tags FROM person p LEFT JOIN statement last ON last.id = "
+                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, " + PersonTerms.todaySql("p") + ", p.contact, p.origin, p.tags FROM person p LEFT JOIN statement last ON last.id = "
                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
 
     static Person personOf(Connection c, ResultSet rs) throws SQLException {
@@ -154,7 +154,13 @@ public final class PersonController {
      * {@code version} is the version of the person the editor loaded.
      */
     public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact,
-            String tags) {
+            String tags, String termsFrom) {
+
+        /** A request without a terms from-date. */
+        public PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact,
+                String tags) {
+            this(name, grade, version, gradeFrom, terms, contact, tags, null);
+        }
 
         /** A request without tags. */
         public PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact) {
@@ -218,7 +224,8 @@ public final class PersonController {
                 ps.setString(1, sheet);
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
-                ps.setObject(4, body.termsDays(), java.sql.Types.INTEGER);
+                LocalDate termsFrom = termsFrom(body);
+                ps.setObject(4, termsFrom == null ? body.termsDays() : null, java.sql.Types.INTEGER);
                 ps.setString(5, body.contactKey());
                 ps.setString(6, ClaimController.tagText(body.tagList()));
                 ps.setString(7, sheet);
@@ -228,11 +235,14 @@ public final class PersonController {
                     keys.next();
                     id = keys.getLong(1);
                 }
+                if (termsFrom != null) {
+                    PersonTerms.record(c, id, termsFrom, body.termsDays());
+                }
                 ClaimController.recordTags(c, sheet, body.tagList());
+                Person added = lockPerson(c, sheet, id);
                 Audit.commitAndRecord(c, addedEntry(sheet, user, body),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-                ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
-                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false, null, List.of(), body.tagList(), List.of(), List.of()));
+                ctx.status(201).json(added);
             }
         }
     }
@@ -245,6 +255,9 @@ public final class PersonController {
         }
         if (body.contactKey() != null) {
             fields.add("contact=" + body.contactKey());
+        }
+        if (body.termsDays() != null && termsFrom(body) != null) {
+            fields.add("terms-from=" + termsFrom(body));
         }
         return Audit.entry("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
     }
@@ -290,11 +303,28 @@ public final class PersonController {
                 throw e;
             }
             next = current.version() + 1;
+            // Terms with a from-date are recorded from it, keeping the others; without one they
+            // are the person's terms from the beginning of time.
+            LocalDate termsFrom = termsFrom(body);
+            Integer firstTerms = PersonTerms.first(c, id);
+            boolean termsChanged;
+            if (body.terms() == null) {
+                // a save that does not give the terms (the inline grade) leaves them as they are
+                termsFrom = null;
+                termsChanged = false;
+                body = new PersonRequest(body.name(), body.grade(), body.version(), body.gradeFrom(),
+                        firstTerms == null ? "" : firstTerms.toString(), body.contact(), body.tags(), null);
+            } else if (termsFrom != null) {
+                termsChanged = !PersonTerms.recorded(c, id, termsFrom, body.termsDays());
+                PersonTerms.record(c, id, termsFrom, body.termsDays());
+            } else {
+                termsChanged = !java.util.Objects.equals(body.termsDays(), firstTerms);
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET name = ?, version = ?, terms = ?, contact = ?, tags = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, body.name());
                 ps.setLong(2, next);
-                ps.setObject(3, body.termsDays(), java.sql.Types.INTEGER);
+                ps.setObject(3, termsFrom == null ? body.termsDays() : firstTerms, java.sql.Types.INTEGER);
                 ps.setString(4, body.contactKey());
                 ps.setString(5, ClaimController.tagText(body.tagList()));
                 ps.setLong(6, id);
@@ -310,11 +340,14 @@ public final class PersonController {
             }
             saved = lockPerson(c, sheet, id);
             List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + saved.grade()));
-            if (!java.util.Objects.equals(body.termsDays(), current.terms())) {
-                fields.add("terms=" + (body.termsDays() == null ? "" : body.termsDays()));
+            if (termsChanged) {
+                fields.add("terms=" + (saved.terms() == null ? "" : saved.terms()));
             }
             if (!java.util.Objects.equals(body.contactKey(), current.contact())) {
                 fields.add("contact=" + (body.contactKey() == null ? "" : body.contactKey()));
+            }
+            if (termsChanged && termsFrom != null) {
+                fields.add("terms-from=" + termsFrom);
             }
             Audit.commitAndRecord(c, Audit.entry("PERSON_EDITED", sheet, user, fields.toArray(String[]::new)),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
@@ -1219,7 +1252,7 @@ public final class PersonController {
         if (body == null || body.name() == null || body.name().isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
-        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom(), body.terms(), body.contact(), body.tags());
+        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom(), body.terms(), body.contact(), body.tags(), body.termsFrom());
         body.tagList(); // refuses an over-long tag
         if (body.name().length() > 200) {
             throw new BadRequestResponse("A name is at most 200 characters");
@@ -1228,6 +1261,7 @@ public final class PersonController {
             throw new BadRequestResponse("A grade is one of A, B or C");
         }
         gradeFrom(body);
+        termsFrom(body);
         if (body.contactKey() != null && body.contactKey().length() > 320) {
             throw new BadRequestResponse("A contact is at most 320 characters");
         }
@@ -1246,6 +1280,18 @@ public final class PersonController {
             return LocalDate.parse(body.gradeFrom().trim());
         } catch (java.time.format.DateTimeParseException e) {
             throw new BadRequestResponse("A from-date is YYYY-MM-DD");
+        }
+    }
+
+    /** The from-date the request gives its terms; null when blank. A bad date is refused. */
+    static LocalDate termsFrom(PersonRequest body) {
+        if (body.termsFrom() == null || body.termsFrom().isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(body.termsFrom().trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestResponse("A terms from-date is YYYY-MM-DD");
         }
     }
 

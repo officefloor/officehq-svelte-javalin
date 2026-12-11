@@ -109,7 +109,8 @@ public final class ImportPeopleController {
                                 line.contactKey(), List.of(), false, null, List.of(), List.of(), List.of(), List.of()));
                         added++;
                     } else {
-                        Integer terms = line.termsDays() == null ? current.terms() : line.termsDays();
+                        Integer firstTerms = PersonTerms.first(c, current.id());
+                        Integer terms = line.termsDays() == null ? firstTerms : line.termsDays();
                         String contact = line.contactKey() == null ? current.contact() : line.contactKey();
                         try (PreparedStatement ps = c.prepareStatement(
                                 "UPDATE person SET version = ?, terms = ?, contact = ? WHERE id = ? AND sheet_id = ?")) {
@@ -126,8 +127,8 @@ public final class ImportPeopleController {
                         }
                         PersonController.Person saved = PersonController.lockPerson(c, sheet, current.id());
                         List<String> fields = new ArrayList<>(List.of("name=" + saved.name(), "grade=" + saved.grade()));
-                        if (!Objects.equals(terms, current.terms())) {
-                            fields.add("terms=" + (terms == null ? "" : terms));
+                        if (!Objects.equals(terms, firstTerms)) {
+                            fields.add("terms=" + (saved.terms() == null ? "" : saved.terms()));
                         }
                         if (!Objects.equals(contact, current.contact())) {
                             fields.add("contact=" + (contact == null ? "" : contact));

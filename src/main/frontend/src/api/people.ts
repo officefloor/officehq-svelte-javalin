@@ -80,8 +80,10 @@ export interface PersonInput {
   grade: Grade;
   /** The date (YYYY-MM-DD) a saved grade applies from; blank for the sheet's today. */
   gradeFrom: string;
-  /** The person's own terms in days; blank for none. */
-  terms: string;
+  /** The person's own terms in days; blank for none. Left out, a save keeps the terms they have. */
+  terms?: string;
+  /** The date (YYYY-MM-DD) the terms apply from, keeping those from other dates; blank for the beginning of time. */
+  termsFrom?: string;
   /** The person's contact; blank for none. */
   contact: string;
   /** The person's tags, comma separated (the store trims, lower-cases and de-duplicates them); blank for none. */

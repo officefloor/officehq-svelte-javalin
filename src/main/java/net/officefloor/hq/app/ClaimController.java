@@ -214,10 +214,13 @@ public final class ClaimController {
         String grade = null;
         Integer own = null;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT " + Grades.onSql("p", "?") + ", p.terms FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
+                "SELECT " + Grades.onSql("p", "?") + ", " + PersonTerms.onSql("p", "?")
+                        + " FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
             ps.setDate(1, Date.valueOf(date));
-            ps.setLong(2, personId);
-            ps.setString(3, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            ps.setLong(4, personId);
+            ps.setString(5, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     grade = rs.getString(1);

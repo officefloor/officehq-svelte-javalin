@@ -1111,7 +1111,6 @@
       name: person.name,
       grade: chosen,
       gradeFrom: '',
-      terms: person.terms === null ? '' : String(person.terms),
       contact: person.contact ?? '',
       tags: (person.tags ?? []).join(', '),
     };
@@ -1375,6 +1374,8 @@
   let gradeFrom = $state('');
   // The person's own terms in days; blank for none.
   let terms = $state('');
+  // The date the form's terms apply from; blank is the beginning of time.
+  let termsFrom = $state('');
   // The person's contact; blank for none.
   let contact = $state('');
   // The person's tags, comma separated; blank for none.
@@ -1532,6 +1533,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    termsFrom = '';
     contact = '';
     tags = '';
     formError = '';
@@ -1546,6 +1548,7 @@
     grade = gradeOn(person, session.today);
     gradeFrom = '';
     terms = person.terms === null ? '' : String(person.terms);
+    termsFrom = '';
     contact = person.contact ?? '';
     tags = (person.tags ?? []).join(', ');
     formError = '';
@@ -1575,7 +1578,12 @@
       refuse('Terms are a whole number of days, 0 or more, or blank for none.');
       return;
     }
-    const input = { name, grade, gradeFrom: from, terms: days, contact: contact.trim(), tags };
+    const termsOn = termsFrom.trim();
+    if (termsOn !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(termsOn)) {
+      refuse('Type a terms from-date as YYYY-MM-DD.');
+      return;
+    }
+    const input = { name, grade, gradeFrom: from, terms: days, termsFrom: termsOn, contact: contact.trim(), tags };
     saving = true;
     try {
       if (editingId === null) {
@@ -1654,6 +1662,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" bind:value={terms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Terms from
+      <input type="date" data-testid="person-form-terms-from" bind:value={termsFrom} oninput={() => (formError = '')} />
     </label>
     <label>
       Contact

@@ -269,6 +269,13 @@ public final class TransferController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_terms (person_id, from_date, terms) "
+                        + "SELECT ?, from_date, terms FROM person_terms WHERE person_id = ? ORDER BY from_date")) {
+            ps.setLong(1, newId);
+            ps.setLong(2, who.id());
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
             for (String alias : aliases) {
                 ps.setString(1, target);
@@ -365,6 +372,7 @@ public final class TransferController {
                 "DELETE FROM person_retirement WHERE person_id = ?",
                 "DELETE FROM person_watch WHERE person_id = ?",
                 "DELETE FROM person_grade WHERE person_id = ?",
+                "DELETE FROM person_terms WHERE person_id = ?",
                 "DELETE FROM person_alias WHERE person_id = ?",
                 "DELETE FROM pool_member WHERE person_id = ?",
                 "DELETE FROM crew_member WHERE person_id = ?",

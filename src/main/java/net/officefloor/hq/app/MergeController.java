@@ -84,6 +84,7 @@ public final class MergeController {
                         "DELETE FROM person_retirement WHERE person_id = ?",
                         "DELETE FROM person_watch WHERE person_id = ?",
                         "DELETE FROM person_grade WHERE person_id = ?",
+                        "DELETE FROM person_terms WHERE person_id = ?",
                         "DELETE FROM person WHERE id = ?")) {
                     update(c, sql, fromId);
                 }
