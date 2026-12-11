@@ -203,6 +203,65 @@ public final class ClaimController {
         if (t == null) {
             throw new NotFoundResponse("No such claim action");
         }
+        ctx.json(change(sheet, user, id, t));
+    }
+
+    /** Body of POST /api/sheets/{id}/claims-open: the ids of the claims selected. */
+    public record BulkOpenRequest(List<Long> ids) {
+    }
+
+    /** What a bulk open did: how many it opened and refused, and every claim it opened. */
+    public record BulkOpenResult(int opened, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims-open — open each selected claim that can be opened, in list
+     * order (people in list order, newest claim first within a person), each numbered in turn as
+     * if opened by itself; each that cannot be opened is left as it is and counted as refused.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
+        java.util.Set<Long> selected = new java.util.HashSet<>();
+        if (body != null && body.ids() != null) {
+            for (Long id : body.ids()) {
+                if (id != null) {
+                    selected.add(id);
+                }
+            }
+        }
+        // The selected claims of this sheet, in list order; an id not on the sheet is refused.
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (selected.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        Transition open = TRANSITIONS.get("open");
+        List<Claim> opened = new ArrayList<>();
+        for (long id : ordered) {
+            try {
+                opened.add(change(sheet, user, id, open));
+            } catch (io.javalin.http.HttpResponseException refused) {
+                // left as it is
+            }
+        }
+        ctx.json(new BulkOpenResult(opened.size(), selected.size() - opened.size(), opened));
+    }
+
+    /**
+     * Makes one status change in its own transaction, with its own audit records; a change that is
+     * not allowed is refused (an HTTP response exception) and writes nothing.
+     */
+    private static Claim change(String sheet, String user, long id, Transition t) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
@@ -270,8 +329,8 @@ public final class ClaimController {
             }
             Audit.commitAndRecord(c, entry,
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-            ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(),
-                    newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects()));
+            return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(),
+                    newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects());
         }
     }
 

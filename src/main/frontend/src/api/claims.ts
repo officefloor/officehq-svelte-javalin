@@ -73,6 +73,21 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, {});
 }
 
+/** What a bulk open did: how many claims it opened and refused, and the claims it opened. */
+export interface BulkOpenResult {
+  opened: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/**
+ * Open the selected claims together: each that can be opened is, numbered in list order (people in
+ * list order, newest claim first within a person); each that cannot is left as it is.
+ */
+export function bulkOpenClaims(sheetId: string, ids: number[]): Promise<BulkOpenResult> {
+  return postJson<BulkOpenResult>(`${sheetBase(sheetId)}/claims-open`, { ids });
+}
+
 /** An amount with at most two decimals; a negative one is a correction. */
 export function isAmount(text: string): boolean {
   return /^-?\d+(\.\d{1,2})?$/.test(text.trim());

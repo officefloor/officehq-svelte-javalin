@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { counts, formatCents, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
+  import { bulkOpenClaims, counts, formatCents, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -279,6 +279,38 @@
     else claims.unshift(saved);
   }
 
+  // The claims selected for a bulk action, by claim id.
+  let selectedClaims = $state<Record<number, boolean>>({});
+
+  function selectClaim(id: number, on: boolean): void {
+    if (on) selectedClaims[id] = true;
+    else delete selectedClaims[id];
+    bulkOpenError = '';
+  }
+
+  // The last bulk open's result: how many it opened and refused; null while none is shown.
+  let bulkOpenResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkOpenError = $state('');
+  let bulkOpening = $state(false);
+
+  async function bulkOpen(): Promise<void> {
+    if (bulkOpening) return; // a second press before the first has answered
+    bulkOpenResult = null;
+    bulkOpenError = '';
+    const ids = Object.keys(selectedClaims).map(Number);
+    bulkOpening = true;
+    try {
+      const done = await bulkOpenClaims(sheetId, ids);
+      for (const claim of done.claims) claimSaved(claim);
+      selectedClaims = {};
+      bulkOpenResult = { opened: done.opened, refused: done.refused };
+    } catch {
+      bulkOpenError = 'Could not open the selected claims.';
+    } finally {
+      bulkOpening = false;
+    }
+  }
+
   // The error of the last action refused on each person's row, by person id.
   let personErrors = $state<Record<number, string>>({});
   let stating = $state<number | null>(null);
@@ -540,6 +572,17 @@
     {/if}
   </form>
 
+  <div data-testid="bulk-open-bar">
+    <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={bulkOpen}>Open selected claims</button>
+    {#if bulkOpenResult}
+      <span>Opened <strong data-testid="bulk-opened">{bulkOpenResult.opened}</strong>,
+        refused <strong data-testid="bulk-refused">{bulkOpenResult.refused}</strong></span>
+    {/if}
+    {#if bulkOpenError}
+      <p role="alert" data-testid="bulk-open-error">{bulkOpenError}</p>
+    {/if}
+  </div>
+
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
 
   {#if listError}
@@ -619,6 +662,8 @@
                 closedOn={(date) => periodOn(periods, date)?.closed === true}
                 retiredFrom={person.retiredFrom}
                 onsaved={claimSaved}
+                selected={selectedClaims}
+                onselect={selectClaim}
               />
             </td>
           </tr>

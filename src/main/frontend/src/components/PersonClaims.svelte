@@ -25,6 +25,8 @@
     overdue,
     closedOn,
     retiredFrom,
+    selected,
+    onselect,
   }: {
     sheetId: string;
     personId: number;
@@ -42,6 +44,10 @@
     closedOn: (date: string) => boolean;
     /** The date the person is retired from; no claim of theirs may be dated after it. */
     retiredFrom: string | null;
+    /** The claims selected for a bulk action, by claim id. */
+    selected: Record<number, boolean>;
+    /** Select (true) or unselect (false) a claim for a bulk action. */
+    onselect: (id: number, on: boolean) => void;
   } = $props();
 
   const CLOSED = 'This claim is dated in a closed period and cannot be changed.';
@@ -187,11 +193,16 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th>Corrects</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th>Corrects</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
           <tr data-testid="claim-row-{claim.id}">
+            <td>
+              <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
+                checked={selected[claim.id] === true}
+                onchange={(e) => onselect(claim.id, e.currentTarget.checked)} />
+            </td>
             <td data-testid="claim-number">{claim.number ?? ''}</td>
             <td data-testid="claim-amount">{claim.amount}</td>
             <td data-testid="claim-date">{claim.date}</td>
