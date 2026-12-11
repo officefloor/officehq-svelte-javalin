@@ -144,10 +144,10 @@ final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimController.Claim claim = ClaimController.claimOf(rs);
-                    if (!countsLive(claim, rs.getBoolean(13))) {
+                    if (!countsLive(claim, rs.getBoolean(14))) {
                         continue;
                     }
-                    String grade = Grades.on(rs.getString(12), grades.get(claim.personId()),
+                    String grade = Grades.on(rs.getString(13), grades.get(claim.personId()),
                             LocalDate.parse(claim.date()));
                     BigDecimal figure = due(claim, grade, rates, floor, late);
                     if (figure != null) {
@@ -222,9 +222,13 @@ final class Rollup {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         RateRow rate = rateOn(rates, grade, LocalDate.parse(claim.date()));
-        return rate == null ? null
-                : ClaimController.floored(new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
-                        .setScale(2, RoundingMode.HALF_EVEN), floor);
+        if (rate == null) {
+            return null;
+        }
+        BigDecimal due = new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
+                .setScale(2, RoundingMode.HALF_EVEN);
+        // a correction (a negative amount) has no floor
+        return claim.correction() ? due : ClaimController.floored(due, floor);
     }
 
     /** The grade's rate in force on {@code date}: the latest from-date on or before it; null when none. */

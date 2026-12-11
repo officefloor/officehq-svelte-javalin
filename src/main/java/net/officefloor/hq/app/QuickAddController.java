@@ -45,7 +45,10 @@ public final class QuickAddController {
         PersonController.PersonRequest person = PersonController.valid(
                 new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null, null));
         ClaimController.Valid claim = ClaimController.valid(
-                new ClaimController.ClaimRequest(body.amount(), null, ""));
+                new ClaimController.ClaimRequest(body.amount(), null, "", null));
+        if (claim.amount().signum() < 0) {
+            throw new BadRequestResponse("A quick-added claim cannot be a correction");
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
@@ -105,7 +108,7 @@ public final class QuickAddController {
                 Audit.commitAndRecord(c, lines);
                 ctx.status(201).json(new QuickAdded(added, new ClaimController.Claim(claimId, personId,
                         claim.amount().toPlainString(), today.toString(), claim.note(), "DRAFT", null, null, null,
-                        false, null)));
+                        false, null, null)));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;

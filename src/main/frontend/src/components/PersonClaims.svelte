@@ -5,6 +5,7 @@
     addClaim,
     changeClaimStatus,
     isAmount,
+    isCorrection,
     updateClaim,
     type Claim,
     type ClaimAction,
@@ -51,6 +52,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -89,6 +91,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     formError = '';
   }
 
@@ -106,6 +109,7 @@
     amount = claim.amount;
     date = claim.date;
     note = claim.note;
+    corrects = claim.corrects === null ? '' : String(claim.corrects);
     formError = '';
   }
 
@@ -114,10 +118,15 @@
     if (saving) return; // a second submit before the first has answered
     formError = '';
     if (!isAmount(amount)) {
-      formError = 'An amount is a number of 0.00 or more with at most two decimals.';
+      formError = 'An amount is a number with at most two decimals.';
       return;
     }
-    const input = { amount: amount.trim(), date: date.trim(), note };
+    const correction = isCorrection(amount);
+    if (correction && !/^\d+$/.test(corrects.trim())) {
+      formError = 'A negative amount is a correction: give the number of the settled claim it corrects.';
+      return;
+    }
+    const input = { amount: amount.trim(), date: date.trim(), note, corrects: correction ? corrects.trim() : '' };
     if (input.date !== '' && closedOn(input.date)) {
       formError = 'That date is in a closed period; no claim dated there can be added or changed.';
       return;
@@ -133,7 +142,10 @@
     } catch (e) {
       const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
       formError =
-        e instanceof HttpError && e.status === 409 && retiredFrom !== null && (input.date === '' || input.date > retiredFrom)
+        e instanceof HttpError && e.status === 409 && correction && !claims.some(
+          (c) => c.status === 'SETTLED' && String(c.number) === input.corrects)
+          ? `Claim ${input.corrects} is not a settled claim of this person; a correction must correct one.`
+          : e instanceof HttpError && e.status === 409 && retiredFrom !== null && (input.date === '' || input.date > retiredFrom)
           ? `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`
           : e instanceof HttpError && e.status === 409 && editing && !closedOn(editing.date) && !closedOn(input.date || editing.date)
           ? 'This claim is no longer a draft and cannot be edited; reload the sheet.'
@@ -160,6 +172,10 @@
       Note
       <input data-testid="claim-form-note" bind:value={note} oninput={() => (formError = '')} />
     </label>
+    <label>
+      Corrects claim no.
+      <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (formError = '')} />
+    </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}
     </button>
@@ -171,7 +187,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th>Corrects</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -198,6 +214,7 @@
                 <p role="alert" data-testid="claim-error">{claimErrors[claim.id]}</p>
               {/if}
             </td>
+            <td data-testid="claim-corrects">{claim.corrects ?? ''}</td>
             <td>
               {#if editingId === claim.id}
                 <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>

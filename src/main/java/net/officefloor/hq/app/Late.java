@@ -21,10 +21,14 @@ record Late(LocalDate today, int terms, BigDecimal pct) {
                 SettingsController.latePct(c, sheet));
     }
 
-    /** The late charge on a claim whose figure is {@code figure}; zero when it is not overdue or has no figure. */
+    /**
+     * The late charge on a claim whose figure is {@code figure}; zero when it is not overdue, has no
+     * figure or is a correction.
+     */
     BigDecimal charge(ClaimController.Claim claim, BigDecimal figure) {
         BigDecimal none = BigDecimal.ZERO.setScale(2);
-        if (figure == null || !claim.status().equals("OPEN")) {
+        // a correction carries no late charge
+        if (figure == null || !claim.status().equals("OPEN") || claim.correction()) {
             return none;
         }
         LocalDate dueBy = LocalDate.parse(claim.date()).plusDays(terms);

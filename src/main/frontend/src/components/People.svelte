@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { counts, formatCents, listClaims, toCents, type Claim } from '../api/claims';
+  import { counts, formatCents, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -59,12 +59,14 @@
   const floorCents = $derived(toCents(session.floor));
 
   /**
-   * `cents` at the rate for `grade` in force on `date`, in cents, and at least the sheet's floor;
-   * null when no rate applies.
+   * `cents` at the rate for `grade` in force on `date`, in cents, and at least the sheet's floor
+   * (a correction, with negative cents, has no floor); null when no rate applies.
    */
   function dueCents(cents: number, grade: Grade, date: string): number | null {
     const rate = rateOn(rates, grade, date);
-    return rate === undefined ? null : Math.max(applyRate(cents, toCents(rate.pct)), floorCents);
+    if (rate === undefined) return null;
+    const due = applyRate(cents, toCents(rate.pct));
+    return cents < 0 ? due : Math.max(due, floorCents);
   }
 
   function formatDue(cents: number | null): string {
@@ -93,7 +95,7 @@
    * statement: it follows the sheet's today. A settled claim's charge is in its settled due.
    */
   function lateCents(claim: Claim, figure: number): number {
-    if (!overdue(claim)) return 0;
+    if (!overdue(claim) || isCorrection(claim.amount)) return 0; // a correction has no late charge
     const periods = Math.floor(daysBetween(dueBy(claim), session.today) / 30);
     return periods === 0 ? 0 : applyRate(figure, toCents(session.latePct) * periods);
   }

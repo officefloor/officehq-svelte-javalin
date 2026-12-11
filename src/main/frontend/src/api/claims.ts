@@ -25,6 +25,8 @@ export interface Claim {
    * while it had none (n/a). A bound claim shows and totals this, whatever rates or grades do since.
    */
   statedDue: string | null;
+  /** For a correction (a negative amount): the number of the settled claim it corrects; else null. */
+  corrects: number | null;
 }
 
 /** DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. SETTLED and VOID are final. */
@@ -42,6 +44,8 @@ export interface ClaimInput {
   /** Blank takes the sheet's today. */
   date: string;
   note: string;
+  /** For a correction (a negative amount): the number of the settled claim it corrects. */
+  corrects: string;
 }
 
 function sheetBase(sheetId: string): string {
@@ -69,18 +73,27 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, {});
 }
 
-/** An amount of 0.00 or more with at most two decimals. */
+/** An amount with at most two decimals; a negative one is a correction. */
 export function isAmount(text: string): boolean {
-  return /^\d+(\.\d{1,2})?$/.test(text.trim());
+  return /^-?\d+(\.\d{1,2})?$/.test(text.trim());
+}
+
+/** Whether an amount is negative: the claim is a correction. */
+export function isCorrection(amount: string): boolean {
+  return toCents(amount) < 0;
 }
 
 /** A two-decimal amount in whole cents, so sums are exact. */
 export function toCents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const text = amount.trim();
+  const negative = text.startsWith('-');
+  const [whole, frac = ''] = text.replace(/^[-+]/, '').split('.');
+  const cents = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -cents : cents;
 }
 
 /** Whole cents as a two-decimal amount. */
 export function formatCents(cents: number): string {
-  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+  const abs = Math.abs(cents);
+  return `${cents < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }

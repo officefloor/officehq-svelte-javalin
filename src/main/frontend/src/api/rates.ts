@@ -40,6 +40,8 @@ export function isPct(text: string): boolean {
  * rounded half to even (1.025 becomes 1.02, 1.035 becomes 1.04). Exact: worked in integers.
  */
 export function applyRate(cents: number, pctHundredths: number): number {
+  // half to even is symmetric about zero: round the magnitude, then restore the sign
+  if (cents < 0) return -applyRate(-cents, pctHundredths);
   const product = BigInt(cents) * BigInt(pctHundredths);
   const quotient = product / 10000n;
   const remainder = product % 10000n;
