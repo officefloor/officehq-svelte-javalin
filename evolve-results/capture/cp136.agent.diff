@@ -1,0 +1,160 @@
+diff --git a/src/main/java/net/officefloor/hq/app/MergeController.java b/src/main/java/net/officefloor/hq/app/MergeController.java
+index f09b232..c233dc8 100644
+--- a/src/main/java/net/officefloor/hq/app/MergeController.java
++++ b/src/main/java/net/officefloor/hq/app/MergeController.java
+@@ -15,11 +15,13 @@ import java.util.List;
+ /**
+  * Merging one person into another on the same sheet, by a steward. The merged person's claims move
+  * to the other (numbers and dates kept, listed after the other's claims in the order they were
+- * added, each losing any figure a statement bound); their name and aliases become the other's
++ * added, each keeping any figure a statement bound); their statements are added to the other's
++ * (the other's last statement stays theirs, or, having none, becomes the merged person's last);
++ * their name and aliases become the other's
+  * aliases; their patrons are added to the other's (never the other themselves, no repeats), and
+  * whoever named them as patron names the other instead (no repeats); their pool memberships move
+  * to the other (shares added where the other is already a member, at most 100.00); their figures in
+- * closed periods are added to the other's. Their statements, holds, grades, watchers and contact are
++ * closed periods are added to the other's. Their holds, grades, watchers and contact are
+  * dropped, and the person is removed. Anyone but a steward, the person themselves, or either of them
+  * retired, is refused and nothing changes.
+  */
+@@ -65,6 +67,7 @@ public final class MergeController {
+                     throw new ConflictResponse("A retired person cannot be merged");
+                 }
+                 moveClaims(c, sheet, fromId, intoId);
++                Statements.carry(c, fromId, sheet, intoId);
+                 moveAliases(c, sheet, from, intoId);
+                 movePatrons(c, sheet, fromId, intoId);
+                 movePools(c, fromId, intoId);
+@@ -109,8 +112,8 @@ public final class MergeController {
+ 
+     /**
+      * Moves the claims, listed after the other's claims in the order they were added (as if each
+-     * were added to the other now, so the newest of them is listed first), each unbound from any
+-     * statement.
++     * were added to the other now, so the newest of them is listed first), each keeping any figure
++     * a statement bound.
+      */
+     private static void moveClaims(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+         List<Long> moved = new ArrayList<>();
+@@ -128,7 +131,7 @@ public final class MergeController {
+             return;
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
++                "UPDATE claim SET person_id = ?, "
+                         + "list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ?")) {
+             for (long id : moved) {
+                 ps.setLong(1, intoId);
+diff --git a/src/main/java/net/officefloor/hq/app/Statements.java b/src/main/java/net/officefloor/hq/app/Statements.java
+new file mode 100644
+index 0000000..53d7d3b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Statements.java
+@@ -0,0 +1,60 @@
++package net.officefloor.hq.app;
++
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.SQLException;
++
++/**
++ * Statements carried from one person to another by a merge or a transfer. The receiving person's
++ * statement count becomes their own plus the other's; their last statement stays theirs, or, having
++ * none, becomes the other's last.
++ */
++final class Statements {
++
++    private Statements() {
++    }
++
++    /**
++     * Gives the receiving person (on {@code targetSheet}) a copy of each of the other person's
++     * statements, in the order taken, ahead of their own: the receiver's own statements are taken
++     * again after them (same figures and dates) so their latest stays their last. The other person's
++     * own statements are left for the caller to remove.
++     */
++    static void carry(Connection c, long fromId, String targetSheet, long intoId) throws SQLException {
++        long ownLast;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT COALESCE(MAX(id), 0) FROM statement WHERE person_id = ?")) {
++            ps.setLong(1, intoId);
++            try (var rs = ps.executeQuery()) {
++                rs.next();
++                ownLast = rs.getLong(1);
++            }
++        }
++        copy(c, fromId, targetSheet, intoId, Long.MAX_VALUE);
++        if (ownLast > 0) {
++            // the receiver's own statements follow the carried ones, so their last stays theirs
++            copy(c, intoId, targetSheet, intoId, ownLast);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "DELETE FROM statement WHERE person_id = ? AND id <= ?")) {
++                ps.setLong(1, intoId);
++                ps.setLong(2, ownLast);
++                ps.executeUpdate();
++            }
++        }
++    }
++
++    /** Copies the person's statements up to {@code upTo} (by id) to the receiver, in the order taken. */
++    private static void copy(Connection c, long fromId, String targetSheet, long intoId, long upTo)
++            throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by) "
++                        + "SELECT ?, ?, due_total, claims, taken_on, taken_by FROM statement "
++                        + "WHERE person_id = ? AND id <= ? ORDER BY id")) {
++            ps.setString(1, targetSheet);
++            ps.setLong(2, intoId);
++            ps.setLong(3, fromId);
++            ps.setLong(4, upTo);
++            ps.executeUpdate();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 89fc890..ca156fa 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -21,15 +21,17 @@ import java.util.List;
+  * sheet with their grades (each with its from-date), terms, contact and aliases, and their claims with
+  * their status, dates, notes, tags, frozen figures and logs. Each numbered claim takes the other
+  * sheet's next number, in the order the claims were opened (by the sheet's today when each was
+- * opened, then in the order they were added); any figure a statement bound is lost, the statement
+- * count starts again at 0, and a claim's reference is not carried. The person leaves this sheet
+- * entirely: their patron links, pool memberships, holds, watches, statements and closed-period
++ * opened, then in the order they were added); any figure a statement bound is kept, their statements
++ * go with them, and a claim's reference is not carried. The person leaves this sheet
++ * entirely: their patron links, pool memberships, holds, watches and closed-period
+  * figures are dropped. A sheet never loaded is started empty, as loading it would. Anyone but a
+  * steward, a retired person, this sheet's own id, an archived sheet, or (unless merged, below) a name, alias or contact already on the other sheet is refused and nothing
+  * changes. A name or alias already used on any sheet of the other sheet's tree is refused too.
+  * Where the person's name or an alias is (regardless of case) the name or an alias of one person on
+  * the other sheet, they are merged into that person instead, as a merge does: their claims are
+- * listed after that person's (numbered as above, any bound figure lost), their name and aliases
++ * listed after that person's (numbered as above, any bound figure kept), their statements are added
++ * to that person's (whose last statement stays theirs, or, having none, becomes the transferred
++ * person's last), their name and aliases
+  * become that person's aliases, and their grades, contact and the rest are dropped; that person
+  * retired, or more than one such person, is refused.
+  * The person keeps, on the other sheet, the id of the sheet they came from (their origin).
+@@ -119,8 +121,10 @@ public final class TransferController {
+                 if (into == null) {
+                     long newId = copyPerson(c, sheet, target, who, aliases);
+                     copyClaims(c, sheet, target, personId, newId);
++                    Statements.carry(c, personId, target, newId);
+                 } else {
+                     copyClaims(c, sheet, target, personId, into.id());
++                    Statements.carry(c, personId, target, into.id());
+                     mergeAliases(c, target, into.id(), names(who.name(), aliases));
+                 }
+                 remove(c, personId);
+@@ -306,7 +310,7 @@ public final class TransferController {
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due, "
+                             + "opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, "
+                             + "locked_by, late_entry, reminded, ref, tags, void_reason, edited_by, batch, terms) "
+-                            + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, FALSE, NULL, "
++                            + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, stated, stated_due, "
+                             + "corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, "
+                             + "NULL, tags, void_reason, edited_by, NULL, terms FROM claim WHERE id = ?",
+                     Statement.RETURN_GENERATED_KEYS)) {

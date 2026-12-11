@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "34c326ac21822622b7c30c49ebf1c2b41ba7c120",
+  "reset_sha": "",
+  "preagent_sha": "3ea1956427d6475681ceab27d36eeaf362790a15",
+  "prev_sha": "3ea1956427d6475681ceab27d36eeaf362790a15",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6464371999999999,
+    "input_tokens": 30,
+    "output_tokens": 6592,
+    "cache_read_tokens": 637386,
+    "cache_creation_tokens": 48375,
+    "num_turns": 16,
+    "duration_ms": 239486,
+    "duration_api_ms": 68464,
+    "model": "claude-opus-5-5",
+    "session_id": "f3724b6d-2527-4871-89e4-ed9f02b69976",
+    "stop_reason": "success",
+    "result_text": "Merges and transfers now keep statement bindings and statement history, and `bin/e2e` passes all 4 tests in the spec.\n\n**What happens now**\n- **Claims keep their bound figure.** A claim that moves with a merge or a transfer keeps the figure its statement fixed, along with its \"stated\" flag. Before, both were cleared.\n- **Statement counts add up.** The other person's statements are copied to the receiving person, so the receiving person's count is their own plus the other's.\n- **The last statement stays the receiver's.** If the receiving person already had statements, theirs are re-saved after the copied ones with the same figures and dates, so their latest stays last. If they had none, the other person's last becomes theirs.\n\nA plain transfer, where nobody on the other sheet has the same name, works the same way: the new person arrives with their statements and bound figures. Before, their count started again at 0.\n\n**Changes**\n- New `Statements.java` holds the shared logic for carrying statements over.\n- In `MergeController.java`, moved claims no longer have their binding cleared, and statements are carried.\n- In `TransferController.java`, copied claims keep their binding, and statements are carried in both the new-person and merge cases.\n- I updated the class comments in both controllers to describe the new behaviour. No database migration or front-end change was needed.\n\n**Side effect:** because the receiving person's own statements are deleted and saved again, they get new internal ids and new entries in the change history. If you take a statement for that person as of a date before the merge or transfer, the past may look slightly different. The spec doesn't test this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6464371999999999,
+        "num_turns": 16,
+        "duration_ms": 239486,
+        "duration_api_ms": 68464,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
