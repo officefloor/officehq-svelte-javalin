@@ -1,0 +1,72 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6ac47ef..ae0e5d7 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -150,9 +150,21 @@
+     });
+   }
+ 
+-  /** Whether a claim adds to claimed: it counts and does not correct another claim. */
++  /** Whether an open claim's person has reached their retirement date (the sheet's today on or after it). */
++  function retiredOut(claim: Claim): boolean {
++    const retiredFrom = retiredFromById.get(claim.personId) ?? null;
++    return retiredFrom !== null && retiredFrom <= session.today;
++  }
++
++  /**
++   * Whether a claim adds to claimed: it does not correct another claim and it counts as it does in the
++   * live totals, except that a hold (the person's or the claim's own) does not take it out of claimed;
++   * only the due figures leave the totals while held.
++   */
+   function countsClaimed(c: Claim): boolean {
+-    return countsLive(c) && !c.corrects;
++    if (c.corrects || !counts(c) || isDeferred(c, session.today)) return false;
++    if (!isOpen(c) || boundByStatement(c)) return true;
++    return !retiredOut(c);
+   }
+ 
+   /** A person's claimed: the sum of their counting claims' amounts, leaving out corrections, in cents. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8bae7c9..50eccad 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -130,13 +130,14 @@ final class Rollup {
+                     BigDecimal overdue = zero();
+                     boolean keepsFigure = false;
+                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
++                        // a correction counts toward due but not toward claimed; a hold leaves the
++                        // claim in claimed and takes only its due out
++                        if (claim.corrects() == null && countsClaimed(claim, retiredFrom, today)) {
++                            claimed = claimed.add(new BigDecimal(claim.amount()));
++                        }
+                         if (!countsLive(claim, held, retiredFrom, today)) {
+                             continue;
+                         }
+-                        // a correction counts toward due but not toward claimed
+-                        if (claim.corrects() == null) {
+-                            claimed = claimed.add(new BigDecimal(claim.amount()));
+-                        }
+                         String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
+                         BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
+                         if (figure == null) {
+@@ -347,6 +348,20 @@ final class Rollup {
+         return isOpen(claim) && (boundByStatement(claim) || !heldOut(claim, personHolds, retiredFrom, today));
+     }
+ 
++    /**
++     * Whether the claim adds to claimed (corrections aside): as {@link #countsLive}, except that a hold
++     * (the person's or the claim's own) does not take it out; a reached retirement date still does.
++     */
++    static boolean countsClaimed(ClaimController.Claim claim, LocalDate retiredFrom, LocalDate today) {
++        if (deferred(claim, today)) {
++            return false;
++        }
++        if (claim.status().equals("SETTLED")) {
++            return true;
++        }
++        return isOpen(claim) && (boundByStatement(claim) || retiredFrom == null || today.isBefore(retiredFrom));
++    }
++
+     /**
+      * Whether an open claim is left out of the live totals: it is held itself, it is dated within one
+      * of its person's holds, or its person's retirement date has been reached (the sheet's today on or
