@@ -9,6 +9,8 @@
   import Holidays from './Holidays.svelte';
   import VoidReasons from './VoidReasons.svelte';
   import { listVoidReasons, type VoidReason } from '../api/voidReasons';
+  import Templates from './Templates.svelte';
+  import { listTemplates, type Template } from '../api/templates';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { listPeriods, periodOn, type Period } from '../api/periods';
@@ -417,6 +419,13 @@
   let usedTags = $state<string[]>([]);
   // The sheet's void reasons, each with how many VOID claims were voided with it.
   let voidReasons = $state<VoidReason[]>([]);
+  // The sheet's claim templates, by name.
+  let templates = $state<Template[]>([]);
+
+  function templateSaved(saved: Template): void {
+    templates = [...templates.filter((t) => t.name !== saved.name), saved].sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  }
   // Every claim's comment lines, by claim id, oldest first.
   let comments = $state<Record<number, string[]>>({});
 
@@ -874,7 +883,7 @@
   onMount(async () => {
     try {
       let watchIds: number[];
-      [people, claims, rates, periods, patrons, watchIds, usedTags, voidReasons, comments] = await Promise.all([
+      [people, claims, rates, periods, patrons, watchIds, usedTags, voidReasons, comments, templates] = await Promise.all([
         listPeople(sheetId),
         listClaims(sheetId),
         listRates(sheetId),
@@ -884,6 +893,7 @@
         listTags(sheetId),
         listVoidReasons(sheetId),
         listComments(sheetId),
+        listTemplates(sheetId),
       ]);
       watched = Object.fromEntries(watchIds.map((id) => [id, true]));
     } catch {
@@ -1057,6 +1067,8 @@
 
 <Holidays {sheetId} onadded={holidayAdded} />
 <VoidReasons {sheetId} reasons={voidReasons} onadded={(r) => voidReasons.push(r)} />
+
+<Templates {sheetId} {templates} onsaved={templateSaved} />
 
 <section data-testid="people">
   <h3>People</h3>
@@ -1325,6 +1337,7 @@
                 onselect={selectClaim}
                 {refTaken}
                 voidReasons={voidReasons.map((r) => r.reason)}
+                templates={templates.map((t) => t.name)}
                 onvoided={claimVoided}
                 {comments}
                 oncommented={claimCommented}

@@ -74,6 +74,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims-settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/claims-reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+            config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", TemplateController::addClaim);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.put("/api/sheets/{id}/claims/{claimId}/person", ClaimController::reassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
@@ -98,6 +99,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+            config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
+            config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);

@@ -23,6 +23,7 @@
     type ClaimAction,
   } from '../api/claims';
   import { addComment } from '../api/comments';
+  import { addClaimFromTemplate } from '../api/templates';
 
   // One person's claims, listed newest first, with the one claim form: it adds a claim, or saves
   // the claim being edited (`editingId`). Every claim the store returns goes to `onsaved`, which
@@ -44,6 +45,7 @@
     refTaken,
     voidReasons,
     onvoided,
+    templates,
     comments,
     oncommented,
   }: {
@@ -73,6 +75,8 @@
     refTaken: (ref: string, exceptId: number | null) => boolean;
     /** The sheet's void reasons; while there are any, a void needs one of them. */
     voidReasons: string[];
+    /** The names of the sheet's claim templates. */
+    templates: string[];
     /** A claim was voided with this reason. */
     onvoided: (reason: string) => void;
     /** Every claim's comment lines, by claim id, oldest first. */
@@ -565,6 +569,36 @@
     fillEditor(claim);
   }
 
+  // The template chosen for a claim made from a template.
+  let templateChoice = $state('');
+
+  /** Add a draft claim from the chosen template, with the template's amount and note as they are now. */
+  async function addFromTemplate(): Promise<void> {
+    if (saving) return;
+    formError = '';
+    if (templateChoice === '') {
+      formError = 'Choose a template to add a claim from.';
+      return;
+    }
+    saving = true;
+    try {
+      onsaved(await addClaimFromTemplate(sheetId, personId, templateChoice));
+    } catch (e) {
+      formError =
+        e instanceof HttpError && e.status === 404
+          ? `There is no template ${templateChoice}; reload the sheet.`
+          : e instanceof HttpError && e.status === 409 && retiredFrom !== null
+          ? `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`
+          : e instanceof HttpError && e.status === 409
+          ? 'That claim would be due by a day in a closed period, so it cannot be added.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not add a claim on this sheet.'
+          : 'Could not add a claim from this template.';
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -655,6 +689,20 @@
       <p role="alert" data-testid="claim-form-error">{formError}</p>
     {/if}
   </form>
+
+  <div data-testid="claim-template">
+    <label>
+      Template
+      <select data-testid="claim-template-select" bind:value={templateChoice} onchange={() => (formError = '')}>
+        <option value="">Choose a template</option>
+        {#each templates as t (t)}
+          <option value={t}>{t}</option>
+        {/each}
+      </select>
+    </label>
+    <button type="button" data-testid="claim-template-add" disabled={saving}
+      onclick={addFromTemplate}>Add from template</button>
+  </div>
 
   {#if claims.length > 0}
     <table data-testid="claim-list">
