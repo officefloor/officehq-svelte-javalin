@@ -1,0 +1,113 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index e87f780..c784739 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -16,8 +16,10 @@ import java.util.Map;
+ import java.util.Objects;
+ 
+ /**
+- * The sheet's figures as the screen shows them: each person's claimed and due-total, and the
+- * sheet's claimed-total and due-total. A change takes a {@link #take snapshot} before and after
++ * The sheet's figures as the screen shows them: each person's claimed, due-total and overdue-total
++ * (the dues of their overdue claims that count, before any cap), and the sheet's claimed-total,
++ * due-total and overdue-total. A change of the sheet's today that moves a claim into or out of
++ * overdue moves an overdue-total, so it too is followed by lines. A change takes a {@link #take snapshot} before and after
+  * itself, in its own transaction, and appends {@link #lines} for what moved after its own record:
+  * one ROLLUP line per person whose figures changed (in the order they were added), then a TOTALS
+  * line when the sheet's totals changed.
+@@ -30,11 +32,12 @@ final class Rollup {
+     }
+ 
+     /** A person's figures; {@code dueTotal} is null for n/a. */
+-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal) {
++    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal) {
+     }
+ 
+     /** The sheet's figures at one moment; people in the order they were added. */
+-    record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal) {
++    record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal,
++            BigDecimal overdueTotal) {
+     }
+ 
+     private record RateRow(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+@@ -78,6 +81,7 @@ final class Rollup {
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = zero();
+         BigDecimal dueTotal = zero();
++        BigDecimal overdueTotal = zero();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+@@ -89,6 +93,7 @@ final class Rollup {
+                     List<Holds.Hold> held = holds.get(id);
+                     BigDecimal claimed = zero();
+                     BigDecimal due = zero();
++                    BigDecimal overdue = zero();
+                     boolean keepsFigure = false;
+                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
+                         if (!countsLive(claim, held)) {
+@@ -101,6 +106,9 @@ final class Rollup {
+                             continue;
+                         }
+                         due = due.add(figure);
++                        if (overdue(claim, today)) {
++                            overdue = overdue.add(figure);
++                        }
+                         // a settled or stated figure, one worked at a grade other than today's, or
+                         // one dated on or before today (at a rate that has since ended) is kept
+                         // whatever today's grade's rate does
+@@ -115,15 +123,16 @@ final class Rollup {
+                         due = null;
+                     }
+                     due = capped(due, cap);
+-                    people.put(id, new Figures(rs.getString(2), claimed, due));
++                    people.put(id, new Figures(rs.getString(2), claimed, due, overdue));
+                     claimedTotal = claimedTotal.add(claimed);
++                    overdueTotal = overdueTotal.add(overdue);
+                     if (due != null) {
+                         dueTotal = dueTotal.add(due);
+                     }
+                 }
+             }
+         }
+-        return new Snapshot(people, claimedTotal, dueTotal);
++        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
+     }
+ 
+     /**
+@@ -176,6 +185,11 @@ final class Rollup {
+                 && (boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
+     }
+ 
++    /** Whether the claim is overdue: open, with its due-by before the sheet's today (as the screen has it). */
++    static boolean overdue(ClaimController.Claim claim, LocalDate today) {
++        return isOpen(claim) && LocalDate.parse(claim.dueBy()).isBefore(today);
++    }
++
+     /**
+      * Whether the claim is open: OPEN, or PENDING a steward's approval (handled as open in every
+      * total, overdue and late charge, and by a hold).
+@@ -215,15 +229,19 @@ final class Rollup {
+         for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+             Figures now = e.getValue();
+             Figures was = before.people().get(e.getKey());
+-            if (was != null && same(was.claimed(), now.claimed()) && same(was.dueTotal(), now.dueTotal())) {
++            if (was != null && same(was.claimed(), now.claimed()) && same(was.dueTotal(), now.dueTotal())
++                    && same(was.overdueTotal(), now.overdueTotal())) {
+                 continue;
+             }
+             lines.add(Audit.entry("ROLLUP", sheet, user, "person=" + now.name(),
+-                    "claimed=" + now.claimed().toPlainString(), "due-total=" + format(now.dueTotal())));
++                    "claimed=" + now.claimed().toPlainString(), "due-total=" + format(now.dueTotal()),
++                    "overdue-total=" + now.overdueTotal().toPlainString()));
+         }
+-        if (!same(before.claimedTotal(), after.claimedTotal()) || !same(before.dueTotal(), after.dueTotal())) {
++        if (!same(before.claimedTotal(), after.claimedTotal()) || !same(before.dueTotal(), after.dueTotal())
++                || !same(before.overdueTotal(), after.overdueTotal())) {
+             lines.add(Audit.entry("TOTALS", sheet, user, "claimed-total=" + after.claimedTotal().toPlainString(),
+-                    "due-total=" + after.dueTotal().toPlainString()));
++                    "due-total=" + after.dueTotal().toPlainString(),
++                    "overdue-total=" + after.overdueTotal().toPlainString()));
+         }
+         return lines;
+     }
