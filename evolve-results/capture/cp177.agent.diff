@@ -1,0 +1,787 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 43c82b6..7d4f58b 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -54,6 +54,11 @@ export interface Claim {
+    * force on its date cannot be settled or approved.
+    */
+   proofs: number;
++  /**
++   * How many of the claim's proofs are photos; the rest are receipts (a proof added without a kind
++   * chosen is a receipt).
++   */
++  photoProofs: number;
+   /** For a claim split off another: the number of the claim it was split from; else null. */
+   splitFrom: string | null;
+   /**
+@@ -260,12 +265,34 @@ export function redateClaim(sheetId: string, id: number, date: string): Promise<
+   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/redate`, { date });
+ }
+ 
++/** The kinds a proof can be. A proof added without a kind chosen is a receipt. */
++export const PROOF_KINDS = ['receipt', 'photo'] as const;
++export type ProofKind = (typeof PROOF_KINDS)[number];
++
++/** How many of the claim's proofs are of the given kind. */
++export function proofsOf(claim: Claim, kind: ProofKind): number {
++  const photos = claim.photoProofs ?? 0;
++  return kind === 'photo' ? photos : (claim.proofs ?? 0) - photos;
++}
++
++/**
++ * The kinds the claim lacks a proof of to be settled or approved while it is above the proof
++ * threshold: with the sheet's proof kinds (`kinds`, comma separated) set, each of those it has none
++ * of; else none when it has any proof, all ('a proof') when it has none.
++ */
++export function missingProofKinds(claim: Claim, kinds: string): string[] {
++  const listed = kinds.split(',').map((k) => k.trim()).filter((k): k is ProofKind => (PROOF_KINDS as readonly string[]).includes(k));
++  if (listed.length === 0) return (claim.proofs ?? 0) === 0 ? ['proof'] : [];
++  return listed.filter((k) => proofsOf(claim, k) === 0);
++}
++
+ /**
+- * Raise a claim's proofs count by one. The store refuses (409) a SETTLED or VOID claim and one
+- * dated in a closed period.
++ * Raise a claim's proofs count by one, a proof of the kind chosen (none chosen: a receipt). The
++ * store refuses (409) a SETTLED or VOID claim and one dated in a closed period, and (400) an
++ * unknown kind.
+  */
+-export function addClaimProof(sheetId: string, id: number): Promise<Claim> {
+-  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/proof`, {});
++export function addClaimProof(sheetId: string, id: number, kind?: ProofKind): Promise<Claim> {
++  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/proof`, kind ? { kind } : {});
+ }
+ 
+ /**
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 5649705..1ce69eb 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -77,6 +77,8 @@ export interface Settings {
+   escalateAfter: string;
+   /** The review SLA: a REVIEW claim whose review day plus this many days is before the sheet's today is review-late; blank: none. Not dated. */
+   reviewSla: string;
++  /** The proof kinds (receipt, photo), comma separated: a claim above the proof threshold needs a proof of each before it is settled or approved; blank: none. Not dated. */
++  proofKinds: string;
+   /** The entry date (YYYY-MM-DD): while set, a new claim's default date in place of the sheet's today; blank: off. */
+   entryDate: string;
+   /** The pot with two decimals, shared out over each balanced pool's members; blank: none. Not dated. */
+@@ -128,7 +130,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
+  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
+  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
+  */
+-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
++export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+   return postJson<Settings>(`${base(sheetId)}/settings`, input);
+ }
+ 
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f4cfb03..bedc24e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1405,6 +1405,9 @@
+   let terms = $state('');
+   // The date the form's terms apply from; blank is the beginning of time.
+   let termsFrom = $state('');
++  // The terms the open editor showed when it opened: saved unchanged and undated, they are left as
++  // they are (the terms in force may be dated, not the person's terms from the beginning of time).
++  let editingTerms = '';
+   // The person's contact; blank for none.
+   let contact = $state('');
+   // The person's tags, comma separated; blank for none.
+@@ -1613,6 +1616,7 @@
+     grade = gradeOn(person, session.today);
+     gradeFrom = '';
+     terms = person.terms === null ? '' : String(person.terms);
++    editingTerms = terms;
+     termsFrom = '';
+     contact = person.contact ?? '';
+     tags = (person.tags ?? []).join(', ');
+@@ -1648,7 +1652,8 @@
+       refuse('Type a terms from-date as YYYY-MM-DD.');
+       return;
+     }
+-    const input = { name, grade, gradeFrom: from, terms: days, termsFrom: termsOn, contact: contact.trim(), tags };
++    const keepTerms = editingId !== null && days === editingTerms && termsOn === '';
++    const input = { name, grade, gradeFrom: from, ...(keepTerms ? {} : { terms: days, termsFrom: termsOn }), contact: contact.trim(), tags };
+     saving = true;
+     try {
+       if (editingId === null) {
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 32a8ed2..fae7d2d 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -6,6 +6,10 @@
+     addClaim,
+     addClaimLine,
+     addClaimProof,
++    missingProofKinds,
++    proofsOf,
++    PROOF_KINDS,
++    type ProofKind,
+     changeClaimStatus,
+     deferClaim,
+     isAmount,
+@@ -190,9 +194,9 @@
+           ? `Your role may not ${action} a claim on this sheet.`
+           : e instanceof HttpError && e.status === 409 && closedOn(claim.dueBy)
+           ? CLOSED
+-          : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && claim.proofs === 0
++          : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && missingProofKinds(claim, session.proofKinds).length > 0
+             && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.today)
+-          ? `This claim is due above the proof threshold; add a proof before it can be ${DONE[action]}.`
++          ? `This claim is due above the proof threshold; add ${session.proofKinds.trim() === '' ? 'a proof' : `a proof of each kind (${missingProofKinds(claim, session.proofKinds).join(', ')} missing)`} before it can be ${DONE[action]}.`
+           : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && capped(claim) !== null
+           ? `Period ${capped(claim)} caps this person's open claims, and they already have that many in it.`
+           : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && !claim.note?.trim()
+@@ -376,6 +380,9 @@
+     }
+   }
+ 
++  // The kind chosen for the next proof of each claim, by claim id ('' or absent: none, a receipt).
++  let proofKinds = $state<Record<number, ProofKind | ''>>({});
++
+   async function addProof(claim: Claim): Promise<void> {
+     if (changing === claim.id) return;
+     delete claimErrors[claim.id];
+@@ -389,11 +396,15 @@
+     }
+     changing = claim.id;
+     try {
+-      onsaved(await addClaimProof(sheetId, claim.id));
++      const kind = proofKinds[claim.id] || undefined;
++      onsaved(await addClaimProof(sheetId, claim.id, kind));
++      delete proofKinds[claim.id];
+     } catch (e) {
+       claimErrors[claim.id] =
+         e instanceof HttpError && e.status === 409
+           ? 'This claim cannot take a proof (its status or a closed period forbids it); reload the sheet.'
++          : e instanceof HttpError && e.status === 400
++          ? 'A proof is a receipt or a photo.'
+           : 'Could not add a proof to this claim.';
+     } finally {
+       changing = null;
+@@ -899,6 +910,15 @@
+             </td>
+             <td>
+               <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
++              (receipts <span data-testid="claim-proofs-receipt">{proofsOf(claim, 'receipt')}</span>,
++              photos <span data-testid="claim-proofs-photo">{proofsOf(claim, 'photo')}</span>)
++              <select data-testid="claim-proof-kind" aria-label="Kind of proof" bind:value={
++                () => proofKinds[claim.id] ?? '',
++                (v) => { proofKinds[claim.id] = v; delete claimErrors[claim.id]; }
++              }>
++                <option value="">receipt (default)</option>
++                {#each PROOF_KINDS as k (k)}<option value={k}>{k}</option>{/each}
++              </select>
+               <button type="button" data-testid="claim-proof" disabled={changing === claim.id}
+                 onclick={() => addProof(claim)}>Add proof</button>
+             </td>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 8a682db..2000044 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -4,6 +4,7 @@
+   import { isPct } from '../api/rates';
+   import { getSettings, isLimit, isRounding, isMonth, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
+   import { GRADES, type Grade } from '../api/people';
++  import { PROOF_KINDS } from '../api/claims';
+   import { session } from '../session.svelte';
+ 
+   // The sheet's settings: the clerk limit, the floor (the least a claim's live due can be) and the
+@@ -87,6 +88,10 @@
+   // The review SLA in days (blank: none), as typed; the one in force is session.reviewSla. Not dated.
+   let reviewSlaInput = $state('');
+   let reviewSlaTyped = $state(false);
++  // The proof kinds (comma separated receipt, photo; blank: none), as typed; the ones in force are
++  // session.proofKinds. Not dated.
++  let proofKindsInput = $state('');
++  let proofKindsTyped = $state(false);
+   // The entry date (blank: off), as typed and as in force; not dated.
+   let entryInput = $state('');
+   let entryNow = $state('');
+@@ -130,7 +135,7 @@
+   }
+   // The setting field last focused: saved when none was typed into (clearing an already blank
+   // field types nothing, yet is meant to save it).
+-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
++  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'proof-kinds' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+   let lastFocused = $state<SettingKey>('limit');
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+@@ -167,6 +172,8 @@
+       escalateNow = s.escalateAfter;
+       reviewSlaInput = s.reviewSla;
+       session.reviewSla = s.reviewSla;
++      proofKindsInput = s.proofKinds;
++      session.proofKinds = s.proofKinds;
+       entryInput = s.entryDate;
+       entryNow = s.entryDate;
+       potInput = s.pot;
+@@ -199,7 +206,7 @@
+     const text = limitInput.trim();
+     const floor = floorInput.trim();
+     const terms = termsInput.trim();
+-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
++    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || proofKindsTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
+     const sendFloor = floorTyped || touched('floor');
+@@ -216,6 +223,8 @@
+     const sendEscalate = escalateTyped || touched('escalate');
+     const reviewSla = reviewSlaInput.trim();
+     const sendReviewSla = reviewSlaTyped || touched('review-sla');
++    const proofKinds = proofKindsInput.split(',').map((k) => k.trim()).join(',');
++    const sendProofKinds = proofKindsTyped || touched('proof-kinds');
+     const entry = entryInput.trim();
+     const sendEntry = entryTyped || touched('entry');
+     const pot = potInput.trim();
+@@ -241,7 +250,7 @@
+     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
+     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
+     const sendLimit = limitTyped
+-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
++      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendProofKinds && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
+     if (sendLimit && text !== '' && !isLimit(text)) {
+       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
+@@ -326,6 +335,10 @@
+       settingsError = 'The review SLA is a whole number of days, 0 or more, or blank for none.';
+       return;
+     }
++    if (sendProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k))) {
++      settingsError = 'Proof kinds are a comma separated list of receipt and photo, or blank for none.';
++      return;
++    }
+     if (sendEntry && !isPolicyDate(entry)) {
+       settingsError = 'An entry date is YYYY-MM-DD, or blank for off.';
+       return;
+@@ -377,6 +390,7 @@
+         ...(sendGrace ? { graceDays: grace } : {}),
+         ...(sendEscalate ? { escalateAfter: escalate } : {}),
+         ...(sendReviewSla ? { reviewSla } : {}),
++        ...(sendProofKinds ? { proofKinds } : {}),
+         ...(sendEntry ? { entryDate: entry } : {}),
+         ...(sendPot ? { pot } : {}),
+         ...(sendAlert ? { alertThreshold } : {}),
+@@ -407,6 +421,7 @@
+       graceNow = s.graceDays;
+       escalateNow = s.escalateAfter;
+       session.reviewSla = s.reviewSla;
++      session.proofKinds = s.proofKinds;
+       entryNow = s.entryDate;
+       potNow = s.pot;
+       alertNow = s.alertThreshold;
+@@ -428,6 +443,7 @@
+       if (sendGrace) graceTyped = false;
+       if (sendEscalate) escalateTyped = false;
+       if (sendReviewSla) reviewSlaTyped = false;
++      if (sendProofKinds) proofKindsTyped = false;
+       if (sendEntry) entryTyped = false;
+       if (sendPot) potTyped = false;
+       if (sendAlert) alertTyped = false;
+@@ -756,6 +772,20 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-review-sla-current">{session.reviewSla}</strong></span>
++    <label>
++      Proof kinds (each needed above the proof threshold)
++      <input
++        data-testid="setting-proof-kinds"
++        placeholder="none, e.g. receipt,photo"
++        bind:value={proofKindsInput}
++        onfocus={() => (lastFocused = 'proof-kinds')}
++        oninput={() => {
++          settingsError = '';
++          proofKindsTyped = true;
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-proof-kinds-current">{session.proofKinds}</strong></span>
+     <label>
+       Entry date
+       <input
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 392c73b..f58964f 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -17,9 +17,10 @@
+ //   session.fiscalStartMonth // the loaded sheet's fiscal year start month (1 to 12, 1 unless set):
+ //                     // a fiscal year FY<yyyy> starts on that month's first day in year yyyy
+ //   session.reviewSla // the loaded sheet's review SLA in days, '' for none (see isReviewLate)
++//   session.proofKinds // the loaded sheet's proof kinds, comma separated, '' for none (see missingProofKinds)
+ //   session.lastBatch // the number of the loaded sheet's last bulk settle batch, 0 for none
+ //   session.locale    // the signed-in user's locale (en, de): how figures are shown (see locale.svelte.ts)
+ 
+ import type { DatedValues } from './api/settings';
+ 
+-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', locale: 'en' });
++export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', proofKinds: '', locale: 'en' });
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 213cf63..a99bd36 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -44,7 +44,18 @@ public final class ClaimController {
+             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+             String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+             boolean lateEntry, String reminded, String ref, List<String> tags, String editedBy, Integer batch,
+-            List<String> lines, boolean waived) {
++            List<String> lines, boolean waived, int photoProofs) {
++
++        /** A claim with no photo proofs: its proofs are all receipts. */
++        public Claim(long id, long personId, String amount, String date, String note, String status,
++                String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
++                String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
++                boolean lateEntry, String reminded, String ref, List<String> tags, String editedBy, Integer batch,
++                List<String> lines, boolean waived) {
++            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects,
++                    dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch,
++                    lines, waived, 0);
++        }
+ 
+         /** A claim whose late charge was never waived. */
+         public Claim(long id, long personId, String amount, String date, String note, String status,
+@@ -131,60 +142,72 @@ public final class ClaimController {
+         /** This claim, marked a late entry or not. */
+         Claim late(boolean late) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, late, reminded, ref, tags, editedBy, batch, lines, waived);
++                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, late, reminded, ref, tags, editedBy, batch, lines, waived, photoProofs);
+         }
+ 
+         /** This claim with the given status log (oldest first). */
+         Claim withLog(List<String> logLines) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, List.copyOf(logLines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch, lines, waived);
++                    statedDue, corrects, dueBy, List.copyOf(logLines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch, lines, waived, photoProofs);
+         }
+ 
+         /** This claim with the given reminded date (null: never reminded). */
+         Claim withReminded(String day) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, day, ref, tags, editedBy, batch, lines, waived);
++                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, day, ref, tags, editedBy, batch, lines, waived, photoProofs);
+         }
+ 
+         /** This claim with the given external reference (null: none). */
+         Claim withRef(String reference) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, reference, tags, editedBy, batch, lines, waived);
++                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, reference, tags, editedBy, batch, lines, waived, photoProofs);
+         }
+ 
+         /** This claim with the given tags (sorted; empty: none). */
+         Claim withTags(List<String> labels) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+-                    labels == null ? List.of() : List.copyOf(labels), editedBy, batch, lines, waived);
++                    labels == null ? List.of() : List.copyOf(labels), editedBy, batch, lines, waived, photoProofs);
+         }
+ 
+         /** This claim as last edited by the given user (null: never edited). */
+         Claim withEditedBy(String user) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+-                    tags, user, batch, lines, waived);
++                    tags, user, batch, lines, waived, photoProofs);
+         }
+ 
+         /** This claim as settled by the given bulk settle batch (null: none). */
+         Claim withBatch(Integer batchNumber) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+-                    tags, editedBy, batchNumber, lines, waived);
++                    tags, editedBy, batchNumber, lines, waived, photoProofs);
+         }
+ 
+         /** This claim with the given lines, each as {@code <label> <qty> x <unit>} (empty: none). */
+         Claim withLines(List<String> shown) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+-                    tags, editedBy, batch, shown == null ? List.of() : List.copyOf(shown), waived);
++                    tags, editedBy, batch, shown == null ? List.of() : List.copyOf(shown), waived, photoProofs);
+         }
+ 
+         /** This claim with its late charge waived or not. */
+         Claim withWaived(boolean waivedNow) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+-                    tags, editedBy, batch, lines, waivedNow);
++                    tags, editedBy, batch, lines, waivedNow, photoProofs);
++        }
++
++        /** This claim with the given number of its proofs that are photos (the rest are receipts). */
++        Claim withPhotoProofs(int photos) {
++            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
++                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
++                    tags, editedBy, batch, lines, waived, photos);
++        }
++
++        /** How many of this claim's proofs are of the given kind (receipt or photo). */
++        int proofsOf(String kind) {
++            return PHOTO.equals(kind) ? photoProofs : proofs - photoProofs;
+         }
+ 
+         /** Whether this claim is a correction: its amount is negative. */
+@@ -195,7 +218,7 @@ public final class ClaimController {
+ 
+     /** The columns {@link #claimOf} reads, in order. */
+     static final String CLAIM_COLUMNS =
+-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, edited_by, batch, lines, waived";
++            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, edited_by, batch, lines, waived, proof_photos";
+ 
+     /** How many columns {@link #CLAIM_COLUMNS} names: a query may select more after them. */
+     static final int CLAIM_COLUMN_COUNT = CLAIM_COLUMNS.split(",").length;
+@@ -210,7 +233,7 @@ public final class ClaimController {
+                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
+                 rs.getString(16), rs.getString(17), rs.getBoolean(18),
+                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), tagList(rs.getString(21)), rs.getString(22),
+-                rs.getObject(23, Integer.class), ClaimLines.shown(rs.getString(24)), rs.getBoolean(25));
++                rs.getObject(23, Integer.class), ClaimLines.shown(rs.getString(24)), rs.getBoolean(25), rs.getInt(26));
+     }
+ 
+     /**
+@@ -407,7 +430,7 @@ public final class ClaimController {
+                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
+                     was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(),
+-                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs(), was.splitFrom()).late(was.lateEntry()).withReminded(was.reminded()).withRef(body.ref()).withTags(body.tags()).withEditedBy(user).withBatch(was.batch()).withLines(was.lines()).withWaived(was.waived()));
++                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs(), was.splitFrom()).late(was.lateEntry()).withReminded(was.reminded()).withRef(body.ref()).withTags(body.tags()).withEditedBy(user).withBatch(was.batch()).withLines(was.lines()).withWaived(was.waived()).withPhotoProofs(was.photoProofs()));
+         }
+     }
+ 
+@@ -731,7 +754,7 @@ public final class ClaimController {
+             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+             return new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
+                     number, claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+-                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived());
++                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs());
+         }
+     }
+ 
+@@ -1254,14 +1277,19 @@ public final class ClaimController {
+                 settledDue = Late.of(c, sheet).liveDue(claim, figure);
+                 // A claim whose due is above the proof threshold in force on its date (its person's grade's
+                 // then when one is set, else the sheet's) needs a proof
+-                // before it is settled or approved; this is decided before the clerk limit.
+-                if (claim.proofs() == 0 && settledDue != null) {
++                // before it is settled or approved — while the sheet's proof kinds are set, a proof of
++                // each kind listed; this is decided before the clerk limit.
++                List<String> kinds = SettingsController.proofKinds(c, sheet);
++                boolean missing = kinds.isEmpty() ? claim.proofs() == 0
++                        : kinds.stream().anyMatch(k -> claim.proofsOf(k) == 0);
++                if (missing && settledDue != null) {
+                     BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOf(
+                             Late.of(c, sheet).gradeOf(claim), LocalDate.parse(claim.date()));
+                     if (threshold != null && settledDue.compareTo(threshold) > 0) {
+                         c.rollback();
+                         throw new ConflictResponse("A claim due above the proof threshold (" + threshold.toPlainString()
+-                                + ") needs a proof before it is settled or approved");
++                                + ") needs " + (kinds.isEmpty() ? "a proof" : "a proof of each kind: " + String.join(", ", kinds))
++                                + " before it is settled or approved");
+                     }
+                 }
+                 // A clerk settling above the clerk limit leaves the claim PENDING a steward's approval.
+@@ -1336,7 +1364,7 @@ public final class ClaimController {
+             }
+             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
+-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(newBatch).withLines(claim.lines()).withWaived(claim.waived());
++                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(newBatch).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs());
+         }
+     }
+ 
+@@ -1408,7 +1436,7 @@ public final class ClaimController {
+             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
+             // The claim as if it were open and bound by no statement.
+             Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+-                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null, claim.proofs(), claim.splitFrom()).withWaived(claim.waived());
++                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null, claim.proofs(), claim.splitFrom()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs());
+             BigDecimal figure = dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()), date,
+                     Rounding.of(c, sheet).modeOf(asOpen));
+             BigDecimal settledDue = Late.of(c, sheet).liveDue(asOpen, figure);
+@@ -1433,7 +1461,7 @@ public final class ClaimController {
+             Audit.commitAndRecord(c, entry, more);
+             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                     claim.status(), claim.number(), plain(settledDue), claim.openedBy(), claim.stated(),
+-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()));
++                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()));
+         }
+     }
+ 
+@@ -1521,7 +1549,7 @@ public final class ClaimController {
+             return new Claim(claim.id(), claim.personId(), claim.amount(), date.toString(), claim.note(),
+                     claim.status(), number, claim.settledDue(), claim.openedBy(), claim.stated(),
+                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
+-                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived());
++                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs());
+         }
+     }
+ 
+@@ -1598,14 +1626,34 @@ public final class ClaimController {
+         ctx.json(new BulkRedateResult(redated.size(), selected.size() - redated.size(), redated));
+     }
+ 
++    /** A proof's kind: a receipt (the kind of a proof added without one chosen). */
++    static final String RECEIPT = "receipt";
++
++    /** A proof's kind: a photo. */
++    static final String PHOTO = "photo";
++
++    /** The kinds a proof can be. */
++    static final List<String> PROOF_KINDS = List.of(RECEIPT, PHOTO);
++
++    /** Body of POST .../claims/{claimId}/proof: the proof's kind (blank or absent: none chosen, a receipt). */
++    public record ProofRequest(String kind) {
++    }
++
+     /**
+-     * POST /api/sheets/{id}/claims/{claimId}/proof — raise the claim's proofs count by one. A SETTLED
+-     * or VOID claim, or one dated in a closed period, is refused and writes nothing.
++     * POST /api/sheets/{id}/claims/{claimId}/proof — raise the claim's proofs count by one, a proof of
++     * the kind chosen (receipt or photo; a receipt when none is chosen). A SETTLED or VOID claim, one
++     * dated in a closed period, or an unknown kind is refused and writes nothing.
+      */
+     public static void addProof(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         long id = ctx.pathParamAsClass("claimId", Long.class).get();
++        ProofRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ProofRequest.class);
++        String kind = body == null || body.kind() == null || body.kind().isBlank() ? null : body.kind().trim();
++        if (kind != null && !PROOF_KINDS.contains(kind)) {
++            throw new BadRequestResponse("A proof is a receipt or a photo");
++        }
++        int photos = PHOTO.equals(kind) ? 1 : 0;
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             Rollup.lockSheet(c, sheet);
+@@ -1631,23 +1679,25 @@ public final class ClaimController {
+             }
+             int proofs = claim.proofs() + 1;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET proofs = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
++                    "UPDATE claim SET proofs = ?, proof_photos = proof_photos + ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                 ps.setInt(1, proofs);
+-                ps.setLong(2, id);
+-                ps.setString(3, sheet);
+-                ps.setString(4, claim.status());
++                ps.setInt(2, photos);
++                ps.setLong(3, id);
++                ps.setString(4, sheet);
++                ps.setString(5, claim.status());
+                 if (ps.executeUpdate() == 0) {
+                     c.rollback();
+                     throw new ConflictResponse("The claim's status changed meanwhile");
+                 }
+             }
+             String entry = auditEntry("CLAIM_PROOF_ADDED", sheet, user, personName(c, sheet, claim.personId()),
+-                    new BigDecimal(claim.amount()), date, claim.number()) + " proofs=" + proofs;
++                    new BigDecimal(claim.amount()), date, claim.number()) + " proofs=" + proofs
++                    + (kind == null ? "" : " kind=" + kind);
+             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
+                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
+-                    proofs, claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()));
++                    proofs, claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs() + photos));
+         }
+     }
+ 
+@@ -1716,7 +1766,7 @@ public final class ClaimController {
+             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
+-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()));
++                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()));
+         }
+     }
+ 
+@@ -1962,7 +2012,7 @@ public final class ClaimController {
+             Audit.commitAndRecord(c, lines);
+             Claim original = new Claim(claim.id(), claim.personId(), rest.toPlainString(), claim.date(), claim.note(),
+                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(),
+-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived());
++                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs());
+             Claim split = new Claim(newId, claim.personId(), part.toPlainString(), claim.date(), claim.note(), "OPEN",
+                     number, null, user, false, null, null, dueBy.toString(), ClaimLog.of(c, newId), null, 0,
+                     claim.number()).late(claim.lateEntry()).withTags(claim.tags());
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index e311400..fec98a7 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -93,8 +93,8 @@ public final class CloneController {
+     /** Creates the clone's sheet row with this sheet's today and undated settings. */
+     private static void startClone(Connection c, String sheet, String target, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla) "
+-                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla "
++                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds) "
++                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds "
+                         + "FROM sheet WHERE id = ?")) {
+             ps.setString(1, target);
+             ps.setString(2, user);
+@@ -303,10 +303,10 @@ public final class CloneController {
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due, "
+                             + "opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, "
+-                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines, added_seq, waived) "
++                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines, added_seq, waived, proof_photos) "
+                             + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, FALSE, NULL, "
+                             + "corrects, due_by, deferred_until, proofs, split_from, NULL, late_entry, reminded, escalated, "
+-                            + "ref, tags, void_reason, edited_by, NULL, terms, lines, added_seq, waived FROM claim WHERE id = ?",
++                            + "ref, tags, void_reason, edited_by, NULL, terms, lines, added_seq, waived, proof_photos FROM claim WHERE id = ?",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, target);
+                 ps.setLong(2, people.get(personId));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 7d92a08..d4467d3 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -517,7 +517,7 @@ public final class PersonController {
+                             claim.note(), claim.status(), claim.number(), claim.settledDue(), claim.openedBy(),
+                             counts, ClaimController.plain(figure), claim.corrects(), claim.dueBy(),
+                             ClaimLog.of(c, claim.id()), claim.deferredUntil(), claim.proofs(), claim.splitFrom())
+-                            .withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()));
++                            .withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()));
+                 }
+                 ps.executeBatch();
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 9d89b1a..e3729a1 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -88,7 +88,7 @@ public final class SettingsController {
+             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
+             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
+             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
+-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
++            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
+     }
+ 
+     /**
+@@ -101,13 +101,15 @@ public final class SettingsController {
+      * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold, review-threshold, rounding); an absent or blank one is the sheet's today.
+      * {@code permissions} are the roles that may take an action (comma separated), by action (see
+      * {@link #PERM_ACTIONS}); a blank one keeps the standing rule. They are not dated.
++     * {@code proofKinds} are the kinds of proof (receipt, photo; comma separated) a claim above the
++     * proof threshold needs one of each of before it is settled or approved; blank for none. Not dated.
+      */
+     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
+             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
+-            String reviewThreshold, String escalateAfter, String reviewSla) {
++            String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
+     }
+ 
+     /** Body of POST /api/sheets/{id}/roles. */
+@@ -296,6 +298,24 @@ public final class SettingsController {
+                 escalateAfter = Integer.parseInt(text);
+             }
+         }
++        boolean setProofKinds = body != null && body.proofKinds() != null;
++        String proofKinds = null;
++        if (setProofKinds) {
++            List<String> kinds = new ArrayList<>();
++            for (String part : body.proofKinds().split(",", -1)) {
++                String kind = part.trim();
++                if (kind.isEmpty() && body.proofKinds().trim().isEmpty()) {
++                    continue;
++                }
++                if (!ClaimController.PROOF_KINDS.contains(kind)) {
++                    throw new BadRequestResponse("Proof kinds are a comma separated list of receipt and photo, or blank for none");
++                }
++                if (!kinds.contains(kind)) {
++                    kinds.add(kind);
++                }
++            }
++            proofKinds = kinds.isEmpty() ? null : String.join(",", kinds);
++        }
+         boolean setReviewSla = body != null && body.reviewSla() != null;
+         Integer reviewSla = null;
+         if (setReviewSla) {
+@@ -471,6 +491,15 @@ public final class SettingsController {
+                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=review-sla",
+                         "value=" + (reviewSla == null ? "" : reviewSla.toString())));
+             }
++            if (setProofKinds) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
++                    ps.setString(1, proofKinds);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=proof-kinds",
++                        "value=" + (proofKinds == null ? "" : proofKinds)));
++            }
+             if (setEntry) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                     ps.setObject(1, entryDate == null ? null : java.sql.Date.valueOf(entryDate), java.sql.Types.DATE);
+@@ -688,6 +717,20 @@ public final class SettingsController {
+         }
+     }
+ 
++    /**
++     * The sheet's proof kinds (receipt, photo), in the order set; empty when none are set. While
++     * set, a claim above the proof threshold needs a proof of each before it is settled or approved.
++     */
++    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                String kinds = rs.next() ? rs.getString(1) : null;
++                return kinds == null || kinds.isEmpty() ? List.of() : List.of(kinds.split(","));
++            }
++        }
++    }
++
+     /** The sheet's grace days; null when blank (off). */
+     static Integer graceDays(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+@@ -793,7 +836,8 @@ public final class SettingsController {
+                 Objects.requireNonNullElse(roundingText(dated, today), ""),
+                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
+                 escalateAfter(c, sheet) == null ? "" : String.valueOf(escalateAfter(c, sheet)),
+-                reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)));
++                reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)),
++                String.join(",", proofKinds(c, sheet)));
+     }
+ 
+     /** The rounding mode in force on {@code date} as its setting text; null for none. */
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 2e7c24f..958b987 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -380,10 +380,10 @@ public final class TransferController {
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due, "
+                             + "opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, "
+-                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines) "
++                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines, proof_photos) "
+                             + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, stated, stated_due, "
+                             + "corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, escalated, "
+-                            + "NULL, tags, void_reason, edited_by, NULL, terms, lines FROM claim WHERE id = ?",
++                            + "NULL, tags, void_reason, edited_by, NULL, terms, lines, proof_photos FROM claim WHERE id = ?",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, target);
+                 ps.setLong(2, intoId);
+diff --git a/src/main/resources/db/migration/V100__proof_kinds.sql b/src/main/resources/db/migration/V100__proof_kinds.sql
+new file mode 100644
+index 0000000..b73c059
+--- /dev/null
++++ b/src/main/resources/db/migration/V100__proof_kinds.sql
+@@ -0,0 +1,14 @@
++-- A proof has a kind, receipt or photo (receipt when none is chosen). A claim keeps its proofs count
++-- and how many of them are photos; the rest are receipts.
++ALTER TABLE claim ADD COLUMN proof_photos INT DEFAULT 0 NOT NULL;
++
++-- The sheet's proof kinds: a comma separated list of kinds (receipt, photo), NULL (blank) for none.
++-- Not dated. While set, a claim above the proof threshold needs at least one proof of each listed
++-- kind before it can be settled or approved.
++ALTER TABLE sheet ADD COLUMN proof_kinds VARCHAR(64);
++
++-- Re-create the history triggers so they read the tables' columns as they now are.
++DROP TRIGGER claim_history;
++CREATE TRIGGER claim_history AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER sheet_history;
++CREATE TRIGGER sheet_history AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
