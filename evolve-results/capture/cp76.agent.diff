@@ -1,0 +1,52 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 6ce6bbb..4eb50b8 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -28,7 +28,7 @@ public final class Audit {
+     }
+ 
+     /** The events that only report figures: they never say whom a delegated user acted for. */
+-    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
++    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT", "SNAPSHOT");
+ 
+     /**
+      * Append one audit record. Tests assert the exact line(s) in the file. A line of a change made
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 861fdfd..369aaa9 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -359,6 +359,15 @@ final class Rollup {
+         return lines;
+     }
+ 
++    /** One SNAPSHOT line per person, in list order, with their due-total as {@code at} holds it. */
++    static List<String> snapshotLines(Snapshot at, String sheet, String user) {
++        List<String> lines = new ArrayList<>();
++        for (Figures f : at.people().values()) {
++            lines.add(Audit.entry("SNAPSHOT", sheet, user, "name=" + f.name(), "due-total=" + format(f.dueTotal())));
++        }
++        return lines;
++    }
++
+     /**
+      * The claim's due as the screen shows it now: its figure (at its person's grade in force on the
+      * claim's date) plus the late charge on it; null for n/a.
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 16debdf..5efe9b9 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -107,8 +107,12 @@ public final class SheetController {
+             if (!today.equals(was)) {
+                 ClaimController.releaseLocks(c, id);
+             }
+-            // No record of its own: the periods it closes automatically, then the figures it moves.
+-            List<String> lines = new java.util.ArrayList<>(PeriodController.autoClose(c, id, user, today));
++            // No record of its own: a SNAPSHOT of each person's due-total on the day being left, the periods it closes automatically, then the figures it moves.
++            List<String> lines = new java.util.ArrayList<>();
++            if (!today.equals(was)) {
++                lines.addAll(Rollup.snapshotLines(before, id, user));
++            }
++            lines.addAll(PeriodController.autoClose(c, id, user, today));
+             lines.addAll(Rollup.lines(before, Rollup.take(c, id), id, user));
+             Audit.commitAndRecord(c, lines);
+             ctx.json(sheet(c, id));
