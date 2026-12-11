@@ -1681,7 +1681,8 @@ public final class ClaimController {
      * to the period containing its due-by). While the sheet's period
      * numbering is on (its from-date is set and the sheet's today is on or after it) that is the
      * next in the claim's period, {@code <period name>-<n>}, or for a claim in no period the next
-     * {@code X-<n>}; otherwise it is the sheet's next sheet-wide number. Each counter is bumped in
+     * {@code X-<n>}; otherwise it is the sheet's next sheet-wide number in the
+     * fiscal year of {@code date}, {@code FY<yyyy>-<n>}. Each counter is bumped in
      * place, locking its row until the transaction ends, so two claims opened at once get
      * consecutive numbers, and a rolled-back open gives its number back.
      */
@@ -1710,27 +1711,27 @@ public final class ClaimController {
             return "X-" + bump(c, "UPDATE sheet SET last_x_claim_number = last_x_claim_number + 1 WHERE id = ?",
                     "SELECT last_x_claim_number FROM sheet WHERE id = ?", sheet);
         }
-        return Long.toString(nextTreeNumber(c, sheet));
+        return nextTreeNumber(c, sheet, date);
     }
 
     /**
-     * The next number of the sheet-wide sequence shared by all the sheets of the sheet's tree (see
-     * {@link Parents#tree}): one after the last number given on any of them. The sheet records it as
-     * its last number; numbers given before stay as they are.
+     * The next number of the sheet-wide sequence for the fiscal year of {@code date}, shared by all
+     * the sheets of the sheet's tree (see {@link Parents#tree}): {@code FY<yyyy>-<n>}, one after the
+     * last number given in that fiscal year on any of them. The fiscal year is the sheet's own (its
+     * start month), named by the calendar year its first day falls in. The sheet records it as its
+     * last number in that year; numbers given before stay as they are. The tree's sheet rows are
+     * locked until the transaction ends, so two claims opened at once get consecutive numbers.
      */
-    private static long nextTreeNumber(Connection c, String sheet) throws SQLException {
+    private static String nextTreeNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         List<String> sheets = new ArrayList<>(Parents.tree(c, sheet));
         sheets.add(sheet);
         java.util.Collections.sort(sheets);
-        long last = -1;
         boolean found = false;
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
             for (String id : sheets) {
                 ps.setString(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        last = Math.max(last, rs.getLong(1));
                         found |= id.equals(sheet);
                     }
                 }
@@ -1739,13 +1740,30 @@ public final class ClaimController {
         if (!found) {
             throw new NotFoundResponse("No such sheet");
         }
+        int startMonth = SettingsController.fiscalStartMonth(c, sheet);
+        int year = date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
+        long last = 0;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT last_number FROM sheet_fy_claim_number WHERE sheet_id = ? AND fiscal_year = ?")) {
+            for (String id : sheets) {
+                ps.setString(1, id);
+                ps.setInt(2, year);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getLong(1));
+                    }
+                }
+            }
+        }
         long next = last + 1;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setLong(1, next);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO sheet_fy_claim_number (sheet_id, fiscal_year, last_number) KEY (sheet_id, fiscal_year) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setInt(2, year);
+            ps.setLong(3, next);
             ps.executeUpdate();
         }
-        return next;
+        return "FY" + year + "-" + next;
     }
 
     /** Adds one to a counter, by {@code update}, and reads it back, by {@code select}, for the row {@code key}. */

@@ -10,7 +10,7 @@ export interface Claim {
   note: string;
   status: ClaimStatus;
   /**
-   * The number an opened claim took: sheet-wide ("1"), or under period numbering within its period
+   * The number an opened claim took: sheet-wide within its fiscal year ("FY2026-1"; numbers given before were plain, "1"), or under period numbering within its period
    * ("P2-1") or, in no period, "X-1"; null for a draft (a voided claim keeps the number it had).
    */
   number: string | null;
