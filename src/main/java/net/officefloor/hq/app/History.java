@@ -31,7 +31,7 @@ final class History {
 
     /** The tables restored, parents first; they are emptied children first. */
     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
-            "statement", "person_patron", "person_watch", "person_grade", "person_hold", "period_person_total",
+            "statement", "person_patron", "person_watch", "person_grade", "person_hold", "person_retirement", "period_person_total",
             "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member");
 
     /** Each table's key columns, where it is not its id. */
@@ -45,6 +45,7 @@ final class History {
     private static final Map<String, String[]> PARENTS = Map.of(
             "person_grade", new String[] {"PERSON_ID", "person"},
             "person_hold", new String[] {"PERSON_ID", "person"},
+            "person_retirement", new String[] {"PERSON_ID", "person"},
             "period_person_total", new String[] {"PERIOD_ID", "period"},
             "claim_log", new String[] {"CLAIM_ID", "claim"},
             "claim_comment", new String[] {"CLAIM_ID", "claim"});
@@ -227,6 +228,7 @@ final class History {
                     "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",
                     "DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?)",
                     "DELETE FROM person_hold WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
+                    "DELETE FROM person_retirement WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
                     "DELETE FROM person_grade WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
                     "DELETE FROM pool_member WHERE sheet_id = ?",
                     "DELETE FROM pool WHERE sheet_id = ?",

@@ -22,7 +22,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -881,6 +881,24 @@
     }
   }
 
+  let unretiring = $state<number | null>(null);
+
+  async function unretire(person: Person): Promise<void> {
+    if (unretiring === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    unretiring = person.id;
+    try {
+      const saved = await unretirePerson(sheetId, person.id);
+      const i = people.findIndex((p) => p.id === saved.id);
+      if (i >= 0) people[i] = saved;
+    } catch {
+      personErrors[person.id] = 'Could not unretire this person: they are not retired.';
+    } finally {
+      unretiring = null;
+    }
+  }
+
   // The person chosen on each row to merge that person into, by person id, and the row being merged.
   let mergeChoice = $state<Record<number, string>>({});
   let merging = $state<number | null>(null);
@@ -1552,6 +1570,11 @@
                 oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-retire" disabled={retiring === person.id}
                 onclick={() => retire(person)}>Retire</button>
+              <button type="button" data-testid="person-unretire" disabled={unretiring === person.id}
+                onclick={() => unretire(person)}>Unretire</button>
+              {#each person.retirements as past, i (i)}
+                <div data-testid="person-retirement-line">{past.from} to {past.to}</div>
+              {/each}
               <select data-testid="person-merge-into" aria-label="Merge {person.name} into"
                 bind:value={mergeChoice[person.id]} onchange={() => delete personErrors[person.id]}>
                 <option value="">Merge into…</option>
@@ -1618,6 +1641,7 @@
                 {overdue}
                 closedOn={(date) => periodOn(periods, date)?.closed === true}
                 retiredFrom={person.retiredFrom}
+                retirements={person.retirements}
                 onsaved={claimSaved}
                 others={people.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, name: p.name }))}
                 selected={selectedClaims}

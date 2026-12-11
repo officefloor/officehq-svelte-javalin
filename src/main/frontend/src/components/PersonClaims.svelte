@@ -23,6 +23,7 @@
     type ClaimAction,
   } from '../api/claims';
   import { addComment } from '../api/comments';
+  import type { Retirement } from '../api/people';
   import { addClaimFromTemplate } from '../api/templates';
 
   // One person's claims, listed newest first, with the one claim form: it adds a claim, or saves
@@ -39,6 +40,7 @@
     overdue,
     closedOn,
     retiredFrom,
+    retirements,
     others,
     selected,
     onselect,
@@ -65,6 +67,8 @@
     closedOn: (date: string) => boolean;
     /** The date the person is retired from; no claim of theirs may be dated after it. */
     retiredFrom: string | null;
+    /** The person's past retirements: no claim of theirs may be dated after one's from and before its to. */
+    retirements: Retirement[];
     /** The other people on the sheet, any of whom a claim may be moved to. */
     others: { id: number; name: string }[];
     /** The claims selected for a bulk action, by claim id. */
@@ -84,6 +88,11 @@
     /** A comment was added to a claim, which now has these comment lines. */
     oncommented: (claimId: number, lines: string[]) => void;
   } = $props();
+
+  /** The past retirement `date` (YYYY-MM-DD) falls strictly within, if any. */
+  function pastRetirement(date: string): Retirement | undefined {
+    return retirements.find((r) => date > r.from && date < r.to);
+  }
 
   const CLOSED = 'This claim is due by a day in a closed period and cannot be changed.';
   const NOT_DRAFT = (status: string): string =>
@@ -290,6 +299,11 @@
     }
     if (retiredFrom && to > retiredFrom) {
       claimErrors[claim.id] = `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`;
+      return;
+    }
+    const past = pastRetirement(to);
+    if (past) {
+      claimErrors[claim.id] = `This person was retired from ${past.from} to ${past.to}; no claim of theirs may be dated between.`;
       return;
     }
     changing = claim.id;
@@ -649,6 +663,8 @@
           ? `Claim ${input.corrects} is not a settled claim of this person; a correction must correct one.`
           : e instanceof HttpError && e.status === 409 && retiredFrom !== null && (input.date === '' || input.date > retiredFrom)
           ? `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`
+          : e instanceof HttpError && e.status === 409 && input.date !== '' && pastRetirement(input.date)
+          ? `This person was retired then; no claim of theirs may be dated within a past retirement.`
           : e instanceof HttpError && e.status === 409 && editing && !closedOn(editing.dueBy)
           ? 'This claim is no longer a draft and cannot be edited; reload the sheet.'
           : e instanceof HttpError && e.status === 409

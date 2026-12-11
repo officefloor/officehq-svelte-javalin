@@ -52,6 +52,15 @@ export interface Person {
   clashing: boolean;
   /** The sheet a transferred person came from; null for anyone else. */
   origin: string | null;
+  /** The person's past retirements, oldest first: no claim of theirs may be dated after one's
+   *  from-date and before its to-date (the day they were unretired). */
+  retirements: Retirement[];
+}
+
+/** A past retirement: from its from-date to the day the person was unretired (both YYYY-MM-DD). */
+export interface Retirement {
+  from: string;
+  to: string;
 }
 
 export interface PersonInput {
@@ -182,6 +191,11 @@ export interface BulkGraded {
 /** Give each of the people `grade` from `from` (YYYY-MM-DD; blank for the sheet's today), in list order. */
 export function bulkGradePeople(sheetId: string, ids: number[], grade: Grade, from: string): Promise<BulkGraded> {
   return postJson<BulkGraded>(`${base(sheetId)}/grade`, { ids, grade, from });
+}
+
+/** Unretire a retired person on the sheet's today; anyone not retired is refused. */
+export function unretirePerson(sheetId: string, id: number): Promise<Person> {
+  return postJson<Person>(`${base(sheetId)}/${id}/unretire`, {});
 }
 
 /** What a bulk retire returns: how many people were retired, and each as they now show. */

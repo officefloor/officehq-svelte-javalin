@@ -72,6 +72,7 @@ public final class MergeController {
                 for (String sql : List.of(
                         "DELETE FROM statement WHERE person_id = ?",
                         "DELETE FROM person_hold WHERE person_id = ?",
+                        "DELETE FROM person_retirement WHERE person_id = ?",
                         "DELETE FROM person_watch WHERE person_id = ?",
                         "DELETE FROM person_grade WHERE person_id = ?",
                         "DELETE FROM person WHERE id = ?")) {
