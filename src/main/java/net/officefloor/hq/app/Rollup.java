@@ -61,6 +61,7 @@ final class Rollup {
         LocalDate today = SheetController.today(c, sheet);
         List<RateRow> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
+        Late late = Late.of(c, sheet);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
@@ -91,7 +92,7 @@ final class Rollup {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
-                        BigDecimal figure = figure(claim, grade, rates, floor);
+                        BigDecimal figure = due(claim, grade, rates, floor, late);
                         if (figure == null) {
                             continue;
                         }
@@ -123,6 +124,7 @@ final class Rollup {
     static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<RateRow> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
+        Late late = Late.of(c, sheet);
         BigDecimal total = zero();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id), "
@@ -138,7 +140,7 @@ final class Rollup {
                     if (!countsLive(claim, rs.getBoolean(13))) {
                         continue;
                     }
-                    BigDecimal figure = figure(claim, rs.getString(12), rates, floor);
+                    BigDecimal figure = due(claim, rs.getString(12), rates, floor, late);
                     if (figure != null) {
                         total = total.add(figure);
                     }
@@ -189,6 +191,13 @@ final class Rollup {
                     "due-total=" + after.dueTotal().toPlainString()));
         }
         return lines;
+    }
+
+    /** A counting claim's due: its figure, plus the late charge on it when it is overdue; null for n/a. */
+    private static BigDecimal due(ClaimController.Claim claim, String grade, List<RateRow> rates,
+            BigDecimal floor, Late late) {
+        BigDecimal figure = figure(claim, grade, rates, floor);
+        return figure == null ? null : figure.add(late.charge(claim, figure));
     }
 
     /**

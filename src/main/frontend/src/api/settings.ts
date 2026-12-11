@@ -16,6 +16,8 @@ export interface Settings {
   floor: string;
   /** The terms: the days after its date by which a claim is due. */
   terms: number;
+  /** The late percent with two decimals: what an overdue claim's due gains of its figure per full 30 days overdue. */
+  latePct: string;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
 }
@@ -29,7 +31,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
 }
 
 /** Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit. */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 

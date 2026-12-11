@@ -223,12 +223,15 @@ public final class ClaimController {
                 number = nextNumber(c, sheet);
             }
             Long newNumber = number;
-            // Settling fixes the claim's due at its person's grade's rate in force on the claim's
-            // date; later rate changes leave it be.
+            // Settling fixes the claim's due: the figure its statement bound it to, else its amount at
+            // its person's grade's rate in force on the claim's date, plus the late charge on it now.
+            // Later rate, late percent and today changes leave it be.
             BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
             if (t.to().equals("SETTLED")) {
-                settledDue = dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
-                        LocalDate.parse(claim.date()));
+                BigDecimal figure = claim.stated() && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
+                        : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
+                                LocalDate.parse(claim.date()));
+                settledDue = figure == null ? null : figure.add(Late.of(c, sheet).charge(claim, figure));
                 SettingsController.refuseIfOverClerkLimit(c, sheet, user, settledDue);
             }
             try (PreparedStatement ps = c.prepareStatement(

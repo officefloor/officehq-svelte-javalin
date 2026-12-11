@@ -71,14 +71,36 @@
   }
 
   /**
-   * A claim's due: the due fixed when it was settled, when it has one; otherwise the figure its
+   * A claim's figure: the due fixed when it was settled, when it has one; otherwise the figure its
    * person's last statement bound it to, when it is bound; otherwise its amount at its person's
    * grade's rate in force on the claim's date (null when none applies).
    */
-  function claimDueCents(claim: Claim, grade: Grade): number | null {
+  function claimFigureCents(claim: Claim, grade: Grade): number | null {
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
     if (claim.stated) return claim.statedDue === null ? null : toCents(claim.statedDue);
     return dueCents(toCents(claim.amount), grade, claim.date);
+  }
+
+  /** Whole days from `from` to `to` (both YYYY-MM-DD). */
+  function daysBetween(from: string, to: string): number {
+    return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+  }
+
+  /**
+   * The late charge on a claim with this figure: when it is overdue, the sheet's late percent of
+   * the figure for every full 30 days past its due-by, rounded like a due. Never bound by a
+   * statement: it follows the sheet's today. A settled claim's charge is in its settled due.
+   */
+  function lateCents(claim: Claim, figure: number): number {
+    if (!overdue(claim)) return 0;
+    const periods = Math.floor(daysBetween(dueBy(claim), session.today) / 30);
+    return periods === 0 ? 0 : applyRate(figure, toCents(session.latePct) * periods);
+  }
+
+  /** A claim's due: its figure, plus the late charge on it when it is overdue (null when n/a). */
+  function claimDueCents(claim: Claim, grade: Grade): number | null {
+    const figure = claimFigureCents(claim, grade);
+    return figure === null ? null : figure + lateCents(claim, figure);
   }
 
   /** Whether the claim keeps a figure whatever the rates do: a settled or a stated one. */

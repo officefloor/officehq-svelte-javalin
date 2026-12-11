@@ -56,6 +56,7 @@
       session.today = sheet.today;
       session.floor = sheet.floor;
       session.terms = sheet.terms;
+      session.latePct = sheet.latePct;
       loads += 1;
       todayInput = sheet.today;
       todayError = '';

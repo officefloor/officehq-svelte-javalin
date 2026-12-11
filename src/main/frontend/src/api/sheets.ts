@@ -8,6 +8,8 @@ export interface Sheet {
   floor: string;
   /** The sheet's terms: the days after its date by which a claim is due. */
   terms: number;
+  /** The sheet's late percent (two decimals). */
+  latePct: string;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

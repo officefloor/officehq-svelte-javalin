@@ -175,7 +175,8 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people/{personId}/statement — take a statement for the person: record
-     * their due-total now, bind each of their claims that counts (OPEN or SETTLED) to the figure it
+     * their due-total now, bind each of their claims that counts (SETTLED, or OPEN while they are not
+     * on hold) to the figure it
      * has now, and unbind the rest.
      */
     public static void statement(Context ctx) throws SQLException {
@@ -203,6 +204,7 @@ public final class PersonController {
                     }
                 }
             }
+            Late late = Late.of(c, sheet);
             BigDecimal sum = BigDecimal.ZERO.setScale(2);
             boolean anyFigure = false;
             int counted = 0;
@@ -210,13 +212,16 @@ public final class PersonController {
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                 for (ClaimController.Claim claim : claims) {
-                    boolean counts = claim.status().equals("OPEN") || claim.status().equals("SETTLED");
+                    // as the totals count them: OPEN and SETTLED, but not the OPEN claims of a person on hold
+                    boolean counts = claim.status().equals("SETTLED")
+                            || (claim.status().equals("OPEN") && !person.held());
                     BigDecimal figure = null;
                     if (counts) {
                         counted++;
                         figure = figureOf(c, sheet, claim);
                         if (figure != null) {
-                            sum = sum.add(figure);
+                            // the statement binds the figure; the late charge keeps following today
+                            sum = sum.add(figure).add(late.charge(claim, figure));
                             anyFigure = true;
                         }
                     }

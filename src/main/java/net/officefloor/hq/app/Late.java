@@ -1,0 +1,38 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+
+/**
+ * The late charge on a sheet: an overdue claim (OPEN, with its date plus the sheet's terms before
+ * the sheet's today) gains the sheet's late percent of its figure for every full 30 days it is
+ * overdue, rounded half to even to cents. The charge is never bound by a statement — it follows the
+ * sheet's today — and settling freezes it into the settled due.
+ */
+record Late(LocalDate today, int terms, BigDecimal pct) {
+
+    /** The sheet's today, terms and late percent as the store (and this transaction) holds them. */
+    static Late of(Connection c, String sheet) throws SQLException {
+        return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
+                SettingsController.latePct(c, sheet));
+    }
+
+    /** The late charge on a claim whose figure is {@code figure}; zero when it is not overdue or has no figure. */
+    BigDecimal charge(ClaimController.Claim claim, BigDecimal figure) {
+        BigDecimal none = BigDecimal.ZERO.setScale(2);
+        if (figure == null || !claim.status().equals("OPEN")) {
+            return none;
+        }
+        LocalDate dueBy = LocalDate.parse(claim.date()).plusDays(terms);
+        if (!dueBy.isBefore(today)) {
+            return none;
+        }
+        long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
+        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+                .setScale(2, RoundingMode.HALF_EVEN);
+    }
+}
