@@ -390,6 +390,63 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * Edits a DRAFT claim's amount (and its reference, when one is given) by the rules of the claim
+     * form, in the caller's transaction (on a sheet it has locked) without committing it; a
+     * CLAIM_EDITED record is added to {@code lines} only when the amount changes. A refusal is an
+     * HTTP response exception.
+     */
+    static void editAmountIn(Connection c, String sheet, String user, long id, BigDecimal amount, String ref,
+            List<String> lines) throws SQLException {
+        Claim was;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                was = claimOf(rs);
+            }
+        }
+        PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(was.dueBy()));
+        if (!was.status().equals("DRAFT")) {
+            throw new ConflictResponse("A " + was.status() + " claim cannot be edited; only a DRAFT can");
+        }
+        refuseIfLockedByOther(c, sheet, id, user);
+        boolean changed = new BigDecimal(was.amount()).compareTo(amount) != 0;
+        if (changed && !was.lines().isEmpty()) {
+            throw new ConflictResponse("A claim with lines takes its amount from them");
+        }
+        LocalDate date = LocalDate.parse(was.date());
+        PersonController.refuseIfRetired(c, sheet, was.personId(), date);
+        String newRef = ref != null ? ref : was.ref();
+        refuseIfRefUsed(c, sheet, newRef, id);
+        if (!changed && java.util.Objects.equals(newRef, was.ref())) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET amount = ?, ref = ?, locked_by = NULL"
+                        + (changed ? ", edited_by = ?" : "") + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+            int i = 1;
+            ps.setBigDecimal(i++, amount);
+            ps.setString(i++, newRef);
+            if (changed) {
+                ps.setString(i++, user);
+            }
+            ps.setLong(i++, id);
+            ps.setString(i, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("No such claim");
+            }
+        }
+        if (changed) {
+            lines.add(auditEntry("CLAIM_EDITED", sheet, user, personName(c, sheet, was.personId()), amount, date,
+                    was.number()));
+        }
+    }
+
     /** Body of POST .../claims/{claimId}/lines. */
     public record LineRequest(String label, String qty, String unit) {
     }
@@ -533,7 +590,7 @@ public final class ClaimController {
     }
 
     /** Refuse (423, rolling back) when another user's open editor locks the claim. */
-    private static void refuseIfLockedByOther(Connection c, String sheet, long id, String user) throws SQLException {
+    static void refuseIfLockedByOther(Connection c, String sheet, long id, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT locked_by FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, id);
@@ -989,8 +1046,24 @@ public final class ClaimController {
      */
     private static Claim changeIn(Connection c, String sheet, String user, long id, Transition t, String reason,
             String voidReason, Batch batch, List<String> lines) throws SQLException {
+        return changeIn(c, sheet, user, id, t, reason, voidReason, batch, lines, null);
+    }
+
+    /**
+     * Opens a claim as the open button would, in the caller's transaction (on a sheet it has locked)
+     * without committing it, adding its audit records to {@code lines}; its rollup lines measure the
+     * change from {@code before}. A refusal is an HTTP response exception (the transaction rolled back).
+     */
+    static Claim openIn(Connection c, String sheet, String user, long id, Rollup.Snapshot before,
+            List<String> lines) throws SQLException {
+        return changeIn(c, sheet, user, id, TRANSITIONS.get("open"), null, null, null, lines, before);
+    }
+
+    /** As {@link #changeIn(Connection, String, String, long, Transition, String, String, Batch, List)}, the rollup measured from {@code since} (null: from now). */
+    private static Claim changeIn(Connection c, String sheet, String user, long id, Transition t, String reason,
+            String voidReason, Batch batch, List<String> lines, Rollup.Snapshot since) throws SQLException {
         {
-            Rollup.Snapshot before = Rollup.take(c, sheet);
+            Rollup.Snapshot before = since != null ? since : Rollup.take(c, sheet);
             Claim claim;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {

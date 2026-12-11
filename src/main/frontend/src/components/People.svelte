@@ -1353,7 +1353,8 @@
     }
   }
 
-  // The paste box: lines of name,amount,date,note each make a draft claim for a person on the sheet.
+  // The paste box: lines of name,amount,date,note each add (or update the matching DRAFT of) a claim for a
+  // person on the sheet and open it; the count is how many lines went through.
   let pasteText = $state('');
   let pasteError = $state('');
   let pasteAdded = $state<number | null>(null);
@@ -1377,10 +1378,12 @@
     } catch (e) {
       pasteError =
         e instanceof HttpError && e.status === 409
-          ? 'Nothing was added: a reference is already used on the sheet or given twice, a name is not on the sheet, a claim would be due by a day in a closed period, a person is retired before it, or an amount is negative.'
+          ? 'Nothing was added: a reference is already used on the sheet or given twice, a name is not on the sheet, a claim would be due by a day in a closed period, a person is retired before it, an amount is negative, a line matches a claim that is no longer a DRAFT, or a claim could not be opened (a note is required, or a period is at its cap).'
           : e instanceof HttpError && e.status === 400
             ? 'Nothing was added: check every line is name,amount,date,note (amount 0.00 or more, at most two decimals; date YYYY-MM-DD or blank).'
-            : 'Could not add these claims.';
+            : e instanceof HttpError && e.status === 403
+              ? 'Nothing was added: your role may not open these claims.'
+              : 'Could not add these claims.';
     } finally {
       pasting = false;
     }
@@ -1608,9 +1611,9 @@
       Paste claims (name,amount,date,note per line; end the note with " #reference" to give one)
       <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
     </label>
-    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
+    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add and open pasted claims</button>
     {#if pasteAdded !== null}
-      <span>Added <strong data-testid="paste-added">{pasteAdded}</strong></span>
+      <span>Lines through <strong data-testid="paste-added">{pasteAdded}</strong></span>
     {/if}
     {#if pasteError}
       <p role="alert" data-testid="paste-error">{pasteError}</p>

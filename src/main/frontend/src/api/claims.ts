@@ -335,15 +335,16 @@ export function formatCents(cents: number): string {
   return `${cents < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
-/** What a paste returns: how many claims it added, and those claims in the order of the lines. */
+/** What a paste returns: how many lines went through, and their opened claims in the order of the lines. */
 export interface PasteResult {
   added: number;
   claims: Claim[];
 }
 
 /**
- * Add a DRAFT claim for every line of `text` (name,amount,date,note) for the named person; every
- * line is checked first, and a refusal adds none.
+ * Add and open a claim for every line of `text` (name,amount,date,note) for the named person, or
+ * update and open the DRAFT the line matches (same person, date and note); every line is checked
+ * first, and any refusal changes nothing.
  */
 export function pasteClaims(sheetId: string, text: string): Promise<PasteResult> {
   return postJson<PasteResult>(`${sheetBase(sheetId)}/paste-claims`, { text });
