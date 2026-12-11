@@ -18,6 +18,9 @@ export interface Period {
   /** Each person's due-total for the period fixed when it was closed (two decimals), by person id;
    *  empty while it is open. A person added since has none: 0.00. */
   personTotals: Record<string, string>;
+  /** The most OPEN or PENDING claims a person may have in the period (a whole number of at least 1);
+   *  null for none. */
+  cap: number | null;
 }
 
 /** What the period form sends: a blank `from` takes the sheet's today. */
@@ -25,6 +28,8 @@ export interface PeriodInput {
   name: string;
   from: string;
   to: string;
+  /** A whole number of at least 1; blank for no cap. */
+  cap: string;
 }
 
 function base(sheetId: string): string {

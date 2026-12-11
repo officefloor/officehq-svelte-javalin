@@ -26,6 +26,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -174,12 +175,17 @@
     const n = name.trim();
     const f = from.trim();
     const t = to.trim();
+    const k = cap.trim();
     if (n === '') {
       formError = 'A period needs a name.';
       return;
     }
     if ((f !== '' && !DATE.test(f)) || !DATE.test(t)) {
       formError = 'Type the dates as YYYY-MM-DD (a blank from-date is the sheet\'s today).';
+      return;
+    }
+    if (k !== '' && (!/^\d{1,9}$/.test(k) || Number(k) < 1)) {
+      formError = 'A cap is a whole number of at least 1 (blank for none).';
       return;
     }
     if (f !== '' && f > t) {
@@ -197,14 +203,17 @@
     }
     saving = true;
     try {
-      onsaved(await addPeriod(sheetId, { name: n, from: f, to: t }));
+      onsaved(await addPeriod(sheetId, { name: n, from: f, to: t, cap: k }));
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch (e) {
       formError =
         e instanceof HttpError && e.status === 409
           ? 'That name is in use, or the period overlaps another one on this sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Check the dates and the cap (a whole number of at least 1, blank for none).'
           : 'Could not add this period.';
     } finally {
       saving = false;
@@ -227,6 +236,11 @@
     <label>
       To
       <input type="date" data-testid="period-form-to" bind:value={to} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Cap
+      <input data-testid="period-form-cap" inputmode="numeric" placeholder="none" bind:value={cap}
+        oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if formError}
@@ -262,7 +276,7 @@
 
   <table data-testid="period-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Closed</th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Cap</th><th>Closed</th></tr>
     </thead>
     <tbody>
       {#each sorted as p (p.id)}
@@ -272,6 +286,7 @@
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYear(p.from, session.fiscalStartMonth)}</td>
           <td data-testid="period-due-total">{dueTotal(p)}</td>
+          <td data-testid="period-cap">{p.cap ?? ''}</td>
           <td>
             <span data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</span>
             <button type="button" data-testid="period-close" disabled={closing === p.id}

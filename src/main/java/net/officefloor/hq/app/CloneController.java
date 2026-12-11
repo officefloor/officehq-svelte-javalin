@@ -120,8 +120,8 @@ public final class CloneController {
                         + "SELECT ?, reason FROM void_reason WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO claim_template (sheet_id, name, amount, note) "
                         + "SELECT ?, name, amount, note FROM claim_template WHERE sheet_id = ? ORDER BY id",
-                "INSERT INTO period (sheet_id, name, from_date, to_date) "
-                        + "SELECT ?, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY id",
+                "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) "
+                        + "SELECT ?, name, from_date, to_date, claim_cap FROM period WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO sheet_tag (sheet_id, tag) SELECT ?, tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag")) {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setString(1, target);

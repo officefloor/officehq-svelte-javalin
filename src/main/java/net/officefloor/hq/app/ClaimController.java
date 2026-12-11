@@ -1077,6 +1077,10 @@ public final class ClaimController {
                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
             }
             boolean opening = t.event().equals("CLAIM_OPENED");
+            // A period with a cap takes no more than that many OPEN or PENDING claims of a person.
+            if (opening) {
+                PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
+            }
             String openedBy = opening ? user : claim.openedBy();
             // Opening takes the next number (see nextNumber); settling and voiding keep it (a number is
             // never reused). The audit line carries the number the claim has.

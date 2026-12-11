@@ -37,6 +37,7 @@
     onsaved,
     due,
     period,
+    capped,
     dueBy,
     overdue,
     closedOn,
@@ -60,6 +61,9 @@
     due: (claim: Claim) => string;
     /** The name of the period the claim belongs to; empty when none. */
     period: (claim: Claim) => string;
+    /** The name of the claim's period when that period has a cap the person's OPEN or PENDING claims in
+     *  it already reach (so the claim cannot be opened); null otherwise. */
+    capped: (claim: Claim) => string | null;
     /** The claim's due-by date (YYYY-MM-DD), fixed when the claim was created. */
     dueBy: (claim: Claim) => string;
     /** Whether the claim is overdue: OPEN or PENDING, with its due-by before the sheet's today. */
@@ -170,6 +174,8 @@
           : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && claim.proofs === 0
             && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.today)
           ? `This claim is due above the proof threshold; add a proof before it can be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && capped(claim) !== null
+          ? `Period ${capped(claim)} caps this person's open claims, and they already have that many in it.`
           : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && !claim.note?.trim()
           ? 'This claim is due above the note threshold; add a note before it can be opened.'
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)

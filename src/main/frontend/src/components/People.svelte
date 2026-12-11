@@ -420,6 +420,18 @@
     return people.reduce((sum, person) => sum + personPeriodDueCents(person, period), 0);
   }
 
+  /**
+   * The name of the claim's period when it has a cap that the person's OPEN or PENDING claims due by a
+   * day in it already reach; null when it has none or the cap is not reached.
+   */
+  function capped(claim: Claim): string | null {
+    const period = periodOn(periods, claim.dueBy);
+    if (!period || period.cap == null) return null;
+    const held = claims.filter((k) => k.personId === claim.personId && (k.status === 'OPEN' || k.status === 'PENDING')
+      && k.dueBy >= period.from && k.dueBy <= period.to).length;
+    return held >= period.cap ? period.name : null;
+  }
+
   // The periods in the order they are listed, by from-date.
   const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
 
@@ -1879,6 +1891,7 @@
                 claims={claimsByPerson.get(person.id) ?? []}
                 due={(claim) => formatDue(claimDueCents(claim, person))}
                 period={(claim) => periodOn(periods, claim.dueBy)?.name ?? ''}
+                {capped}
                 {dueBy}
                 {overdue}
                 closedOn={(date) => periodOn(periods, date)?.closed === true}
