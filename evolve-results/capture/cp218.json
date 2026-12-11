@@ -1,0 +1,64 @@
+{
+  "checkpoint": 218,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp218_review-assignment",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "483f9482607d76c121fe07248d121123dcbdc573",
+  "reset_sha": "",
+  "preagent_sha": "af8b151a376e099df91ad1ce6a9d204403bf374f",
+  "prev_sha": "af8b151a376e099df91ad1ce6a9d204403bf374f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5327423999999994,
+    "input_tokens": 68,
+    "output_tokens": 17203,
+    "cache_read_tokens": 2311892,
+    "cache_creation_tokens": 90754,
+    "num_turns": 35,
+    "duration_ms": 492270,
+    "duration_api_ms": 162536,
+    "model": "claude-opus-5-5",
+    "session_id": "a5c2047c-dbdc-4770-b439-4949eeef70d5",
+    "stop_reason": "success",
+    "result_text": "A steward can now assign a REVIEW claim to a user, and all 4 tests in `bin/e2e` pass. Getting there needed one fix outside this feature: it repairs the \"sheet as of a date\" view for sheets that have plans.\n\n**What the feature does**\n- **Storage:** migration `V118__claim_review_assigned.sql` adds a nullable `review_assigned` column to `claim`. The Claim record on the server carries it as `reviewAssigned`, and every place that rebuilds a claim keeps the value.\n- **Server:** the new endpoint `POST /api/sheets/{id}/claims/{claimId}/review-assign` is in `ClaimController.assignReview`. It refuses a blank user (or one containing spaces), a claim not in REVIEW, and anyone who isn't a steward. A user the steward role was delegated to counts as a steward. A refusal writes nothing.\n- **Audit record:** `REVIEW_ASSIGNED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 user=<user>`. When a delegated user makes the assignment, the existing audit code adds `for=<steward>` at the end.\n- **Claim row:** shows the assigned user (`claim-review-assigned`) next to a user entry (`claim-review-user`) and an \"Assign review\" button (`claim-review-assign`). Errors appear in the existing `claim-error`.\n- **Header:** `my-reviews-count` shows how many REVIEW claims are assigned to the signed-in user.\n- **After review:** the assignment stays on the claim when it moves on to OPEN, as the test expects. It then stops counting in \"my reviews\".\n\n**The extra fix (please review):** \"review assignment scenario 1\" failed because viewing a sheet as of a date gave a server error whenever the sheet had a plan with a changed amount. I reproduced this with plain API calls and no claims involved, so my change didn't cause it. The cause was an earlier migration (V114) that added a column to `plan` without re-creating its history trigger. `V119__plan_history_refresh.sql` re-creates that trigger, which fixes the error and the test. It's outside what you asked for, but the test couldn't pass without it.\n\nCloning a sheet doesn't copy review assignments; I left that out on purpose.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5327423999999994,
+        "num_turns": 35,
+        "duration_ms": 492270,
+        "duration_api_ms": 162536,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp218.agent.jsonl",
+  "agent_diff_file": "cp218.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
