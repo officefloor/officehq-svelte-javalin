@@ -12,6 +12,7 @@
     periods,
     today,
     personDue,
+    personActive,
     periodDue,
   }: {
     people: Person[];
@@ -20,18 +21,23 @@
     today: string;
     /** A person's due-total in cents, as the list shows it; null for n/a. */
     personDue: (person: Person) => number | null;
+    /** Whether a person is active, as the list shows it. */
+    personActive: (person: Person) => boolean;
     /** A period's due-total in cents, as the list shows it. */
     periodDue: (period: Period) => number;
   } = $props();
 
   const byGrade = $derived.by(() => {
-    const by = new Map<Grade, { count: number; cents: number }>(GRADES.map((g) => [g, { count: 0, cents: 0 }]));
+    const by = new Map<Grade, { count: number; cents: number; active: number }>(
+      GRADES.map((g) => [g, { count: 0, cents: 0, active: 0 }]),
+    );
     for (const person of people) {
       if (person.retiredFrom !== null) continue;
       const entry = by.get(gradeOn(person, today));
       if (!entry) continue;
       entry.count += 1;
       entry.cents += personDue(person) ?? 0;
+      if (personActive(person)) entry.active += 1;
     }
     return by;
   });
@@ -45,13 +51,14 @@
 <section data-testid="summary">
   <h3>Summary</h3>
   <table>
-    <thead><tr><th>Grade</th><th>People</th><th>Due</th></tr></thead>
+    <thead><tr><th>Grade</th><th>People</th><th>Due</th><th>Active</th></tr></thead>
     <tbody>
       {#each GRADES as g (g)}
         <tr>
           <td>{g}</td>
           <td data-testid="summary-grade-{g}-count">{byGrade.get(g)?.count ?? 0}</td>
           <td data-testid="summary-grade-{g}-due-total">{formatCents(byGrade.get(g)?.cents ?? 0)}</td>
+          <td data-testid="summary-grade-{g}-active">{byGrade.get(g)?.active ?? 0}</td>
         </tr>
       {/each}
     </tbody>

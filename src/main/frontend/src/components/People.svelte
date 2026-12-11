@@ -49,6 +49,18 @@
     return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
   }
 
+  /**
+   * Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
+   * 30 days up to and including the sheet's today.
+   */
+  function isActive(person: Person): boolean {
+    return (claimsByPerson.get(person.id) ?? []).some((c) => {
+      if (!isOpen(c) || !countsLive(c)) return false;
+      const age = daysBetween(c.date, session.today);
+      return age >= 0 && age < 30;
+    });
+  }
+
   /** A person's claimed: the sum of their counting claims' amounts, in cents. */
   function claimedCents(personId: number): number {
     return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0);
@@ -830,7 +842,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -838,6 +850,7 @@
           <tr data-testid="person-row-{person.id}">
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
+            <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
             <td data-testid="person-terms">{person.terms ?? ''}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td>
@@ -942,4 +955,4 @@
   </p>
 </section>
 
-<Summary {people} {claims} {periods} today={session.today} personDue={personDueCents} periodDue={periodDueCents} />
+<Summary {people} {claims} {periods} today={session.today} personDue={personDueCents} personActive={isActive} periodDue={periodDueCents} />
