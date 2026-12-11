@@ -2,7 +2,7 @@
   import { searchTree, type TreeSearchHit } from '../api/sheets';
 
   // Search over the sheet and every other sheet of its tree: every person whose name or an alias
-  // contains the typed text (case ignored), one line per person as <sheet id> <name> <due-total>.
+  // contains the typed text (case ignored), one line per person as <sheet id> <name> (<grade today>) <due-total>.
   let { sheetId }: { sheetId: string } = $props();
 
   let text = $state('');
@@ -46,7 +46,7 @@
   </form>
   <ul data-testid="search-results">
     {#each hits as hit (`${hit.sheet}/${hit.id}`)}
-      <li data-testid="search-line">{hit.sheet} {hit.name} {hit.dueTotal}</li>
+      <li data-testid="search-line">{hit.sheet} {hit.name} ({hit.grade}) {hit.dueTotal}</li>
     {/each}
   </ul>
 </section>

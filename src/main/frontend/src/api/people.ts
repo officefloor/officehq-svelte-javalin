@@ -105,6 +105,11 @@ export function gradeOn(person: Person, date: string): Grade {
   return best?.grade ?? person.grade;
 }
 
+/** How the screen shows a person's name: `<name> (<grade in force on date>)`. */
+export function nameWithGrade(person: Person, date: string): string {
+  return `${person.name} (${gradeOn(person, date)})`;
+}
+
 function base(sheetId: string): string {
   return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
 }

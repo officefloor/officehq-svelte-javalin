@@ -78,6 +78,8 @@ export interface TreeSearchHit {
   sheet: string;
   id: number;
   name: string;
+  /** The person's grade in force on their sheet's today. */
+  grade: string;
   /** The person's due-total as their sheet shows it (two decimals), or "n/a". */
   dueTotal: string;
 }

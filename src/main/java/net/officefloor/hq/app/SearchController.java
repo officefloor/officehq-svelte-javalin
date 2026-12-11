@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -25,8 +26,11 @@ final class SearchController {
     private SearchController() {
     }
 
-    /** One person found; {@code dueTotal} two decimals, or "n/a". */
-    record Found(String sheet, long id, String name, String dueTotal) {
+    /**
+     * One person found; {@code grade} the one in force on their sheet's today, {@code dueTotal} two
+     * decimals, or "n/a".
+     */
+    record Found(String sheet, long id, String name, String grade, String dueTotal) {
     }
 
     /** GET /api/sheets/{id}/search?q=... — the people of the sheet's tree matching the text. */
@@ -46,17 +50,33 @@ final class SearchController {
             }
             for (String id : sheets) {
                 Set<Long> aliasMatches = aliasMatches(c, id, text);
+                Map<Long, String> grades = gradesToday(c, id);
                 Rollup.Snapshot at = Rollup.take(c, id);
                 for (Map.Entry<Long, Rollup.Figures> e : at.people().entrySet()) {
                     Rollup.Figures f = e.getValue();
                     if (f.name().toLowerCase(Locale.ROOT).contains(text) || aliasMatches.contains(e.getKey())) {
                         BigDecimal due = f.dueTotal();
-                        found.add(new Found(id, e.getKey(), f.name(), due == null ? "n/a" : due.toPlainString()));
+                        found.add(new Found(id, e.getKey(), f.name(), grades.get(e.getKey()), due == null ? "n/a" : due.toPlainString()));
                     }
                 }
             }
         }
         ctx.json(found);
+    }
+
+    /** The grade in force on the sheet's today of each of its people, by id. */
+    private static Map<Long, String> gradesToday(Connection c, String sheet) throws SQLException {
+        Map<Long, String> grades = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.id, " + Grades.todaySql("p") + " FROM person p WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    grades.put(rs.getLong(1), rs.getString(2));
+                }
+            }
+        }
+        return grades;
     }
 
     /** The ids of the sheet's people one of whose aliases contains the text (lower case). */

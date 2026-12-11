@@ -29,7 +29,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -676,6 +676,8 @@
   let patrons = $state<Patron[]>([]);
 
   const nameOf = $derived(new Map(people.map((p) => [p.id, p.name])));
+  // Each person's name as the screen shows it: with the grade in force on the sheet's today.
+  const shownNameOf = $derived(new Map(people.map((p) => [p.id, nameWithGrade(p, session.today)])));
 
   const patronIdsOf = $derived.by(() => {
     const by = new Map<number, number[]>();
@@ -708,9 +710,9 @@
   /** A person's patrons as `<name> <share>`, sorted by name, comma and space separated. */
   function patronNames(personId: number): string {
     return patronShares(personId)
-      .map(({ id, share }) => ({ name: nameOf.get(id) ?? '', share }))
+      .map(({ id, share }) => ({ name: nameOf.get(id) ?? '', shown: shownNameOf.get(id) ?? '', share }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      .map(({ name, share }) => `${name} ${formatCents(share)}`)
+      .map(({ shown, share }) => `${shown} ${formatCents(share)}`)
       .join(', ');
   }
 
@@ -2049,7 +2051,7 @@
                 onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
             </td>
             <td>
-              <span data-testid="person-name">{person.name}</span>
+              <span data-testid="person-name">{nameWithGrade(person, session.today)}</span>
               <button type="button" data-testid="person-move-up" aria-label="Move {person.name} up"
                 disabled={moving === person.id} onclick={() => move(person, 'up')}>↑</button>
               <button type="button" data-testid="person-move-down" aria-label="Move {person.name} down"

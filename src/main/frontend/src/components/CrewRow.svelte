@@ -2,7 +2,8 @@
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
   import { addCrewMember, type Crew } from '../api/crews';
-  import type { Person } from '../api/people';
+  import { nameWithGrade, type Person } from '../api/people';
+  import { session } from '../session.svelte';
 
   // One crew: its lead, its due-total (the lead's and the members' due-totals added up, n/a
   // skipped), its members, and the entry that adds a member (never the lead or one already in it).
@@ -13,6 +14,12 @@
     dueTotal,
     onchanged,
   }: { sheetId: string; crew: Crew; people: Person[]; dueTotal: string; onchanged: (crew: Crew) => void } = $props();
+
+  // The lead as the screen shows a name: with the grade in force on the sheet's today.
+  const leadShown = $derived.by(() => {
+    const lead = people.find((p) => p.id === crew.leadId);
+    return lead ? nameWithGrade(lead, session.today) : crew.lead;
+  });
 
   let choice = $state('');
   let error = $state('');
@@ -50,7 +57,7 @@
 
 <li data-testid="crew-row-{crew.name}">
   <strong data-testid="crew-name">{crew.name}</strong>
-  Lead <span data-testid="crew-lead">{crew.lead}</span>
+  Lead <span data-testid="crew-lead">{leadShown}</span>
   Due total <span data-testid="crew-due-total">{fig(dueTotal)}</span>
   <ul>
     {#each crew.members as m (m.personId)}
