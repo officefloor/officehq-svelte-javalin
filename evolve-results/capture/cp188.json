@@ -1,0 +1,68 @@
+{
+  "checkpoint": 188,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp188_clone-source-rates",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    126
+  ],
+  "replaced_tests": [
+    "cp126_clone-sheet.spec.ts::clone sheet"
+  ],
+  "request": {
+    "spec": "When a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fabb43869c97a188e43bae7e79667ba678e4b36c",
+  "reset_sha": "",
+  "preagent_sha": "feec8e00240073af3e2b9d98888f7ec88930c4e0",
+  "prev_sha": "feec8e00240073af3e2b9d98888f7ec88930c4e0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7005198,
+    "input_tokens": 32,
+    "output_tokens": 7628,
+    "cache_read_tokens": 676399,
+    "cache_creation_tokens": 51569,
+    "num_turns": 16,
+    "duration_ms": 198896,
+    "duration_api_ms": 74577,
+    "model": "claude-opus-5-5",
+    "session_id": "7610072f-5124-4c37-b72a-5cea3c0a713b",
+    "stop_reason": "success",
+    "result_text": "A clone now falls back to the rates of the sheet it was cloned from. All 4 Playwright tests in `bin/e2e` pass.\n\n**What it does now:** when a grade has no rate on a date, the app looks in this order:\n1. the sheet itself;\n2. its parents, up to 3 levels as before;\n3. the sheet it was cloned from, then that sheet's own parents, then its source, and so on. Each sheet is checked once, so a loop can't cause trouble.\n\nThe lookup reads the source's current rates, so a rate changed on the original sheet after cloning shows up on the clone. A rate set on the clone itself still wins.\n\n**Changes:**\n- **Stored data:** a new migration `V106__sheet_cloned_from.sql` adds a `cloned_from` column to the sheet. Cloning fills it in (`CloneController.startClone`) and nothing changes it afterwards.\n- **Server:**\n  - `Parents.rateChain` builds the lookup order above. It replaces the parents-only lookup in claim totals (`Rollup`), the due figure (`ClaimController.dueNow`), the inherited-rates endpoint (`RateController.inherited`) and as-of views (`AsOf`).\n  - The totals code used to stop after 3 levels up; it now goes through the whole chain.\n  - Viewing a sheet as of a past date leaves `cloned_from` as it is now, the same way it already treats the parent link (`History`).\n- **Front end:** no logic change. The screen already works out current rates and dues from the list the inherited-rates endpoint returns, so it picks up the source's rates automatically. I only updated a comment in `People.svelte`.\n\nOnly the sheet being followed has its source used: a parent's own source is not checked. The request didn't say either way, and the tests don't cover it.\n\nChanging a rate on the original sheet writes no audit lines for its clones, just as changing a parent's rate writes none for its child sheets. The test expects exactly that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7005198,
+        "num_turns": 16,
+        "duration_ms": 198896,
+        "duration_api_ms": 74577,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp188.agent.jsonl",
+  "agent_diff_file": "cp188.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
