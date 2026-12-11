@@ -1,0 +1,73 @@
+diff --git a/src/main/frontend/src/api/audit.ts b/src/main/frontend/src/api/audit.ts
+index 13d1363..4058bab 100644
+--- a/src/main/frontend/src/api/audit.ts
++++ b/src/main/frontend/src/api/audit.ts
+@@ -1,6 +1,7 @@
+ import { getJson } from './http';
+ 
+-/** The sheet's audit lines as the file holds them, newest first; with a name, only that person's. */
++/** The sheet's audit lines as the file holds them, newest first; with a name, only that person's, then
++ *  theirs on each of the sheet's descendants (sheets by id), then on the sheet they came from. */
+ export function listAudit(sheetId: string, name: string): Promise<string[]> {
+   const q = name.trim() === '' ? '' : `?name=${encodeURIComponent(name)}`;
+   return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/audit${q}`);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 05bcd26..019b7b3 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -17,7 +17,8 @@ public final class AuditController {
+ 
+     /**
+      * GET /api/sheets/{id}/audit?name= — the sheet's audit lines, newest first; with a name, only the
+-     * lines about that person. When that person was transferred here, the lines about them from the
++     * lines about that person, followed by those of each of the sheet's descendants (at any depth),
++     * sheets by id, each sheet's lines newest first. When that person was transferred here, the lines about them from the
+      * sheet they came from follow, newest first, as that sheet's lines are held.
+      */
+     public static void list(Context ctx) throws SQLException {
+@@ -28,7 +29,15 @@ public final class AuditController {
+         }
+         String name = ctx.queryParam("name");
+         List<String> lines = new ArrayList<>(Audit.read(sheet, name));
+-        String origin = name == null || name.isBlank() ? null : originOf(sheet, name.strip());
++        boolean named = name != null && !name.isBlank();
++        if (named) {
++            try (Connection c = Database.dataSource().getConnection()) {
++                for (String child : Parents.descendants(c, sheet)) {
++                    lines.addAll(Audit.read(child, name));
++                }
++            }
++        }
++        String origin = named ? originOf(sheet, name.strip()) : null;
+         if (origin != null) {
+             lines.addAll(Audit.read(origin, name));
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/Parents.java b/src/main/java/net/officefloor/hq/app/Parents.java
+index 136bf9e..549f284 100644
+--- a/src/main/java/net/officefloor/hq/app/Parents.java
++++ b/src/main/java/net/officefloor/hq/app/Parents.java
+@@ -94,4 +94,24 @@ final class Parents {
+         seen.remove(sheet);
+         return new ArrayList<>(seen);
+     }
++
++    /** The sheet's descendants, at any depth (among the sheets that exist), sorted by id. */
++    static List<String> descendants(Connection c, String sheet) throws SQLException {
++        Set<String> seen = new java.util.TreeSet<>();
++        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent = ?")) {
++            while (!todo.isEmpty()) {
++                ps.setString(1, todo.poll());
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        String id = rs.getString(1);
++                        if (!id.equals(sheet) && seen.add(id)) {
++                            todo.add(id);
++                        }
++                    }
++                }
++            }
++        }
++        return new ArrayList<>(seen);
++    }
+ }
