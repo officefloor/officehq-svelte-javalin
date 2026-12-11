@@ -1,0 +1,137 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 1bd821c..521fb99 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -46,6 +46,16 @@ export interface Claim {
+  */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ 
++/** Every status a claim can have, in the order they are counted and shown. */
++export const CLAIM_STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
++
++/** How many of these claims have each status; a status no claim has counts 0. */
++export function countByStatus(claims: Claim[]): Map<ClaimStatus, number> {
++  const by = new Map<ClaimStatus, number>(CLAIM_STATUSES.map((s) => [s, 0]));
++  for (const claim of claims) by.set(claim.status, (by.get(claim.status) ?? 0) + 1);
++  return by;
++}
++
+ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+ 
+ /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled as open everywhere). */
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+new file mode 100644
+index 0000000..6382222
+--- /dev/null
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -0,0 +1,45 @@
++<script lang="ts">
++  import { CLAIM_STATUSES, countByStatus, formatCents, type Claim } from '../api/claims';
++
++  // The sheet's header counters, kept in view at all times: everyone on the sheet (retired people
++  // included), the claims in each status (as the summary counts them), and the sheet's due-total and
++  // overdue-total (as the rollup shows them). The parent passes in the figures it already works out.
++  let {
++    peopleCount,
++    claims,
++    dueTotal,
++    overdueTotal,
++  }: {
++    peopleCount: number;
++    claims: Claim[];
++    /** The sheet's due-total in cents. */
++    dueTotal: number;
++    /** The sheet's overdue-total in cents. */
++    overdueTotal: number;
++  } = $props();
++
++  const byStatus = $derived(countByStatus(claims));
++</script>
++
++<header data-testid="header-counters" class="counters">
++  <span>People <strong data-testid="header-people-count">{peopleCount}</strong></span>
++  {#each CLAIM_STATUSES as s (s)}
++    <span>{s} <strong data-testid="header-claims-{s}-count">{byStatus.get(s) ?? 0}</strong></span>
++  {/each}
++  <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
++  <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
++</header>
++
++<style>
++  .counters {
++    position: sticky;
++    top: 0;
++    z-index: 1;
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1em;
++    padding: 0.5em 0;
++    background: white;
++    border-bottom: 1px solid #ccc;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8cedd32..457763b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -6,6 +6,7 @@
+   import Rates from './Rates.svelte';
+   import Periods from './Periods.svelte';
+   import Summary from './Summary.svelte';
++  import Header from './Header.svelte';
+   import { listPeriods, periodOn, type Period } from '../api/periods';
+   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
+   import { session } from '../session.svelte';
+@@ -534,6 +535,8 @@
+   }
+ </script>
+ 
++<Header peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} />
++
+ <Rates {sheetId} {rates} today={session.today} onsaved={rateSaved} />
+ 
+ <Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index b1b3887..2c5a3f2 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { formatCents, type Claim } from '../api/claims';
++  import { CLAIM_STATUSES, countByStatus, formatCents, type Claim } from '../api/claims';
+   import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
+   import type { Period } from '../api/periods';
+ 
+@@ -24,9 +24,6 @@
+     periodDue: (period: Period) => number;
+   } = $props();
+ 
+-  // Every status the summary counts; one no claim has shows 0.
+-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+-
+   const byGrade = $derived.by(() => {
+     const by = new Map<Grade, { count: number; cents: number }>(GRADES.map((g) => [g, { count: 0, cents: 0 }]));
+     for (const person of people) {
+@@ -39,11 +36,8 @@
+     return by;
+   });
+ 
+-  const byStatus = $derived.by(() => {
+-    const by = new Map<string, number>(STATUSES.map((s) => [s, 0]));
+-    for (const claim of claims) by.set(claim.status, (by.get(claim.status) ?? 0) + 1);
+-    return by;
+-  });
++  // Every status is counted; one no claim has shows 0.
++  const byStatus = $derived(countByStatus(claims));
+ 
+   const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
+ </script>
+@@ -76,7 +70,7 @@
+   <table>
+     <thead><tr><th>Status</th><th>Claims</th></tr></thead>
+     <tbody>
+-      {#each STATUSES as s (s)}
++      {#each CLAIM_STATUSES as s (s)}
+         <tr>
+           <td>{s}</td>
+           <td data-testid="summary-status-{s}-count">{byStatus.get(s) ?? 0}</td>
