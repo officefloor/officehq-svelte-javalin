@@ -52,10 +52,11 @@ public final class PersonController {
 
     /** POST /api/sheets/{id}/people — add a person. */
     public static void add(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             SheetController.today(c, sheet); // refuses an unknown sheet
             refuseNameInUse(c, sheet, body.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
@@ -65,21 +66,26 @@ public final class PersonController {
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
                 insertOrUpdate(ps);
+                long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
+                    id = keys.getLong(1);
                 }
+                Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user,
+                        "name=" + body.name(), "grade=" + body.grade()));
+                ctx.status(201).json(new Person(id, body.name(), body.grade()));
             }
         }
     }
 
     /** PUT /api/sheets/{id}/people/{personId} — change a person's name and grade. */
     public static void update(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("personId", Long.class).get();
         PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             refuseNameInUse(c, sheet, body.name(), id);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
@@ -91,6 +97,8 @@ public final class PersonController {
                     throw new NotFoundResponse("No such person");
                 }
             }
+            Audit.commitAndRecord(c, Audit.entry("PERSON_EDITED", sheet, user,
+                    "name=" + body.name(), "grade=" + body.grade()));
         }
         ctx.json(new Person(id, body.name(), body.grade()));
     }

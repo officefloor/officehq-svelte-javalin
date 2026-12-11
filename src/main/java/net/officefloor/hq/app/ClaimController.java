@@ -63,13 +63,14 @@ public final class ClaimController {
 
     /** POST /api/sheets/{id}/people/{personId}/claims — add a claim for a person. */
     public static void add(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Valid body = valid(ctx.bodyAsClass(ClaimRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
-            refuseUnknownPerson(c, sheet, personId);
+            String personName = personName(c, sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -79,22 +80,26 @@ public final class ClaimController {
                 ps.setDate(4, Date.valueOf(date));
                 ps.setString(5, body.note());
                 ps.executeUpdate();
+                long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Claim(keys.getLong(1), personId, body.amount().toPlainString(),
-                            date.toString(), body.note()));
+                    id = keys.getLong(1);
                 }
+                Audit.commitAndRecord(c, auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date));
+                ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
+                        date.toString(), body.note()));
             }
         }
     }
 
     /** PUT /api/sheets/{id}/claims/{claimId} — change a claim's amount, date and note. */
     public static void update(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("claimId", Long.class).get();
         Valid body = valid(ctx.bodyAsClass(ClaimRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
             long personId;
             try (PreparedStatement ps = c.prepareStatement(
@@ -119,20 +124,31 @@ public final class ClaimController {
                     throw new NotFoundResponse("No such claim");
                 }
             }
+            Audit.commitAndRecord(c, auditEntry("CLAIM_EDITED", sheet, user,
+                    personName(c, sheet, personId), body.amount(), date));
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note()));
         }
     }
 
-    private static void refuseUnknownPerson(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+    /** The person's name; an unknown person is refused. */
+    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
+                return rs.getString(1);
             }
         }
+    }
+
+    /** The audit record of a claim's change: the person's name, the amount (two decimals) and the date. */
+    private static String auditEntry(String event, String sheet, String user, String person, BigDecimal amount,
+            LocalDate date) {
+        return Audit.entry(event, sheet, user, "person=" + person, "amount=" + amount.toPlainString(),
+                "date=" + date);
     }
 
     private static Valid valid(ClaimRequest body) {

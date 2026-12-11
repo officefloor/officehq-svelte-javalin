@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 /**
  * Audit sink: appends one record per line to a KNOWN FILE (the AUDIT_FILE environment variable,
@@ -37,6 +39,27 @@ public final class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Builds a record: the event, then {@code sheet=} and {@code by=}, then each field (given as
+     * {@code name=value}), separated by single spaces.
+     */
+    public static String entry(String event, String sheet, String user, String... fields) {
+        StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheet).append(" by=").append(user);
+        for (String field : fields) {
+            line.append(' ').append(field);
+        }
+        return line.toString();
+    }
+
+    /**
+     * Commits the connection's transaction and appends its record, together, so records are in the
+     * order the changes are committed and a change that fails to commit writes no record.
+     */
+    public static synchronized void commitAndRecord(Connection c, String entry) throws SQLException {
+        c.commit();
+        record(entry);
     }
 
     /** Remove the audit file. */
