@@ -76,6 +76,13 @@ export function rolloverYear(sheetId: string, year: string): Promise<{ made: num
   return postJson<{ made: number; periods: Period[] }>(`${base(sheetId)}/rollover`, { year });
 }
 
+/** Undo the sheet's last rollover, by the steward who made it (403 otherwise) on the sheet-today it was
+ *  made: removes the periods it made and takes back the opening balances it set. Refused (409) when there
+ *  is none to undo, the day has moved on, or a claim is dated in a period it made. */
+export function undoRollover(sheetId: string): Promise<void> {
+  return postJson<void>(`${base(sheetId)}/rollover/undo`, {});
+}
+
 /** Close a period (open or soft-closed), fixing its due-total afresh; refused (409) when it is already closed. */
 export function closePeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/close`, {});

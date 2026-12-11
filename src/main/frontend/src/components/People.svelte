@@ -21,7 +21,7 @@
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Dashboard from './Dashboard.svelte';
-  import { listPeriods, pasteOpenings, periodOn, rolloverYear, type Period } from '../api/periods';
+  import { listPeriods, pasteOpenings, periodOn, rolloverYear, undoRollover, type Period } from '../api/periods';
   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
   import { shows } from '../columns.svelte';
@@ -1899,6 +1899,29 @@
     }
   }
 
+  /** The steward who made the last rollover undoes it, on the same sheet-today. */
+  async function undoLastRollover(): Promise<void> {
+    if (rollingOver) return;
+    rolloverError = '';
+    rolloverMade = '';
+    rollingOver = true;
+    try {
+      await undoRollover(sheetId);
+      periods = await listPeriods(sheetId);
+    } catch (e) {
+      const title =
+        e instanceof HttpError && e.body && typeof (e.body as { title?: unknown }).title === 'string'
+          ? (e.body as { title: string }).title
+          : '';
+      rolloverError =
+        e instanceof HttpError && (e.status === 403 || e.status === 409) && title
+          ? title + '.'
+          : 'Could not undo the rollover.';
+    } finally {
+      rollingOver = false;
+    }
+  }
+
   // The people import box: lines of name,grade,terms,contact each add a person, all or none.
   let importText = $state('');
   let importError = $state('');
@@ -2139,6 +2162,9 @@
         oninput={() => (rolloverError = '')} />
     </label>
     <button type="submit" data-testid="rollover" disabled={rollingOver}>Roll over</button>
+    <button type="button" data-testid="rollover-undo" disabled={rollingOver} onclick={undoLastRollover}>
+      Undo last rollover
+    </button>
     {#if rolloverMade !== ''}
       <span>Periods made <strong data-testid="rollover-made">{rolloverMade}</strong></span>
     {/if}
