@@ -16,6 +16,8 @@
     personDue,
     personActive,
     periodDue,
+    classicPeriodDue,
+    classicDueTotal,
   }: {
     people: Person[];
     claims: Claim[];
@@ -29,6 +31,10 @@
     personActive: (person: Person) => boolean;
     /** A period's due-total in cents, as the list shows it. */
     periodDue: (period: Period) => number;
+    /** A period's classic due-total in cents: its claims counted by their status now; a closed period's fixed figure. */
+    classicPeriodDue: (period: Period) => number;
+    /** The sheet's classic due-total in cents: everyone's due-total added up, not trimmed. */
+    classicDueTotal: number;
   } = $props();
 
   const byGrade = $derived.by(() => {
@@ -96,6 +102,21 @@
         </tr>
       {/each}
     </tbody>
+  </table>
+  <h4>Classic summary</h4>
+  <table data-testid="classic-summary">
+    <thead><tr><th>Period</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each sortedPeriods as p (p.id)}
+        <tr>
+          <td>{p.name}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{formatCents(classicPeriodDue(p))}</td>
+        </tr>
+      {/each}
+    </tbody>
+    <tfoot>
+      <tr><td>Sheet</td><td data-testid="classic-due-total">{formatCents(classicDueTotal)}</td></tr>
+    </tfoot>
   </table>
   {#if voidReasons.length > 0}
     <table>

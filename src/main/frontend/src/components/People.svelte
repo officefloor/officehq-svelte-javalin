@@ -419,6 +419,27 @@
     return sum;
   }
 
+  /**
+   * A period's classic due-total: once it is closed or soft-closed, the figure fixed then; otherwise
+   * the dues (as they are now) of the claims due by a day in it whose status now is OPEN, PENDING or
+   * SETTLED.
+   */
+  function classicPeriodDueCents(period: Period): number {
+    if (period.closed || period.soft) return period.closedTotal === null ? 0 : toCents(period.closedTotal);
+    let sum = 0;
+    for (const claim of claims) {
+      if (claim.dueBy < period.from || claim.dueBy > period.to) continue;
+      if (claim.status !== 'OPEN' && claim.status !== 'PENDING' && claim.status !== 'SETTLED') continue;
+      const person = personById.get(claim.personId);
+      if (person === undefined) continue;
+      sum += claimDueCents(claim, person) ?? 0;
+    }
+    return sum;
+  }
+
+  // Everyone's due-total simply added up (not trimmed), skipping those with no rate (n/a).
+  const classicDueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
+
   /** A period's due-total: the sum of the people's figures for it. */
   function periodDueCents(period: Period): number {
     return people.reduce((sum, person) => sum + personPeriodDueCents(person, period), 0);
@@ -1961,4 +1982,4 @@
   {/if}
 </section>
 
-<Summary {people} {claims} {periods} {voidReasons} today={session.today} personDue={personDueCents} personActive={isActive} periodDue={periodDueCents} />
+<Summary {people} {claims} {periods} {voidReasons} today={session.today} personDue={personDueCents} personActive={isActive} periodDue={periodDueCents} classicPeriodDue={classicPeriodDueCents} {classicDueTotal} />
