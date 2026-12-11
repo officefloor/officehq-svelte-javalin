@@ -1,0 +1,99 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9bd4961..b6fe0d1 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -49,6 +49,18 @@
+     return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
+   }
+ 
++  /**
++   * Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
++   * 30 days up to and including the sheet's today.
++   */
++  function isActive(person: Person): boolean {
++    return (claimsByPerson.get(person.id) ?? []).some((c) => {
++      if (!isOpen(c) || !countsLive(c)) return false;
++      const age = daysBetween(c.date, session.today);
++      return age >= 0 && age < 30;
++    });
++  }
++
+   /** A person's claimed: the sum of their counting claims' amounts, in cents. */
+   function claimedCents(personId: number): number {
+     return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0);
+@@ -830,7 +842,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each listed as person (person.id)}
+@@ -838,6 +850,7 @@
+           <tr data-testid="person-row-{person.id}">
+             <td data-testid="person-name">{person.name}</td>
+             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
++            <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
+             <td data-testid="person-terms">{person.terms ?? ''}</td>
+             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
+             <td>
+@@ -942,4 +955,4 @@
+   </p>
+ </section>
+ 
+-<Summary {people} {claims} {periods} today={session.today} personDue={personDueCents} periodDue={periodDueCents} />
++<Summary {people} {claims} {periods} today={session.today} personDue={personDueCents} personActive={isActive} periodDue={periodDueCents} />
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 2c5a3f2..aec0eaf 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -12,6 +12,7 @@
+     periods,
+     today,
+     personDue,
++    personActive,
+     periodDue,
+   }: {
+     people: Person[];
+@@ -20,18 +21,23 @@
+     today: string;
+     /** A person's due-total in cents, as the list shows it; null for n/a. */
+     personDue: (person: Person) => number | null;
++    /** Whether a person is active, as the list shows it. */
++    personActive: (person: Person) => boolean;
+     /** A period's due-total in cents, as the list shows it. */
+     periodDue: (period: Period) => number;
+   } = $props();
+ 
+   const byGrade = $derived.by(() => {
+-    const by = new Map<Grade, { count: number; cents: number }>(GRADES.map((g) => [g, { count: 0, cents: 0 }]));
++    const by = new Map<Grade, { count: number; cents: number; active: number }>(
++      GRADES.map((g) => [g, { count: 0, cents: 0, active: 0 }]),
++    );
+     for (const person of people) {
+       if (person.retiredFrom !== null) continue;
+       const entry = by.get(gradeOn(person, today));
+       if (!entry) continue;
+       entry.count += 1;
+       entry.cents += personDue(person) ?? 0;
++      if (personActive(person)) entry.active += 1;
+     }
+     return by;
+   });
+@@ -45,13 +51,14 @@
+ <section data-testid="summary">
+   <h3>Summary</h3>
+   <table>
+-    <thead><tr><th>Grade</th><th>People</th><th>Due</th></tr></thead>
++    <thead><tr><th>Grade</th><th>People</th><th>Due</th><th>Active</th></tr></thead>
+     <tbody>
+       {#each GRADES as g (g)}
+         <tr>
+           <td>{g}</td>
+           <td data-testid="summary-grade-{g}-count">{byGrade.get(g)?.count ?? 0}</td>
+           <td data-testid="summary-grade-{g}-due-total">{formatCents(byGrade.get(g)?.cents ?? 0)}</td>
++          <td data-testid="summary-grade-{g}-active">{byGrade.get(g)?.active ?? 0}</td>
+         </tr>
+       {/each}
+     </tbody>
