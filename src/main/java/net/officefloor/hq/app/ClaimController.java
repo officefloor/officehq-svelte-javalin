@@ -1,0 +1,168 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * A person's claims: each has an amount (required; 0.00 or more, at most two decimals), a date
+ * (defaulting to the sheet's today) and a note (may be empty). Amounts travel as strings with two
+ * decimals, so no value is ever rounded through a floating-point number.
+ */
+public final class ClaimController {
+
+    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+    private static final int NOTE_MAX = 1000;
+
+    private ClaimController() {
+    }
+
+    /** A claim as the screen shows it. */
+    public record Claim(long id, long personId, String amount, String date, String note) {
+    }
+
+    /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
+    public record ClaimRequest(String amount, String date, String note) {
+    }
+
+    /** A checked request: the amount, the date (null for the sheet's today) and the note. */
+    private record Valid(BigDecimal amount, LocalDate date, String note) {
+    }
+
+    /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
+    public static void list(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        List<Claim> claims = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT id, person_id, amount, claim_date, note FROM claim "
+                             + "WHERE sheet_id = ? ORDER BY id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claims.add(new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5)));
+                }
+            }
+        }
+        ctx.json(claims);
+    }
+
+    /** POST /api/sheets/{id}/people/{personId}/claims — add a claim for a person. */
+    public static void add(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Valid body = valid(ctx.bodyAsClass(ClaimRequest.class));
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
+            refuseUnknownPerson(c, sheet, personId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setBigDecimal(3, body.amount());
+                ps.setDate(4, Date.valueOf(date));
+                ps.setString(5, body.note());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    ctx.status(201).json(new Claim(keys.getLong(1), personId, body.amount().toPlainString(),
+                            date.toString(), body.note()));
+                }
+            }
+        }
+    }
+
+    /** PUT /api/sheets/{id}/claims/{claimId} — change a claim's amount, date and note. */
+    public static void update(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        Valid body = valid(ctx.bodyAsClass(ClaimRequest.class));
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
+            long personId;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    personId = rs.getLong(1);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, body.amount());
+                ps.setDate(2, Date.valueOf(date));
+                ps.setString(3, body.note());
+                ps.setLong(4, id);
+                ps.setString(5, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such claim");
+                }
+            }
+            ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note()));
+        }
+    }
+
+    private static void refuseUnknownPerson(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person");
+                }
+            }
+        }
+    }
+
+    private static Valid valid(ClaimRequest body) {
+        if (body == null || body.amount() == null || body.amount().isBlank()) {
+            throw new BadRequestResponse("An amount is required");
+        }
+        String amount = body.amount().trim();
+        if (!AMOUNT.matcher(amount).matches() || amount.length() > 15) {
+            throw new BadRequestResponse("An amount is a number of 0.00 or more with at most two decimals");
+        }
+        LocalDate date = null;
+        if (body.date() != null && !body.date().isBlank()) {
+            try {
+                date = LocalDate.parse(body.date().trim());
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("A date is YYYY-MM-DD");
+            }
+        }
+        String note = body.note() == null ? "" : body.note().strip();
+        if (note.length() > NOTE_MAX) {
+            throw new BadRequestResponse("A note is at most " + NOTE_MAX + " characters");
+        }
+        return new Valid(new BigDecimal(amount).setScale(2), date, note);
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        return id;
+    }
+}

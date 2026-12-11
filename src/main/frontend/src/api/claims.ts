@@ -1,0 +1,51 @@
+import { getJson, postJson, putJson } from './http';
+
+export interface Claim {
+  id: number;
+  personId: number;
+  /** Two decimals, e.g. "10.50". */
+  amount: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  note: string;
+}
+
+export interface ClaimInput {
+  amount: string;
+  /** Blank takes the sheet's today. */
+  date: string;
+  note: string;
+}
+
+function sheetBase(sheetId: string): string {
+  return `/api/sheets/${encodeURIComponent(sheetId)}`;
+}
+
+/** Every claim on the sheet, newest first. */
+export function listClaims(sheetId: string): Promise<Claim[]> {
+  return getJson<Claim[]>(`${sheetBase(sheetId)}/claims`);
+}
+
+export function addClaim(sheetId: string, personId: number, input: ClaimInput): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/people/${personId}/claims`, input);
+}
+
+export function updateClaim(sheetId: string, id: number, input: ClaimInput): Promise<Claim> {
+  return putJson<Claim>(`${sheetBase(sheetId)}/claims/${id}`, input);
+}
+
+/** An amount of 0.00 or more with at most two decimals. */
+export function isAmount(text: string): boolean {
+  return /^\d+(\.\d{1,2})?$/.test(text.trim());
+}
+
+/** A two-decimal amount in whole cents, so sums are exact. */
+export function toCents(amount: string): number {
+  const [whole, frac = ''] = amount.trim().split('.');
+  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+}
+
+/** Whole cents as a two-decimal amount. */
+export function formatCents(cents: number): string {
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+}

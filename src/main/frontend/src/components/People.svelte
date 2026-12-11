@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
+  import { formatCents, listClaims, toCents, type Claim } from '../api/claims';
+  import PersonClaims from './PersonClaims.svelte';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
@@ -9,6 +11,31 @@
 
   let people = $state<Person[]>([]);
   let listError = $state('');
+  // Every claim on the sheet, newest first.
+  let claims = $state<Claim[]>([]);
+
+  const claimsByPerson = $derived.by(() => {
+    const by = new Map<number, Claim[]>();
+    for (const claim of claims) {
+      const list = by.get(claim.personId);
+      if (list) list.push(claim);
+      else by.set(claim.personId, [claim]);
+    }
+    return by;
+  });
+
+  /** A person's claimed: the sum of their claims' amounts, in cents. */
+  function claimedCents(personId: number): number {
+    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + toCents(c.amount), 0);
+  }
+
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + toCents(c.amount), 0));
+
+  function claimSaved(saved: Claim): void {
+    const i = claims.findIndex((c) => c.id === saved.id);
+    if (i >= 0) claims[i] = saved;
+    else claims.unshift(saved);
+  }
 
   // The one person form: adds a person, or saves the person being edited (`editingId`).
   let editingId = $state<number | null>(null);
@@ -19,7 +46,7 @@
 
   onMount(async () => {
     try {
-      people = await listPeople(sheetId);
+      [people, claims] = await Promise.all([listPeople(sheetId), listClaims(sheetId)]);
     } catch {
       listError = 'Could not load the people on this sheet.';
     }
@@ -103,21 +130,32 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th></th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each people as person (person.id)}
           <tr data-testid="person-row-{person.id}">
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{person.grade}</td>
+            <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td>
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
                 Edit
               </button>
+            </td>
+            <td>
+              <PersonClaims
+                {sheetId}
+                personId={person.id}
+                claims={claimsByPerson.get(person.id) ?? []}
+                onsaved={claimSaved}
+              />
             </td>
           </tr>
         {/each}
       </tbody>
     </table>
   {/if}
+
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
 </section>

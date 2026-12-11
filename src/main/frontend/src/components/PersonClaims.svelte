@@ -1,0 +1,106 @@
+<script lang="ts">
+  import { addClaim, isAmount, updateClaim, type Claim } from '../api/claims';
+
+  // One person's claims, listed newest first, with the one claim form: it adds a claim, or saves
+  // the claim being edited (`editingId`). Every claim the store returns goes to `onsaved`, which
+  // keeps the sheet's list of claims.
+  let {
+    sheetId,
+    personId,
+    claims,
+    onsaved,
+  }: { sheetId: string; personId: number; claims: Claim[]; onsaved: (claim: Claim) => void } = $props();
+
+  let editingId = $state<number | null>(null);
+  let amount = $state('');
+  let date = $state('');
+  let note = $state('');
+  let formError = $state('');
+  let saving = $state(false);
+
+  function resetForm(): void {
+    editingId = null;
+    amount = '';
+    date = '';
+    note = '';
+    formError = '';
+  }
+
+  function openEditor(claim: Claim): void {
+    editingId = claim.id;
+    amount = claim.amount;
+    date = claim.date;
+    note = claim.note;
+    formError = '';
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    formError = '';
+    if (!isAmount(amount)) {
+      formError = 'An amount is a number of 0.00 or more with at most two decimals.';
+      return;
+    }
+    const input = { amount: amount.trim(), date: date.trim(), note };
+    saving = true;
+    try {
+      const saved =
+        editingId === null
+          ? await addClaim(sheetId, personId, input)
+          : await updateClaim(sheetId, editingId, input);
+      onsaved(saved);
+      resetForm();
+    } catch {
+      formError = editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<div data-testid="person-claims">
+  <form data-testid="claim-form" onsubmit={submit}>
+    <label>
+      Amount
+      <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Date
+      <input type="date" data-testid="claim-form-date" bind:value={date} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Note
+      <input data-testid="claim-form-note" bind:value={note} oninput={() => (formError = '')} />
+    </label>
+    <button type="submit" data-testid="claim-form-submit" disabled={saving}>
+      {editingId === null ? 'Add claim' : 'Save claim'}
+    </button>
+    {#if formError}
+      <p role="alert" data-testid="claim-form-error">{formError}</p>
+    {/if}
+  </form>
+
+  {#if claims.length > 0}
+    <table data-testid="claim-list">
+      <thead>
+        <tr><th>Amount</th><th>Date</th><th>Note</th><th></th></tr>
+      </thead>
+      <tbody>
+        {#each claims as claim (claim.id)}
+          <tr data-testid="claim-row-{claim.id}">
+            <td data-testid="claim-amount">{claim.amount}</td>
+            <td data-testid="claim-date">{claim.date}</td>
+            <td data-testid="claim-note">{claim.note}</td>
+            <td>
+              {#if editingId === claim.id}
+                <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
+              {:else}
+                <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
+              {/if}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+</div>
