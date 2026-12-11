@@ -1,8 +1,11 @@
 import { getJson, postJson } from './http';
 import type { Grade } from './people';
 
-/** clerk is every name's role unless it was set to steward or viewer (who can change nothing). */
-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
+/**
+ * clerk is every name's role unless it was set to steward, viewer (who can change nothing) or
+ * restricted (who acts as a clerk but is listed only their own and their crews' people).
+ */
+export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
 /** The roles a permission entry may list: a viewer may take no action. */
 const PERM_ROLES: readonly string[] = ['clerk', 'steward'];
 export type RoleName = (typeof ROLES)[number];

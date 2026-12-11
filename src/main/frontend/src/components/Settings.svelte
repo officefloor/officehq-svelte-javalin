@@ -524,7 +524,7 @@
       return;
     }
     if (!isRole(role)) {
-      roleError = 'A role is clerk, steward or viewer.';
+      roleError = 'A role is clerk, steward, viewer or restricted.';
       return;
     }
     savingRole = true;
@@ -1123,6 +1123,8 @@
       <datalist id="role-names">
         <option value="clerk"></option>
         <option value="steward"></option>
+        <option value="viewer"></option>
+        <option value="restricted"></option>
       </datalist>
     </label>
     <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>

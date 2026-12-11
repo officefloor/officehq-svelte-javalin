@@ -25,7 +25,7 @@
   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
   import { shows } from '../columns.svelte';
-  import { settingOn } from '../api/settings';
+  import { loadMyRole, settingOn, type RoleName } from '../api/settings';
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
@@ -1126,7 +1126,51 @@
 
   // The people listed: retired people (anyone with a retirement date) only when asked for. Their
   // claims count in every total whether or not they are listed.
-  const listed = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
+  // A restricted user is shown only the person with their name and the people of the crews that
+  // person leads or belongs to; every total is still over everyone.
+  const listed = $derived(
+    (showRetired ? people : people.filter((p) => p.retiredFrom === null)).filter(
+      (p) => visibleIds === null || visibleIds.has(p.id),
+    ),
+  );
+
+  // The signed-in user's role on the sheet; null until read. Read each time the sheet loads, and
+  // again when the user or the as-of date changes. No row is shown until it is known.
+  let myRole = $state<RoleName | null>(null);
+  $effect(() => {
+    const id = sheetId;
+    void session.user;
+    void session.asOf;
+    let stale = false;
+    myRole = null;
+    loadMyRole(id)
+      .then((r) => {
+        if (!stale) myRole = r.role;
+      })
+      .catch(() => {
+        if (!stale) myRole = 'clerk';
+      });
+    return () => {
+      stale = true;
+    };
+  });
+
+  // The ids of the people a restricted user is shown (see above); null when every row is shown. An
+  // empty set while the role is not yet known.
+  const visibleIds = $derived.by((): Set<number> | null => {
+    if (myRole === null) return new Set<number>();
+    if (myRole !== 'restricted') return null;
+    const ids = new Set<number>();
+    if (!me) return ids;
+    ids.add(me.id);
+    for (const crew of crews) {
+      const inCrew = crew.leadId === me.id || crew.members.some((m) => m.personId === me.id);
+      if (!inCrew) continue;
+      if (crew.leadId !== null) ids.add(crew.leadId);
+      for (const m of crew.members) ids.add(m.personId);
+    }
+    return ids;
+  });
 
   // The people listed in the order this user's screen sorts them; only what is shown changes, every
   // action and total still goes by list order. Equal keys keep list order (the sort is stable).

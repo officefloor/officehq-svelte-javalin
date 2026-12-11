@@ -60,7 +60,12 @@ public final class SettingsController {
     static final String STEWARD = "steward";
     /** A viewer sees everything and can change nothing. */
     static final String VIEWER = "viewer";
-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    /**
+     * A restricted user acts as a clerk in every rule, but is listed only the person with their name
+     * and the people of the crews that person leads or belongs to (the front end's people list).
+     */
+    static final String RESTRICTED = "restricted";
+    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     /** The roles a permission entry may list: a viewer may take no action. */
     private static final Set<String> PERM_ROLES = Set.of(CLERK, STEWARD);
     /** The actions of the permission matrix, in its order. */
@@ -617,7 +622,7 @@ public final class SettingsController {
             throw new BadRequestResponse("A user name is required, without spaces");
         }
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("A role is clerk, steward or viewer");
+            throw new BadRequestResponse("A role is clerk, steward, viewer or restricted");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -679,7 +684,12 @@ public final class SettingsController {
     static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
         String roles = permissions(c, sheet).get(action);
         List<String> may = roles == null ? STANDING.get(action) : List.of(roles.split(","));
-        return may.contains(roleOf(c, sheet, user));
+        return may.contains(actsAs(roleOf(c, sheet, user)));
+    }
+
+    /** The role a role acts as in the rules: a restricted user acts as a clerk. */
+    private static String actsAs(String role) {
+        return RESTRICTED.equals(role) ? CLERK : role;
     }
 
     /** Whether the user name is a viewer on the sheet, who may change nothing. */
@@ -718,7 +728,7 @@ public final class SettingsController {
      */
     static boolean overClerkLimit(Connection c, String sheet, String user, ClaimController.Claim claim,
             BigDecimal due) throws SQLException {
-        if (due == null || !CLERK.equals(roleOf(c, sheet, user))) {
+        if (due == null || !CLERK.equals(actsAs(roleOf(c, sheet, user)))) {
             return false;
         }
         BigDecimal limit = DatedSettings.of(c, sheet).clerkLimitOf(Late.of(c, sheet).gradeOf(claim),
