@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 92dd2ec..3023cdf 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -9,6 +9,7 @@
+   import { listPeriods, periodOn, type Period } from '../api/periods';
+   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
+   import { session } from '../session.svelte';
++  import { downloadCsv, toCsv } from '../csv';
+   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { GRADES, StaleEditError, addPerson, gradeOn, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+ 
+@@ -322,6 +323,17 @@
+   // claims count in every total whether or not they are listed.
+   const listed = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
+ 
++  /** Download the people as CSV: everyone in list order, retired people included, as the list shows them today. */
++  function exportPeople(): void {
++    const rows = people.map((person) => [
++      person.name,
++      gradeOn(person, session.today),
++      person.retiredFrom ?? '',
++      formatDue(personDueCents(person)),
++    ]);
++    downloadCsv(`people-${sheetId}.csv`, toCsv([['name', 'grade', 'retired-from', 'due-total'], ...rows]));
++  }
++
+   // The retire-from date typed on each person's row, by person id; blank is the sheet's today.
+   let retireDates = $state<Record<number, string>>({});
+   let retiring = $state<number | null>(null);
+@@ -528,6 +540,8 @@
+     {/if}
+   </form>
+ 
++  <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
++
+   {#if listError}
+     <p role="alert" data-testid="people-error">{listError}</p>
+   {:else if people.length === 0}
+diff --git a/src/main/frontend/src/csv.ts b/src/main/frontend/src/csv.ts
+new file mode 100644
+index 0000000..7dd3150
+--- /dev/null
++++ b/src/main/frontend/src/csv.ts
+@@ -0,0 +1,21 @@
++/** One CSV value: wrapped in double quotes, with any quote inside doubled, when it holds a comma, a quote or a line break. */
++export function csvValue(value: string): string {
++  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
++}
++
++/** CSV text from rows of values, each line ending with a line feed. */
++export function toCsv(rows: string[][]): string {
++  return rows.map((row) => row.map(csvValue).join(',') + '\n').join('');
++}
++
++/** Offer the text to the browser as a downloaded file. */
++export function downloadCsv(fileName: string, text: string): void {
++  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
++  const link = document.createElement('a');
++  link.href = url;
++  link.download = fileName;
++  document.body.appendChild(link);
++  link.click();
++  link.remove();
++  setTimeout(() => URL.revokeObjectURL(url), 0);
++}

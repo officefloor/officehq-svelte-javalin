@@ -1,0 +1,64 @@
+{
+  "checkpoint": 33,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp33_export-people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people as a CSV file: a header line name,grade,retired-from,due-total,\nthen one line per person in list order, retired people included, with the grade in force today,\nthe retired-from date or nothing, and the due-total as shown. A value holding a comma, a quote or a\nline break is wrapped in double quotes, with any quote inside doubled. Lines end with a line\nfeed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people as a CSV file: a header line name,grade,retired-from,due-total,\nthen one line per person in list order, retired people included, with the grade in force today,\nthe retired-from date or nothing, and the due-total as shown. A value holding a comma, a quote or a\nline break is wrapped in double quotes, with any quote inside doubled. Lines end with a line\nfeed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a44c9feea6496b6c81d05ccc7164e98d4197003c",
+  "reset_sha": "",
+  "preagent_sha": "07b760c4947be5e435d2d46df039798041f3f75b",
+  "prev_sha": "07b760c4947be5e435d2d46df039798041f3f75b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2743804,
+    "input_tokens": 18,
+    "output_tokens": 2860,
+    "cache_read_tokens": 215662,
+    "cache_creation_tokens": 21747,
+    "num_turns": 9,
+    "duration_ms": 84467,
+    "duration_api_ms": 28144,
+    "model": "claude-opus-5-5",
+    "session_id": "4dcc1ee2-d403-407a-a8b3-a9c15f7ab98f",
+    "stop_reason": "success",
+    "result_text": "I added an \"Export people\" button that downloads the people list as a CSV file, and all 4 acceptance tests pass under `bin/e2e`.\n\n**What the file contains:**\n- A header line `name,grade,retired-from,due-total`, then one line per person in list order.\n- Retired people are always included, whether or not \"show retired\" is ticked.\n- Each line has the grade in force today, the retired-from date (empty if not retired) and the due-total exactly as the list shows it, including `n/a`.\n- A value holding a comma, a quote or a line break is wrapped in double quotes, with inner quotes doubled.\n- Every line, including the last, ends with a line feed.\n\n**How it works:** the due-totals and today's grades are already worked out in the browser for the people list, so the file is built from those same values instead of computing them again on the server. Nothing changes on the server or in the stored data, and nothing is written to the audit file.\n\n**Changes:**\n- New `src/main/frontend/src/csv.ts`: small helpers that quote values, join the lines and start the file download.\n- `src/main/frontend/src/components/People.svelte`: the button (`data-testid=\"export-people\"`) sits above the people table, so it shows even when the sheet is empty. The downloaded file is named `people-<sheetId>.csv`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2743804,
+        "num_turns": 9,
+        "duration_ms": 84467,
+        "duration_api_ms": 28144,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp33.agent.jsonl",
+  "agent_diff_file": "cp33.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
