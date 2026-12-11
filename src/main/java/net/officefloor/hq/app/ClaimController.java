@@ -548,14 +548,14 @@ public final class ClaimController {
     /**
      * {@code amount} at the rate of the person's grade in force on {@code date} (the one with the
      * latest from-date on or before it; a rate with no from-date applies from the beginning of
-     * time), rounded to cents by {@code mode}, and at least the sheet's floor (a correction, with a
+     * time, and through its to-date when it has one), rounded to cents by {@code mode}, and at least the sheet's floor (a correction, with a
      * negative amount, has no floor); null when no rate of
      * the grade applies on that date.
      */
     static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date, RoundingMode mode) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
+                "SELECT r.pct, r.to_date FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
                         + Grades.onSql("p", "?") + " "
                         + "WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?) "
                         + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
@@ -566,6 +566,10 @@ public final class ClaimController {
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
+                }
+                Date to = rs.getDate(2);
+                if (to != null && to.toLocalDate().isBefore(date)) {
+                    return null; // the rate ended before this date, and no later one is in force
                 }
                 BigDecimal due = amount.multiply(rs.getBigDecimal(1)).movePointLeft(2)
                         .setScale(2, mode);

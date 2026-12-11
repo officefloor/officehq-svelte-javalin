@@ -7,13 +7,16 @@ export interface Rate {
   pct: string;
   /** The date (YYYY-MM-DD) the rate is in force from; null: from the beginning of time. */
   from: string | null;
+  /** The date (YYYY-MM-DD) the rate is in force through; null: until the next one. */
+  to: string | null;
 }
 
-/** What the rate form sends: a blank `from` means no from-date. */
+/** What the rate form sends: a blank `from` means no from-date, a blank `to` no to-date. */
 export interface RateInput {
   grade: Grade;
   pct: string;
   from: string;
+  to: string;
 }
 
 function base(sheetId: string): string {
@@ -53,7 +56,7 @@ export function applyRate(cents: number, pctHundredths: number, halfUp = false):
 /**
  * The rate of `grade` in force on `date` (YYYY-MM-DD): the one with the latest from-date on or
  * before it, a rate with no from-date applying from the beginning of time. Undefined when none
- * applies.
+ * applies, or when that rate's to-date is before `date` (it has ended and no later one is in force).
  */
 export function rateOn(rates: Rate[], grade: Grade, date: string): Rate | undefined {
   let best: Rate | undefined;
@@ -61,5 +64,6 @@ export function rateOn(rates: Rate[], grade: Grade, date: string): Rate | undefi
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
   }
+  if (best !== undefined && best.to !== null && best.to < date) return undefined;
   return best;
 }

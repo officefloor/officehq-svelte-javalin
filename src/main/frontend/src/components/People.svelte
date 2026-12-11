@@ -137,8 +137,8 @@
    * A person's due-total: the sum of the figures of their claims that count (OPEN and SETTLED; not
    * an unbound OPEN one dated within one of their holds),
    * each already rounded; 0.00 when nothing counts. When their grade has no rate on the sheet's
-   * today it is null (n/a), unless a settled or stated claim keeps a figure: then it is the sum of
-   * the figures there are.
+   * today it is null (n/a), unless a settled or stated claim, or one dated on or before today, keeps
+   * a figure: then it is the sum of the figures there are.
    */
   function personDueCents(person: Person): number | null {
     let sum = 0;
@@ -148,8 +148,10 @@
       const due = claimDueCents(claim, person);
       if (due === null) continue;
       sum += due;
-      // a figure worked at a grade other than today's is kept whatever today's grade's rate does
-      if (keepsFigure(claim) || gradeOn(person, claim.date) !== gradeOn(person, session.today)) settledFigure = true;
+      // a figure worked at a grade other than today's, or dated on or before today (at a rate that
+      // has since ended), is kept whatever today's grade's rate does
+      if (keepsFigure(claim) || gradeOn(person, claim.date) !== gradeOn(person, session.today) || claim.date <= session.today)
+        settledFigure = true;
     }
     if (rateOn(rates, gradeOn(person, session.today), session.today) === undefined && !settledFigure) return null;
     return sum;

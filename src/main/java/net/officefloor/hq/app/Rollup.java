@@ -37,7 +37,7 @@ final class Rollup {
     record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal) {
     }
 
-    private record RateRow(String grade, BigDecimal pct, LocalDate from) {
+    private record RateRow(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
     }
 
     /**
@@ -100,11 +100,13 @@ final class Rollup {
                             continue;
                         }
                         due = due.add(figure);
-                        // a settled or stated figure, or one worked at a grade other than today's,
-                        // is kept whatever today's grade's rate does
+                        // a settled or stated figure, one worked at a grade other than today's, or
+                        // one dated on or before today (at a rate that has since ended) is kept
+                        // whatever today's grade's rate does
                         if ((claim.status().equals("SETTLED") && claim.settledDue() != null)
                                 || (boundByStatement(claim) && claim.statedDue() != null)
-                                || !grade.equals(Grades.on(first, dated, today))) {
+                                || !grade.equals(Grades.on(first, dated, today))
+                                || !LocalDate.parse(claim.date()).isAfter(today)) {
                             keepsFigure = true;
                         }
                     }
@@ -191,13 +193,14 @@ final class Rollup {
     private static List<RateRow> rates(Connection c, String sheet) throws SQLException {
         List<RateRow> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
                     rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate()));
+                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
                 }
             }
         }
@@ -275,7 +278,10 @@ final class Rollup {
         return claim.correction() ? due : ClaimController.floored(due, floor);
     }
 
-    /** The grade's rate in force on {@code date}: the latest from-date on or before it; null when none. */
+    /**
+     * The grade's rate in force on {@code date}: the latest from-date on or before it, unless that
+     * rate's to-date is before {@code date}; null when none.
+     */
     private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date) {
         RateRow best = null;
         for (RateRow r : rates) {
@@ -286,6 +292,9 @@ final class Rollup {
                     || (best.from() == null && r.from() != null)) {
                 best = r;
             }
+        }
+        if (best != null && best.to() != null && best.to().isBefore(date)) {
+            return null;
         }
         return best;
     }
