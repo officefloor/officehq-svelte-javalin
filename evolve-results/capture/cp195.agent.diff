@@ -1,0 +1,42 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 58bf037..566a910 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1143,6 +1143,28 @@
+     );
+   }
+ 
++  /** Download the person's statement as CSV: the claims their last statement bound, oldest first,
++   *  with the bound figure as the claim shows it. */
++  async function exportStatement(person: Person): Promise<void> {
++    delete personErrors[person.id];
++    delete patronErrors[person.id];
++    await loaded;
++    const rows = [...(claimsByPerson.get(person.id) ?? [])]
++      .reverse()
++      .filter((claim) => boundByStatement(claim))
++      .map((claim) => [
++        claim.number === null || claim.number === undefined ? '' : String(claim.number),
++        claim.date,
++        claim.amount,
++        formatDue(claimDueCents(claim, person)),
++        claim.status,
++      ]);
++    downloadCsv(
++      `statement-${sheetId}-${person.id}.csv`,
++      toCsv([['number', 'date', 'amount', 'figure', 'status'], ...rows]),
++    );
++  }
++
+   let moving = $state<number | null>(null);
+ 
+   /** Swap the person with the one above or below them in the list. */
+@@ -2130,6 +2152,8 @@
+                 onclick={() => statement(person)}>Statement</button>
+               <button type="button" data-testid="person-unstate" disabled={unstating === person.id}
+                 onclick={() => unstate(person)}>Cancel statement</button>
++              <button type="button" data-testid="person-export-statement"
++                onclick={() => exportStatement(person)}>Export statement</button>
+               {#if personErrors[person.id]}
+                 <p role="alert" data-testid="person-error">{personErrors[person.id]}</p>
+               {/if}
