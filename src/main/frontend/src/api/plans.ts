@@ -1,13 +1,16 @@
 import { getJson, postJson } from './http';
 import type { Claim } from './claims';
 
-/** A person's plan: an amount every N days from a start date to an end date. */
+/** A person's plan: an amount every N days, or monthly on a day of the month, from a start date to an end date. */
 export interface Plan {
   id: number;
   personId: number;
   amount: string;
   start: string;
-  every: number;
+  /** Every N days; null for a monthly plan. */
+  every: number | null;
+  /** The day of the month (1 to 31) a monthly plan runs on; null for an every-N-days plan. */
+  day: number | null;
   end: string;
   /** How many claims the plan has made so far. */
   generated: number;
@@ -18,6 +21,7 @@ export interface PlanInput {
   amount: string;
   start: string;
   every: string;
+  day: string;
   end: string;
 }
 

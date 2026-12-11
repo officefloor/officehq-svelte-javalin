@@ -19,6 +19,7 @@
   let amount = $state('');
   let start = $state('');
   let every = $state('');
+  let day = $state('');
   let end = $state('');
   let error = $state('');
   let saving = $state(false);
@@ -39,7 +40,16 @@
       error = 'A plan needs a start and an end date.';
       return;
     }
-    if (!EVERY.test(every.trim()) || Number(every.trim()) < 1) {
+    if (day.trim() !== '') {
+      if (every.trim() !== '') {
+        error = 'A plan runs either every N days or monthly on a day, not both.';
+        return;
+      }
+      if (!EVERY.test(day.trim()) || Number(day.trim()) < 1 || Number(day.trim()) > 31) {
+        error = 'The day of the month is a whole number from 1 to 31.';
+        return;
+      }
+    } else if (!EVERY.test(every.trim()) || Number(every.trim()) < 1) {
       error = 'Every is a whole number of days, at least 1.';
       return;
     }
@@ -49,15 +59,16 @@
     }
     saving = true;
     try {
-      onadded(await addPlan(sheetId, personId, { amount, start, every, end }));
+      onadded(await addPlan(sheetId, personId, { amount, start, every, day, end }));
       amount = '';
       start = '';
       every = '';
+      day = '';
       end = '';
     } catch (e) {
       error =
         e instanceof HttpError && e.status === 400
-          ? 'Check the plan: an amount of 0.00 or more (two decimals at most), every 1 day or more, an end on or after the start.'
+          ? 'Check the plan: an amount of 0.00 or more (two decimals at most), every 1 day or more or a day of the month from 1 to 31, an end on or after the start.'
           : 'Could not add this plan.';
     } finally {
       saving = false;
@@ -71,7 +82,11 @@
       {#each plans as plan (plan.id)}
         <li data-testid="plan-row-{plan.id}">
           <span data-testid="plan-amount-shown">{plan.amount}</span>
-          every <span data-testid="plan-every">{plan.every}</span> days
+          {#if plan.day !== null}
+            monthly on day <span data-testid="plan-day">{plan.day}</span>
+          {:else}
+            every <span data-testid="plan-every">{plan.every}</span> days
+          {/if}
           from <span data-testid="plan-start">{plan.start}</span>
           to <span data-testid="plan-end">{plan.end}</span>,
           made <span data-testid="plan-generated">{plan.generated}</span>
@@ -83,6 +98,7 @@
     <input data-testid="plan-form-amount" placeholder="Amount" bind:value={amount} oninput={() => (error = '')} />
     <input type="date" data-testid="plan-form-start" bind:value={start} oninput={() => (error = '')} />
     <input data-testid="plan-form-every" placeholder="Every N days" bind:value={every} oninput={() => (error = '')} />
+    <input data-testid="plan-form-day" placeholder="or day of month" bind:value={day} oninput={() => (error = '')} />
     <input type="date" data-testid="plan-form-end" bind:value={end} oninput={() => (error = '')} />
     <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
   </form>
