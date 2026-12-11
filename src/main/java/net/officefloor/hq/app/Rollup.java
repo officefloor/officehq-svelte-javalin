@@ -32,8 +32,12 @@ final class Rollup {
     private Rollup() {
     }
 
-    /** A person's figures; {@code dueTotal} is null for n/a. */
-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal) {
+    /**
+     * A person's figures; {@code dueTotal} is null for n/a. {@code score} is their score as the screen
+     * shows it: the dues of their SETTLED claims that count, over 100, minus 5 for every overdue claim
+     * of theirs that counts, rounded half to even.
+     */
+    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, int score) {
     }
 
     /**
@@ -128,6 +132,8 @@ final class Rollup {
                     BigDecimal claimed = zero();
                     BigDecimal due = zero();
                     BigDecimal overdue = zero();
+                    BigDecimal settled = zero();
+                    int overdueCount = 0;
                     boolean keepsFigure = false;
                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
                         // a correction counts toward due but not toward claimed; a hold leaves the
@@ -140,10 +146,16 @@ final class Rollup {
                         }
                         String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
                         BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
+                        if (late.overdue(claim)) {
+                            overdueCount++;
+                        }
                         if (figure == null) {
                             continue;
                         }
                         due = due.add(figure);
+                        if (claim.status().equals("SETTLED")) {
+                            settled = settled.add(figure);
+                        }
                         if (late.overdue(claim)) {
                             overdue = overdue.add(figure);
                         }
@@ -161,7 +173,8 @@ final class Rollup {
                         due = null;
                     }
                     due = capped(due, cap);
-                    people.put(id, new Figures(rs.getString(2), claimed, due, overdue));
+                    people.put(id, new Figures(rs.getString(2), claimed, due, overdue,
+                            score(settled, overdueCount)));
                     claimedTotal = claimedTotal.add(claimed);
                     overdues.add(overdue);
                     if (due != null) {
@@ -559,6 +572,22 @@ final class Rollup {
                             "due-total=" + format(now.dueTotal())));
                 }
             }
+        }
+        return lines;
+    }
+
+    /** A score: the settled dues over 100, minus 5 per overdue claim, rounded half to even. */
+    static int score(BigDecimal settled, int overdueCount) {
+        return settled.subtract(BigDecimal.valueOf(500L * overdueCount))
+                .divide(BigDecimal.valueOf(100))
+                .setScale(0, java.math.RoundingMode.HALF_EVEN).intValueExact();
+    }
+
+    /** One SCORE line per person, in list order, with their score as {@code at} holds it. */
+    static List<String> scoreLines(Snapshot at, String sheet, String user) {
+        List<String> lines = new ArrayList<>();
+        for (Figures f : at.people().values()) {
+            lines.add(Audit.entry("SCORE", sheet, user, "name=" + f.name(), "score=" + f.score()));
         }
         return lines;
     }

@@ -96,7 +96,7 @@ public final class SettingsController {
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            String scoreMid, String scoreHigh) {
+            String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     /**
@@ -121,7 +121,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
             String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -383,6 +383,15 @@ public final class SettingsController {
         Integer scoreMid = setScoreMid ? scoreThreshold(body.scoreMid(), "mid") : null;
         boolean setScoreHigh = body != null && body.scoreHigh() != null;
         Integer scoreHigh = setScoreHigh ? scoreThreshold(body.scoreHigh(), "high") : null;
+        boolean setScoreLog = body != null && body.scoreLog() != null;
+        boolean scoreLog = false;
+        if (setScoreLog) {
+            String text = body.scoreLog().trim();
+            if (!text.isEmpty() && !text.equals("on")) {
+                throw new BadRequestResponse("The score log is on, or blank for off");
+            }
+            scoreLog = !text.isEmpty();
+        }
         boolean setEntry = body != null && body.entryDate() != null;
         java.time.LocalDate entryDate = null;
         if (setEntry) {
@@ -564,6 +573,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=score-high",
                         "value=" + (scoreHigh == null ? "" : scoreHigh.toString())));
+            }
+            if (setScoreLog) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                    ps.setBoolean(1, scoreLog);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=score-log",
+                        "value=" + (scoreLog ? "on" : "")));
             }
             if (setProofKinds) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
@@ -974,7 +992,18 @@ public final class SettingsController {
                 reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)),
                 String.join(",", proofKinds(c, sheet)),
                 Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""),
-                scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"));
+                scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
+                scoreLog(c, sheet) ? "on" : "");
+    }
+
+    /** Whether the sheet's score log is on. */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
     }
 
     /** The rounding mode in force on {@code date} as its setting text; null for none. */

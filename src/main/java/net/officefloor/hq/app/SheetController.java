@@ -146,6 +146,9 @@ public final class SheetController {
             // No record of its own: a SNAPSHOT of each person's due-total on the day being left, the periods it closes automatically, then the figures it moves.
             List<String> lines = new java.util.ArrayList<>();
             if (!today.equals(was)) {
+                if (SettingsController.scoreLog(c, id)) {
+                    lines.addAll(Rollup.scoreLines(before, id, user));
+                }
                 lines.addAll(Rollup.snapshotLines(before, id, user));
                 Rollup.keepSnapshots(c, before, id, was, today);
             }

@@ -84,6 +84,8 @@ export interface Settings {
   scoreMid: string;
   /** The high score threshold, a whole number: with the mid one set, a person scoring at or above it is HIGH; blank: unset. Not dated. */
   scoreHigh: string;
+  /** The score log switch: 'on' while each change of the sheet's today writes a SCORE line per person; blank: off. Not dated. */
+  scoreLog: string;
   /** The proof kinds (receipt, photo), comma separated: a claim above the proof threshold needs a proof of each before it is settled or approved; blank: none. Not dated. */
   proofKinds: string;
   /** The default grade (A, B or C) a quick-added person and an import line with a blank grade get; blank: A. Not dated. */
@@ -139,7 +141,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
  */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; proofKinds?: string; defaultGrade?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 
