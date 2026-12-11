@@ -37,7 +37,7 @@ public final class SheetController {
      * percent, each as in force on the sheet's today; {@code dated} every dated setting value recorded.
      */
     public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
-            Map<String, List<DatedSettings.Value>> dated) {
+            Map<String, List<DatedSettings.Value>> dated, boolean archived) {
     }
 
     /**
@@ -50,7 +50,7 @@ public final class SheetController {
         BigDecimal cap = dated.capOn(today);
         return new Sheet(id, today.toString(), dated.floorOn(today).toPlainString(), dated.termsOn(today),
                 dated.latePctOn(today).toPlainString(), SettingsController.policyDate(c, id),
-                cap == null ? "" : cap.toPlainString(), dated.history());
+                cap == null ? "" : cap.toPlainString(), dated.history(), isArchived(c, id));
     }
 
     /** Body of POST /api/sheets/{id}/today. */
@@ -104,6 +104,64 @@ public final class SheetController {
             lines.addAll(Rollup.lines(before, Rollup.take(c, id), id, user));
             Audit.commitAndRecord(c, lines);
             ctx.json(sheet(c, id));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/archive — a steward archives the sheet: it stays visible and every
+     * change to it is refused from then on. Anyone else, or an archived sheet, is refused.
+     */
+    public static void archive(Context ctx) throws SQLException {
+        String user = user(ctx);
+        String id = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, id);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, id, user))) {
+                c.rollback();
+                throw new io.javalin.http.ForbiddenResponse("Only a steward can archive the sheet");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE")) {
+                ps.setString(1, id);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new io.javalin.http.ConflictResponse("The sheet is archived already");
+                }
+            }
+            Audit.commitAndRecord(c, List.of("SHEET_ARCHIVED sheet=" + id + " by=" + user));
+            ctx.json(sheet(c, id));
+        }
+    }
+
+    /** Whether the sheet is archived: then every change to it is refused. */
+    static boolean isArchived(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /**
+     * Before every change to a sheet: an archived sheet may not be changed, so every form
+     * submission or action on it is refused, writing nothing. Loading a sheet is not a change; the
+     * bulk status changes go through with every selected claim refused (see ClaimController).
+     */
+    static void refuseArchived(Context ctx) throws SQLException {
+        String method = ctx.method().name();
+        if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS")) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")) {
+            return;
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (isArchived(c, ctx.pathParam("id").trim())) {
+                throw new io.javalin.http.ConflictResponse("The sheet is archived: it can not be changed");
+            }
         }
     }
 

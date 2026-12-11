@@ -17,6 +17,8 @@ export interface Sheet {
   cap: string;
   /** Every value recorded for the dated settings (floor, late percent, terms, clerk limit, cap), by key. */
   dated: DatedValues;
+  /** Whether a steward has archived the sheet: it stays visible and every change is refused. */
+  archived: boolean;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */
@@ -27,4 +29,9 @@ export function loadSheet(id: string): Promise<Sheet> {
 /** Change the sheet's today. */
 export function setSheetToday(id: string, today: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/today`, { today });
+}
+
+/** Archive the sheet (a steward only): every change to it is refused from then on. */
+export function archiveSheet(id: string): Promise<Sheet> {
+  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
 }

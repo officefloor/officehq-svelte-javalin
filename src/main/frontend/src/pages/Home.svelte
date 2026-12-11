@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { loadSheet, setSheetToday } from '../api/sheets';
+  import { archiveSheet, loadSheet, setSheetToday } from '../api/sheets';
   import People from '../components/People.svelte';
   import Settings from '../components/Settings.svelte';
 
@@ -18,8 +18,12 @@
   let showRetired = $state(false);
 
   let todayInput = $state('');
-  let todayError = $state('');
+  let sheetActionError = $state('');
   let savingToday = $state(false);
+
+  // Whether the loaded sheet is archived; set by loading it and by archiving it.
+  let archived = $state(false);
+  let archiving = $state(false);
 
   function signIn(event: SubmitEvent): void {
     event.preventDefault();
@@ -56,9 +60,10 @@
       session.today = sheet.today;
       session.policyDate = sheet.policyDate;
       session.dated = sheet.dated;
+      archived = sheet.archived;
       loads += 1;
       todayInput = sheet.today;
-      todayError = '';
+      sheetActionError = '';
     } catch {
       sheetError = `Could not load sheet ${id}.`;
     } finally {
@@ -66,13 +71,28 @@
     }
   }
 
+  async function archive(): Promise<void> {
+    if (archiving) return;
+    sheetActionError = '';
+    const sheetId = session.sheetId;
+    archiving = true;
+    try {
+      const sheet = await archiveSheet(sheetId);
+      if (session.sheetId === sheet.id) archived = sheet.archived;
+    } catch {
+      sheetActionError = 'Could not archive the sheet.';
+    } finally {
+      archiving = false;
+    }
+  }
+
   async function saveToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (savingToday) return; // a second submit before the first has answered
     const date = todayInput.trim();
-    todayError = '';
+    sheetActionError = '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      todayError = 'Type a date as YYYY-MM-DD.';
+      sheetActionError = 'Type a date as YYYY-MM-DD.';
       return;
     }
     const sheetId = session.sheetId;
@@ -81,7 +101,7 @@
       const sheet = await setSheetToday(sheetId, date);
       if (session.sheetId === sheet.id) session.today = sheet.today;
     } catch {
-      todayError = `Could not set today to ${date}.`;
+      sheetActionError = `Could not set today to ${date}.`;
     } finally {
       savingToday = false;
     }
@@ -129,14 +149,20 @@
             type="date"
             data-testid="sheet-today-input"
             bind:value={todayInput}
-            oninput={() => (todayError = '')}
+            oninput={() => (sheetActionError = '')}
           />
         </label>
         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
-        {#if todayError}
-          <p role="alert" data-testid="sheet-error">{todayError}</p>
-        {/if}
       </form>
+      <p>
+        Archived <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>
+        <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>
+          Archive sheet
+        </button>
+      </p>
+      {#if sheetActionError}
+        <p role="alert" data-testid="sheet-error">{sheetActionError}</p>
+      {/if}
       <label>
         <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />
         Show retired

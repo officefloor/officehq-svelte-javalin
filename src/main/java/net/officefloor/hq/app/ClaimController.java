@@ -413,9 +413,9 @@ public final class ClaimController {
             }
         }
         List<Claim> changed = new ArrayList<>();
-        // A viewer changes nothing: the bulk goes through with every selected claim refused.
+        // A viewer, or anyone on an archived sheet, changes nothing: the bulk goes through with every selected claim refused.
         try (Connection c = Database.dataSource().getConnection()) {
-            if (SettingsController.isViewer(c, sheet, user)) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)) {
                 return new Bulk(changed, selected.size());
             }
         }

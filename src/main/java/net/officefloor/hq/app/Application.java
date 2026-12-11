@@ -36,6 +36,9 @@ public class Application {
             // A viewer may change nothing: every change to a sheet is refused for one.
             config.routes.before("/api/sheets/{id}/*", SheetController::refuseViewer);
 
+            // An archived sheet may not be changed: every change to it is refused.
+            config.routes.before("/api/sheets/{id}/*", SheetController::refuseArchived);
+
             // Whom a user acting under a steward's delegation acts for, for their audit lines.
             config.routes.before("/api/sheets/{id}/*", Delegations::bind);
             config.routes.after("/api/sheets/{id}/*", Delegations::unbind);
@@ -43,6 +46,7 @@ public class Application {
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
