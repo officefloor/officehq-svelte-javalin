@@ -28,7 +28,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -1277,6 +1277,31 @@
     }
   }
 
+  /** Undo the transfer that brought the person here: they go back to the sheet they came from. */
+  async function transferUndo(person: Person): Promise<void> {
+    if (transferring === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    transferring = person.id;
+    try {
+      await undoTransfer(sheetId, person.id);
+      [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
+      await reloadPlans();
+      delete transferTo[person.id];
+      delete selectedPeople[person.id];
+      poolsVersion++;
+    } catch (e) {
+      personErrors[person.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward can undo a transfer.'
+          : e instanceof HttpError && e.status === 409
+            ? 'This transfer cannot be undone: the person did not arrive by transfer, it is no longer the day they arrived, or they cannot go back.'
+            : 'Could not undo this transfer.';
+    } finally {
+      transferring = null;
+    }
+  }
+
   // The people selected for a bulk action, by person id.
   let selectedPeople = $state<Record<number, boolean>>({});
 
@@ -2010,6 +2035,8 @@
                 oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-transfer" disabled={transferring === person.id}
                 onclick={() => transfer(person)}>Transfer</button>
+              <button type="button" data-testid="person-transfer-undo" disabled={transferring === person.id}
+                onclick={() => transferUndo(person)}>Undo transfer</button>
             </td>
             <td>
               {#if shows('hold')}<span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>{/if}

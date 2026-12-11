@@ -243,3 +243,11 @@ export function mergePerson(sheetId: string, id: number, into: number): Promise<
 export function transferPerson(sheetId: string, id: number, to: string): Promise<void> {
   return postJson<void>(`${base(sheetId)}/${id}/transfer`, { to });
 }
+
+/**
+ * Undo the transfer that brought the person to this sheet (a steward only, on the sheet's today they
+ * arrived): they are transferred back to the sheet they came from.
+ */
+export function undoTransfer(sheetId: string, id: number): Promise<void> {
+  return postJson<void>(`${base(sheetId)}/${id}/transfer-undo`, {});
+}

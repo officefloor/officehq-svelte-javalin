@@ -45,7 +45,8 @@ public final class TransferController {
     public record TransferRequest(String to) {
     }
 
-    private record Who(long id, String name, String grade, boolean retired, Integer terms, String contact) {
+    private record Who(long id, String name, String grade, boolean retired, Integer terms, String contact,
+            String origin, LocalDate arrivedOn) {
     }
 
     /** A claim moving: its id here, the day it was opened (null: never), its due-by, and whether it had a number. */
@@ -65,78 +66,52 @@ public final class TransferController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                // a sheet never loaded is started empty, as loading it would (undone if the transfer is refused)
-                if (!target.equals(sheet) && Parents.exists(c, sheet)) {
-                    SheetController.start(c, target, user);
-                }
-                // both sheets locked, always in the same order, so two transfers never wait on each other
-                if (sheet.compareTo(target) <= 0) {
-                    Rollup.lockSheet(c, sheet);
-                    if (!target.equals(sheet)) {
-                        Rollup.lockSheet(c, target);
+                Audit.commitAndRecord(c, move(c, sheet, target, personId, user, false));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.status(204);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/transfer-undo — a steward of this sheet transfers a
+     * person who arrived here by a transfer back to the sheet they came from, on the same sheet's
+     * today they arrived, by the transfer's rules and lines; this sheet then records
+     * PERSON_TRANSFER_UNDONE (and its figures as they moved over the whole undo).
+     */
+    public static void undo(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String origin;
+                String name;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT origin, name FROM person WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such person");
+                        }
+                        origin = rs.getString(1);
+                        name = rs.getString(2);
                     }
-                } else {
-                    Rollup.lockSheet(c, target);
-                    Rollup.lockSheet(c, sheet);
                 }
                 if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                    throw new ForbiddenResponse("Only a steward can transfer people");
+                    throw new ForbiddenResponse("Only a steward can undo a transfer");
                 }
-                Who who = lock(c, sheet, personId);
-                if (who == null) {
-                    throw new NotFoundResponse("No such person");
+                if (origin == null) {
+                    throw new ConflictResponse("This person did not arrive by a transfer");
                 }
-                if (target.equals(sheet)) {
-                    throw new ConflictResponse("A person cannot be transferred to their own sheet");
-                }
-                if (who.retired()) {
-                    throw new ConflictResponse("A retired person cannot be transferred");
-                }
-                if (SheetController.isArchived(c, target)) {
-                    throw new ConflictResponse("The other sheet is archived: it can not be changed");
-                }
-                List<String> aliases = PersonController.aliasesOf(c, personId);
-                Into into = mergeTarget(c, target, who.name(), aliases);
-                if (into == null) {
-                    PersonController.refuseNameInUse(c, target, who.name(), personId);
-                    for (String alias : aliases) {
-                        PersonController.refuseNameInUse(c, target, alias, personId);
-                    }
-                    PersonController.refuseContactInUse(c, target, who.contact(), null);
-                } else {
-                    if (into.retired()) {
-                        throw new ConflictResponse("A retired person cannot be merged");
-                    }
-                    // the other sheet's tree is checked as for any name (the merged contact is dropped)
-                    for (String name : names(who.name(), aliases)) {
-                        if (PersonController.usedInTree(c, target, name)) {
-                            throw new ConflictResponse("That name is already in use on a sheet of the other sheet's tree");
-                        }
-                    }
-                }
-
-                Rollup.Snapshot sheetBefore = Rollup.take(c, sheet);
-                Rollup.Snapshot targetBefore = Rollup.take(c, target);
-
-                if (into == null) {
-                    long newId = copyPerson(c, sheet, target, who, aliases);
-                    copyClaims(c, sheet, target, personId, newId);
-                    Statements.carry(c, personId, target, newId);
-                } else {
-                    copyClaims(c, sheet, target, personId, into.id());
-                    Statements.carry(c, personId, target, into.id());
-                    mergeAliases(c, target, into.id(), names(who.name(), aliases));
-                }
-                remove(c, personId);
-
-                List<String> lines = new ArrayList<>();
-                lines.add(Audit.entry("PERSON_TRANSFERRED", sheet, user, "name=" + who.name(), "to=" + target));
-                lines.addAll(Rollup.lines(sheetBefore, Rollup.take(c, sheet), sheet, user));
-                lines.add(Audit.entry("PERSON_TRANSFERRED", target, user, "name=" + who.name(), "from=" + sheet));
-                if (into != null) {
-                    lines.add(Audit.entry("PERSON_MERGED", target, user, "from=" + who.name(), "into=" + into.name()));
-                }
-                lines.addAll(Rollup.lines(targetBefore, Rollup.take(c, target), target, user));
+                Rollup.Snapshot before = Rollup.take(c, sheet);
+                List<String> lines = move(c, sheet, origin, personId, user, true);
+                lines.add(Audit.entry("PERSON_TRANSFER_UNDONE", sheet, user, "name=" + name, "to=" + origin));
+                lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 Audit.commitAndRecord(c, lines);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -144,6 +119,92 @@ public final class TransferController {
             }
         }
         ctx.status(204);
+    }
+
+    /**
+     * Transfers the person from {@code sheet} to {@code target} within the connection's transaction
+     * and returns the audit lines to record; refuses (throws) when the transfer may not be made. When
+     * {@code undo}, the person must have come from {@code target} on this sheet's today.
+     */
+    private static List<String> move(Connection c, String sheet, String target, long personId, String user,
+            boolean undo) throws SQLException {
+        // a sheet never loaded is started empty, as loading it would (undone if the transfer is refused)
+        if (!target.equals(sheet) && Parents.exists(c, sheet)) {
+            SheetController.start(c, target, user);
+        }
+        // both sheets locked, always in the same order, so two transfers never wait on each other
+        if (sheet.compareTo(target) <= 0) {
+            Rollup.lockSheet(c, sheet);
+            if (!target.equals(sheet)) {
+                Rollup.lockSheet(c, target);
+            }
+        } else {
+            Rollup.lockSheet(c, target);
+            Rollup.lockSheet(c, sheet);
+        }
+        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("Only a steward can transfer people");
+        }
+        Who who = lock(c, sheet, personId);
+        if (who == null) {
+            throw new NotFoundResponse("No such person");
+        }
+        if (undo && (!target.equals(who.origin()) || who.arrivedOn() == null
+                || !who.arrivedOn().equals(SheetController.today(c, sheet)))) {
+            throw new ConflictResponse("A transfer can only be undone on the day the person arrived");
+        }
+        if (target.equals(sheet)) {
+            throw new ConflictResponse("A person cannot be transferred to their own sheet");
+        }
+        if (who.retired()) {
+            throw new ConflictResponse("A retired person cannot be transferred");
+        }
+        if (SheetController.isArchived(c, target)) {
+            throw new ConflictResponse("The other sheet is archived: it can not be changed");
+        }
+        List<String> aliases = PersonController.aliasesOf(c, personId);
+        Into into = mergeTarget(c, target, who.name(), aliases);
+        if (into == null) {
+            PersonController.refuseNameInUse(c, target, who.name(), personId);
+            for (String alias : aliases) {
+                PersonController.refuseNameInUse(c, target, alias, personId);
+            }
+            PersonController.refuseContactInUse(c, target, who.contact(), null);
+        } else {
+            if (into.retired()) {
+                throw new ConflictResponse("A retired person cannot be merged");
+            }
+            // the other sheet's tree is checked as for any name (the merged contact is dropped)
+            for (String name : names(who.name(), aliases)) {
+                if (PersonController.usedInTree(c, target, name)) {
+                    throw new ConflictResponse("That name is already in use on a sheet of the other sheet's tree");
+                }
+            }
+        }
+
+        Rollup.Snapshot sheetBefore = Rollup.take(c, sheet);
+        Rollup.Snapshot targetBefore = Rollup.take(c, target);
+
+        if (into == null) {
+            long newId = copyPerson(c, sheet, target, who, aliases);
+            copyClaims(c, sheet, target, personId, newId);
+            Statements.carry(c, personId, target, newId);
+        } else {
+            copyClaims(c, sheet, target, personId, into.id());
+            Statements.carry(c, personId, target, into.id());
+            mergeAliases(c, target, into.id(), names(who.name(), aliases));
+        }
+        remove(c, personId);
+
+        List<String> lines = new ArrayList<>();
+        lines.add(Audit.entry("PERSON_TRANSFERRED", sheet, user, "name=" + who.name(), "to=" + target));
+        lines.addAll(Rollup.lines(sheetBefore, Rollup.take(c, sheet), sheet, user));
+        lines.add(Audit.entry("PERSON_TRANSFERRED", target, user, "name=" + who.name(), "from=" + sheet));
+        if (into != null) {
+            lines.add(Audit.entry("PERSON_MERGED", target, user, "from=" + who.name(), "into=" + into.name()));
+        }
+        lines.addAll(Rollup.lines(targetBefore, Rollup.take(c, target), target, user));
+        return lines;
     }
 
     /** The person on the other sheet a transferred person merges into. */
@@ -229,13 +290,15 @@ public final class TransferController {
     /** The person on the sheet, locked until the transaction ends; null when there is none. */
     private static Who lock(Connection c, String sheet, long id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, retired_from, terms, contact FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT id, name, grade, retired_from, terms, contact, origin, arrived_on FROM person "
+                        + "WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, id);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next()
                         ? new Who(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getDate(4) != null,
-                                rs.getObject(5, Integer.class), rs.getString(6))
+                                rs.getObject(5, Integer.class), rs.getString(6), rs.getString(7),
+                                rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate())
                         : null;
             }
         }
@@ -245,7 +308,7 @@ public final class TransferController {
     private static long copyPerson(Connection c, String from, String target, Who who, List<String> aliases) throws SQLException {
         long newId;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact, origin, list_pos) VALUES (?, ?, ?, ?, ?, ?, "
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, origin, arrived_on, list_pos) VALUES (?, ?, ?, ?, ?, ?, ?, "
                     + "(SELECT COALESCE(MAX(e.list_pos), 0) + 1 FROM person e WHERE e.sheet_id = ?))",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, target);
@@ -254,7 +317,8 @@ public final class TransferController {
             ps.setObject(4, who.terms());
             ps.setString(5, who.contact());
             ps.setString(6, from);
-            ps.setString(7, target);
+            ps.setDate(7, Date.valueOf(SheetController.today(c, target)));
+            ps.setString(8, target);
             PersonController.insertOrUpdate(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
