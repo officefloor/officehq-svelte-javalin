@@ -91,3 +91,22 @@ export interface TreeSearchHit {
 export function searchTree(id: string, text: string): Promise<TreeSearchHit[]> {
   return getJson<TreeSearchHit[]>(`/api/sheets/${encodeURIComponent(id)}/search?q=${encodeURIComponent(text)}`);
 }
+
+/** One group of a person's duplicate claims: two or more of the same date and amount. */
+export interface DuplicateClaims {
+  personId: number;
+  name: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  /** Two decimals. */
+  amount: string;
+  count: number;
+}
+
+/**
+ * The sheet's duplicate claims (VOID and DELETED left out): people in list order, then by date,
+ * then by amount.
+ */
+export function listDuplicates(id: string): Promise<DuplicateClaims[]> {
+  return getJson<DuplicateClaims[]>(`/api/sheets/${encodeURIComponent(id)}/duplicates`);
+}
