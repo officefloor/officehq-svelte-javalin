@@ -35,9 +35,11 @@ final class Rollup {
     /**
      * A person's figures; {@code dueTotal} is null for n/a. {@code score} is their score as the screen
      * shows it: the dues of their SETTLED claims that count, over 100, minus 5 for every overdue claim
-     * of theirs that counts, rounded half to even.
+     * of theirs that counts, rounded half to even. {@code overdueCount} is how many of their claims
+     * that count are overdue.
      */
-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, int score) {
+    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, int score,
+            int overdueCount) {
     }
 
     /**
@@ -215,7 +217,7 @@ final class Rollup {
             }
             due = capped(due, cap);
             people.put(id, new Figures(row.name(), claimed, due, overdue,
-                    score(settled, overdueCount)));
+                    score(settled, overdueCount), overdueCount));
             claimedTotal = claimedTotal.add(claimed);
             overdues.add(overdue);
             if (due != null) {

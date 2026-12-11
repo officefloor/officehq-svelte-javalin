@@ -37,11 +37,12 @@ final class ConsolidatedController {
     }
 
     /**
-     * The descendants' figures; the totals two decimals. {@code own} is the sheet's own figures, taken
+     * The descendants' figures; the totals two decimals. {@code overdueCount} is how many of the
+     * descendants' claims that count are overdue, as each sheet's rollup counts them. {@code own} is the sheet's own figures, taken
      * the same way.
      */
     record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own,
-            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, Tree tree) {
+            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, Tree tree, int overdueCount) {
     }
 
     /**
@@ -68,6 +69,7 @@ final class ConsolidatedController {
         }
         try (Connection c = AsOf.treeConnection(ctx, sheet)) {
             int people = 0;
+            int overdueCount = 0;
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
@@ -86,6 +88,9 @@ final class ConsolidatedController {
                 Rollup.Snapshot at = Rollup.take(c, id);
                 addTreeFigures(c, id, at, treeDues, treeOverdues, treeKeys);
                 people += at.people().size();
+                for (Rollup.Figures f : at.people().values()) {
+                    overdueCount += f.overdueCount();
+                }
                 due = due.add(at.dueTotal());
                 overdue = overdue.add(at.overdueTotal());
                 addGradeDues(c, id, at, gradeDue);
@@ -100,7 +105,7 @@ final class ConsolidatedController {
             Tree tree = new Tree(distinctPeople(treeKeys), Rollup.trimmedSum(treeDues).toPlainString(),
                     Rollup.trimmedSum(treeOverdues).toPlainString());
             ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own,
-                    gradeDueTotals, statusCounts, tree));
+                    gradeDueTotals, statusCounts, tree, overdueCount));
         }
     }
 
