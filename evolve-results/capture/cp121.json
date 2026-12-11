@@ -1,0 +1,64 @@
+{
+  "checkpoint": 121,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp121_history-follows",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a6bc6ee28d7624dcfc43ab0bcf015da73d0bd263",
+  "reset_sha": "",
+  "preagent_sha": "76ca852852346c8ace549fd9e3099ed669ba3c9b",
+  "prev_sha": "76ca852852346c8ace549fd9e3099ed669ba3c9b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9575605999999997,
+    "input_tokens": 24,
+    "output_tokens": 3580,
+    "cache_read_tokens": 701577,
+    "cache_creation_tokens": 9814,
+    "num_turns": 11,
+    "duration_ms": 233966,
+    "duration_api_ms": 250124,
+    "model": "claude-opus-5-5",
+    "session_id": "b49c074e-7ac3-4e9a-b4e7-b7d4d064344a",
+    "stop_reason": "success",
+    "result_text": "The change is done and `bin/e2e` passes all 4 tests.\n\n**What it does now**\n- **Where a person came from:** transferring someone records the sheet they left. Their row on the new sheet shows that sheet id in `person-origin`. Everyone else's row shows nothing there.\n- **Audit viewer:** if you filter by the name of someone who was transferred in, you get this sheet's lines about them, newest first. Then come their lines from the sheet they came from, newest first, exactly as the audit file holds them. The filter ignores case, like other name filters.\n\n**Changes**\n- `V70__person_origin.sql` adds an `origin` column to `person` and rebuilds the history trigger on that table, the same way V69 does after a table change.\n- `TransferController` fills in `origin` when it copies the person across.\n- `Person` has a new `origin` field, set in all the places that build it.\n- `AuditController.list` looks up the transferred person on this sheet by name and adds their old sheet's lines after this sheet's.\n- On the front end, `api/people.ts` gets the new field and `People.svelte` shows it.\n\n**A separate fix the test needed**\n\"Scenario 1\" failed on something unrelated to this change. Changing grades for several people at once wrote its audit lines in id order, but the test expects screen order once people have been reordered. In `PersonController` it now goes through people in screen order.\n\n**Limit:** the viewer only goes back one sheet. If someone was transferred twice, you see their lines from the sheet they just came from, not from earlier sheets.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9575605999999997,
+        "num_turns": 11,
+        "duration_ms": 233966,
+        "duration_api_ms": 250124,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp121.agent.jsonl",
+  "agent_diff_file": "cp121.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
