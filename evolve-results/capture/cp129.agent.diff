@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2b0d754..0481a3e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -852,6 +852,26 @@
+     downloadCsv(`people-${sheetId}.csv`, toCsv([['name', 'grade', 'retired-from', 'due-total'], ...rows]));
+   }
+ 
++  /** Download the claims as CSV: people in list order (retired people included), each person's
++   *  claims oldest first, with the figures as the claim list shows them. */
++  function exportClaims(): void {
++    const rows = people.flatMap((person) =>
++      [...(claimsByPerson.get(person.id) ?? [])].reverse().map((claim) => [
++        person.name,
++        claim.number === null || claim.number === undefined ? '' : String(claim.number),
++        claim.date,
++        claim.amount,
++        formatDue(claimDueCents(claim, person)),
++        claim.status,
++        periodOn(periods, claim.dueBy)?.name ?? '',
++      ]),
++    );
++    downloadCsv(
++      `claims-${sheetId}.csv`,
++      toCsv([['person', 'number', 'date', 'amount', 'due', 'status', 'period'], ...rows]),
++    );
++  }
++
+   let moving = $state<number | null>(null);
+ 
+   /** Swap the person with the one above or below them in the list. */
+@@ -1503,6 +1523,7 @@
+   </div>
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
++  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
+ 
+   {#if listError}
+     <p role="alert" data-testid="people-error">{listError}</p>
