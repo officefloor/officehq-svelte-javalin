@@ -258,6 +258,68 @@ final class Rollup {
     }
 
     /**
+     * Each person's open figure at {@code end}: the due (as it is now) of their claims belonging to a
+     * period of the sheet that starts from {@code first} to {@code last} (a fiscal year's periods), OPEN
+     * or PENDING at the end of {@code end} by the status log, that count {@link #countsAtEnd at its end},
+     * for every person on the sheet (0.00 when none), by person id in the order they were added.
+     */
+    static Map<Long, BigDecimal> openAtEnd(Connection c, String sheet, LocalDate first, LocalDate last, LocalDate end)
+            throws SQLException {
+        List<RateRow> rates = rates(c, sheet);
+        Map<Long, Long> seqs = addedSeqs(c, sheet);
+        Late late = Late.of(c, sheet);
+        DatedSettings floor = late.settings();
+        Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
+        Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
+        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        Map<Long, LocalDate> retired = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    totals.put(rs.getLong(1), zero());
+                    LocalDate retiredFrom = localDate(rs.getDate(2));
+                    if (retiredFrom != null) {
+                        retired.put(rs.getLong(1), retiredFrom);
+                    }
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
+                        + "FROM claim WHERE sheet_id = ? AND EXISTS (SELECT 1 FROM period o WHERE o.sheet_id = claim.sheet_id "
+                        + "AND o.from_date <= claim.due_by AND o.to_date >= claim.due_by AND o.from_date >= ? "
+                        + "AND o.from_date <= ?)")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(first));
+            ps.setDate(3, Date.valueOf(last));
+            Map<Long, String> atEnd = statusesOn(c, sheet, end);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ClaimController.Claim claim = ClaimController.claimOf(rs);
+                    String status = atEnd.get(claim.id());
+                    if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+                        continue;
+                    }
+                    if (!totals.containsKey(claim.personId())
+                            || !countsAtEnd(claim, status, holds.get(claim.personId()), retired.get(claim.personId()),
+                                    late.today())) {
+                        continue;
+                    }
+                    String grade = Grades.on(rs.getString(ClaimController.CLAIM_COLUMN_COUNT + 1), grades.get(claim.personId()),
+                            LocalDate.parse(claim.date()));
+                    BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
+                    if (figure != null) {
+                        totals.merge(claim.personId(), figure, BigDecimal::add);
+                    }
+                }
+            }
+        }
+        return totals;
+    }
+
+    /**
      * Each person's carried figure for the period from {@code from} to {@code to}: the due (as it is
      * now) of their claims belonging to a period of the sheet that ends before this one starts, OPEN or
      * PENDING at the end of {@code to} by the status log, that count {@link #countsAtEnd at its end},

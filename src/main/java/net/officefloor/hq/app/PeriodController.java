@@ -267,6 +267,112 @@ public final class PeriodController {
         }
     }
 
+    /** Body of POST /api/sheets/{id}/periods/rollover. */
+    public record RolloverRequest(String year) {
+    }
+
+    /** A rollover done: how many periods it made. */
+    public record Rollover(int made, List<Period> periods) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/rollover — a steward rolls the fiscal year FY&lt;year&gt; over: the
+     * next fiscal year's twelve periods are made exactly as {@link #generateFy} makes them, and each
+     * person's open figure at the end of the old year's last period ({@link Rollup#openAtEnd}) is added
+     * to their opening balance for the new year's first period (OPENING_SET, one per person with an
+     * open figure above 0.00); then ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt;. A year that is not
+     * YYYY is refused (400), anyone but a steward (403), a year with no periods (409).
+     */
+    public static void rollover(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        RolloverRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RolloverRequest.class);
+        String text = body == null || body.year() == null ? "" : body.year().trim();
+        if (!text.matches("\\d{4}")) {
+            throw new BadRequestResponse("A fiscal year is a year as YYYY");
+        }
+        int year = Integer.parseInt(text);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.lockSheet(c, sheet);
+                SheetController.today(c, sheet); // refuses an unknown sheet
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward may roll the year over");
+                }
+                YearMonth oldFirst = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
+                LocalDate oldFrom = oldFirst.atDay(1);
+                LocalDate oldTo = oldFirst.plusMonths(11).atEndOfMonth();
+                LocalDate oldEnd = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT MAX(to_date) FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(oldFrom));
+                    ps.setDate(3, Date.valueOf(oldTo));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && rs.getDate(1) != null) {
+                            oldEnd = rs.getDate(1).toLocalDate();
+                        }
+                    }
+                }
+                if (oldEnd == null) {
+                    throw new ConflictResponse("FY" + year + " has no periods");
+                }
+                Map<Long, BigDecimal> open = Rollup.openAtEnd(c, sheet, oldFrom, oldTo, oldEnd);
+                YearMonth newFirst = oldFirst.plusMonths(12);
+                List<Period> made = new ArrayList<>();
+                List<String> lines = new ArrayList<>();
+                makeMonths(c, sheet, user, newFirst, newFirst.plusMonths(11), made, lines);
+                Long firstId = null;
+                String firstName = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ? "
+                                + "ORDER BY from_date LIMIT 1")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(newFirst.atDay(1)));
+                    ps.setDate(3, Date.valueOf(newFirst.plusMonths(11).atEndOfMonth()));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            firstId = rs.getLong(1);
+                            firstName = rs.getString(2);
+                        }
+                    }
+                }
+                if (firstId != null) {
+                    try (PreparedStatement ins = c.prepareStatement(
+                            "INSERT INTO period_opening (sheet_id, period_id, person_id, amount) VALUES (?, ?, ?, ?)");
+                         PreparedStatement name = c.prepareStatement("SELECT name FROM person WHERE id = ?")) {
+                        for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
+                            BigDecimal amount = e.getValue().setScale(2, java.math.RoundingMode.HALF_UP);
+                            if (amount.signum() <= 0) {
+                                continue;
+                            }
+                            ins.setString(1, sheet);
+                            ins.setLong(2, firstId);
+                            ins.setLong(3, e.getKey());
+                            ins.setBigDecimal(4, amount);
+                            ins.executeUpdate();
+                            name.setLong(1, e.getKey());
+                            String personName;
+                            try (ResultSet rs = name.executeQuery()) {
+                                rs.next();
+                                personName = rs.getString(1);
+                            }
+                            lines.add(Audit.entry("OPENING_SET", sheet, user, "name=" + personName,
+                                    "period=" + firstName, "amount=" + amount.toPlainString()));
+                        }
+                    }
+                }
+                lines.add(Audit.entry("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made.size()));
+                Audit.commitAndRecord(c, lines);
+                ctx.json(new Rollover(made.size(), made));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
     /**
      * Makes one period per calendar month from {@code from} to {@code last}, each named yyyy-mm, leaving
      * out a month whose name is taken or whose days overlap a period; adds each made to {@code made} and

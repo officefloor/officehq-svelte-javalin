@@ -441,6 +441,11 @@ public final class PoolController {
             c.setAutoCommit(false);
         }
         try {
+            // the rebuild rewrites the sheet's rows: take the sheet first, as every change does, so it
+            // cannot deadlock with a change running at the same time
+            if (autoCommit) {
+                Rollup.lockSheet(c, sheet);
+            }
             for (LocalDate end : ends) {
                 Map<String, String> cuts = new HashMap<>();
                 Savepoint savepoint = c.setSavepoint();

@@ -68,6 +68,14 @@ export function generateFiscalYear(sheetId: string, year: string): Promise<Perio
   return postJson<Period[]>(`${base(sheetId)}/generate-fy`, { year });
 }
 
+/** Roll the fiscal year FY`year` over, by a steward only (403 otherwise): makes the next fiscal year's
+ *  periods as generateFiscalYear does and adds each person's open figure at the old year's end to their
+ *  opening balance for the new year's first period. Refused (400) when the year is not YYYY, (409) when
+ *  the year has no periods. Answers how many periods were made. */
+export function rolloverYear(sheetId: string, year: string): Promise<{ made: number; periods: Period[] }> {
+  return postJson<{ made: number; periods: Period[] }>(`${base(sheetId)}/rollover`, { year });
+}
+
 /** Close a period (open or soft-closed), fixing its due-total afresh; refused (409) when it is already closed. */
 export function closePeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/close`, {});

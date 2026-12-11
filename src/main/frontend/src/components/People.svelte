@@ -21,7 +21,7 @@
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Dashboard from './Dashboard.svelte';
-  import { listPeriods, pasteOpenings, periodOn, type Period } from '../api/periods';
+  import { listPeriods, pasteOpenings, periodOn, rolloverYear, type Period } from '../api/periods';
   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
   import { shows } from '../columns.svelte';
@@ -1786,6 +1786,42 @@
     }
   }
 
+  // The year-end rollover: a steward rolls a fiscal year over into the next.
+  let rolloverYearText = $state('');
+  let rolloverError = $state('');
+  /** How many periods the last rollover made; blank while one runs. */
+  let rolloverMade = $state('');
+  let rollingOver = $state(false);
+
+  async function submitRollover(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (rollingOver) return; // a second press before the first has answered
+    rolloverError = '';
+    rolloverMade = '';
+    const y = rolloverYearText.trim();
+    if (!/^\d{4}$/.test(y)) {
+      rolloverError = 'Type the fiscal year as YYYY.';
+      return;
+    }
+    rollingOver = true;
+    try {
+      const done = await rolloverYear(sheetId, y);
+      periods = await listPeriods(sheetId);
+      rolloverMade = String(done.made);
+    } catch (e) {
+      rolloverError =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward may roll the year over.'
+          : e instanceof HttpError && e.status === 409
+            ? 'That fiscal year has no periods.'
+            : e instanceof HttpError && e.status === 400
+              ? 'Type the fiscal year as YYYY.'
+              : 'Could not roll the year over.';
+    } finally {
+      rollingOver = false;
+    }
+  }
+
   // The people import box: lines of name,grade,terms,contact each add a person, all or none.
   let importText = $state('');
   let importError = $state('');
@@ -2015,6 +2051,21 @@
     {/if}
     {#if importError}
       <p role="alert" data-testid="import-error">{importError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="rollover-box" onsubmit={submitRollover}>
+    <label>
+      Roll over fiscal year
+      <input data-testid="rollover-year" inputmode="numeric" placeholder="YYYY" bind:value={rolloverYearText}
+        oninput={() => (rolloverError = '')} />
+    </label>
+    <button type="submit" data-testid="rollover" disabled={rollingOver}>Roll over</button>
+    {#if rolloverMade !== ''}
+      <span>Periods made <strong data-testid="rollover-made">{rolloverMade}</strong></span>
+    {/if}
+    {#if rolloverError}
+      <p role="alert" data-testid="rollover-error">{rolloverError}</p>
     {/if}
   </form>
 
