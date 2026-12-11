@@ -1,0 +1,124 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index dd567d8..3f31c9c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -435,6 +435,15 @@
+     }
+   }
+ 
++  /** A plan's new amount may have reached its DRAFT claims: re-read them. */
++  async function planAmountChanged(): Promise<void> {
++    try {
++      claims = await listClaims(sheetId);
++    } catch {
++      // The claims shown stay as they were; re-loading the sheet reads them again.
++    }
++  }
++
+   function periodSaved(saved: Period): void {
+     const i = periods.findIndex((p) => p.id === saved.id);
+     if (i >= 0) periods[i] = saved;
+@@ -2524,7 +2533,7 @@
+             </td>
+             <td>
+               <PersonPlans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []}
+-                onadded={(plan) => plans.push(plan)} onplans={(all) => (plans = all)} />
++                onadded={(plan) => plans.push(plan)} onplans={(all) => (plans = all)} onamount={planAmountChanged} />
+             </td>
+             <td>
+               <PersonClaims
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index dfff56b..c90ec92 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -10,6 +10,7 @@
+     plans,
+     onadded,
+     onplans,
++    onamount,
+   }: {
+     sheetId: string;
+     personId: number;
+@@ -18,6 +19,8 @@
+     onadded: (plan: Plan) => void;
+     /** Every plan on the sheet, as a pause or resume left them. */
+     onplans: (plans: Plan[]) => void;
++    /** A plan's amount changed, and with it the amounts of its DRAFT claims. */
++    onamount: () => void;
+   } = $props();
+ 
+   /** Each plan's pause/resume refusal, by plan id. */
+@@ -59,6 +62,7 @@
+     try {
+       onplans(await setPlanAmount(sheetId, plan.id, value));
+       newAmounts[plan.id] = '';
++      onamount();
+     } catch (e) {
+       rowErrors[plan.id] =
+         e instanceof HttpError && e.status === 400
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index d87fe80..672e8a9 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -36,7 +36,9 @@ import java.util.regex.Pattern;
+  * is skipped, not postponed: generate makes nothing for it and the plan's next dates leave it out.
+  *
+  * <p>A plan's amount can be changed, on the sheet's today. The new amount applies to the claims
+- * generated from then on; claims already generated keep theirs. Each plan lists its changes, oldest
++ * generated from then on; claims it already generated that are still DRAFT take it too, each as
++ * the claim form would edit it (writing CLAIM_EDITED), while claims in any other status keep
++ * theirs. Each plan lists its changes, oldest
+  * first, as {@code <date> amount=<amount>}.
+  */
+ public final class PlanController {
+@@ -516,8 +518,11 @@ public final class PlanController {
+                     ps.setBigDecimal(3, amount);
+                     ps.executeUpdate();
+                 }
+-                Audit.commitAndRecord(c, Audit.entry("PLAN_CHANGED", sheet, user, "name=" + name,
++                List<String> lines = new ArrayList<>();
++                lines.add(Audit.entry("PLAN_CHANGED", sheet, user, "name=" + name,
+                         "start=" + start, "amount=" + amount.toPlainString()));
++                editDrafts(c, planId, user, amount, lines);
++                Audit.commitAndRecord(c, lines);
+                 ctx.json(plans(c, sheet));
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -526,6 +531,37 @@ public final class PlanController {
+         }
+     }
+ 
++    /**
++     * Gives the plan's generated claims that are still DRAFT the new amount, oldest plan date first,
++     * each as the claim form would edit it (a refusal refuses the whole change); claims in any other
++     * status keep theirs.
++     */
++    private static void editDrafts(Connection c, long planId, String user, BigDecimal amount, List<String> lines)
++            throws SQLException {
++        record Draft(long id, String sheet) {
++        }
++        List<Draft> drafts = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT cl.id, cl.sheet_id FROM plan_claim pc JOIN claim cl ON cl.id = pc.claim_id "
++                        + "WHERE pc.plan_id = ? AND cl.status = 'DRAFT' ORDER BY pc.plan_date, cl.id")) {
++            ps.setLong(1, planId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    drafts.add(new Draft(rs.getLong(1), rs.getString(2)));
++                }
++            }
++        }
++        if (drafts.isEmpty()) {
++            return;
++        }
++        lockAll(c, drafts.stream().map(Draft::sheet).distinct().toList());
++        for (Draft d : drafts) {
++            Rollup.Snapshot before = Rollup.take(c, d.sheet());
++            ClaimController.editAmountIn(c, d.sheet(), user, d.id(), amount, null, lines);
++            lines.addAll(Rollup.lines(before, Rollup.take(c, d.sheet()), d.sheet(), user));
++        }
++    }
++
+     /** Every plan on the sheet, in the order added, with how many claims each has made. */
+     static List<Plan> plans(Connection c, String sheet) throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);

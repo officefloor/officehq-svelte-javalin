@@ -1,0 +1,70 @@
+{
+  "checkpoint": 220,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp220_plan-amount-reaches-drafts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    205,
+    212
+  ],
+  "replaced_tests": [
+    "cp205_plan-history.spec.ts::plan history",
+    "cp212_score-without-corrections.spec.ts::score without corrections scenario 2"
+  ],
+  "request": {
+    "spec": "Changing a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nChanging a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2af50f87d3107721422a584c25b1a6b692ddf41a",
+  "reset_sha": "",
+  "preagent_sha": "435a625458847ef62506d5845d449c08ba4bed18",
+  "prev_sha": "435a625458847ef62506d5845d449c08ba4bed18",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6496243999999999,
+    "input_tokens": 38,
+    "output_tokens": 5880,
+    "cache_read_tokens": 811962,
+    "cache_creation_tokens": 46185,
+    "num_turns": 19,
+    "duration_ms": 315768,
+    "duration_api_ms": 59733,
+    "model": "claude-opus-5-5",
+    "session_id": "2152cca5-5348-497d-866e-e13a95b19cac",
+    "stop_reason": "success",
+    "result_text": "Changing a plan's amount now also updates the plan's generated claims that are still DRAFT. Claims in any other status keep their old amount. All 4 acceptance tests pass with `bin/e2e`.\n\n**Server** (`PlanController.java`)\n- After saving the new amount, the plan-amount change finds the plan's DRAFT claims, oldest plan date first.\n- It updates each one through `ClaimController.editAmountIn`, the same code the claim form and paste already use. So the claim form's rules all apply, and each changed claim writes its own `CLAIM_EDITED` record.\n- The audit order is `PLAN_CHANGED`, then a `CLAIM_EDITED` per draft, then any rollup lines that change. The records are written in one transaction, only when it commits.\n- I updated the class's doc comment, which used to say generated claims keep their amounts.\n\n**Front end** (`PersonPlans.svelte`, `People.svelte`)\n- After a successful amount change, the screen re-reads the sheet's claims, so the updated drafts show without reloading the sheet. The tests didn't need this, because they reload anyway.\n\n**A choice to check:** if any one of those drafts can't be edited (it's in a closed period, locked by another user, or has lines), the whole plan change is refused and nothing is written. The request didn't say whether to refuse or to skip that draft and change the rest, and no test covers it. Skipping instead would be a small change.\n\nClaims a plan generated onto another sheet are updated too, and their audit records carry that sheet's id.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6496243999999999,
+        "num_turns": 19,
+        "duration_ms": 315768,
+        "duration_api_ms": 59733,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp220.agent.jsonl",
+  "agent_diff_file": "cp220.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
