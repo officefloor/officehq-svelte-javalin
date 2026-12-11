@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatCents, type Claim } from '../api/claims';
+  import { CLAIM_STATUSES, countByStatus, formatCents, type Claim } from '../api/claims';
   import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
 
@@ -24,9 +24,6 @@
     periodDue: (period: Period) => number;
   } = $props();
 
-  // Every status the summary counts; one no claim has shows 0.
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
-
   const byGrade = $derived.by(() => {
     const by = new Map<Grade, { count: number; cents: number }>(GRADES.map((g) => [g, { count: 0, cents: 0 }]));
     for (const person of people) {
@@ -39,11 +36,8 @@
     return by;
   });
 
-  const byStatus = $derived.by(() => {
-    const by = new Map<string, number>(STATUSES.map((s) => [s, 0]));
-    for (const claim of claims) by.set(claim.status, (by.get(claim.status) ?? 0) + 1);
-    return by;
-  });
+  // Every status is counted; one no claim has shows 0.
+  const byStatus = $derived(countByStatus(claims));
 
   const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
 </script>
@@ -76,7 +70,7 @@
   <table>
     <thead><tr><th>Status</th><th>Claims</th></tr></thead>
     <tbody>
-      {#each STATUSES as s (s)}
+      {#each CLAIM_STATUSES as s (s)}
         <tr>
           <td>{s}</td>
           <td data-testid="summary-status-{s}-count">{byStatus.get(s) ?? 0}</td>

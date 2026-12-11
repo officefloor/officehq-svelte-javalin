@@ -46,6 +46,16 @@ export interface Claim {
  */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
+/** Every status a claim can have, in the order they are counted and shown. */
+export const CLAIM_STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+/** How many of these claims have each status; a status no claim has counts 0. */
+export function countByStatus(claims: Claim[]): Map<ClaimStatus, number> {
+  const by = new Map<ClaimStatus, number>(CLAIM_STATUSES.map((s) => [s, 0]));
+  for (const claim of claims) by.set(claim.status, (by.get(claim.status) ?? 0) + 1);
+  return by;
+}
+
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
 /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled as open everywhere). */

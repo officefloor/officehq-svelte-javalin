@@ -6,6 +6,7 @@
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import Summary from './Summary.svelte';
+  import Header from './Header.svelte';
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
@@ -533,6 +534,8 @@
     }
   }
 </script>
+
+<Header peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} />
 
 <Rates {sheetId} {rates} today={session.today} onsaved={rateSaved} />
 
