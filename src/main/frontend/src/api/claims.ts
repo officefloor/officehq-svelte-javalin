@@ -229,6 +229,15 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
 }
 
 /**
+ * Settle an OPEN claim as of a date (YYYY-MM-DD) on or before the sheet's today: its due is frozen
+ * at the figure the as-of view shows for it at the end of that day. A date after today, or a claim
+ * that did not exist then, is refused (400); every other refusal is a plain settle's.
+ */
+export function settleClaimAsOf(sheetId: string, id: number, on: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/settle`, { on });
+}
+
+/**
  * Re-settle a SETTLED claim (a steward only): it is frozen again at the figure it would have today
  * as an open claim bound by no statement. The store refuses (403) anyone but a steward and (409) a
  * claim of any other status or one dated in a closed period.

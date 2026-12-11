@@ -11,6 +11,7 @@
     PROOF_KINDS,
     type ProofKind,
     changeClaimStatus,
+    settleClaimAsOf,
     deferClaim,
     isAmount,
     isDeferred,
@@ -142,6 +143,8 @@
   let rejectReasons = $state<Record<number, string>>({});
   // The void reason chosen for each claim, by claim id.
   let voidChoices = $state<Record<number, string>>({});
+  // The date typed to settle each claim as of, by claim id (blank: the sheet's today).
+  let settleDates = $state<Record<number, string>>({});
 
   const DONE: Record<ClaimAction, string> = {
     open: 'opened',
@@ -171,10 +174,18 @@
       claimErrors[claim.id] = 'Choose a reason to void this claim.';
       return;
     }
+    const settleOn = action === 'settle' ? (settleDates[claim.id] ?? '').trim() : '';
+    if (settleOn !== '' && (!/^\d{4}-\d{2}-\d{2}$/.test(settleOn) || settleOn > session.today)) {
+      claimErrors[claim.id] = `Give a date on or before the sheet's today (${session.today}) to settle this claim as of.`;
+      return;
+    }
     changing = claim.id;
     try {
-      const saved = await changeClaimStatus(sheetId, claim.id, action, reason);
+      const saved = settleOn !== ''
+        ? await settleClaimAsOf(sheetId, claim.id, settleOn)
+        : await changeClaimStatus(sheetId, claim.id, action, reason);
       onsaved(saved);
+      if (action === 'settle') delete settleDates[claim.id];
       if (action === 'reject') delete rejectReasons[claim.id];
       if (action === 'void') {
         if (voidReason && saved.status === 'VOID') onvoided(voidReason);
@@ -213,6 +224,8 @@
           ? `A ${claim.status} claim cannot be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 400 && action === 'void'
           ? 'Choose a reason from the sheet\'s void reasons to void this claim.'
+          : e instanceof HttpError && e.status === 400 && action === 'settle' && settleOn !== ''
+          ? `This claim cannot be settled as of ${settleOn}: it did not exist then, or the date is after the sheet's today.`
           : e instanceof HttpError && e.status === 400 && action === 'reject'
           ? 'Give a reason (at most 200 characters) to reject this claim.'
           : 'Could not change this claim.';
@@ -1002,6 +1015,12 @@
                 onclick={() => changeStatus(claim, 'open')}>Open</button>
               <button type="button" data-testid="claim-review" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'review')}>Review</button>
+              <input type="date" data-testid="claim-settle-date" aria-label="Settle as of"
+                value={settleDates[claim.id] ?? ''}
+                oninput={(e) => {
+                  settleDates[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
               <button type="button" data-testid="claim-settle" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'settle')}>Settle</button>
               <button type="button" data-testid="claim-approve" disabled={changing === claim.id}

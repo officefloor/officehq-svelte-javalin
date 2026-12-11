@@ -928,7 +928,71 @@ public final class ClaimController {
             RejectRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RejectRequest.class);
             voidReason = body == null || body.reason() == null || body.reason().isBlank() ? null : body.reason().strip();
         }
-        ctx.json(change(sheet, user, id, t, reason, voidReason));
+        AsOfSettle asOf = null;
+        if (t.event().equals("CLAIM_SETTLED")) {
+            SettleRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(SettleRequest.class);
+            if (body != null && body.on() != null && !body.on().isBlank()) {
+                LocalDate on;
+                try {
+                    on = LocalDate.parse(body.on().strip());
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new BadRequestResponse("A settle date is a date as YYYY-MM-DD");
+                }
+                asOf = asOfSettle(sheet, id, on);
+            }
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            List<String> lines = new ArrayList<>();
+            Claim changed = changeIn(c, sheet, user, id, t, reason, voidReason, null, lines, null, false, asOf);
+            Audit.commitAndRecord(c, lines);
+            ctx.json(changed);
+        }
+    }
+
+    /** Body of POST .../claims/{claimId}/settle: the date to settle the claim as of (blank: the sheet's today). */
+    public record SettleRequest(String on) {
+    }
+
+    /** A settle as of a date: the date, and the claim's due as the as-of view shows it at the end of that day. */
+    private record AsOfSettle(LocalDate on, BigDecimal due) {
+    }
+
+    /**
+     * The claim's due as it stood at the end of {@code on} — every change made while the sheet's today
+     * was on or before it, with it as today, as the as-of view works it out. A date after the sheet's
+     * today, or a claim that did not exist then, is refused (400) and writes nothing.
+     */
+    private static AsOfSettle asOfSettle(String sheet, long id, LocalDate on) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate today = SheetController.today(c, sheet);
+            if (on.isAfter(today)) {
+                throw new BadRequestResponse("A claim can not be settled as of a date after the sheet's today ("
+                        + today + ")");
+            }
+        }
+        try (Connection c = AsOf.restored(sheet, on)) {
+            Claim then;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new BadRequestResponse("This claim did not exist on " + on);
+                    }
+                    then = claimOf(rs);
+                }
+            }
+            if (then.status().equals("DELETED")) {
+                throw new BadRequestResponse("This claim did not exist on " + on);
+            }
+            BigDecimal due = then.status().equals("SETTLED")
+                    ? (then.settledDue() == null ? null : new BigDecimal(then.settledDue()))
+                    : settleDue(c, sheet, then);
+            return new AsOfSettle(on, due);
+        }
     }
 
     /** Body of POST /api/sheets/{id}/claims-open: the ids of the claims selected. */
@@ -1181,6 +1245,20 @@ public final class ClaimController {
      */
     private static Claim changeIn(Connection c, String sheet, String user, long id, Transition t, String reason,
             String voidReason, Batch batch, List<String> lines, Rollup.Snapshot since, boolean judged) throws SQLException {
+        return changeIn(c, sheet, user, id, t, reason, voidReason, batch, lines, since, judged, null);
+    }
+
+    /**
+     * As {@link #changeIn(Connection, String, String, long, Transition, String, String, Batch, List,
+     * Rollup.Snapshot, boolean)}; a settle as of a date ({@code asOf}, null: none) freezes the claim's
+     * due as it stood at the end of that date, and its audit line ends with on=the date.
+     */
+    private static Claim changeIn(Connection c, String sheet, String user, long id, Transition t, String reason,
+            String voidReason, Batch batch, List<String> lines, Rollup.Snapshot since, boolean judged,
+            AsOfSettle asOf) throws SQLException {
+        if (asOf != null && !t.event().equals("CLAIM_SETTLED")) {
+            asOf = null;
+        }
         {
             Rollup.Snapshot before = since != null ? since : Rollup.take(c, sheet);
             Claim claim;
@@ -1325,7 +1403,7 @@ public final class ClaimController {
                         ? new BigDecimal(claim.statedDue())
                         : dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()),
                                 LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
-                settledDue = Late.of(c, sheet).liveDue(claim, figure);
+                settledDue = asOf != null ? asOf.due() : Late.of(c, sheet).liveDue(claim, figure);
                 // The proof rule is decided before the clerk limit.
                 if (!judged) {
                     refuseIfUnproved(c, sheet, claim, settledDue);
@@ -1376,6 +1454,9 @@ public final class ClaimController {
             }
             if (reason != null) {
                 entry += " reason=" + reason;
+            }
+            if (asOf != null && event.equals("CLAIM_SETTLED")) {
+                entry += " on=" + asOf.on();
             }
             if (voidingSettled) {
                 entry += " reversed=" + (settledDue == null ? "n/a" : settledDue.toPlainString());

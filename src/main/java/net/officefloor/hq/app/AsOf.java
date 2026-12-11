@@ -49,10 +49,19 @@ final class AsOf {
      */
     static Connection connection(Context ctx, String sheet) throws SQLException {
         LocalDate asOf = of(ctx);
-        Connection c = Database.dataSource().getConnection();
         if (asOf == null) {
-            return c;
+            return Database.dataSource().getConnection();
         }
+        return restored(sheet, asOf);
+    }
+
+    /**
+     * A connection to read the sheet through as it stood at the end of {@code asOf} (with that date as
+     * its today), as the as-of view shows it; nothing made through it is ever committed. Close it
+     * (try-with-resources) as usual.
+     */
+    static Connection restored(String sheet, LocalDate asOf) throws SQLException {
+        Connection c = Database.dataSource().getConnection();
         try {
             c.setAutoCommit(false);
             History.restore(c, sheet, asOf);
