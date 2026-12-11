@@ -1,0 +1,290 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index bf1b00a..40113e1 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -80,6 +80,8 @@ export interface Settings {
+   escalateAfter: string;
+   /** The review SLA: a REVIEW claim whose review day plus this many days is before the sheet's today is review-late; blank: none. Not dated. */
+   reviewSla: string;
++  /** The maximum of open claims per person: opening a claim is refused while its person has this many OPEN or PENDING; blank: none. Not dated. */
++  maxOpen: string;
+   /** The mid score threshold, a whole number: with the high one set, a person scoring at or above it is MID; blank: unset. Not dated. */
+   scoreMid: string;
+   /** The high score threshold, a whole number: with the mid one set, a person scoring at or above it is HIGH; blank: unset. Not dated. */
+@@ -141,7 +143,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
+  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
+  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
+  */
+-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
++export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; maxOpen?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+   return postJson<Settings>(`${base(sheetId)}/settings`, input);
+ }
+ 
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index ac955eb..49cdc60 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -90,6 +90,10 @@
+   let escalateInput = $state('');
+   let escalateNow = $state('');
+   let escalateTyped = $state(false);
++  // The maximum of open claims per person (blank: none), as typed and as in force; not dated.
++  let maxOpenInput = $state('');
++  let maxOpenNow = $state('');
++  let maxOpenTyped = $state(false);
+   // The review SLA in days (blank: none), as typed; the one in force is session.reviewSla. Not dated.
+   let reviewSlaInput = $state('');
+   let reviewSlaTyped = $state(false);
+@@ -154,7 +158,7 @@
+   }
+   // The setting field last focused: saved when none was typed into (clearing an already blank
+   // field types nothing, yet is meant to save it).
+-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'score-mid' | 'score-high' | 'score-log' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
++  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'max-open' | 'review-sla' | 'score-mid' | 'score-high' | 'score-log' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
+   let lastFocused = $state<SettingKey>('limit');
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+@@ -189,6 +193,8 @@
+       graceNow = s.graceDays;
+       escalateInput = s.escalateAfter;
+       escalateNow = s.escalateAfter;
++      maxOpenInput = s.maxOpen;
++      maxOpenNow = s.maxOpen;
+       reviewSlaInput = s.reviewSla;
+       session.reviewSla = s.reviewSla;
+       scoreMidInput = s.scoreMid;
+@@ -234,7 +240,7 @@
+     const text = limitInput.trim();
+     const floor = floorInput.trim();
+     const terms = termsInput.trim();
+-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
++    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || maxOpenTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || GRADES.some((g) => gradeLimitTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
+     const sendFloor = floorTyped || touched('floor');
+@@ -249,6 +255,8 @@
+     const sendGrace = graceTyped || touched('grace');
+     const escalate = escalateInput.trim();
+     const sendEscalate = escalateTyped || touched('escalate');
++    const maxOpen = maxOpenInput.trim();
++    const sendMaxOpen = maxOpenTyped || touched('max-open');
+     const reviewSla = reviewSlaInput.trim();
+     const sendReviewSla = reviewSlaTyped || touched('review-sla');
+     const scoreMid = scoreMidInput.trim();
+@@ -287,7 +295,7 @@
+     const sendGradeLimits = GRADES.filter((g) => gradeLimitTyped[g] || touched(`clerk-limit-${g}`));
+     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
+     const sendLimit = limitTyped
+-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
++      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendMaxOpen && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendGradeLimits.length === 0 && sendPerms.length === 0);
+     if (sendLimit && text !== '' && !isLimit(text)) {
+       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
+@@ -375,6 +383,10 @@
+       settingsError = 'The escalation gap is a whole number of days, 0 or more, or blank for off.';
+       return;
+     }
++    if (sendMaxOpen && maxOpen !== '' && !isTerms(maxOpen)) {
++      settingsError = 'The maximum of open claims is a whole number, 0 or more, or blank for none.';
++      return;
++    }
+     if (sendReviewSla && reviewSla !== '' && !isTerms(reviewSla)) {
+       settingsError = 'The review SLA is a whole number of days, 0 or more, or blank for none.';
+       return;
+@@ -450,6 +462,7 @@
+         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
+         ...(sendGrace ? { graceDays: grace } : {}),
+         ...(sendEscalate ? { escalateAfter: escalate } : {}),
++        ...(sendMaxOpen ? { maxOpen } : {}),
+         ...(sendReviewSla ? { reviewSla } : {}),
+         ...(sendScoreMid ? { scoreMid } : {}),
+         ...(sendScoreHigh ? { scoreHigh } : {}),
+@@ -488,6 +501,7 @@
+       numberingFrom = s.periodNumberingFrom;
+       graceNow = s.graceDays;
+       escalateNow = s.escalateAfter;
++      maxOpenNow = s.maxOpen;
+       session.reviewSla = s.reviewSla;
+       session.scoreMid = s.scoreMid;
+       session.scoreHigh = s.scoreHigh;
+@@ -515,6 +529,7 @@
+       if (sendNumbering) numberingTyped = false;
+       if (sendGrace) graceTyped = false;
+       if (sendEscalate) escalateTyped = false;
++      if (sendMaxOpen) maxOpenTyped = false;
+       if (sendReviewSla) reviewSlaTyped = false;
+       if (sendScoreMid) scoreMidTyped = false;
+       if (sendScoreHigh) scoreHighTyped = false;
+@@ -862,6 +877,21 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-escalate-after-current">{escalateNow}</strong></span>
++    <label>
++      Max open claims per person
++      <input
++        data-testid="setting-max-open"
++        inputmode="numeric"
++        placeholder="none"
++        bind:value={maxOpenInput}
++        onfocus={() => (lastFocused = 'max-open')}
++        oninput={() => {
++          settingsError = '';
++          maxOpenTyped = true;
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-max-open-current">{maxOpenNow}</strong></span>
+     <label>
+       Review SLA (days)
+       <input
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index dc671ad..b0fa10d 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1355,6 +1355,8 @@ public final class ClaimController {
+             // While a flag on the person is in force, only a steward opens a claim of theirs.
+             if (opening) {
+                 PersonController.refuseIfFlagged(c, sheet, user, claim.personId());
++                // The sheet's maximum of open claims: no more than that many OPEN or PENDING per person.
++                SettingsController.refuseIfMaxOpen(c, sheet, claim.personId());
+             }
+             if (opening || reviewing) {
+                 PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 8edc3be..6fc78a8 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -94,8 +94,8 @@ public final class CloneController {
+     /** Creates the clone's sheet row with this sheet's today and undated settings. */
+     private static void startClone(Connection c, String sheet, String target, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO sheet (id, cloned_from, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log) "
+-                        + "SELECT ?, id, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log "
++                "INSERT INTO sheet (id, cloned_from, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open) "
++                        + "SELECT ?, id, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open "
+                         + "FROM sheet WHERE id = ?")) {
+             ps.setString(1, target);
+             ps.setString(2, user);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 269858b..dbb250a 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -96,7 +96,7 @@ public final class SettingsController {
+             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
+             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
+             Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-            String scoreMid, String scoreHigh, String scoreLog) {
++            String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+     }
+ 
+     /**
+@@ -121,7 +121,7 @@ public final class SettingsController {
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
+             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
+             String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
++            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+     }
+ 
+     /** Body of POST /api/sheets/{id}/roles. */
+@@ -339,6 +339,17 @@ public final class SettingsController {
+                 escalateAfter = Integer.parseInt(text);
+             }
+         }
++        boolean setMaxOpen = body != null && body.maxOpen() != null;
++        Integer maxOpen = null;
++        if (setMaxOpen) {
++            String text = body.maxOpen().trim();
++            if (!text.isEmpty()) {
++                if (!TERMS.matcher(text).matches()) {
++                    throw new BadRequestResponse("The maximum of open claims is a whole number, 0 or more, or blank for none");
++                }
++                maxOpen = Integer.parseInt(text);
++            }
++        }
+         boolean setProofKinds = body != null && body.proofKinds() != null;
+         String proofKinds = null;
+         if (setProofKinds) {
+@@ -547,6 +558,15 @@ public final class SettingsController {
+                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=escalate-after",
+                         "value=" + (escalateAfter == null ? "" : escalateAfter.toString())));
+             }
++            if (setMaxOpen) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
++                    ps.setObject(1, maxOpen, java.sql.Types.INTEGER);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=max-open",
++                        "value=" + (maxOpen == null ? "" : maxOpen.toString())));
++            }
+             if (setReviewSla) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                     ps.setObject(1, reviewSla, java.sql.Types.INTEGER);
+@@ -797,6 +817,44 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's maximum of OPEN or PENDING claims per person; null when blank (none). */
++    static Integer maxOpen(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT max_open FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                int n = rs.getInt(1);
++                return rs.wasNull() ? null : n;
++            }
++        }
++    }
++
++    /**
++     * Refuses (409) opening a claim of the person when the sheet has a maximum of open claims and
++     * the person already has that many OPEN or PENDING claims. Rolls the transaction back first.
++     */
++    static void refuseIfMaxOpen(Connection c, String sheet, long personId) throws SQLException {
++        Integer max = maxOpen(c, sheet);
++        if (max == null) {
++            return;
++        }
++        try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM claim WHERE sheet_id = ? "
++                + "AND person_id = ? AND status IN ('OPEN', 'PENDING')")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                if (rs.getLong(1) >= max) {
++                    c.rollback();
++                    throw new io.javalin.http.ConflictResponse("This person already has " + max
++                            + " open or pending claims, the most the sheet allows");
++                }
++            }
++        }
++    }
++
+     /** The sheet's escalation gap in days; null when blank (off). */
+     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+@@ -993,7 +1051,8 @@ public final class SettingsController {
+                 String.join(",", proofKinds(c, sheet)),
+                 Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""),
+                 scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
+-                scoreLog(c, sheet) ? "on" : "");
++                scoreLog(c, sheet) ? "on" : "",
++                maxOpen(c, sheet) == null ? "" : String.valueOf(maxOpen(c, sheet)));
+     }
+ 
+     /** Whether the sheet's score log is on. */
+diff --git a/src/main/resources/db/migration/V115__sheet_max_open.sql b/src/main/resources/db/migration/V115__sheet_max_open.sql
+new file mode 100644
+index 0000000..e4cc3eb
+--- /dev/null
++++ b/src/main/resources/db/migration/V115__sheet_max_open.sql
+@@ -0,0 +1,6 @@
++-- The most OPEN or PENDING claims a person may have when another is opened; NULL: no maximum. Not dated.
++ALTER TABLE sheet ADD COLUMN max_open INT;
++
++-- Re-create the history trigger so it reads the table's columns as they now are (see V69).
++DROP TRIGGER sheet_history;
++CREATE TRIGGER sheet_history AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
