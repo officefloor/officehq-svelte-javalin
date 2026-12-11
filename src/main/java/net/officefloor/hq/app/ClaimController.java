@@ -1733,17 +1733,41 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("This claim was already reminded today");
             }
+            boolean escalate = false;
+            Integer gap = SettingsController.escalateAfter(c, sheet);
+            if (gap != null && claim.reminded() != null && !alreadyEscalated(c, sheet, id)
+                    && !LocalDate.parse(claim.reminded()).plusDays(gap).isAfter(today)) {
+                escalate = true;
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET reminded = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET reminded = ?, escalated = escalated OR ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
+                ps.setBoolean(2, escalate);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
                 ps.executeUpdate();
             }
-            String entry = auditEntry("REMIND", sheet, user, personName(c, sheet, claim.personId()),
+            String person = personName(c, sheet, claim.personId());
+            String entry = auditEntry("REMIND", sheet, user, person,
                     new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number());
-            Audit.commitAndRecord(c, entry);
+            if (escalate) {
+                Audit.commitAndRecord(c, entry, List.of(auditEntry("ESCALATE", sheet, user, person,
+                        new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number())));
+            } else {
+                Audit.commitAndRecord(c, entry);
+            }
             ctx.json(claim.withLog(ClaimLog.of(c, id)).withReminded(today.toString()));
+        }
+    }
+
+    /** Whether the claim has already been escalated (a claim escalates once ever). */
+    private static boolean alreadyEscalated(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT escalated FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
         }
     }
 
