@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/api/audit.ts b/src/main/frontend/src/api/audit.ts
+index 1a58f0b..ebfa3e6 100644
+--- a/src/main/frontend/src/api/audit.ts
++++ b/src/main/frontend/src/api/audit.ts
+@@ -13,3 +13,8 @@ export function claimTimeline(sheetId: string, claimId: number): Promise<string[
+     `/api/sheets/${encodeURIComponent(sheetId)}/claims/${claimId}/timeline`,
+   );
+ }
++
++/** The sheet's activity: one line `<user> <EVENT> <count>` per user and event, sorted by user then event. */
++export function listActivity(sheetId: string): Promise<string[]> {
++  return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/activity`);
++}
+diff --git a/src/main/frontend/src/components/Activity.svelte b/src/main/frontend/src/components/Activity.svelte
+new file mode 100644
+index 0000000..40f1700
+--- /dev/null
++++ b/src/main/frontend/src/components/Activity.svelte
+@@ -0,0 +1,38 @@
++<script lang="ts">
++  import { listActivity } from '../api/audit';
++
++  // The sheet's activity: per user and event, how many lines the audit file holds. It reads the
++  // file each time it is shown; it keeps no record of its own.
++  let { sheetId }: { sheetId: string } = $props();
++
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let showing = $state(false);
++
++  async function show(): Promise<void> {
++    if (showing) return;
++    error = '';
++    lines = [];
++    showing = true;
++    try {
++      lines = await listActivity(sheetId);
++    } catch {
++      error = 'Could not read the activity.';
++    } finally {
++      showing = false;
++    }
++  }
++</script>
++
++<section data-testid="activity">
++  <h3>Activity</h3>
++  <button type="button" data-testid="activity-show" disabled={showing} onclick={show}>Show</button>
++  {#if error}
++    <p role="alert" data-testid="activity-error">{error}</p>
++  {/if}
++  <ul>
++    {#each lines as line, i (i)}
++      <li data-testid="activity-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 93d727a..9578c92 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -6,6 +6,7 @@
+   import { PEOPLE_SORT_KEYS, type PeopleSortKey } from '../api/people';
+   import Settings from '../components/Settings.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import Activity from '../components/Activity.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import { loadLocale, saveLocale } from '../api/user';
+   import { LOCALES } from '../locale.svelte';
+@@ -369,6 +370,7 @@
+         <Notes sheetId={session.sheetId} />
+         <TreeSearch sheetId={session.sheetId} />
+         <AuditViewer sheetId={session.sheetId} />
++        <Activity sheetId={session.sheetId} />
+       {/key}
+     </section>
+   {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 0769348..0da4ff0 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -62,6 +62,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
+             config.routes.get("/api/sheets/{id}/descendants", ConsolidatedController::descendants);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index a86a945..15bee66 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -196,6 +196,25 @@ public final class Audit {
+         return out;
+     }
+ 
++    /**
++     * The sheet's activity: for every user and every event in the sheet's lines of the file, one
++     * line {@code <user> <EVENT> <count>}, sorted by user then event.
++     */
++    public static synchronized java.util.List<String> activity(String sheet) {
++        java.util.SortedMap<String, java.util.SortedMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : read(sheet, null)) {
++            String[] parts = line.split(" ", 4);
++            if (parts.length < 3 || !parts[2].startsWith("by=")) {
++                continue;
++            }
++            String user = parts[2].substring("by=".length());
++            counts.computeIfAbsent(user, u -> new java.util.TreeMap<>()).merge(parts[0], 1, Integer::sum);
++        }
++        java.util.List<String> out = new java.util.ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
++        return out;
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 9cd3872..fb31b7f 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -44,6 +44,19 @@ public final class AuditController {
+         ctx.json(lines);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/activity — for every user and every event in the sheet's audit lines, one
++     * line {@code <user> <EVENT> <count>}, sorted by user then event.
++     */
++    public static void activity(Context ctx) {
++        SheetController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        ctx.json(Audit.activity(sheet));
++    }
++
+     /** The sheet the person of this name on the sheet came from; null when they were not transferred in. */
+     private static String originOf(String sheet, String name) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection();
