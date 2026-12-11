@@ -32,6 +32,40 @@ final class Parents {
         }
     }
 
+    /** The sheet this sheet was cloned from; null when it is not a clone. */
+    static String sourceOf(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The sheets whose rates the sheet may take, nearest first: its {@link #ancestors}, then, when it
+     * was cloned, the sheet it was cloned from and that sheet's own chain (its ancestors, then its
+     * source, and so on). Each sheet appears once; the sheet itself never does.
+     */
+    static List<String> rateChain(Connection c, String sheet) throws SQLException {
+        List<String> chain = new ArrayList<>();
+        Set<String> seen = new HashSet<>(Set.of(sheet));
+        String at = sheet;
+        while (at != null) {
+            for (String ancestor : ancestors(c, at)) {
+                if (seen.add(ancestor)) {
+                    chain.add(ancestor);
+                }
+            }
+            at = sourceOf(c, at);
+            if (at == null || !seen.add(at)) {
+                break;
+            }
+            chain.add(at);
+        }
+        return chain;
+    }
+
     /** Whether a sheet with this id exists (has been loaded). */
     static boolean exists(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {

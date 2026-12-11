@@ -176,8 +176,8 @@
 
   // The sheet's rates, each for a grade from a from-date (or from the beginning of time).
   let rates = $state<Rate[]>([]);
-  // The rates of the sheet's ancestors, nearest first: a grade with no rate of the sheet's own in
-  // force on a date takes the nearest one's. Re-read when the sheet's parent is changed.
+  // The rates of the sheet's ancestors, then of the sheet it was cloned from and its chain, nearest
+  // first: a grade with no rate of the sheet's own in force on a date takes the nearest one's. Re-read when the sheet's parent is changed.
   let inherited = $state<Rate[][]>([]);
   const rateLevels = $derived([rates, ...inherited]);
   let parentRead = session.parent;

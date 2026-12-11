@@ -27,7 +27,8 @@ import java.util.Map;
  * logs. Numbered claims are numbered afresh by the clone's own numbering, in the order the
  * originals were opened (by the sheet's today when each was opened, then in the order they were
  * added on the clone). Statements, closed-period figures, comments, watches, delegations, editor
- * locks and the parent link are not copied.
+ * locks and the parent link are not copied; the clone keeps the id of the sheet it was cloned from, whose
+ * rates (see {@link Parents#rateChain}) a grade with no rate of the clone's own or its parents' takes.
  */
 public final class CloneController {
 
@@ -93,8 +94,8 @@ public final class CloneController {
     /** Creates the clone's sheet row with this sheet's today and undated settings. */
     private static void startClone(Connection c, String sheet, String target, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds) "
-                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds "
+                "INSERT INTO sheet (id, cloned_from, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds) "
+                        + "SELECT ?, id, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds "
                         + "FROM sheet WHERE id = ?")) {
             ps.setString(1, target);
             ps.setString(2, user);

@@ -442,12 +442,12 @@ final class Rollup {
         return claim.stated();
     }
 
-    /** The sheet's rates (level 0), then those of its ancestors up to {@link Parents#LEVELS} levels up. */
+    /** The sheet's rates (level 0), then those of the sheets it takes rates from, nearest first (see {@link Parents#rateChain}). */
     private static List<RateRow> rates(Connection c, String sheet) throws SQLException {
         List<RateRow> rates = new ArrayList<>();
         List<String> chain = new ArrayList<>();
         chain.add(sheet);
-        chain.addAll(Parents.ancestors(c, sheet));
+        chain.addAll(Parents.rateChain(c, sheet));
         for (int level = 0; level < chain.size(); level++) {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT grade, pct, from_date, to_date, forward_after FROM rate WHERE sheet_id = ?")) {
@@ -594,7 +594,8 @@ final class Rollup {
      * {@code addedSeq} are looked at (null: every rate, as the rate in force is shown).
      */
     private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date, Long addedSeq) {
-        for (int level = 0; level <= Parents.LEVELS; level++) {
+        int top = rates.stream().mapToInt(RateRow::level).max().orElse(0);
+        for (int level = 0; level <= top; level++) {
             RateRow rate = rateOn(rates, grade, date, level, addedSeq);
             if (rate != null) {
                 return rate;

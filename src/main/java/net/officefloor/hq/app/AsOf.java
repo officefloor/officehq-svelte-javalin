@@ -57,7 +57,7 @@ final class AsOf {
             c.setAutoCommit(false);
             History.restore(c, sheet, asOf);
             // the rates a grade takes from the sheet's ancestors are theirs as they stood then too
-            for (String ancestor : Parents.ancestors(c, sheet)) {
+            for (String ancestor : Parents.rateChain(c, sheet)) {
                 History.restore(c, ancestor, asOf);
             }
             // a snapshot is taken as the sheet's today moves off its day onto another: one for the
@@ -102,7 +102,7 @@ final class AsOf {
                     History.restore(c, at, asOf);
                 }
                 // the rates a grade takes from the sheet's ancestors are theirs as they stood then too
-                for (String ancestor : Parents.ancestors(c, at)) {
+                for (String ancestor : Parents.rateChain(c, at)) {
                     if (restored.add(ancestor)) {
                         History.restore(c, ancestor, asOf);
                     }

@@ -64,7 +64,8 @@ public final class RateController {
 
     /**
      * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, nearest first (the
-     * parent's, then its parent's, up to {@link Parents#LEVELS} levels up), each as {@link #list} gives
+     * parent's, then its parent's, up to {@link Parents#LEVELS} levels up, then the sheet it was cloned
+     * from and that sheet's own chain: see {@link Parents#rateChain}), each as {@link #list} gives
      * them: a grade with no rate in force on a date on the sheet takes the nearest one's.
      */
     public static void inherited(Context ctx) throws SQLException {
@@ -72,7 +73,7 @@ public final class RateController {
         String sheet = sheetId(ctx);
         List<List<Rate>> levels = new ArrayList<>();
         try (Connection c = AsOf.connection(ctx, sheet)) {
-            for (String ancestor : Parents.ancestors(c, sheet)) {
+            for (String ancestor : Parents.rateChain(c, sheet)) {
                 levels.add(rates(c, ancestor, sheet));
             }
         }

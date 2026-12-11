@@ -279,7 +279,7 @@ final class History {
                     int i = table.column(e.getKey());
                     // the parent sheet is not dated: the sheet keeps the one it names now
                     if (i >= 0 && !table.generated().get(i) && !e.getKey().equals("ID")
-                            && !e.getKey().equals("PARENT")) {
+                            && !e.getKey().equals("PARENT") && !e.getKey().equals("CLONED_FROM")) {
                         set.add(e.getKey() + " = ?");
                         args.add(e.getValue());
                     }

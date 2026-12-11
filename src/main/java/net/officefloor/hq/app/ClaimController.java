@@ -2332,7 +2332,7 @@ public final class ClaimController {
         // the sheet's own rate in force then, else the nearest ancestor's (see Parents)
         List<String> chain = new ArrayList<>();
         chain.add(sheet);
-        chain.addAll(Parents.ancestors(c, sheet));
+        chain.addAll(Parents.rateChain(c, sheet));
         for (String at : chain) {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? "
