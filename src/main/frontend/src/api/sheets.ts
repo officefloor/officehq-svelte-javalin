@@ -40,6 +40,11 @@ export function archiveSheet(id: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
 }
 
+/** Clone the sheet to a never-used id (a steward only); answers the id it was cloned to. */
+export function cloneSheet(id: string, to: string): Promise<{ to: string }> {
+  return postJson<{ to: string }>(`/api/sheets/${encodeURIComponent(id)}/clone`, { to });
+}
+
 /** The figures of a sheet's descendants (the sheets below it, at any depth), the sheet itself left out. */
 export interface DescendantFigures {
   /** How many descendants there are. */
