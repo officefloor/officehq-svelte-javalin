@@ -1,0 +1,64 @@
+{
+  "checkpoint": 55,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp55_auto-close",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has grace days (settings, a whole number, blank means off, not dated; SETTING_CHANGED\nkey=grace-days value=<days>). When the sheet's today is changed, every open period whose to-date\nplus the grace days is before the new today is closed, in order of their to-dates, exactly as a\nclose by hand would, each writing PERIOD_CLOSED with auto=yes at its end; these lines come after\nthe new today is set and before the rollup lines of the today change.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has grace days (settings, a whole number, blank means off, not dated; SETTING_CHANGED\nkey=grace-days value=<days>). When the sheet's today is changed, every open period whose to-date\nplus the grace days is before the new today is closed, in order of their to-dates, exactly as a\nclose by hand would, each writing PERIOD_CLOSED with auto=yes at its end; these lines come after\nthe new today is set and before the rollup lines of the today change.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6b91c0830ffecbe0ab3014ddcb497b19b3310d1e",
+  "reset_sha": "",
+  "preagent_sha": "842ba0d72778b382087c1b94df23295adfa72e36",
+  "prev_sha": "842ba0d72778b382087c1b94df23295adfa72e36",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8284896000000002,
+    "input_tokens": 28,
+    "output_tokens": 8433,
+    "cache_read_tokens": 613988,
+    "cache_creation_tokens": 67115,
+    "num_turns": 15,
+    "duration_ms": 169971,
+    "duration_api_ms": 75672,
+    "model": "claude-opus-5-5",
+    "session_id": "addc6714-2783-4773-91b0-41bebf29e644",
+    "stop_reason": "success",
+    "result_text": "I added the grace-days setting. When the sheet's today changes, it now closes every open period whose to-date plus the grace days falls before the new today. `bin/e2e` passes all 4 tests in the spec.\n\n**Stored data:** a new migration, `V40__sheet_grace_days.sql`, adds a `grace_days` column to the sheet. It is a whole number, and blank means off. It isn't dated, matching the policy date and period numbering.\n\n**Settings (server):**\n- Saving checks the value is a whole number or blank, stores it, and records `SETTING_CHANGED \u2026 key=grace-days value=<days>`. A blank value records `value=` with nothing after it.\n- That line goes after the other setting lines (including the permission ones) and before any rollup lines.\n- The value is sent back with the settings as `graceDays`.\n\n**Closing periods (server):** I moved the close-by-hand steps in `PeriodController` into one helper, which fixes each person's total and the period's total. The manual close and a new `PeriodController.autoClose` both use it, so an automatic close works exactly like one by hand.\n\n**Today change (server):** in `SheetController.setToday`, after the new today is saved, `autoClose` closes the due periods in order of their to-dates. It runs in the same transaction, and each close writes `PERIOD_CLOSED \u2026 period=<name> total=<total> auto=yes`. The usual rollup lines come after those.\n\n**Front end:** the Settings panel has a \"Grace days\" field (`setting-grace-days`) and shows the value in force (`setting-grace-days-current`). It is saved and checked like the other undated settings.\n\nTwo behaviours to be aware of:\n- **No permission check:** the automatic close ignores the sheet's \"close\" permission, so it happens even when the user changing today isn't allowed to close a period by hand. I read the closes as the system's doing, but if they should follow the permission, that's a small change.\n- **Period list doesn't refresh:** after setting today, the list of periods updates only when the sheet is reloaded. Today changes already work that way for the other figures, so I left it alone.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8284896000000002,
+        "num_turns": 15,
+        "duration_ms": 169971,
+        "duration_api_ms": 75672,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp55.agent.jsonl",
+  "agent_diff_file": "cp55.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
