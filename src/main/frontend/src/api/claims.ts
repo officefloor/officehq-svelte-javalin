@@ -56,6 +56,8 @@ export interface Claim {
   lockedBy?: string | null;
   /** Whether the claim was added while the period its date lies in was soft-closed. */
   lateEntry: boolean;
+  /** The last sheet's today (YYYY-MM-DD) on which the claim was reminded; null when it never was. */
+  reminded?: string | null;
 }
 
 /**
@@ -159,6 +161,14 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
  */
 export function resettleClaim(sheetId: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/resettle`, {});
+}
+
+/**
+ * Remind an OPEN or PENDING claim on the sheet's today. The store refuses (409) a claim in any other
+ * status or one already reminded on the sheet's today, and (403) a user who may change nothing.
+ */
+export function remindClaim(sheetId: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/remind`, {});
 }
 
 /**

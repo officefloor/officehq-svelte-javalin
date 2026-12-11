@@ -13,6 +13,7 @@
     unlockClaim,
     reassignClaim,
     redateClaim,
+    remindClaim,
     resettleClaim,
     splitClaim,
     toCents,
@@ -157,6 +158,32 @@
           : e instanceof HttpError && e.status === 409
           ? 'This claim cannot be re-settled (its status or a closed period forbids it).'
           : 'Could not re-settle this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  async function remind(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    if (claim.status !== 'OPEN' && claim.status !== 'PENDING') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be reminded; only an open or pending one can.`;
+      return;
+    }
+    if (claim.reminded === session.today) {
+      claimErrors[claim.id] = `This claim was already reminded today (${session.today}).`;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await remindClaim(sheetId, claim.id));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Your role may not remind a claim on this sheet.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be reminded (it is not open or pending, or was already reminded today); reload the sheet.'
+          : 'Could not remind this claim.';
     } finally {
       changing = null;
     }
@@ -490,7 +517,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -514,6 +541,11 @@
             <td>
               <span data-testid="claim-deferred">{isDeferred(claim, session.today) ? 'yes' : 'no'}</span>
               <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+            </td>
+            <td>
+              <span data-testid="claim-reminded">{claim.reminded ?? ''}</span>
+              <button type="button" data-testid="claim-remind" disabled={changing === claim.id}
+                onclick={() => remind(claim)}>Remind</button>
             </td>
             <td>
               <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>

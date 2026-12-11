@@ -362,7 +362,8 @@ public final class PersonController {
                     bound.add(new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
                             claim.note(), claim.status(), claim.number(), claim.settledDue(), claim.openedBy(),
                             counts, ClaimController.plain(figure), claim.corrects(), claim.dueBy(),
-                            ClaimLog.of(c, claim.id()), claim.deferredUntil(), claim.proofs(), claim.splitFrom()));
+                            ClaimLog.of(c, claim.id()), claim.deferredUntil(), claim.proofs(), claim.splitFrom())
+                            .withReminded(claim.reminded()));
                 }
                 ps.executeBatch();
             }
