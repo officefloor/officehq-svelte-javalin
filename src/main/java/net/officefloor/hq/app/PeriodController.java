@@ -532,7 +532,8 @@ public final class PeriodController {
     /**
      * Closes (or, with {@code soft}, soft-closes) a period that is not closed: fixes each person's
      * due-total for it as it is now (put into {@code personTotals}), replacing any fixed at a soft
-     * close, and its due-total, which it returns. Within the caller's transaction.
+     * close, its due-total, which it returns, and every pool member's cut as it is now (see
+     * {@link PoolController#frozenCuts}). Within the caller's transaction.
      */
     private static BigDecimal fix(Connection c, String sheet, Period period, Map<Long, String> personTotals,
                                   Map<Long, String> personCarried, boolean soft) throws SQLException {
@@ -561,12 +562,13 @@ public final class PeriodController {
             ps.executeBatch();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE period SET closed = ?, soft = ?, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+                "UPDATE period SET closed = ?, soft = ?, closed_total = ?, pool_cuts = ? WHERE id = ? AND sheet_id = ?")) {
             ps.setBoolean(1, !soft);
             ps.setBoolean(2, soft);
             ps.setBigDecimal(3, total);
-            ps.setLong(4, period.id());
-            ps.setString(5, sheet);
+            ps.setString(4, PoolController.frozenCuts(c, sheet));
+            ps.setLong(5, period.id());
+            ps.setString(6, sheet);
             ps.executeUpdate();
         }
         return total;
@@ -606,7 +608,7 @@ public final class PeriodController {
     /**
      * POST /api/sheets/{id}/periods/{periodId}/reopen — reopen a closed or soft-closed period, by a steward only
      * (anyone else is refused, 403). Its fixed due-total is dropped, so the period totals its
-     * claims' current figures again. Reopening a period neither closed nor soft-closed is refused (409).
+     * claims' current figures again, and its pool members' fixed cuts are dropped, so they are live again. Reopening a period neither closed nor soft-closed is refused (409).
      */
     public static void reopen(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -645,7 +647,8 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, pool_cuts = NULL "
+                            + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 ps.executeUpdate();

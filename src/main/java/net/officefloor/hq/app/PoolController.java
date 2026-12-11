@@ -58,7 +58,9 @@ import java.util.regex.Pattern;
  *
  * <p>For every period whose to-date is on or before the sheet's today, each member also has its cut
  * as it stood at the end of that period: the pool, its members, the pot and the holds as they were
- * then, with that day as the sheet's today (blank when there was none).
+ * then, with that day as the sheet's today (blank when there was none). Closing or soft-closing a
+ * period fixes every member's cut for it as it stood at that moment (blank for a member who joined
+ * since); that fixed figure is shown from then on, whatever its to-date, until the period is reopened.
  */
 public final class PoolController {
 
@@ -420,14 +422,18 @@ public final class PoolController {
         LocalDate today = SheetController.today(c, sheet);
         List<String> periods = new ArrayList<>();
         List<LocalDate> ends = new ArrayList<>();
+        List<Map<String, String>> fixed = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
+                "SELECT name, to_date, pool_cuts FROM period WHERE sheet_id = ? "
+                        + "AND (to_date <= ? OR pool_cuts IS NOT NULL) ORDER BY from_date, id")) {
             ps.setString(1, sheet);
             ps.setObject(2, today);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(rs.getString(1));
                     ends.add(rs.getObject(2, LocalDate.class));
+                    String frozen = rs.getString(3);
+                    fixed.add(frozen == null ? null : parseCuts(frozen));
                 }
             }
         }
@@ -437,16 +443,22 @@ public final class PoolController {
         // for each period, each pool's id and member key to the member's cut then
         List<Map<String, String>> then = new ArrayList<>();
         boolean autoCommit = c.getAutoCommit();
-        if (autoCommit) {
+        boolean rebuild = fixed.contains(null);
+        if (autoCommit && rebuild) {
             c.setAutoCommit(false);
         }
         try {
             // the rebuild rewrites the sheet's rows: take the sheet first, as every change does, so it
             // cannot deadlock with a change running at the same time
-            if (autoCommit) {
+            if (autoCommit && rebuild) {
                 Rollup.lockSheet(c, sheet);
             }
-            for (LocalDate end : ends) {
+            for (int p = 0; p < ends.size(); p++) {
+                if (fixed.get(p) != null) {
+                    then.add(fixed.get(p));
+                    continue;
+                }
+                LocalDate end = ends.get(p);
                 Map<String, String> cuts = new HashMap<>();
                 Savepoint savepoint = c.setSavepoint();
                 try {
@@ -462,7 +474,7 @@ public final class PoolController {
                 then.add(cuts);
             }
         } finally {
-            if (autoCommit) {
+            if (autoCommit && rebuild) {
                 c.rollback();
                 c.setAutoCommit(true);
             }
@@ -479,6 +491,35 @@ public final class PoolController {
                         m.to(), m.current(), List.copyOf(history)));
             }
             out.add(new Pool(pool.id(), pool.name(), members, pool.totalShare(), pool.balanced(), pool.crew()));
+        }
+        return out;
+    }
+
+    /**
+     * Every pool member's cut on the sheet as it is now, as a period stores it when it is closed or
+     * soft-closed: one {@code <pool id>|<member key>=<cut>} entry per member, separated by ';'.
+     */
+    static String frozenCuts(Connection c, String sheet) throws SQLException {
+        StringBuilder out = new StringBuilder();
+        for (Pool pool : pools(c, sheet)) {
+            for (Member m : pool.members()) {
+                if (!out.isEmpty()) {
+                    out.append(';');
+                }
+                out.append(pool.id()).append('|').append(m.key()).append('=').append(m.cut() == null ? "" : m.cut());
+            }
+        }
+        return out.toString();
+    }
+
+    /** The cuts {@link #frozenCuts} stored, each pool's id and member key to the member's cut. */
+    private static Map<String, String> parseCuts(String text) {
+        Map<String, String> out = new HashMap<>();
+        for (String entry : text.split(";")) {
+            int eq = entry.lastIndexOf('=');
+            if (eq > 0) {
+                out.put(entry.substring(0, eq), entry.substring(eq + 1));
+            }
         }
         return out;
     }
