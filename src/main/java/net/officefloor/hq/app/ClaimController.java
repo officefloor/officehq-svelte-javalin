@@ -633,6 +633,24 @@ public final class ClaimController {
                 number = nextNumber(c, sheet, LocalDate.parse(claim.date()));
             }
             String newNumber = number;
+            // A claim whose due is above the note threshold in force on its date cannot be opened
+            // while its note is empty.
+            if (opening && (claim.note() == null || claim.note().isBlank())) {
+                LocalDate date = LocalDate.parse(claim.date());
+                BigDecimal threshold = DatedSettings.of(c, sheet).noteThresholdOn(date);
+                if (threshold != null) {
+                    BigDecimal figure = Rollup.boundByStatement(claim) && claim.statedDue() != null
+                            ? new BigDecimal(claim.statedDue())
+                            : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
+                                    Rounding.of(c, sheet).modeOf(claim));
+                    BigDecimal due = Late.of(c, sheet).liveDue(claim, figure);
+                    if (due != null && due.compareTo(threshold) > 0) {
+                        c.rollback();
+                        throw new ConflictResponse("A claim due above the note threshold ("
+                                + threshold.toPlainString() + ") needs a note before it is opened");
+                    }
+                }
+            }
             // Settling (or approving) fixes the claim's due: the figure as it shows now — the one its
             // statement bound it to, else (and always while PENDING) its amount at its person's grade's
             // rate in force on the claim's date — plus the late charge on it now. Later rate, late

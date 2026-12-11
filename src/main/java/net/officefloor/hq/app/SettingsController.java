@@ -75,7 +75,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate,
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
-            String graceDays, List<Delegations.Delegation> delegations) {
+            String graceDays, List<Delegations.Delegation> delegations, String noteThreshold) {
     }
 
     /**
@@ -83,13 +83,13 @@ public final class SettingsController {
      * as it is; a blank clerk limit means no limit; a floor and terms are required when sent.
      * {@code gradeTerms} are the terms of grades by grade; a blank one makes the grade use the sheet's terms.
      * {@code from} is the from-date of each dated setting sent, by key (floor, late-pct, terms,
-     * terms-A, terms-B, terms-C, clerk-limit, cap, proof-threshold); an absent or blank one is the sheet's today.
+     * terms-A, terms-B, terms-C, clerk-limit, cap, proof-threshold, note-threshold); an absent or blank one is the sheet's today.
      * {@code permissions} are the roles that may take an action (comma separated), by action (see
      * {@link #PERM_ACTIONS}); a blank one keeps the standing rule. They are not dated.
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions, String graceDays) {
+            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -193,6 +193,14 @@ public final class SettingsController {
             dated.put(DatedSettings.PROOF_THRESHOLD,
                     text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
         }
+        if (body != null && body.noteThreshold() != null) {
+            String text = body.noteThreshold().trim();
+            if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("A note threshold is an amount of 0.00 or more with at most two decimals");
+            }
+            dated.put(DatedSettings.NOTE_THRESHOLD,
+                    text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
+        }
         // The permission entries to record, in the matrix's order: action -> roles (null: blank).
         Map<String, String> perms = new LinkedHashMap<>();
         if (body != null && body.permissions() != null) {
@@ -248,11 +256,12 @@ public final class SettingsController {
                 datedLines.add(Audit.entry("SETTING_CHANGED", sheet, user, fields.toArray(String[]::new)));
             }
             // The audit lines in the order the settings have always gone: clerk limit, floor, terms,
-            // the grades' terms, late percent, policy date, period numbering, cap, proof threshold.
+            // the grades' terms, late percent, policy date, period numbering, cap, proof threshold, note threshold.
             Map<String, String> trailing = new LinkedHashMap<>();
             int i = 0;
             for (String key : dated.keySet()) {
-                if (key.equals(DatedSettings.CAP) || key.equals(DatedSettings.PROOF_THRESHOLD)) {
+                if (key.equals(DatedSettings.CAP) || key.equals(DatedSettings.PROOF_THRESHOLD)
+                        || key.equals(DatedSettings.NOTE_THRESHOLD)) {
                     trailing.put(key, datedLines.get(i));
                 } else {
                     lines.add(datedLines.get(i));
@@ -482,6 +491,7 @@ public final class SettingsController {
         BigDecimal limit = dated.clerkLimitOn(today);
         BigDecimal cap = dated.capOn(today);
         BigDecimal proofThreshold = dated.proofThresholdOn(today);
+        BigDecimal noteThreshold = dated.noteThresholdOn(today);
         Map<String, Integer> gradeTerms = new TreeMap<>();
         for (String g : GRADES) {
             Integer own = dated.gradeTermsOn(g, today);
@@ -496,7 +506,7 @@ public final class SettingsController {
                 cap == null ? "" : cap.toPlainString(), dated.history(),
                 proofThreshold == null ? "" : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)),
-                Delegations.list(c, sheet));
+                Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString());
     }
 
     private static String sheetId(Context ctx) {

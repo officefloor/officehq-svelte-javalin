@@ -120,6 +120,8 @@
           : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && claim.proofs === 0
             && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.today)
           ? `This claim is due above the proof threshold; add a proof before it can be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && !claim.note?.trim()
+          ? 'This claim is due above the note threshold; add a note before it can be opened.'
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)
           ? `This claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
           : e instanceof HttpError && e.status === 409 && action === 'void' && claim.status === 'SETTLED'
