@@ -11,6 +11,12 @@ export interface GradeFrom {
   grade: Grade;
 }
 
+/** A hold on a person, from `from` to `to` (YYYY-MM-DD, both inclusive; `to` null: no end). */
+export interface Hold {
+  from: string;
+  to: string | null;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -29,8 +35,11 @@ export interface Person {
   /** The date (YYYY-MM-DD) the person is retired from; null when not retired. A person with one
    *  set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** The person's holds, by from-date: their OPEN claims dated within one count in no live total,
+   *  unless a statement binds them. */
+  holds: Hold[];
 }
 
 export interface PersonInput {
@@ -113,7 +122,12 @@ export function retirePerson(sheetId: string, id: number, from: string): Promise
   return postJson<Person>(`${base(sheetId)}/${id}/retire`, { from });
 }
 
-/** Put the person on hold (`held` true) or take them off it (false). */
-export function holdPerson(sheetId: string, id: number, held: boolean): Promise<Person> {
-  return postJson<Person>(`${base(sheetId)}/${id}/hold`, { held });
+/** Whether a hold covers `date` (YYYY-MM-DD). */
+export function holdCovers(hold: Hold, date: string): boolean {
+  return hold.from <= date && (hold.to === null || date <= hold.to);
+}
+
+/** Add a hold on the person from `from` (blank: the sheet's today) to `to` (blank: no end). */
+export function holdPerson(sheetId: string, id: number, from: string, to: string): Promise<Person> {
+  return postJson<Person>(`${base(sheetId)}/${id}/hold`, { from, to });
 }

@@ -73,18 +73,19 @@ final class Rollup {
             }
         }
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
+        Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = zero();
         BigDecimal dueTotal = zero();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     String first = rs.getString(3);
                     java.util.NavigableMap<LocalDate, String> dated = grades.get(id);
-                    boolean held = rs.getBoolean(4);
+                    List<Holds.Hold> held = holds.get(id);
                     BigDecimal claimed = zero();
                     BigDecimal due = zero();
                     boolean keepsFigure = false;
@@ -123,7 +124,7 @@ final class Rollup {
 
     /**
      * A period's due-total as the screen works it out: the figures of the claims that count (OPEN
-     * and SETTLED, but not the OPEN claims of a person on hold) dated from {@code from} to {@code to}, both inclusive; a claim with no figure
+     * and SETTLED, but not the unbound OPEN claims dated within a hold of their person) dated from {@code from} to {@code to}, both inclusive; a claim with no figure
      * adds nothing.
      */
     static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
@@ -131,10 +132,10 @@ final class Rollup {
         BigDecimal floor = SettingsController.floor(c, sheet);
         Late late = Late.of(c, sheet);
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
+        Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
         BigDecimal total = zero();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id), "
-                        + "(SELECT p.held FROM person p WHERE p.id = person_id) "
+                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
                         + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ? "
                         + "AND status IN ('OPEN', 'PENDING', 'SETTLED')")) {
             ps.setString(1, sheet);
@@ -143,7 +144,7 @@ final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimController.Claim claim = ClaimController.claimOf(rs);
-                    if (!countsLive(claim, rs.getBoolean(15))) {
+                    if (!countsLive(claim, holds.get(claim.personId()))) {
                         continue;
                     }
                     String grade = Grades.on(rs.getString(14), grades.get(claim.personId()),
@@ -159,11 +160,16 @@ final class Rollup {
     }
 
     /**
-     * Whether the claim counts in the live totals: OPEN, PENDING and SETTLED claims do, except that
-     * the OPEN and PENDING claims of a person on hold do not.
+     * Whether the claim counts in the live totals, given its person's holds (may be null): OPEN,
+     * PENDING and SETTLED claims do, except that an OPEN or PENDING claim dated within one of its
+     * person's holds does not, unless a statement binds it (then it counts whatever its date).
      */
-    private static boolean countsLive(ClaimController.Claim claim, boolean personHeld) {
-        return claim.status().equals("SETTLED") || (isOpen(claim) && !personHeld);
+    static boolean countsLive(ClaimController.Claim claim, List<Holds.Hold> personHolds) {
+        if (claim.status().equals("SETTLED")) {
+            return true;
+        }
+        return isOpen(claim)
+                && (boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
     }
 
     /**

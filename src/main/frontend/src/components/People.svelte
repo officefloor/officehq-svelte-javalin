@@ -11,7 +11,7 @@
   import { session } from '../session.svelte';
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
-  import { GRADES, StaleEditError, addPerson, gradeOn, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -32,14 +32,17 @@
     return by;
   });
 
-  const heldIds = $derived(new Set(people.filter((p) => p.held).map((p) => p.id)));
+  const holdsById = $derived(new Map(people.map((p) => [p.id, p.holds ?? []])));
 
   /**
    * Whether the claim counts in the live totals: OPEN, PENDING and SETTLED claims do, except that
-   * the OPEN and PENDING claims of a person on hold do not.
+   * an OPEN or PENDING claim dated within one of its person's holds does not, unless a statement
+   * binds it (then it counts whatever its date).
    */
   function countsLive(claim: Claim): boolean {
-    return counts(claim) && !(isOpen(claim) && heldIds.has(claim.personId));
+    if (!counts(claim)) return false;
+    if (!isOpen(claim) || boundByStatement(claim)) return true;
+    return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
   }
 
   /** A person's claimed: the sum of their counting claims' amounts, in cents. */
@@ -131,7 +134,7 @@
 
   /**
    * A person's due-total: the sum of the figures of their claims that count (OPEN and SETTLED; not
-   * OPEN while they are on hold),
+   * an unbound OPEN one dated within one of their holds),
    * each already rounded; 0.00 when nothing counts. When their grade has no rate on the sheet's
    * today it is null (n/a), unless a settled or stated claim keeps a figure: then it is the sum of
    * the figures there are.
@@ -187,7 +190,7 @@
     return isOpen(claim) && dueBy(claim) < session.today;
   }
 
-  /** The overdue claims that count (not those of a person on hold), with the sum of their dues. */
+  /** The overdue claims that count (not unbound ones dated within a hold of their person), with the sum of their dues. */
   function overdueOf(list: Claim[]): { count: number; cents: number } {
     let count = 0;
     let cents = 0;
@@ -331,18 +334,30 @@
 
   let holding = $state<number | null>(null);
 
-  /** Put the person on hold, or take them off it when held. */
-  async function toggleHold(person: Person): Promise<void> {
+  // The hold form's dates, by person: from (blank: the sheet's today) and to (blank: no end).
+  let holdFroms = $state<Record<number, string>>({});
+  let holdTos = $state<Record<number, string>>({});
+
+  /** Add a hold on the person over the dates the form gives. */
+  async function addHold(person: Person): Promise<void> {
     if (holding === person.id) return; // a second press before the first has answered
     delete personErrors[person.id];
     delete patronErrors[person.id];
+    const from = (holdFroms[person.id] ?? '').trim();
+    const to = (holdTos[person.id] ?? '').trim();
+    if (from !== '' && to !== '' && to < from) {
+      personErrors[person.id] = "A hold's to-date is on or after its from-date.";
+      return;
+    }
     holding = person.id;
     try {
-      const saved = await holdPerson(sheetId, person.id, !person.held);
+      const saved = await holdPerson(sheetId, person.id, from, to);
       const i = people.findIndex((p) => p.id === saved.id);
       if (i >= 0) people[i] = saved;
+      holdFroms[person.id] = '';
+      holdTos[person.id] = '';
     } catch {
-      personErrors[person.id] = person.held ? 'Could not take this person off hold.' : 'Could not put this person on hold.';
+      personErrors[person.id] = 'Could not put this person on hold.';
     } finally {
       holding = null;
     }
@@ -623,8 +638,17 @@
             </td>
             <td>
               <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+              <ul>
+                {#each person.holds ?? [] as h, i (i)}
+                  <li data-testid="person-hold-line">{h.from} to {h.to ?? '…'}</li>
+                {/each}
+              </ul>
+              <input type="date" data-testid="person-hold-from" aria-label="Hold from"
+                bind:value={holdFroms[person.id]} oninput={() => delete personErrors[person.id]} />
+              <input type="date" data-testid="person-hold-to" aria-label="Hold to"
+                bind:value={holdTos[person.id]} oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id}
-                onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
+                onclick={() => addHold(person)}>Hold</button>
             </td>
             <td>
               <span data-testid="person-patrons">{patronNames(person.id)}</span>
