@@ -1,0 +1,64 @@
+{
+  "checkpoint": 206,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp206_restricted-role",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8514839a23ea2ce825bd00cdabab92fa0d94cde1",
+  "reset_sha": "",
+  "preagent_sha": "efd93e9e448d5f1b1150ee176ccd30e8e9f288ab",
+  "prev_sha": "efd93e9e448d5f1b1150ee176ccd30e8e9f288ab",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0176652,
+    "input_tokens": 62,
+    "output_tokens": 10796,
+    "cache_read_tokens": 1475766,
+    "cache_creation_tokens": 63293,
+    "num_turns": 30,
+    "duration_ms": 389920,
+    "duration_api_ms": 108736,
+    "model": "claude-opus-5-5",
+    "session_id": "a9f38b79-c671-4958-a1ae-452abdd241f1",
+    "stop_reason": "success",
+    "result_text": "I added the restricted role, and all 4 acceptance tests pass on the final build (`bin/e2e`, run twice).\n\n**What a restricted user sees:** the people list shows only the person with their name (matched by name or alias, ignoring case) and the leads and members of every crew that person leads or belongs to. A restricted user with no person of their own sees no rows at all. The totals row, header, summary, periods and pools still count everyone on the sheet.\n\n**Two things to know:**\n- **The filter is on screen only.** The browser still downloads every person on the sheet and works out the totals there, so a restricted user's browser has everyone's data and only the display is narrowed. Filtering on the server would have broken the sheet-wide totals. If the hidden people must not reach a restricted user at all, the server would need to send those totals itself.\n- **Restricted users act as clerks.** The request only covered what they see, so for permissions and the clerk limit they're treated exactly like a clerk. A permission entry can't name \"restricted\" separately; they follow the clerk rules.\n\n**Changes:**\n- **Stored data:** a new migration, `V111__role_restricted.sql`, rebuilds the `sheet_role` table so it accepts `restricted`. It keeps the existing rows and recreates the table's history trigger, so the as-of view still works.\n- **Server** (`SettingsController`): `restricted` is now a valid role, the error message for an unknown role lists it, and it maps to clerk in the permission and clerk-limit checks.\n- **Front end:**\n  - `People.svelte` reads the user's role each time the sheet loads and applies the filter. It shows no rows until the role is known, so a restricted user never briefly sees everyone.\n  - `api/settings.ts` adds the new role.\n  - `Settings.svelte` updates the error text and adds \"viewer\" and \"restricted\" to the role suggestions, which only offered clerk and steward before.\n\nAssigning the role writes the usual line to the audit file (`ROLE_SET \u2026 user=<name> role=restricted`).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0176652,
+        "num_turns": 30,
+        "duration_ms": 389920,
+        "duration_api_ms": 108736,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp206.agent.jsonl",
+  "agent_diff_file": "cp206.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

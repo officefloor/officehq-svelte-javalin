@@ -1,0 +1,176 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 73f9e97..643b5d3 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -1,8 +1,11 @@
+ import { getJson, postJson } from './http';
+ import type { Grade } from './people';
+ 
+-/** clerk is every name's role unless it was set to steward or viewer (who can change nothing). */
+-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
++/**
++ * clerk is every name's role unless it was set to steward, viewer (who can change nothing) or
++ * restricted (who acts as a clerk but is listed only their own and their crews' people).
++ */
++export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
+ /** The roles a permission entry may list: a viewer may take no action. */
+ const PERM_ROLES: readonly string[] = ['clerk', 'steward'];
+ export type RoleName = (typeof ROLES)[number];
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 364bbd8..dcfa6e0 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -25,7 +25,7 @@
+   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
+   import { session } from '../session.svelte';
+   import { shows } from '../columns.svelte';
+-  import { settingOn } from '../api/settings';
++  import { loadMyRole, settingOn, type RoleName } from '../api/settings';
+   import { downloadCsv, toCsv } from '../csv';
+   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { listWatches, setWatch } from '../api/watches';
+@@ -1126,7 +1126,51 @@
+ 
+   // The people listed: retired people (anyone with a retirement date) only when asked for. Their
+   // claims count in every total whether or not they are listed.
+-  const listed = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
++  // A restricted user is shown only the person with their name and the people of the crews that
++  // person leads or belongs to; every total is still over everyone.
++  const listed = $derived(
++    (showRetired ? people : people.filter((p) => p.retiredFrom === null)).filter(
++      (p) => visibleIds === null || visibleIds.has(p.id),
++    ),
++  );
++
++  // The signed-in user's role on the sheet; null until read. Read each time the sheet loads, and
++  // again when the user or the as-of date changes. No row is shown until it is known.
++  let myRole = $state<RoleName | null>(null);
++  $effect(() => {
++    const id = sheetId;
++    void session.user;
++    void session.asOf;
++    let stale = false;
++    myRole = null;
++    loadMyRole(id)
++      .then((r) => {
++        if (!stale) myRole = r.role;
++      })
++      .catch(() => {
++        if (!stale) myRole = 'clerk';
++      });
++    return () => {
++      stale = true;
++    };
++  });
++
++  // The ids of the people a restricted user is shown (see above); null when every row is shown. An
++  // empty set while the role is not yet known.
++  const visibleIds = $derived.by((): Set<number> | null => {
++    if (myRole === null) return new Set<number>();
++    if (myRole !== 'restricted') return null;
++    const ids = new Set<number>();
++    if (!me) return ids;
++    ids.add(me.id);
++    for (const crew of crews) {
++      const inCrew = crew.leadId === me.id || crew.members.some((m) => m.personId === me.id);
++      if (!inCrew) continue;
++      if (crew.leadId !== null) ids.add(crew.leadId);
++      for (const m of crew.members) ids.add(m.personId);
++    }
++    return ids;
++  });
+ 
+   // The people listed in the order this user's screen sorts them; only what is shown changes, every
+   // action and total still goes by list order. Equal keys keep list order (the sort is stable).
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 43b91ab..b8ab437 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -524,7 +524,7 @@
+       return;
+     }
+     if (!isRole(role)) {
+-      roleError = 'A role is clerk, steward or viewer.';
++      roleError = 'A role is clerk, steward, viewer or restricted.';
+       return;
+     }
+     savingRole = true;
+@@ -1123,6 +1123,8 @@
+       <datalist id="role-names">
+         <option value="clerk"></option>
+         <option value="steward"></option>
++        <option value="viewer"></option>
++        <option value="restricted"></option>
+       </datalist>
+     </label>
+     <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 1b17bb2..ba4eca2 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -60,7 +60,12 @@ public final class SettingsController {
+     static final String STEWARD = "steward";
+     /** A viewer sees everything and can change nothing. */
+     static final String VIEWER = "viewer";
+-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
++    /**
++     * A restricted user acts as a clerk in every rule, but is listed only the person with their name
++     * and the people of the crews that person leads or belongs to (the front end's people list).
++     */
++    static final String RESTRICTED = "restricted";
++    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
+     /** The roles a permission entry may list: a viewer may take no action. */
+     private static final Set<String> PERM_ROLES = Set.of(CLERK, STEWARD);
+     /** The actions of the permission matrix, in its order. */
+@@ -617,7 +622,7 @@ public final class SettingsController {
+             throw new BadRequestResponse("A user name is required, without spaces");
+         }
+         if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("A role is clerk, steward or viewer");
++            throw new BadRequestResponse("A role is clerk, steward, viewer or restricted");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+@@ -679,7 +684,12 @@ public final class SettingsController {
+     static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+         String roles = permissions(c, sheet).get(action);
+         List<String> may = roles == null ? STANDING.get(action) : List.of(roles.split(","));
+-        return may.contains(roleOf(c, sheet, user));
++        return may.contains(actsAs(roleOf(c, sheet, user)));
++    }
++
++    /** The role a role acts as in the rules: a restricted user acts as a clerk. */
++    private static String actsAs(String role) {
++        return RESTRICTED.equals(role) ? CLERK : role;
+     }
+ 
+     /** Whether the user name is a viewer on the sheet, who may change nothing. */
+@@ -718,7 +728,7 @@ public final class SettingsController {
+      */
+     static boolean overClerkLimit(Connection c, String sheet, String user, ClaimController.Claim claim,
+             BigDecimal due) throws SQLException {
+-        if (due == null || !CLERK.equals(roleOf(c, sheet, user))) {
++        if (due == null || !CLERK.equals(actsAs(roleOf(c, sheet, user)))) {
+             return false;
+         }
+         BigDecimal limit = DatedSettings.of(c, sheet).clerkLimitOf(Late.of(c, sheet).gradeOf(claim),
+diff --git a/src/main/resources/db/migration/V111__role_restricted.sql b/src/main/resources/db/migration/V111__role_restricted.sql
+new file mode 100644
+index 0000000..99d3781
+--- /dev/null
++++ b/src/main/resources/db/migration/V111__role_restricted.sql
+@@ -0,0 +1,14 @@
++-- A fourth role, restricted: acts as a clerk, but the people list shows them only the person with
++-- their name and the people of the crews that person leads or belongs to (every total is still over
++-- everyone). The role column's check is replaced to admit it (the table is rebuilt, keeping its rows,
++-- and its history trigger, see V101, is set on the rebuilt table again).
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
++CREATE TRIGGER sheet_role_history AFTER INSERT, UPDATE, DELETE ON sheet_role FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
