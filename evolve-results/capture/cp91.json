@@ -1,0 +1,64 @@
+{
+  "checkpoint": 91,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp91_claim-comments",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim can be commented (a text entry and a button on the claim; an empty comment is refused\nwith an error on the claim). Each comment is kept with the user who wrote it and the sheet's today\nwhen it was written, shown on the claim in order as <user> on <date>: <text>, and written as\nCOMMENT_ADDED, naming the claim like every claim line and ending text=<text>. A viewer, an archived\nsheet and the as-of view refuse it like any change.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim can be commented (a text entry and a button on the claim; an empty comment is refused\nwith an error on the claim). Each comment is kept with the user who wrote it and the sheet's today\nwhen it was written, shown on the claim in order as <user> on <date>: <text>, and written as\nCOMMENT_ADDED, naming the claim like every claim line and ending text=<text>. A viewer, an archived\nsheet and the as-of view refuse it like any change.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b6d1562b3c833bc8e04d63a45dcec82fffe520ab",
+  "reset_sha": "",
+  "preagent_sha": "ca4fdb5341a302710eb92209f84dabfef51a4ce9",
+  "prev_sha": "ca4fdb5341a302710eb92209f84dabfef51a4ce9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4419948000000002,
+    "input_tokens": 64,
+    "output_tokens": 15389,
+    "cache_read_tokens": 2135594,
+    "cache_creation_tokens": 88355,
+    "num_turns": 33,
+    "duration_ms": 458102,
+    "duration_api_ms": 143115,
+    "model": "claude-opus-5-5",
+    "session_id": "cf9ecba0-a158-4e37-8d69-b158ab1e63a4",
+    "stop_reason": "success",
+    "result_text": "Claims can now be commented, and `bin/e2e` passes all 4 tests on two runs in a row.\n\n**What it does:**\n- Each claim row has a text box and a Comment button. Comments show oldest first as `<user> on <date>: <text>`, where the date is the sheet's today at the time.\n- A blank comment is refused with an error on the claim. A viewer, an archived sheet and the as-of view are refused by the same checks that already stop any other change, so those write nothing.\n- Each comment writes `COMMENT_ADDED` to the audit file, naming the claim like the other claim lines (with `number=` only once the claim has one) and ending with `text=<text>`.\n- Comments are included in the as-of view, so a sheet viewed as of an earlier date shows only the comments written by then.\n\n**Where:**\n- **Stored data:** a new migration, `V56__claim_comment.sql`, adds a `claim_comment` table. It is tracked by the history trigger and included in `History.java`, which is what makes the as-of view work.\n- **Server:** a new `CommentController.java` with two endpoints, registered in `Application.java`: one lists every claim's comments for the sheet, the other adds a comment.\n- **Front end:** a new `api/comments.ts`. `People.svelte` loads the comments with the rest of the sheet and passes them to `PersonClaims.svelte`, which shows the list, the input and the button.\n\n**One change outside the request:** the first run failed on the viewer check, but not because the viewer got through \u2014 the server refused it and nothing was written. The test helper returns as soon as the sheet id appears on screen, which happened before the claim rows had loaded. It counted 0 comment lines, the 2 existing ones then appeared, and it read that as success. I changed `Home.svelte` and `People.svelte` so the sheet id (`sheet-current-id`) only appears once the sheet's people and claims are on screen. This affects every sheet load, not just comments, though no `data-testid` was renamed. Rejecting it would mean making the test helper wait instead, and I'm not allowed to edit that file.\n\nI didn't refuse comments on claims in a closed period or on settled or voided claims, because the request only names the viewer, archived and as-of cases. The test also adds a comment after settling a claim and expects that to go through.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4419948000000002,
+        "num_turns": 33,
+        "duration_ms": 458102,
+        "duration_api_ms": 143115,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp91.agent.jsonl",
+  "agent_diff_file": "cp91.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
