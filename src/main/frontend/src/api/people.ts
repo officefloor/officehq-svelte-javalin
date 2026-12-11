@@ -151,6 +151,11 @@ export function cancelStatement(sheetId: string, id: number): Promise<StatementT
   return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement/cancel`, {});
 }
 
+/** Swap the person with the one above (`up`) or below (`down`) them; answers everyone in the new order. */
+export function movePerson(sheetId: string, id: number, direction: 'up' | 'down'): Promise<Person[]> {
+  return postJson<Person[]>(`${base(sheetId)}/${id}/move`, { direction });
+}
+
 /** Retire the person from `from` (YYYY-MM-DD; blank for the sheet's today). */
 export function retirePerson(sheetId: string, id: number, from: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/retire`, { from });

@@ -84,7 +84,7 @@ final class Rollup {
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -181,7 +181,7 @@ final class Rollup {
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
         Map<Long, LocalDate> retired = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

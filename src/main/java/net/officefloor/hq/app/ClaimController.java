@@ -600,7 +600,8 @@ public final class ClaimController {
                 return;
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+                    "SELECT k.id FROM claim k JOIN person p ON p.id = k.person_id WHERE k.sheet_id = ? "
+                    + "ORDER BY p.list_pos, p.id, k.list_seq DESC")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -776,7 +777,8 @@ public final class ClaimController {
         java.util.Set<Long> wanted = new java.util.HashSet<>(ids);
         List<Long> ordered = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+                "SELECT k.id FROM claim k JOIN person p ON p.id = k.person_id WHERE k.sheet_id = ? "
+                    + "ORDER BY p.list_pos, p.id, k.list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -818,7 +820,8 @@ public final class ClaimController {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+                     "SELECT k.id FROM claim k JOIN person p ON p.id = k.person_id WHERE k.sheet_id = ? "
+                    + "ORDER BY p.list_pos, p.id, k.list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

@@ -21,7 +21,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -836,6 +836,24 @@
     downloadCsv(`people-${sheetId}.csv`, toCsv([['name', 'grade', 'retired-from', 'due-total'], ...rows]));
   }
 
+  let moving = $state<number | null>(null);
+
+  /** Swap the person with the one above or below them in the list. */
+  async function move(person: Person, direction: 'up' | 'down'): Promise<void> {
+    if (moving === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    moving = person.id;
+    try {
+      people = await movePerson(sheetId, person.id, direction);
+    } catch {
+      personErrors[person.id] =
+        direction === 'up' ? 'The top person cannot move up.' : 'The bottom person cannot move down.';
+    } finally {
+      moving = null;
+    }
+  }
+
   // The retire-from date typed on each person's row, by person id; blank is the sheet's today.
   let retireDates = $state<Record<number, string>>({});
   let retiring = $state<number | null>(null);
@@ -939,6 +957,7 @@
     if (on) selectedPeople[id] = true;
     else delete selectedPeople[id];
     bulkGradeError = '';
+    delete personErrors[id]; // the next action on the row clears its error
   }
 
   // The bulk grade bar: a grade, a from-date (blank: the sheet's today), and the last result.
@@ -1402,6 +1421,10 @@
             </td>
             <td>
               <span data-testid="person-name">{person.name}</span>
+              <button type="button" data-testid="person-move-up" aria-label="Move {person.name} up"
+                disabled={moving === person.id} onclick={() => move(person, 'up')}>↑</button>
+              <button type="button" data-testid="person-move-down" aria-label="Move {person.name} down"
+                disabled={moving === person.id} onclick={() => move(person, 'down')}>↓</button>
               aka <span data-testid="person-aliases">{(person.aliases ?? []).join(', ')}</span>
               clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span>
               <input data-testid="person-alias-input" aria-label="Alias of {person.name}"

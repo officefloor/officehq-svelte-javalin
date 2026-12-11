@@ -87,13 +87,15 @@ public final class ImportPeopleController {
                     if (current == null) {
                         long id;
                         try (PreparedStatement ps = c.prepareStatement(
-                                "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+                                "INSERT INTO person (sheet_id, name, grade, terms, contact, list_pos) VALUES (?, ?, ?, ?, ?, "
+                    + "(SELECT COALESCE(MAX(e.list_pos), 0) + 1 FROM person e WHERE e.sheet_id = ?))",
                                 Statement.RETURN_GENERATED_KEYS)) {
                             ps.setString(1, sheet);
                             ps.setString(2, line.name());
                             ps.setString(3, line.grade());
                             ps.setObject(4, line.termsDays(), java.sql.Types.INTEGER);
                             ps.setString(5, line.contactKey());
+                            ps.setString(6, sheet);
                             PersonController.insertOrUpdate(ps);
                             try (ResultSet keys = ps.getGeneratedKeys()) {
                                 keys.next();

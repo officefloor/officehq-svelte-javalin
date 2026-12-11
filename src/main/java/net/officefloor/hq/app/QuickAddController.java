@@ -67,11 +67,13 @@ public final class QuickAddController {
                 } else {
                     PersonController.refuseNameInTree(c, sheet, person.name());
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                            "INSERT INTO person (sheet_id, name, grade, list_pos) VALUES (?, ?, ?, "
+                    + "(SELECT COALESCE(MAX(e.list_pos), 0) + 1 FROM person e WHERE e.sheet_id = ?))",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setString(2, person.name());
                         ps.setString(3, person.grade());
+                        ps.setString(4, sheet);
                         PersonController.insertOrUpdate(ps);
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();

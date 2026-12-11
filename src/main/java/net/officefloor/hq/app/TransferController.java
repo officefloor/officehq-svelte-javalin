@@ -134,13 +134,15 @@ public final class TransferController {
     private static long copyPerson(Connection c, String target, Who who, List<String> aliases) throws SQLException {
         long newId;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, list_pos) VALUES (?, ?, ?, ?, ?, "
+                    + "(SELECT COALESCE(MAX(e.list_pos), 0) + 1 FROM person e WHERE e.sheet_id = ?))",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, target);
             ps.setString(2, who.name());
             ps.setString(3, who.grade());
             ps.setObject(4, who.terms());
             ps.setString(5, who.contact());
+            ps.setString(6, target);
             PersonController.insertOrUpdate(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
