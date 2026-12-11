@@ -13,16 +13,18 @@ import java.util.TreeMap;
 
 /**
  * A sheet's dated settings as the store holds them: for each key (floor, late-pct, terms, terms-A,
- * terms-B, terms-C, clerk-limit, cap, proof-threshold, note-threshold) the values recorded, each from a from-date. The value in force
+ * terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold) the values recorded, each from a from-date. The value in force
  * on a date is the one with the latest from-date on or before it; before every from-date it is the
  * sheet's starting value (floor 1.00, late-pct 0.00, terms 14; none for the others). A value
- * recorded blank (null) is no clerk limit, no cap, no proof threshold, no note threshold, or a grade using the sheet's terms.
+ * recorded blank (null) is no clerk limit, no cap, no proof threshold, no note threshold, a grade using the sheet's terms, or a grade with no grace days.
  */
 final class DatedSettings {
 
     static final String FLOOR = "floor";
     static final String LATE_PCT = "late-pct";
     static final String TERMS = "terms";
+    /** The prefix of a grade's grace days (grace-A, grace-B, grace-C). */
+    static final String GRACE = "grace";
     static final String CLERK_LIMIT = "clerk-limit";
     static final String CAP = "cap";
     static final String PROOF_THRESHOLD = "proof-threshold";
@@ -109,6 +111,12 @@ final class DatedSettings {
     int termsOf(String grade, LocalDate date) {
         Integer own = gradeTermsOn(grade, date);
         return own == null ? termsOn(date) : own;
+    }
+
+    /** The grade's grace days in force on {@code date}; null when it has none then. */
+    Integer graceOn(String grade, LocalDate date) {
+        String v = grade == null ? null : on(GRACE + "-" + grade, date);
+        return v == null ? null : Integer.valueOf(v);
     }
 
     /** The clerk limit in force on {@code date}; null for none. */

@@ -145,13 +145,13 @@
 
   /**
    * The late charge on a claim with this figure: when it is overdue, for every full 30 days past its
-   * due-by, the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of
+   * due-by plus any grace, the late percent in force on that boundary date (that plus 30, 60, 90 ... days) of
    * the figure, each rounded like a due, the charges added up. Never bound by a statement: it
    * follows the sheet's today. A settled claim's charge is in its settled due.
    */
   function lateCents(claim: Claim, figure: number): number {
     if (!overdue(claim) || isCorrection(claim.amount)) return 0; // a correction has no late charge
-    const from = dueBy(claim);
+    const from = overdueFrom(claim);
     const periods = Math.floor(daysBetween(from, session.today) / 30);
     let total = 0;
     for (let n = 1; n <= periods; n++) {
@@ -329,9 +329,20 @@
     return claim.dueBy;
   }
 
-  /** Whether the claim is overdue: OPEN or PENDING and not deferred, with its due-by before the sheet's today. */
+  /**
+   * The date a claim's overdue time counts from: its due-by plus the grace days in force on its date
+   * for its person's grade then (none: its due-by). The due-by shown is unchanged.
+   */
+  function overdueFrom(claim: Claim): string {
+    const person = personById.get(claim.personId);
+    if (person === undefined) return dueBy(claim);
+    const grace = settingOn(session.dated, `grace-${gradeOn(person, claim.date)}`, claim.date);
+    return grace === null ? dueBy(claim) : addDays(dueBy(claim), Number(grace));
+  }
+
+  /** Whether the claim is overdue: OPEN or PENDING and not deferred, with its due-by plus any grace before the sheet's today. */
   function overdue(claim: Claim): boolean {
-    return isOpen(claim) && !isDeferred(claim, session.today) && dueBy(claim) < session.today;
+    return isOpen(claim) && !isDeferred(claim, session.today) && overdueFrom(claim) < session.today;
   }
 
   /** The overdue claims that count (not unbound ones dated within a hold of their person), with the sum of their dues. */

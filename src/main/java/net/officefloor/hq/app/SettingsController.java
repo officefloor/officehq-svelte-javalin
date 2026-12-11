@@ -23,6 +23,9 @@ import java.util.regex.Pattern;
  * two decimals, 1.00 to start with) is the least a claim's live due can be. The terms (a whole
  * number of days, 14 to start with) is how long after its date a claim is due by; a grade may have
  * terms of its own (terms-A, terms-B, terms-C), and a grade without them uses the sheet's terms. A
+ * grade may have grace days (grace-A, grace-B, grace-C; dated, blank for none): a claim whose
+ * person's grade on its date has grace in force on that date is overdue only once its due-by plus
+ * them is before the sheet's today, and its late charge counts from there (see {@link Late}). A
  * claim's due-by is fixed when it is created. The late percent
  * (two decimals, 0.00 to start with) is what an overdue claim's due gains of its figure for every
  * full 30 days it is overdue. The policy date (a date, or blank for the sheet's today) decides how
@@ -75,22 +78,24 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate,
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
-            String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate) {
+            String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
+            Map<String, Integer> gradeGrace) {
     }
 
     /**
      * Body of POST /api/sheets/{id}/settings: the settings to change. An absent (null) one is left
      * as it is; a blank clerk limit means no limit; a floor and terms are required when sent.
      * {@code gradeTerms} are the terms of grades by grade; a blank one makes the grade use the sheet's terms.
+     * {@code gradeGrace} are the grace days of grades by grade; a blank one is none.
      * {@code from} is the from-date of each dated setting sent, by key (floor, late-pct, terms,
-     * terms-A, terms-B, terms-C, clerk-limit, cap, proof-threshold, note-threshold); an absent or blank one is the sheet's today.
+     * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold); an absent or blank one is the sheet's today.
      * {@code permissions} are the roles that may take an action (comma separated), by action (see
      * {@link #PERM_ACTIONS}); a blank one keeps the standing rule. They are not dated.
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate) {
+            String entryDate, Map<String, String> gradeGrace) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -145,6 +150,19 @@ public final class SettingsController {
                     throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
                 }
                 dated.put(DatedSettings.TERMS + "-" + e.getKey(),
+                        text.isEmpty() ? null : String.valueOf(Integer.parseInt(text)));
+            }
+        }
+        if (body != null && body.gradeGrace() != null) {
+            for (Map.Entry<String, String> e : new TreeMap<>(body.gradeGrace()).entrySet()) {
+                if (!GRADES.contains(e.getKey())) {
+                    throw new BadRequestResponse("A grade is A, B or C");
+                }
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (!text.isEmpty() && !TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("Grace days are a whole number of days, 0 or more, or blank for none");
+                }
+                dated.put(DatedSettings.GRACE + "-" + e.getKey(),
                         text.isEmpty() ? null : String.valueOf(Integer.parseInt(text)));
             }
         }
@@ -269,7 +287,7 @@ public final class SettingsController {
                 datedLines.add(Audit.entry("SETTING_CHANGED", sheet, user, fields.toArray(String[]::new)));
             }
             // The audit lines in the order the settings have always gone: clerk limit, floor, terms,
-            // the grades' terms, late percent, policy date, period numbering, cap, proof threshold, note threshold.
+            // the grades' terms, the grades' grace days, late percent, policy date, period numbering, cap, proof threshold, note threshold.
             Map<String, String> trailing = new LinkedHashMap<>();
             int i = 0;
             for (String key : dated.keySet()) {
@@ -535,6 +553,13 @@ public final class SettingsController {
                 gradeTerms.put(g, own);
             }
         }
+        Map<String, Integer> gradeGrace = new TreeMap<>();
+        for (String g : GRADES) {
+            Integer grace = dated.graceOn(g, today);
+            if (grace != null) {
+                gradeGrace.put(g, grace);
+            }
+        }
         java.time.LocalDate periodNumberingFrom = periodNumberingFrom(c, sheet);
         return new Settings(limit == null ? null : limit.toPlainString(), dated.floorOn(today).toPlainString(),
                 dated.termsOn(today), dated.latePctOn(today).toPlainString(), policyDate(c, sheet), roles,
@@ -543,7 +568,7 @@ public final class SettingsController {
                 proofThreshold == null ? "" : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)),
                 Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString(),
-                entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString());
+                entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString(), gradeGrace);
     }
 
     private static String sheetId(Context ctx) {

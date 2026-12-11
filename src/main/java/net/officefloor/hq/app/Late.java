@@ -2,22 +2,57 @@ package net.officefloor.hq.app;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.NavigableMap;
 
 /**
  * The late charge on a sheet: an overdue claim (OPEN or PENDING, with its due-by — fixed when it was created — before
- * the sheet's today) gains, for every full 30 days it is overdue, the late percent in force on that boundary date (its
- * due-by plus 30, 60, 90 ... days) of its figure, each rounded to cents as the claim's {@link Rounding} says, the
+ * the sheet's today — or, when its person's grade on its date has grace days in force on that date, its due-by plus
+ * them) gains, for every full 30 days it is overdue, the late percent in force on that boundary date (its
+ * due-by, plus any grace, plus 30, 60, 90 ... days) of its figure, each rounded to cents as the claim's {@link Rounding} says, the
  * charges added up. The charge is never bound by a statement — it follows the
  * sheet's today — and settling freezes it into the settled due.
  */
-record Late(LocalDate today, DatedSettings settings, Rounding rounding) {
+record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long, String> firstGrades,
+        Map<Long, NavigableMap<LocalDate, String>> datedGrades) {
 
-    /** The sheet's today and dated late percents as the store (and this transaction) holds them. */
+    /** The sheet's today, dated settings and people's grades as the store (and this transaction) holds them. */
     static Late of(Connection c, String sheet) throws SQLException {
-        return new Late(SheetController.today(c, sheet), DatedSettings.of(c, sheet), Rounding.of(c, sheet));
+        Map<Long, String> first = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, grade FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    first.put(rs.getLong(1), rs.getString(2));
+                }
+            }
+        }
+        return new Late(SheetController.today(c, sheet), DatedSettings.of(c, sheet), Rounding.of(c, sheet), first,
+                Grades.dated(c, sheet));
+    }
+
+    /**
+     * The date from which a claim's overdue time counts: its due-by plus the grace days in force on
+     * its date for its person's grade then (none: its due-by).
+     */
+    LocalDate overdueFrom(ClaimController.Claim claim) {
+        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+        LocalDate date = LocalDate.parse(claim.date());
+        String first = firstGrades.get(claim.personId());
+        String grade = first == null ? null : Grades.on(first, datedGrades.get(claim.personId()), date);
+        Integer grace = settings.graceOn(grade, date);
+        return grace == null ? dueBy : dueBy.plusDays(grace);
+    }
+
+    /** Whether the claim is overdue: open, not deferred, with its due-by plus its grace before the sheet's today. */
+    boolean overdue(ClaimController.Claim claim) {
+        return Rollup.isOpen(claim) && !Rollup.deferred(claim, today) && overdueFrom(claim).isBefore(today);
     }
 
     /**
@@ -46,7 +81,8 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding) {
         if (figure == null || !Rollup.isOpen(claim) || claim.correction() || Rollup.deferred(claim, today)) {
             return none;
         }
-        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+        // counted from the due-by plus the grace of the claim's grade, when it has one
+        LocalDate dueBy = overdueFrom(claim);
         if (!dueBy.isBefore(today)) {
             return none;
         }

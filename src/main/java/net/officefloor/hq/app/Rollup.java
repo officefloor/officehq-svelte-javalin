@@ -107,7 +107,7 @@ final class Rollup {
                             continue;
                         }
                         due = due.add(figure);
-                        if (overdue(claim, today)) {
+                        if (late.overdue(claim)) {
                             overdue = overdue.add(figure);
                         }
                         // a settled or stated figure, one worked at a grade other than today's, or
@@ -286,11 +286,6 @@ final class Rollup {
         }
         return (statusAtEnd.equals("OPEN") || statusAtEnd.equals("PENDING"))
                 && (!isOpen(claim) || boundByStatement(claim) || !heldOut(claim, personHolds, retiredFrom, today));
-    }
-
-    /** Whether the claim is overdue: open, with its due-by before the sheet's today (as the screen has it). */
-    static boolean overdue(ClaimController.Claim claim, LocalDate today) {
-        return isOpen(claim) && !deferred(claim, today) && LocalDate.parse(claim.dueBy()).isBefore(today);
     }
 
     /**

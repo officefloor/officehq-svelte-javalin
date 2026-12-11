@@ -18,7 +18,7 @@
   // date in place of the sheet's today) and the role each user name has (clerk
   // unless set).
   // The settings that carry a figure (the clerk limit, the floor, the terms — the sheet's and each
-  // grade's —, the late percent and the cap) are dated: a save records the value from the from-date
+  // grade's —, each grade's grace days, the late percent and the cap) are dated: a save records the value from the from-date
   // typed beside it (blank: the sheet's today), and each shows the value in force on the sheet's today.
   // The parent re-mounts this for every sheet load, so they are re-read from the store each time.
   let { sheetId }: { sheetId: string } = $props();
@@ -33,10 +33,12 @@
   const proofThresholdNow = $derived(inForce('proof-threshold') ?? '');
   const noteThresholdNow = $derived(inForce('note-threshold') ?? '');
   const gradeTermsNow = (g: Grade): string => inForce(`terms-${g}`) ?? termsNow;
+  // A grade's grace days in force on the sheet's today; blank: none.
+  const gradeGraceNow = (g: Grade): string => inForce(`grace-${g}`) ?? '';
 
   // The from-date typed beside each dated setting, by key; blank: the sheet's today.
   let fromInput = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
   });
   let roles = $state<Role[]>([]);
   let loadError = $state('');
@@ -51,6 +53,9 @@
   // The grades' own terms as typed.
   let gradeTermsInput = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // The grades' grace days as typed (blank: none).
+  let gradeGraceInput = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeGraceTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   // The settings typed into since the last save: only those are saved.
   let limitTyped = $state(false);
   let floorTyped = $state(false);
@@ -87,7 +92,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -128,6 +133,7 @@
       showPerms(s.permissions);
       for (const a of PERM_ACTIONS) permInput[a] = s.permissions[a] ?? '';
       for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
+      for (const g of GRADES) gradeGraceInput[g] = s.gradeGrace?.[g] === undefined ? '' : String(s.gradeGrace[g]);
     } catch {
       loadError = 'Could not load the settings.';
     }
@@ -141,7 +147,7 @@
     const floor = floorInput.trim();
     const terms = termsInput.trim();
     const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || capTyped
-      || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+      || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -162,10 +168,11 @@
     const noteThreshold = noteThresholdInput.trim();
     const sendNoteThreshold = noteThresholdTyped || touched('note-threshold');
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
+    const sendGraces = GRADES.filter((g) => gradeGraceTyped[g] || touched(`grace-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
       || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
-        && sendPerms.length === 0);
+        && sendGraces.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
       return;
@@ -194,6 +201,13 @@
       const t = gradeTermsInput[g].trim();
       if (t !== '' && !isTerms(t)) {
         settingsError = `Terms of grade ${g} are a whole number of days, 0 or more, or blank for the sheet's terms.`;
+        return;
+      }
+    }
+    for (const g of sendGraces) {
+      const t = gradeGraceInput[g].trim();
+      if (t !== '' && !isTerms(t)) {
+        settingsError = `Grace days of grade ${g} are a whole number of days, 0 or more, or blank for none.`;
         return;
       }
     }
@@ -228,6 +242,7 @@
       ...(sendFloor ? (['floor'] as const) : []),
       ...(sendTerms ? (['terms'] as const) : []),
       ...sendGrades.map((g) => `terms-${g}` as const),
+      ...sendGraces.map((g) => `grace-${g}` as const),
       ...(sendLate ? (['late-pct'] as const) : []),
       ...(sendCap ? (['cap'] as const) : []),
       ...(sendProofThreshold ? (['proof-threshold'] as const) : []),
@@ -259,6 +274,9 @@
         ...(sendGrades.length > 0
           ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
           : {}),
+        ...(sendGraces.length > 0
+          ? { gradeGrace: Object.fromEntries(sendGraces.map((g) => [g, gradeGraceInput[g].trim()])) }
+          : {}),
         ...(sendPerms.length > 0
           ? { permissions: Object.fromEntries(sendPerms.map((a) => [a, permInput[a].trim()])) }
           : {}),
@@ -274,6 +292,7 @@
       for (const a of sendPerms) permTyped[a] = false;
       for (const key of sendKeys) fromInput[key] = '';
       for (const g of sendGrades) gradeTermsTyped[g] = false;
+      for (const g of sendGraces) gradeGraceTyped[g] = false;
       if (sendLimit) limitTyped = false;
       if (sendFloor) floorTyped = false;
       if (sendTerms) termsTyped = false;
@@ -303,6 +322,7 @@
     else if (key === 'proof-threshold') proofThresholdTyped = true;
     else if (key === 'note-threshold') noteThresholdTyped = true;
     else if (key.startsWith('terms-')) gradeTermsTyped[key.slice(6) as Grade] = true;
+    else if (key.startsWith('grace-')) gradeGraceTyped[key.slice(6) as Grade] = true;
   }
 
   async function submitRole(event: SubmitEvent): Promise<void> {
@@ -474,6 +494,33 @@
         />
       </label>
       <span>In force: <strong data-testid="setting-terms-{g}-current">{gradeTermsNow(g)}</strong></span>
+    {/each}
+    {#each GRADES as g (g)}
+      <label>
+        Grace days of grade {g}
+        <input
+          data-testid="setting-grace-{g}"
+          inputmode="numeric"
+          placeholder="none"
+          bind:value={gradeGraceInput[g]}
+          onfocus={() => (lastFocused = `grace-${g}`)}
+          oninput={() => {
+            settingsError = '';
+            gradeGraceTyped[g] = true;
+          }}
+        />
+      </label>
+      <label>
+        From
+        <input
+          data-testid="setting-grace-{g}-from"
+          placeholder="the sheet's today"
+          bind:value={fromInput[`grace-${g}`]}
+          onfocus={() => (lastFocused = `grace-${g}`)}
+          oninput={() => fromTyped(`grace-${g}`)}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-grace-{g}-current">{gradeGraceNow(g)}</strong></span>
     {/each}
     <label>
       Late percent
