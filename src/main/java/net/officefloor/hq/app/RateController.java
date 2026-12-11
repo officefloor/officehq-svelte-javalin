@@ -1,20 +1,26 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The sheet's rate for each grade: a percent of 0.00 or more with two decimals. Setting a grade's
- * rate replaces the one it had. Rates travel as strings with two decimals.
+ * The sheet's rates for each grade: a percent of 0.00 or more with two decimals, each with an
+ * optional from-date (YYYY-MM-DD) it is in force from; a rate with no from-date applies from the
+ * beginning of time. Setting a rate for a grade and from-date that already have one replaces it.
+ * Rates travel as strings with two decimals.
  */
 public final class RateController {
 
@@ -24,26 +30,28 @@ public final class RateController {
     private RateController() {
     }
 
-    /** A grade's rate as the screen shows it. */
-    public record Rate(String grade, String pct) {
+    /** A grade's rate as the screen shows it; {@code from} is null for a rate with no from-date. */
+    public record Rate(String grade, String pct, String from) {
     }
 
-    /** Body of POST /api/sheets/{id}/rates. */
-    public record RateRequest(String grade, String pct) {
+    /** Body of POST /api/sheets/{id}/rates; a blank or absent {@code from} means no from-date. */
+    public record RateRequest(String grade, String pct, String from) {
     }
 
-    /** GET /api/sheets/{id}/rates — the rates set on the sheet, by grade. */
+    /** GET /api/sheets/{id}/rates — the rates set on the sheet, by grade, then from-date. */
     public static void list(Context ctx) throws SQLException {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         List<Rate> rates = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT grade, pct FROM rate WHERE sheet_id = ? ORDER BY grade")) {
+                     "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2).toPlainString()));
+                    Date from = rs.getDate(3);
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2).toPlainString(),
+                            from == null ? null : from.toLocalDate().toString()));
                 }
             }
         }
@@ -63,20 +71,51 @@ public final class RateController {
             throw new BadRequestResponse("A rate is a percent of 0.00 or more with at most two decimals");
         }
         BigDecimal pct = new BigDecimal(text).setScale(2);
+        LocalDate from = null;
+        if (body.from() != null && !body.from().isBlank()) {
+            try {
+                from = LocalDate.parse(body.from().trim());
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("A from-date is a date as YYYY-MM-DD");
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             SheetController.today(c, sheet); // refuses an unknown sheet
+            // Replace the grade's rate with this from-date, or add it when there is none.
+            int updated;
             try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO rate (sheet_id, grade, pct) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
-                ps.setString(1, sheet);
-                ps.setString(2, body.grade());
-                ps.setBigDecimal(3, pct);
-                ps.executeUpdate();
+                    "UPDATE rate SET pct = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                ps.setBigDecimal(1, pct);
+                ps.setString(2, sheet);
+                ps.setString(3, body.grade());
+                ps.setDate(4, from == null ? null : Date.valueOf(from));
+                updated = ps.executeUpdate();
             }
-            Audit.commitAndRecord(c, Audit.entry("RATE_SET", sheet, user,
-                    "grade=" + body.grade(), "rate=" + pct.toPlainString()));
+            if (updated == 0) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, body.grade());
+                    ps.setBigDecimal(3, pct);
+                    ps.setDate(4, from == null ? null : Date.valueOf(from));
+                    ps.executeUpdate();
+                } catch (SQLException e) {
+                    if ("23505".equals(e.getSQLState())) {
+                        c.rollback();
+                        throw new ConflictResponse("That rate was set meanwhile");
+                    }
+                    throw e;
+                }
+            }
+            String entry = Audit.entry("RATE_SET", sheet, user,
+                    "grade=" + body.grade(), "rate=" + pct.toPlainString());
+            if (from != null) {
+                entry += " from=" + from;
+            }
+            Audit.commitAndRecord(c, entry);
         }
-        ctx.json(new Rate(body.grade(), pct.toPlainString()));
+        ctx.json(new Rate(body.grade(), pct.toPlainString(), from == null ? null : from.toString()));
     }
 
     private static String sheetId(Context ctx) {

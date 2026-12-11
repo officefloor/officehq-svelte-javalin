@@ -5,19 +5,28 @@ export interface Rate {
   grade: Grade;
   /** A percent with two decimals, e.g. "12.50". */
   pct: string;
+  /** The date (YYYY-MM-DD) the rate is in force from; null: from the beginning of time. */
+  from: string | null;
+}
+
+/** What the rate form sends: a blank `from` means no from-date. */
+export interface RateInput {
+  grade: Grade;
+  pct: string;
+  from: string;
 }
 
 function base(sheetId: string): string {
   return `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
 }
 
-/** The rates set on the sheet, one per grade that has one. */
+/** The rates set on the sheet, by grade, then from-date (the one with none first). */
 export function listRates(sheetId: string): Promise<Rate[]> {
   return getJson<Rate[]>(base(sheetId));
 }
 
-/** Set a grade's rate, replacing the one it had. */
-export function setRate(sheetId: string, input: Rate): Promise<Rate> {
+/** Set a grade's rate from a from-date, replacing the one it had for that grade and from-date. */
+export function setRate(sheetId: string, input: RateInput): Promise<Rate> {
   return postJson<Rate>(base(sheetId), input);
 }
 
@@ -33,4 +42,18 @@ export function isPct(text: string): boolean {
 export function applyRate(cents: number, pctHundredths: number): number {
   const product = BigInt(cents) * BigInt(pctHundredths);
   return Number((product + 5000n) / 10000n);
+}
+
+/**
+ * The rate of `grade` in force on `date` (YYYY-MM-DD): the one with the latest from-date on or
+ * before it, a rate with no from-date applying from the beginning of time. Undefined when none
+ * applies.
+ */
+export function rateOn(rates: Rate[], grade: Grade, date: string): Rate | undefined {
+  let best: Rate | undefined;
+  for (const r of rates) {
+    if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+    if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best;
 }

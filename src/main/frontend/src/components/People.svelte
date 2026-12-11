@@ -4,7 +4,8 @@
   import { counts, formatCents, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
-  import { applyRate, listRates, type Rate } from '../api/rates';
+  import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
+  import { session } from '../session.svelte';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
@@ -33,20 +34,19 @@
 
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? toCents(c.amount) : 0), 0));
 
-  // The sheet's rate for each grade that has one, in hundredths of a percent (12.50% is 1250).
+  // The sheet's rates, each for a grade from a from-date (or from the beginning of time).
   let rates = $state<Rate[]>([]);
-  const rateByGrade = $derived(new Map(rates.map((r) => [r.grade, toCents(r.pct)])));
 
   function rateSaved(saved: Rate): void {
-    const i = rates.findIndex((r) => r.grade === saved.grade);
+    const i = rates.findIndex((r) => r.grade === saved.grade && r.from === saved.from);
     if (i >= 0) rates[i] = saved;
     else rates.push(saved);
   }
 
-  /** `cents` at the rate for `grade`, in cents; null when the grade has no rate. */
-  function dueCents(cents: number, grade: Grade): number | null {
-    const rate = rateByGrade.get(grade);
-    return rate === undefined ? null : applyRate(cents, rate);
+  /** `cents` at the rate for `grade` in force on `date`, in cents; null when none applies. */
+  function dueCents(cents: number, grade: Grade, date: string): number | null {
+    const rate = rateOn(rates, grade, date);
+    return rate === undefined ? null : applyRate(cents, toCents(rate.pct));
   }
 
   function formatDue(cents: number | null): string {
@@ -55,16 +55,19 @@
 
   /**
    * A claim's due: the due fixed when it was settled, when it has one; otherwise its amount at its
-   * person's grade's rate now (null when the grade has no rate).
+   * person's grade's rate in force on the claim's date (null when none applies).
    */
   function claimDueCents(claim: Claim, grade: Grade): number | null {
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
-    return dueCents(toCents(claim.amount), grade);
+    return dueCents(toCents(claim.amount), grade, claim.date);
   }
 
-  /** A person's due-total: their claimed at their grade's rate; null when the grade has no rate. */
+  /**
+   * A person's due-total: their claimed at their grade's rate in force on the sheet's today; null
+   * when none applies.
+   */
   function personDueCents(person: Person): number | null {
-    return dueCents(claimedCents(person.id), person.grade);
+    return dueCents(claimedCents(person.id), person.grade, session.today);
   }
 
   // Everyone's due-total added up, skipping those with no rate.
@@ -135,7 +138,7 @@
   }
 </script>
 
-<Rates {sheetId} {rates} onsaved={rateSaved} />
+<Rates {sheetId} {rates} today={session.today} onsaved={rateSaved} />
 
 <section data-testid="people">
   <h3>People</h3>
