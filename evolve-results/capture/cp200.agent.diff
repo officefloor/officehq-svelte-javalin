@@ -1,0 +1,139 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 9ca3707..f3b6631 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -73,8 +73,8 @@ export interface Claim {
+   /** Whether a steward waived the claim's late charge: it then bears none, whatever its overdue state. */
+   waived: boolean;
+   /**
+-   * Whether the claim is held: an OPEN or PENDING claim can be held and released. A held claim leaves
+-   * every live total exactly as a held person's claims do (a figure a statement binds stays in).
++   * Whether the claim is held: an OPEN or PENDING claim can be held and released. A held claim still
++   * counts in every total, as a held person's claims do.
+    */
+   held: boolean;
+   /** The claim's external reference (unique on the sheet regardless of case); null when none. */
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 73ed152..2afa5fa 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -39,12 +39,12 @@ export interface Person {
+   statementDate: string | null;
+   /** The date (YYYY-MM-DD) the person is retired from; null when not retired. A person with one
+    *  set counts as retired at once, whatever the date; from the day it is reached (the sheet's
+-   *  today on or after it) their OPEN and PENDING claims leave the live totals, as a hold's would. */
++   *  today on or after it) their OPEN and PENDING claims leave the live totals. */
+   retiredFrom: string | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+-  /** The person's holds, by from-date: their OPEN claims dated within one count in no live total,
+-   *  unless a statement binds them. */
++  /** The person's holds, by from-date: their claims still count in every total; a hold in force on
++   *  the sheet's today only takes them out of the pools' cuts. */
+   holds: Hold[];
+   /** The person's own terms in days, ahead of their grade's and the sheet's; null when none. */
+   terms: number | null;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 86d09e7..cce3fca 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -29,7 +29,7 @@
+   import { downloadCsv, toCsv } from '../csv';
+   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { listWatches, setWatch } from '../api/watches';
+-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
++  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+ 
+   // Every plan on the sheet, in the order added.
+   let plans = $state<Plan[]>([]);
+@@ -109,21 +109,17 @@
+     return by;
+   });
+ 
+-  const holdsById = $derived(new Map(people.map((p) => [p.id, p.holds ?? []])));
+-
+   // The retirement date of each person who has one, by id.
+   const retiredFromById = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
+ 
+   /**
+    * Whether an open claim (OPEN or PENDING, not bound by a statement) is left out of the live totals,
+-   * as a hold leaves it out: it is held itself, it is dated within one of its person's holds, or its
+-   * person's retirement date has been reached (the sheet's today on or after it).
++   * its person's retirement date has been reached (the sheet's today on or after it). A hold (the
++   * person's or the claim's own) no longer leaves a claim out of any total.
+    */
+   function heldOut(claim: Claim): boolean {
+-    if (claim.held) return true;
+     const retiredFrom = retiredFromById.get(claim.personId) ?? null;
+-    if (retiredFrom !== null && retiredFrom <= session.today) return true;
+-    return (holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
++    return retiredFrom !== null && retiredFrom <= session.today;
+   }
+ 
+   /**
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8c5dfbd..1487bba 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2051,8 +2051,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/hold — hold or release an OPEN or PENDING claim: write
+-     * CLAIM_HELD or CLAIM_RELEASED naming the claim. A held claim leaves every live total exactly as a
+-     * held person's claims do (a figure a statement binds stays in). A claim in any other status, or
++     * CLAIM_HELD or CLAIM_RELEASED naming the claim. A held claim still counts in every total, as a
++     * held person's claims do. A claim in any other status, or
+      * one already in the state asked for, is refused and writes nothing.
+      */
+     public static void hold(Context ctx) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/Holds.java b/src/main/java/net/officefloor/hq/app/Holds.java
+index b331916..4526f6f 100644
+--- a/src/main/java/net/officefloor/hq/app/Holds.java
++++ b/src/main/java/net/officefloor/hq/app/Holds.java
+@@ -13,8 +13,8 @@ import java.util.Map;
+ 
+ /**
+  * A person's holds ({@code person_hold}): each from a from-date to an optional to-date, both
+- * inclusive. A person may have several over time. The OPEN (and PENDING) claims of a person dated
+- * within one of their holds count in no live total, unless a statement binds them.
++ * inclusive. A person may have several over time. Their claims still count in every total; a hold in
++ * force on the sheet's today only takes the person out of the pools' cuts.
+  */
+ final class Holds {
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f8f4942..83112ad 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -589,7 +589,7 @@ public final class PersonController {
+         List<Holds.Hold> holds = person.holds();
+         for (ClaimController.Claim claim : claims) {
+             // as the totals count them: OPEN, PENDING and SETTLED, but not the unbound open
+-            // claims dated within one of the person's holds
++            // claims of a person whose retirement date has been reached
+             boolean counts = Rollup.countsLive(claim, holds,
+                     person.retiredFrom() == null ? null : LocalDate.parse(person.retiredFrom()), today);
+             if (!counts) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index fc95806..9617861 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -363,14 +363,13 @@ final class Rollup {
+     }
+ 
+     /**
+-     * Whether an open claim is left out of the live totals: it is held itself, it is dated within one
+-     * of its person's holds, or its person's retirement date has been reached (the sheet's today on or
+-     * after it).
++     * Whether an open claim is left out of the live totals: its person's retirement date has been
++     * reached (the sheet's today on or after it). A hold (the person's or the claim's own) no longer
++     * takes a claim out of any total; it only takes the person out of the pools' cuts.
+      */
+     static boolean heldOut(ClaimController.Claim claim, List<Holds.Hold> personHolds, LocalDate retiredFrom,
+             LocalDate today) {
+-        return claim.held() || (retiredFrom != null && !today.isBefore(retiredFrom))
+-                || Holds.covers(personHolds, LocalDate.parse(claim.date()));
++        return retiredFrom != null && !today.isBefore(retiredFrom);
+     }
+ 
+     private static LocalDate localDate(Date date) {
