@@ -21,6 +21,11 @@ export interface Claim {
   settledDue: string | null;
   /** The signed-in user who opened the claim; null if it was never opened. They may not settle it. */
   openedBy: string | null;
+  /**
+   * The signed-in user who last edited the claim (claim form or the row's amount entry); null if it
+   * never was. Like its opener, they may not settle or approve it.
+   */
+  editedBy?: string | null;
   /** Whether the person's last statement bound this claim (it counted then). */
   stated: boolean;
   /**
