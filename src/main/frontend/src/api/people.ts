@@ -172,3 +172,11 @@ export function addAlias(sheetId: string, id: number, alias: string): Promise<Pe
 export function mergePerson(sheetId: string, id: number, into: number): Promise<void> {
   return postJson<void>(`${base(sheetId)}/${id}/merge`, { into });
 }
+
+/**
+ * Transfer the person to another sheet by id (a steward only): they arrive there with their grades,
+ * terms, contact, aliases and claims, and leave this sheet.
+ */
+export function transferPerson(sheetId: string, id: number, to: string): Promise<void> {
+  return postJson<void>(`${base(sheetId)}/${id}/transfer`, { to });
+}

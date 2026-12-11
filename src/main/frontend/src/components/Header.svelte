@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { CLAIM_STATUSES, countByStatus, formatCents, toCents, type Claim } from '../api/claims';
   import { loadDescendantFigures } from '../api/sheets';
+  import { session } from '../session.svelte';
 
   // The sheet's header counters, kept in view at all times: everyone on the sheet (retired people
   // included), the claims in each status (as the summary counts them), and the sheet's due-total and
@@ -28,18 +28,39 @@
 
   // The descendants' part of the consolidated figures; none until read (or when it can not be).
   let below = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+  // The sheet's own current figures, as the store holds them; used while the screen shows the sheet
+  // as of a date, since the consolidated figures are always the current ones.
+  let current = $state<{ peopleCount: number; dueTotal: number; overdueTotal: number } | null>(null);
 
-  onMount(async () => {
-    try {
-      const figures = await loadDescendantFigures(sheetId);
-      below = {
-        peopleCount: figures.peopleCount,
-        dueTotal: toCents(figures.dueTotal),
-        overdueTotal: toCents(figures.overdueTotal),
-      };
-    } catch {
-      // the sheet's own figures stand alone
-    }
+  const own = $derived(
+    session.asOf && current !== null ? current : { peopleCount, dueTotal, overdueTotal },
+  );
+
+  // Read when the sheet loads, and again whenever the as-of date changes.
+  $effect(() => {
+    const id = sheetId;
+    void session.asOf;
+    let stale = false;
+    loadDescendantFigures(id)
+      .then((figures) => {
+        if (stale) return;
+        below = {
+          peopleCount: figures.peopleCount,
+          dueTotal: toCents(figures.dueTotal),
+          overdueTotal: toCents(figures.overdueTotal),
+        };
+        current = {
+          peopleCount: figures.own.peopleCount,
+          dueTotal: toCents(figures.own.dueTotal),
+          overdueTotal: toCents(figures.own.overdueTotal),
+        };
+      })
+      .catch(() => {
+        // the sheet's own figures stand alone
+      });
+    return () => {
+      stale = true;
+    };
   });
 </script>
 
@@ -54,9 +75,9 @@
 
 <p data-testid="consolidated" class="consolidated">
   With sub-sheets:
-  <span>People <strong data-testid="consolidated-people-count">{peopleCount + below.peopleCount}</strong></span>
-  <span>Due <strong data-testid="consolidated-due-total">{formatCents(dueTotal + below.dueTotal)}</strong></span>
-  <span>Overdue <strong data-testid="consolidated-overdue-total">{formatCents(overdueTotal + below.overdueTotal)}</strong></span>
+  <span>People <strong data-testid="consolidated-people-count">{own.peopleCount + below.peopleCount}</strong></span>
+  <span>Due <strong data-testid="consolidated-due-total">{formatCents(own.dueTotal + below.dueTotal)}</strong></span>
+  <span>Overdue <strong data-testid="consolidated-overdue-total">{formatCents(own.overdueTotal + below.overdueTotal)}</strong></span>
 </p>
 
 <style>

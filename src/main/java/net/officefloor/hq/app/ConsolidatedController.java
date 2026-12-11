@@ -26,8 +26,16 @@ final class ConsolidatedController {
     private ConsolidatedController() {
     }
 
-    /** The descendants' figures; the totals two decimals. */
-    record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal) {
+    /** The sheet's own figures as the store holds them now (never as of a date); the totals two decimals. */
+    record Own(int peopleCount, String dueTotal, String overdueTotal) {
+    }
+
+    /**
+     * The descendants' figures; the totals two decimals. {@code own} is the sheet's own figures as the
+     * store holds them now, which the screen shows in place of its own while it shows the sheet as of
+     * a date (the consolidated figures are always the current ones).
+     */
+    record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own) {
     }
 
     /** GET /api/sheets/{id}/descendants — the figures of the sheet's descendants, at any depth. */
@@ -48,7 +56,10 @@ final class ConsolidatedController {
                 due = due.add(at.dueTotal());
                 overdue = overdue.add(at.overdueTotal());
             }
-            ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString()));
+            Rollup.Snapshot self = Rollup.take(c, sheet);
+            Own own = new Own(self.people().size(), self.dueTotal().toPlainString(),
+                    self.overdueTotal().toPlainString());
+            ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own));
         }
     }
 

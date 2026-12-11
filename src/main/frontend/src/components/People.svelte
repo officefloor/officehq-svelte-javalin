@@ -21,7 +21,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, mergePerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, mergePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -897,6 +897,41 @@
     }
   }
 
+  // The sheet id typed on each row to transfer that person to, by person id, and the row being transferred.
+  let transferTo = $state<Record<number, string>>({});
+  let transferring = $state<number | null>(null);
+
+  /** Transfer the person to the sheet typed on their row; then re-read what they left behind. */
+  async function transfer(person: Person): Promise<void> {
+    if (transferring === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const to = (transferTo[person.id] ?? '').trim();
+    if (!to) {
+      personErrors[person.id] = 'Type the id of the sheet to transfer to.';
+      return;
+    }
+    transferring = person.id;
+    try {
+      await transferPerson(sheetId, person.id, to);
+      [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
+      delete transferTo[person.id];
+      delete selectedPeople[person.id];
+      poolsVersion++;
+    } catch (e) {
+      personErrors[person.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward can transfer people.'
+          : e instanceof HttpError && e.status === 404
+            ? 'There is no sheet with that id.'
+            : e instanceof HttpError && e.status === 409
+              ? 'This person cannot be transferred there: they are retired, it is this sheet, or a name, alias or contact is already on it.'
+              : 'Could not transfer this person.';
+    } finally {
+      transferring = null;
+    }
+  }
+
   // The people selected for a bulk action, by person id.
   let selectedPeople = $state<Record<number, boolean>>({});
 
@@ -1373,6 +1408,11 @@
               </select>
               <button type="button" data-testid="person-merge" disabled={merging === person.id}
                 onclick={() => merge(person)}>Merge</button>
+              <input type="text" data-testid="person-transfer-to" aria-label="Transfer {person.name} to sheet"
+                placeholder="Sheet id" bind:value={transferTo[person.id]}
+                oninput={() => delete personErrors[person.id]} />
+              <button type="button" data-testid="person-transfer" disabled={transferring === person.id}
+                onclick={() => transfer(person)}>Transfer</button>
             </td>
             <td>
               <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>

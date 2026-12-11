@@ -50,6 +50,8 @@ export interface DescendantFigures {
   dueTotal: string;
   /** Each descendant's overdue-total as that sheet shows it, added up (two decimals). */
   overdueTotal: string;
+  /** The sheet's own figures as the store holds them now (never as of a date). */
+  own: { peopleCount: number; dueTotal: string; overdueTotal: string };
 }
 
 /** The figures of the sheet's descendants, as the store holds them now. */

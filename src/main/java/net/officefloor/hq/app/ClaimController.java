@@ -1566,7 +1566,7 @@ public final class ClaimController {
      * place, locking its row until the transaction ends, so two claims opened at once get
      * consecutive numbers, and a rolled-back open gives its number back.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
         if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
             Long periodId = null;
