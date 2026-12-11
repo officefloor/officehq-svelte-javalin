@@ -8,8 +8,9 @@ import java.time.temporal.ChronoUnit;
 
 /**
  * The late charge on a sheet: an overdue claim (OPEN or PENDING, with its due-by — fixed when it was created — before
- * the sheet's today) gains the late percent in force on its date of its figure for every full 30 days it is
- * overdue, rounded to cents as the claim's {@link Rounding} says. The charge is never bound by a statement — it follows the
+ * the sheet's today) gains, for every full 30 days it is overdue, the late percent in force on that boundary date (its
+ * due-by plus 30, 60, 90 ... days) of its figure, each rounded to cents as the claim's {@link Rounding} says, the
+ * charges added up. The charge is never bound by a statement — it follows the
  * sheet's today — and settling freezes it into the settled due.
  */
 record Late(LocalDate today, DatedSettings settings, Rounding rounding) {
@@ -34,9 +35,16 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding) {
             return none;
         }
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
-        // the late percent in force on the claim's date
-        BigDecimal pct = settings.latePctOn(LocalDate.parse(claim.date()));
-        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, rounding.modeOf(claim));
+        // for each full 30 days overdue, the late percent in force on that boundary date of the figure,
+        // each rounded like the claim, and the charges added up
+        BigDecimal total = none;
+        for (long n = 1; n <= periods; n++) {
+            BigDecimal pct = settings.latePctOn(dueBy.plusDays(30 * n));
+            if (pct.signum() == 0) {
+                continue;
+            }
+            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, rounding.modeOf(claim)));
+        }
+        return total;
     }
 }
