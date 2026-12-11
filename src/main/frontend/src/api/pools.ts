@@ -18,13 +18,16 @@ export interface PoolMember {
 }
 
 /** A pool on the sheet, its members in the order they were added, and its total as the store
- *  worked it out (a retired member's share counts as given). */
+ *  worked it out (a retired member's share counts as given). A crew is also a pool (`crew`), listed
+ *  after the pools: its lead and members at equal shares, the remainder on the lead; no member can be
+ *  added to it and it joins no other pool. */
 export interface Pool {
   id: number;
   name: string;
   members: PoolMember[];
   totalShare: string;
   balanced: boolean;
+  crew: boolean;
 }
 
 function base(sheetId: string): string {

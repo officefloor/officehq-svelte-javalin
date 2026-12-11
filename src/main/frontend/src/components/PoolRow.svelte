@@ -9,7 +9,8 @@
   // (total exactly 100.00), its members with their shares and their cuts of the pot (as the store
   // worked them out; blank while the pool is unbalanced or there is no pot), and the entry that adds a member:
   // a person, or another pool (chosen as pool:<name>; the store refuses a pool already in one, one
-  // that would contain itself, or a chain of pools more than three deep).
+  // that would contain itself, or a chain of pools more than three deep). A crew's pool takes its
+  // members from the crew, so it has no entry.
   let {
     sheetId,
     pool,
@@ -92,6 +93,7 @@
       </li>
     {/each}
   </ul>
+  {#if !pool.crew}
   <label>
     Member
     <select data-testid="pool-member-select" bind:value={choice} onchange={() => (error = '')}>
@@ -99,7 +101,7 @@
       {#each people as p (p.id)}
         <option value={String(p.id)}>{p.name}</option>
       {/each}
-      {#each pools as q (q.id)}
+      {#each pools.filter((q) => !q.crew) as q (q.id)}
         <option value="pool:{q.id}">pool:{q.name}</option>
       {/each}
     </select>
@@ -119,5 +121,6 @@
   <button type="button" data-testid="pool-member-add" disabled={saving} onclick={add}>Add member</button>
   {#if error}
     <p role="alert" data-testid="pool-error">{error}</p>
+  {/if}
   {/if}
 </li>

@@ -14,7 +14,7 @@
   import { listVoidReasons, type VoidReason } from '../api/voidReasons';
   import Templates from './Templates.svelte';
   import Pools from './Pools.svelte';
-  import type { Pool } from '../api/pools';
+  import { listPools, type Pool } from '../api/pools';
   import Crews from './Crews.svelte';
   import type { Crew } from '../api/crews';
   import { listTemplates, type Template } from '../api/templates';
@@ -1199,6 +1199,15 @@
     return by;
   });
 
+  /** Re-read the pools: a crew is also a pool, so adding one or a member to one changes them. */
+  async function reloadPools(): Promise<void> {
+    try {
+      pools = await listPools(sheetId);
+    } catch {
+      // the pools section shows what it last read
+    }
+  }
+
   // The sheet's cut total: everyone's cut totals added up.
   const cutTotal = $derived(people.reduce((sum, p) => sum + (cutCentsById.get(p.id) ?? 0), 0));
 
@@ -1619,7 +1628,7 @@
 
 {#key poolsVersion}
   <Pools {sheetId} {people} bind:pools />
-  <Crews {sheetId} {people} dueTotal={crewDueTotal} bind:crews />
+  <Crews {sheetId} {people} dueTotal={crewDueTotal} bind:crews onchanged={reloadPools} />
 {/key}
 
 <section data-testid="people">

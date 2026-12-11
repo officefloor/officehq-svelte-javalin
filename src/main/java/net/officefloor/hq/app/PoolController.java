@@ -44,6 +44,11 @@ import java.util.regex.Pattern;
  * its cut in the pool above (so an unbalanced pool above, or none, leaves it without cuts). The
  * sheet's pot is the pot of each pool that is a member of none.
  *
+ * <p>Each crew (see {@link CrewController}) is also a pool under its name, listed after the pools:
+ * its lead and its members at equal shares (100.00 split equally, the remainder on the lead), always
+ * current and balanced, with cuts of the sheet's pot like any pool. No member can be added to a
+ * crew's pool and it is a member of no pool. A pool and a crew never share a name.
+ *
  * <p>A membership may carry a from-date and a to-date (each optional; a to-date before the from-date
  * is refused). A member whose dates do not include the sheet's today is left out entirely: its share
  * is not in the total, it plays no part in the balance or in spreading the pot, and it has no cut
@@ -72,8 +77,12 @@ public final class PoolController {
             String from, String to, boolean current) {
     }
 
-    /** A pool, its members in the order they were added, its total share and whether it is balanced. */
-    public record Pool(long id, String name, List<Member> members, String totalShare, boolean balanced) {
+    /**
+     * A pool, its members in the order they were added, its total share and whether it is balanced,
+     * and whether it is a crew's (its members the crew's lead and members; none can be added to it,
+     * and it joins no other pool). A crew's pool has the crew's id negated as its id.
+     */
+    public record Pool(long id, String name, List<Member> members, String totalShare, boolean balanced, boolean crew) {
     }
 
     /** Body of POST /api/sheets/{id}/pools. */
@@ -119,6 +128,10 @@ public final class PoolController {
                     }
                 }
             }
+            if (nameTaken(c, "crew", sheet, name)) {
+                c.rollback();
+                throw new ConflictResponse("There is already a crew named " + name);
+            }
             long id;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO pool (sheet_id, name) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
@@ -131,7 +144,7 @@ public final class PoolController {
                 }
             }
             Audit.commitAndRecord(c, Audit.entry("POOL_ADDED", sheet, user, "name=" + name));
-            ctx.status(201).json(new Pool(id, name, List.of(), format(0), false));
+            ctx.status(201).json(new Pool(id, name, List.of(), format(0), false, false));
         }
     }
 
@@ -299,6 +312,31 @@ public final class PoolController {
                 }
             }
         }
+        // Each crew is also a pool: its lead and members at equal shares of 100.00, the remainder on the lead.
+        Set<Long> crewPools = new HashSet<>();
+        Map<Long, Boolean> retiredPeople = retired(c, sheet);
+        for (CrewController.Crew crew : CrewController.crews(c, sheet)) {
+            long id = -crew.id();
+            crewPools.add(id);
+            names.put(id, crew.name());
+            List<Long> people = new ArrayList<>();
+            List<String> who = new ArrayList<>();
+            people.add(crew.leadId());
+            who.add(crew.lead());
+            for (CrewController.Member m : crew.members()) {
+                people.add(m.personId());
+                who.add(m.name());
+            }
+            int each = 10000 / people.size();
+            int lead = 10000 - each * (people.size() - 1);
+            List<Member> list = new ArrayList<>();
+            for (int i = 0; i < people.size(); i++) {
+                list.add(new Member(people.get(i), null, who.get(i), format(i == 0 ? lead : each),
+                        retiredPeople.getOrDefault(people.get(i), false), "", null, null, true));
+            }
+            members.put(id, list);
+            totals.put(id, 10000);
+        }
         // Each pool's pot: the sheet's for a pool that is a member of none, else its cut in the pool
         // above; worked out from the top down.
         Map<Long, Long> parents = new LinkedHashMap<>();
@@ -341,9 +379,37 @@ public final class PoolController {
         for (Map.Entry<Long, String> e : names.entrySet()) {
             int total = totals.get(e.getKey());
             List<Member> list = cut.getOrDefault(e.getKey(), members.get(e.getKey()));
-            out.add(new Pool(e.getKey(), e.getValue(), list, format(total), total == 10000));
+            out.add(new Pool(e.getKey(), e.getValue(), list, format(total), total == 10000,
+                    crewPools.contains(e.getKey())));
         }
         return out;
+    }
+
+    /** Each of the sheet's people to whether they are retired (a retirement date set, whatever the date). */
+    private static Map<Long, Boolean> retired(Connection c, String sheet) throws SQLException {
+        Map<Long, Boolean> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, retired_from IS NOT NULL FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getLong(1), rs.getBoolean(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether a pool or a crew (the table named) on the sheet already has the name, compared without regard to case. */
+    static boolean nameTaken(Connection c, String table, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM " + table + " WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     /** Each pool that is a member of another, to the pool it is a member of. */

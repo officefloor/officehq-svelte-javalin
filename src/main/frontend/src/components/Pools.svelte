@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { HttpError } from '../api/http';
   import { addPool, listPools, parseShare, type Pool } from '../api/pools';
   import type { Person } from '../api/people';
   import PoolRow from './PoolRow.svelte';
@@ -77,16 +78,20 @@
       error = 'Type a name for the pool.';
       return;
     }
-    if (pools.some((p) => p.name.toLowerCase() === n.toLowerCase())) {
-      error = `There is already a pool named ${n}.`;
+    const taken = pools.find((p) => p.name.toLowerCase() === n.toLowerCase());
+    if (taken) {
+      error = `There is already a ${taken.crew ? 'crew' : 'pool'} named ${n}.`;
       return;
     }
     saving = true;
     try {
       replace(await addPool(sheetId, n));
       name = '';
-    } catch {
-      error = `Could not add pool ${n}.`;
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: unknown } | undefined)?.title : undefined;
+      error = e instanceof HttpError && e.status === 409 && typeof title === 'string'
+        ? `${title}.`
+        : `Could not add pool ${n}.`;
     } finally {
       saving = false;
     }

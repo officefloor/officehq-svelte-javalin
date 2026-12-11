@@ -13,7 +13,15 @@
     people,
     dueTotal,
     crews = $bindable([]),
-  }: { sheetId: string; people: Person[]; dueTotal: (crew: Crew) => string; crews?: Crew[] } = $props();
+    onchanged = () => {},
+  }: {
+    sheetId: string;
+    people: Person[];
+    dueTotal: (crew: Crew) => string;
+    crews?: Crew[];
+    /** Called after a crew is added or changed: a crew is also a pool. */
+    onchanged?: () => void;
+  } = $props();
 
   let listError = $state('');
   let name = $state('');
@@ -33,6 +41,7 @@
     const i = crews.findIndex((c) => c.id === crew.id);
     if (i >= 0) crews[i] = crew;
     else crews.push(crew);
+    onchanged();
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -59,8 +68,9 @@
       name = '';
       lead = '';
     } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: unknown } | undefined)?.title : undefined;
       error = e instanceof HttpError && e.status === 409
-        ? `There is already a crew named ${n}.`
+        ? (typeof title === 'string' ? `${title}.` : `There is already a crew named ${n}.`)
         : `Could not add crew ${n}.`;
     } finally {
       saving = false;

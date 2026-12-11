@@ -18,7 +18,8 @@ import java.util.Map;
 /**
  * The sheet's crews: each a unique name (not blank, compared without regard to case) and a lead
  * chosen from the sheet's people, and its members, added one at a time. The lead, or a person already
- * in the crew, is refused as a member. A person may be in several crews.
+ * in the crew, is refused as a member. A person may be in several crews. A crew is also a pool (see
+ * {@link PoolController}), so a crew cannot take a pool's name.
  */
 public final class CrewController {
 
@@ -85,6 +86,10 @@ public final class CrewController {
                         throw new ConflictResponse("There is already a crew named " + name);
                     }
                 }
+            }
+            if (PoolController.nameTaken(c, "pool", sheet, name)) {
+                c.rollback();
+                throw new ConflictResponse("There is already a pool named " + name);
             }
             long id;
             try (PreparedStatement ps = c.prepareStatement(
