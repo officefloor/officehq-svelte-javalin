@@ -24,6 +24,7 @@
     holdClaim,
     resettleClaim,
     splitClaim,
+    settleClaimPart,
     formatTags,
     toCents,
     updateClaim,
@@ -578,6 +579,49 @@
     }
   }
 
+  // The amount typed to settle off each claim, by claim id.
+  let settlePartAmounts = $state<Record<number, string>>({});
+
+  async function settlePart(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const part = (settlePartAmounts[claim.id] ?? '').trim();
+    if (claim.status !== 'OPEN') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be part-settled; only an open one can.`;
+      return;
+    }
+    if (isDeferred(claim, session.today)) {
+      claimErrors[claim.id] = `This claim is deferred until ${claim.deferredUntil}; it cannot be part-settled.`;
+      return;
+    }
+    if (closedOn(claim.dueBy)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    if (!isAmount(part) || toCents(part) <= 0 || toCents(part) >= toCents(claim.amount)) {
+      claimErrors[claim.id] = `Give an amount more than 0.00 and less than ${claim.amount} to settle off this claim.`;
+      return;
+    }
+    changing = claim.id;
+    try {
+      const done = await settleClaimPart(sheetId, claim.id, part);
+      delete settlePartAmounts[claim.id];
+      onsaved(done.original);
+      onsaved(done.split);
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'You may not part-settle this claim (your role, or you opened or last edited it).'
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be part-settled (its status, a deferral, a closed period or a missing proof forbids it).'
+          : e instanceof HttpError && e.status === 400
+          ? `Give an amount more than 0.00 and less than ${claim.amount} to settle off this claim.`
+          : 'Could not part-settle this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
   // The person chosen to move each claim to, by claim id ('' for none).
   let reassignTo = $state<Record<number, string>>({});
 
@@ -1028,6 +1072,14 @@
                 }} />
               <button type="button" data-testid="claim-split" disabled={changing === claim.id}
                 onclick={() => split(claim)}>Split</button>
+              <input data-testid="claim-settle-part-amount" inputmode="decimal" aria-label="Amount to settle"
+                placeholder="Settle part" value={settlePartAmounts[claim.id] ?? ''}
+                oninput={(e) => {
+                  settlePartAmounts[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-settle-part" disabled={changing === claim.id}
+                onclick={() => settlePart(claim)}>Settle part</button>
               {#if claimErrors[claim.id]}
                 <p role="alert" data-testid="claim-error">{claimErrors[claim.id]}</p>
               {/if}

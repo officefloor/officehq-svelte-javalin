@@ -333,6 +333,16 @@ export function splitClaim(sheetId: string, id: number, amount: string): Promise
 }
 
 /**
+ * Settle part of an OPEN claim: split `amount` off it as `splitClaim` does and settle the new claim at
+ * once by the signed-in user (PENDING when the clerk limit says so); `split` is the new claim as
+ * settled. The four-eyes and proof rules are judged on the original claim. Any refusal of the split
+ * or the settle refuses the whole action (400, 403 or 409) and writes nothing.
+ */
+export function settleClaimPart(sheetId: string, id: number, amount: string): Promise<SplitResult> {
+  return postJson<SplitResult>(`${sheetBase(sheetId)}/claims/${id}/settle-part`, { amount });
+}
+
+/**
  * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (by the roles the permission matrix allows: steward unless set): it keeps its
  * number and date and loses any figure a statement bound it to. The store refuses (403) anyone but a
  * steward, (409) a settled or voided claim, one dated in a closed period or after the new person's

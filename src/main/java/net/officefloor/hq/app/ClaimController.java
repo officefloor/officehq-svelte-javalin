@@ -1135,7 +1135,7 @@ public final class ClaimController {
      */
     private static Claim changeIn(Connection c, String sheet, String user, long id, Transition t, String reason,
             String voidReason, Batch batch, List<String> lines) throws SQLException {
-        return changeIn(c, sheet, user, id, t, reason, voidReason, batch, lines, null);
+        return changeIn(c, sheet, user, id, t, reason, voidReason, batch, lines, null, false);
     }
 
     /**
@@ -1145,12 +1145,17 @@ public final class ClaimController {
      */
     static Claim openIn(Connection c, String sheet, String user, long id, Rollup.Snapshot before,
             List<String> lines) throws SQLException {
-        return changeIn(c, sheet, user, id, TRANSITIONS.get("open"), null, null, null, lines, before);
+        return changeIn(c, sheet, user, id, TRANSITIONS.get("open"), null, null, null, lines, before, false);
     }
 
-    /** As {@link #changeIn(Connection, String, String, long, Transition, String, String, Batch, List)}, the rollup measured from {@code since} (null: from now). */
+    /**
+     * As {@link #changeIn(Connection, String, String, long, Transition, String, String, Batch, List)}, the
+     * rollup measured from {@code since} (null: from now). When {@code judged}, the four-eyes rules and
+     * the proof rule have already been judged on another claim (a part-settle's original) and are not
+     * applied to this one.
+     */
     private static Claim changeIn(Connection c, String sheet, String user, long id, Transition t, String reason,
-            String voidReason, Batch batch, List<String> lines, Rollup.Snapshot since) throws SQLException {
+            String voidReason, Batch batch, List<String> lines, Rollup.Snapshot since, boolean judged) throws SQLException {
         {
             Rollup.Snapshot before = since != null ? since : Rollup.take(c, sheet);
             Claim claim;
@@ -1227,15 +1232,8 @@ public final class ClaimController {
                 voidReason = null;
             }
             boolean approving = t.event().equals("CLAIM_APPROVED");
-            // Four eyes: whoever opened a claim may not settle or approve it.
-            if (t.to().equals("SETTLED") && user.equals(claim.openedBy())) {
-                c.rollback();
-                throw new ForbiddenResponse("The user who opened a claim cannot settle it");
-            }
-            // ... nor may whoever last edited it (through the claim form or the row's amount entry).
-            if (t.to().equals("SETTLED") && user.equals(claim.editedBy())) {
-                c.rollback();
-                throw new ForbiddenResponse("The user who last edited a claim cannot settle it");
+            if (t.to().equals("SETTLED") && !judged) {
+                refuseIfFourEyes(c, user, claim);
             }
             // Only a steward approves or rejects a pending claim.
             if (claim.status().equals("PENDING") && !t.to().equals("VOID")
@@ -1303,22 +1301,9 @@ public final class ClaimController {
                         : dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()),
                                 LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
                 settledDue = Late.of(c, sheet).liveDue(claim, figure);
-                // A claim whose due is above the proof threshold in force on its date (its person's grade's
-                // then when one is set, else the sheet's) needs a proof
-                // before it is settled or approved — while the sheet's proof kinds are set, a proof of
-                // each kind listed; this is decided before the clerk limit.
-                List<String> kinds = SettingsController.proofKinds(c, sheet);
-                boolean missing = kinds.isEmpty() ? claim.proofs() == 0
-                        : kinds.stream().anyMatch(k -> claim.proofsOf(k) == 0);
-                if (missing && settledDue != null) {
-                    BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOf(
-                            Late.of(c, sheet).gradeOf(claim), LocalDate.parse(claim.date()));
-                    if (threshold != null && settledDue.compareTo(threshold) > 0) {
-                        c.rollback();
-                        throw new ConflictResponse("A claim due above the proof threshold (" + threshold.toPlainString()
-                                + ") needs " + (kinds.isEmpty() ? "a proof" : "a proof of each kind: " + String.join(", ", kinds))
-                                + " before it is settled or approved");
-                    }
+                // The proof rule is decided before the clerk limit.
+                if (!judged) {
+                    refuseIfUnproved(c, sheet, claim, settledDue);
                 }
                 // A clerk settling above the clerk limit leaves the claim PENDING a steward's approval.
                 if (!approving && SettingsController.overClerkLimit(c, sheet, user, settledDue)) {
@@ -1393,6 +1378,48 @@ public final class ClaimController {
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
                     claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(newBatch).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
+        }
+    }
+
+    /** Four eyes: whoever opened a claim, or last edited it (through the claim form or the row's amount entry), may not settle or approve it. */
+    private static void refuseIfFourEyes(Connection c, String user, Claim claim) throws SQLException {
+        if (user.equals(claim.openedBy())) {
+            c.rollback();
+            throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+        }
+        if (user.equals(claim.editedBy())) {
+            c.rollback();
+            throw new ForbiddenResponse("The user who last edited a claim cannot settle it");
+        }
+    }
+
+    /** The due a settle of the claim would fix now: its bound or rated figure plus the late charge on it now. */
+    private static BigDecimal settleDue(Connection c, String sheet, Claim claim) throws SQLException {
+        BigDecimal figure = Rollup.boundByStatement(claim) && claim.statedDue() != null
+                ? new BigDecimal(claim.statedDue())
+                : dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()),
+                        LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
+        return Late.of(c, sheet).liveDue(claim, figure);
+    }
+
+    /**
+     * A claim whose due is above the proof threshold in force on its date (its person's grade's then
+     * when one is set, else the sheet's) needs a proof before it is settled or approved — while the
+     * sheet's proof kinds are set, a proof of each kind listed.
+     */
+    private static void refuseIfUnproved(Connection c, String sheet, Claim claim, BigDecimal due) throws SQLException {
+        List<String> kinds = SettingsController.proofKinds(c, sheet);
+        boolean missing = kinds.isEmpty() ? claim.proofs() == 0
+                : kinds.stream().anyMatch(k -> claim.proofsOf(k) == 0);
+        if (missing && due != null) {
+            BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOf(
+                    Late.of(c, sheet).gradeOf(claim), LocalDate.parse(claim.date()));
+            if (threshold != null && due.compareTo(threshold) > 0) {
+                c.rollback();
+                throw new ConflictResponse("A claim due above the proof threshold (" + threshold.toPlainString()
+                        + ") needs " + (kinds.isEmpty() ? "a proof" : "a proof of each kind: " + String.join(", ", kinds))
+                        + " before it is settled or approved");
+            }
         }
     }
 
@@ -2001,6 +2028,19 @@ public final class ClaimController {
         String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        BigDecimal part = partOf(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            List<String> lines = new ArrayList<>();
+            SplitResult done = splitIn(c, sheet, user, id, part, lines);
+            Audit.commitAndRecord(c, lines);
+            ctx.status(201).json(done);
+        }
+    }
+
+    /** The amount a split or a part-settle takes off a claim (more than 0.00, at most two decimals). */
+    private static BigDecimal partOf(Context ctx) {
         SplitRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(SplitRequest.class);
         if (body == null || body.amount() == null || body.amount().isBlank()) {
             throw new BadRequestResponse("An amount to split off is required");
@@ -2013,97 +2053,148 @@ public final class ClaimController {
         if (part.signum() <= 0) {
             throw new BadRequestResponse("The amount split off must be more than 0.00");
         }
+        return part;
+    }
+
+    /**
+     * Splits {@code part} off the OPEN claim as the split button does, in the caller's transaction (on
+     * a sheet it has locked) without committing it, adding its audit records to {@code lines}. A
+     * refusal is an HTTP response exception (the transaction rolled back).
+     */
+    static SplitResult splitIn(Connection c, String sheet, String user, long id, BigDecimal part,
+            List<String> lines) throws SQLException {
+        Rollup.Snapshot before = Rollup.take(c, sheet);
+        Claim claim;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such claim");
+                }
+                claim = claimOf(rs);
+            }
+        }
+        LocalDate date = LocalDate.parse(claim.date());
+        PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
+        if (!claim.status().equals("OPEN")) {
+            c.rollback();
+            throw new ConflictResponse("A " + claim.status() + " claim cannot be split; only an OPEN one can");
+        }
+        if (Rollup.deferred(claim, SheetController.today(c, sheet))) {
+            c.rollback();
+            throw new ConflictResponse("A deferred claim cannot be split");
+        }
+        // The new claim is the user's to open.
+        if (!SettingsController.allowed(c, sheet, user, "open")) {
+            c.rollback();
+            throw new ForbiddenResponse("Your role may not open a claim, so it may not split one");
+        }
+        BigDecimal amount = new BigDecimal(claim.amount());
+        if (part.compareTo(amount) >= 0) {
+            c.rollback();
+            throw new BadRequestResponse("The amount split off must be less than the claim's amount");
+        }
+        BigDecimal rest = amount.subtract(part);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL "
+                        + "WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
+            ps.setBigDecimal(1, rest);
+            ps.setLong(2, id);
+            ps.setString(3, sheet);
+            if (ps.executeUpdate() == 0) {
+                c.rollback();
+                throw new ConflictResponse("The claim's status changed meanwhile");
+            }
+        }
+        int terms = terms(c, sheet, claim.personId(), date);
+        LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
+        String number = nextNumber(c, sheet, dueBy);
+        long newId;
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, opened_by, "
+                        + "due_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claim.personId());
+            ps.setBigDecimal(3, part);
+            ps.setDate(4, Date.valueOf(date));
+            ps.setString(5, claim.note());
+            ps.setString(6, number);
+            ps.setString(7, user);
+            ps.setDate(8, Date.valueOf(dueBy));
+            ps.setString(9, claim.number());
+            // A split is judged by the original claim alone: the part split off is a late entry when it is.
+            ps.setBoolean(10, claim.lateEntry());
+            // The part split off carries the original's tags.
+            ps.setString(11, tagText(claim.tags()));
+            ps.setInt(12, terms);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                newId = keys.getLong(1);
+            }
+        }
+        ClaimLog.append(c, sheet, newId, user);
+        String person = personName(c, sheet, claim.personId());
+        lines.add(auditEntry("CLAIM_SPLIT", sheet, user, person, rest, date, claim.number()) + " into=" + number);
+        lines.add(auditEntry("CLAIM_OPENED", sheet, user, person, part, date, number));
+        lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+        Claim original = new Claim(claim.id(), claim.personId(), rest.toPlainString(), claim.date(), claim.note(),
+                claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(),
+                claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
+        Claim split = new Claim(newId, claim.personId(), part.toPlainString(), claim.date(), claim.note(), "OPEN",
+                number, null, user, false, null, null, dueBy.toString(), ClaimLog.of(c, newId), null, 0,
+                claim.number()).late(claim.lateEntry()).withTags(claim.tags());
+        return new SplitResult(original, split);
+}
+
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/settle-part — split an amount off an OPEN claim exactly as
+     * the split button does, and settle the new claim at once by the signed-in user exactly as the
+     * settle button does (PENDING when the clerk limit says so), all in one transaction. The four-eyes
+     * rules and the proof rule are judged on the original claim as it was before the split; the new
+     * claim's opener is the signed-in user, who may still settle it. A split or a settle that would be
+     * refused refuses the whole action and writes nothing.
+     */
+    public static void settlePart(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        BigDecimal part = partOf(ctx);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            Rollup.lockSheet(c, sheet);
-            Rollup.Snapshot before = Rollup.take(c, sheet);
-            Claim claim;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
-                ps.setLong(1, id);
-                ps.setString(2, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        c.rollback();
-                        throw new NotFoundResponse("No such claim");
+            try {
+                Rollup.lockSheet(c, sheet);
+                Claim original;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        original = claimOf(rs);
                     }
-                    claim = claimOf(rs);
                 }
-            }
-            LocalDate date = LocalDate.parse(claim.date());
-            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
-            if (!claim.status().equals("OPEN")) {
+                List<String> lines = new ArrayList<>();
+                // The original is judged as it stands before the split.
+                BigDecimal originalDue = original.status().equals("OPEN") ? settleDue(c, sheet, original) : null;
+                SplitResult done = splitIn(c, sheet, user, id, part, lines);
+                refuseIfFourEyes(c, user, original);
+                refuseIfUnproved(c, sheet, original, originalDue);
+                Claim settled = changeIn(c, sheet, user, done.split().id(), TRANSITIONS.get("settle"), null, null,
+                        null, lines, null, true);
+                Audit.commitAndRecord(c, lines);
+                ctx.status(201).json(new SplitResult(done.original(), settled));
+            } catch (RuntimeException | SQLException refused) {
                 c.rollback();
-                throw new ConflictResponse("A " + claim.status() + " claim cannot be split; only an OPEN one can");
+                throw refused;
             }
-            if (Rollup.deferred(claim, SheetController.today(c, sheet))) {
-                c.rollback();
-                throw new ConflictResponse("A deferred claim cannot be split");
-            }
-            // The new claim is the user's to open.
-            if (!SettingsController.allowed(c, sheet, user, "open")) {
-                c.rollback();
-                throw new ForbiddenResponse("Your role may not open a claim, so it may not split one");
-            }
-            BigDecimal amount = new BigDecimal(claim.amount());
-            if (part.compareTo(amount) >= 0) {
-                c.rollback();
-                throw new BadRequestResponse("The amount split off must be less than the claim's amount");
-            }
-            BigDecimal rest = amount.subtract(part);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL "
-                            + "WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
-                ps.setBigDecimal(1, rest);
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
-                if (ps.executeUpdate() == 0) {
-                    c.rollback();
-                    throw new ConflictResponse("The claim's status changed meanwhile");
-                }
-            }
-            int terms = terms(c, sheet, claim.personId(), date);
-            LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
-            String number = nextNumber(c, sheet, dueBy);
-            long newId;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, opened_by, "
-                            + "due_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setLong(2, claim.personId());
-                ps.setBigDecimal(3, part);
-                ps.setDate(4, Date.valueOf(date));
-                ps.setString(5, claim.note());
-                ps.setString(6, number);
-                ps.setString(7, user);
-                ps.setDate(8, Date.valueOf(dueBy));
-                ps.setString(9, claim.number());
-                // A split is judged by the original claim alone: the part split off is a late entry when it is.
-                ps.setBoolean(10, claim.lateEntry());
-                // The part split off carries the original's tags.
-                ps.setString(11, tagText(claim.tags()));
-                ps.setInt(12, terms);
-                ps.executeUpdate();
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    newId = keys.getLong(1);
-                }
-            }
-            ClaimLog.append(c, sheet, newId, user);
-            String person = personName(c, sheet, claim.personId());
-            List<String> lines = new ArrayList<>();
-            lines.add(auditEntry("CLAIM_SPLIT", sheet, user, person, rest, date, claim.number()) + " into=" + number);
-            lines.add(auditEntry("CLAIM_OPENED", sheet, user, person, part, date, number));
-            lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-            Audit.commitAndRecord(c, lines);
-            Claim original = new Claim(claim.id(), claim.personId(), rest.toPlainString(), claim.date(), claim.note(),
-                    claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(),
-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held());
-            Claim split = new Claim(newId, claim.personId(), part.toPlainString(), claim.date(), claim.note(), "OPEN",
-                    number, null, user, false, null, null, dueBy.toString(), ClaimLog.of(c, newId), null, 0,
-                    claim.number()).late(claim.lateEntry()).withTags(claim.tags());
-            ctx.status(201).json(new SplitResult(original, split));
         }
     }
 
