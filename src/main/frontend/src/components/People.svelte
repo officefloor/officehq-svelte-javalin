@@ -20,7 +20,7 @@
   import { listTemplates, type Template } from '../api/templates';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
-  import { listPeriods, periodOn, type Period } from '../api/periods';
+  import { listPeriods, pasteOpenings, periodOn, type Period } from '../api/periods';
   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
   import { shows } from '../columns.svelte';
@@ -428,14 +428,15 @@
    * A person's carried figure for a period: once it is closed or soft-closed, the figure fixed for
    * them then (0.00 for someone added since); otherwise the dues (as they are now) of their claims
    * that count, belonging to a period that ends before this one starts, and still OPEN or PENDING at
-   * this period's end by the status log.
+   * this period's end by the status log, plus their opening balance pasted for it.
    */
   function personPeriodCarriedCents(person: Person, period: Period): number {
     if (period.closed || period.soft) {
       const fixed = period.personCarried?.[String(person.id)];
       return fixed === undefined ? 0 : toCents(fixed);
     }
-    let sum = 0;
+    const opening = period.personOpenings?.[String(person.id)];
+    let sum = opening === undefined ? 0 : toCents(opening);
     for (const claim of claimsByPerson.get(person.id) ?? []) {
       const own = periodOn(periods, claim.dueBy);
       if (!own || own.to >= period.from) continue;
@@ -1487,6 +1488,42 @@
     }
   }
 
+  // The opening balances box: lines of name,period,amount each add to a person's carried figure for
+  // a period, all or none; the count is how many lines went through.
+  let openingText = $state('');
+  let openingError = $state('');
+  let openingAdded = $state<number | null>(null);
+  let openingBusy = $state(false);
+
+  async function submitOpenings(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (openingBusy) return; // a second submit before the first has answered
+    openingError = '';
+    openingAdded = null;
+    if (openingText.trim() === '') {
+      openingError = 'Paste at least one line of name,period,amount.';
+      return;
+    }
+    openingBusy = true;
+    try {
+      const done = await pasteOpenings(sheetId, openingText);
+      openingAdded = done.added;
+      openingText = '';
+      periods = await listPeriods(sheetId);
+    } catch (e) {
+      openingError =
+        e instanceof HttpError && e.status === 409
+          ? 'Nothing was added: a name or a period is not on the sheet.'
+          : e instanceof HttpError && e.status === 400
+            ? 'Nothing was added: check every line is name,period,amount (amount 0.00 or more, at most two decimals).'
+            : e instanceof HttpError && e.status === 403
+              ? 'Nothing was added: your role may not change this sheet.'
+              : 'Could not add these opening balances.';
+    } finally {
+      openingBusy = false;
+    }
+  }
+
   // The people import box: lines of name,grade,terms,contact each add a person, all or none.
   let importText = $state('');
   let importError = $state('');
@@ -1713,6 +1750,20 @@
     {/if}
     {#if importError}
       <p role="alert" data-testid="import-error">{importError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="opening-box" onsubmit={submitOpenings}>
+    <label>
+      Paste opening balances (name,period,amount per line)
+      <textarea data-testid="opening-import" rows="3" bind:value={openingText} oninput={() => (openingError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="opening-import-submit" disabled={openingBusy}>Add opening balances</button>
+    {#if openingAdded !== null}
+      <span>Lines through <strong data-testid="opening-import-done">{openingAdded}</strong></span>
+    {/if}
+    {#if openingError}
+      <p role="alert" data-testid="opening-error">{openingError}</p>
     {/if}
   </form>
 

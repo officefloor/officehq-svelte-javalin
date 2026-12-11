@@ -73,6 +73,11 @@ public final class MergeController {
                 movePools(c, fromId, intoId);
                 CrewController.movePerson(c, fromId, intoId);
                 movePeriodTotals(c, fromId, intoId);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE period_opening SET person_id = ? WHERE person_id = ?")) {
+                    ps.setLong(1, intoId);
+                    ps.setLong(2, fromId);
+                    ps.executeUpdate();
+                }
                 try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET person_id = ? WHERE person_id = ?")) {
                     ps.setLong(1, intoId);
                     ps.setLong(2, fromId);

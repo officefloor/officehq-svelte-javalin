@@ -21,6 +21,9 @@ export interface Period {
   /** Each person's carried figure for the period fixed when it was closed or soft-closed (two decimals),
    *  by person id; empty while it is open. A person added since has none: 0.00. */
   personCarried?: Record<string, string>;
+  /** Each person's opening balance pasted for the period (two decimals), by person id; none: 0.00.
+   *  An open period's carried figure includes it. */
+  personOpenings?: Record<string, string>;
   /** The most OPEN or PENDING claims a person may have in the period (a whole number of at least 1);
    *  null for none. */
   cap: number | null;
@@ -82,4 +85,11 @@ export function reopenPeriod(sheetId: string, id: number): Promise<Period> {
 /** The period whose dates contain `date` (YYYY-MM-DD), or undefined when none does. */
 export function periodOn(periods: Period[], date: string): Period | undefined {
   return periods.find((p) => p.from <= date && date <= p.to);
+}
+
+/** Paste opening balances, lines of name,period,amount: each adds its amount to the person's carried
+ *  figure for the period. All lines are checked first; any error refuses the whole paste. Answers how
+ *  many lines went through. */
+export function pasteOpenings(sheetId: string, text: string): Promise<{ added: number }> {
+  return postJson<{ added: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/openings`, { text });
 }

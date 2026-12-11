@@ -312,6 +312,21 @@ final class Rollup {
                 }
             }
         }
+        // the opening balances pasted for the people for this period
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT o.person_id, SUM(o.amount) FROM period_opening o JOIN period p ON p.id = o.period_id "
+                        + "WHERE o.sheet_id = ? AND p.from_date = ? AND p.to_date = ? GROUP BY o.person_id")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setDate(3, Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (totals.containsKey(rs.getLong(1))) {
+                        totals.merge(rs.getLong(1), rs.getBigDecimal(2).setScale(2), BigDecimal::add);
+                    }
+                }
+            }
+        }
         return totals;
     }
 

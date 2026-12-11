@@ -37,9 +37,18 @@ public final class PeriodController {
      * ({@code soft}) has its figures fixed in the same way, but is not closed: claims dated in it may
      * still change. {@code personCarried} is each person's carried figure for it fixed at the same
      * time, by person id (empty while it is open; a person added since has none, so 0.00).
+     * {@code personOpenings} is each person's opening balance pasted for it, by person id (none: 0.00),
+     * which an open period's carried figure includes.
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-                         Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried) {
+                         Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
+                         Map<Long, String> personOpenings) {
+
+        /** A period with no opening balances. */
+        public Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+                      Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried) {
+            this(id, name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, Map.of());
+        }
 
         /** A period with no carried figures fixed. */
         public Period(long id, String name, String from, String to, boolean closed, String closedTotal,
@@ -90,9 +99,21 @@ public final class PeriodController {
                     }
                 }
             }
+            Map<Long, Map<Long, String>> openings = new HashMap<>();
+            try (PreparedStatement sums = c.prepareStatement(
+                    "SELECT period_id, person_id, SUM(amount) FROM period_opening WHERE sheet_id = ? "
+                            + "GROUP BY period_id, person_id ORDER BY person_id")) {
+                sums.setString(1, sheet);
+                try (ResultSet rs = sums.executeQuery()) {
+                    while (rs.next()) {
+                        openings.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
+                                .put(rs.getLong(2), ClaimController.plain(rs.getBigDecimal(3).setScale(2)));
+                    }
+                }
+            }
             periods.replaceAll(p -> new Period(p.id(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
                     fixed.getOrDefault(p.id(), Map.of()), p.soft(), p.cap(),
-                    carried.getOrDefault(p.id(), Map.of())));
+                    carried.getOrDefault(p.id(), Map.of()), openings.getOrDefault(p.id(), Map.of())));
         }
         ctx.json(periods);
     }
