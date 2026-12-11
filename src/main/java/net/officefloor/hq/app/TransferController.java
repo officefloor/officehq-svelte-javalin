@@ -367,6 +367,9 @@ public final class TransferController {
                 "DELETE FROM person_grade WHERE person_id = ?",
                 "DELETE FROM person_alias WHERE person_id = ?",
                 "DELETE FROM pool_member WHERE person_id = ?",
+                "DELETE FROM crew_member WHERE person_id = ?",
+                "DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE lead_id = ?)",
+                "DELETE FROM crew WHERE lead_id = ?",
                 "DELETE FROM period_person_total WHERE person_id = ?")) {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setLong(1, personId);

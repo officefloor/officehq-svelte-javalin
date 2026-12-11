@@ -15,6 +15,8 @@
   import Templates from './Templates.svelte';
   import Pools from './Pools.svelte';
   import type { Pool } from '../api/pools';
+  import Crews from './Crews.svelte';
+  import type { Crew } from '../api/crews';
   import { listTemplates, type Template } from '../api/templates';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
@@ -543,6 +545,18 @@
   const dueTotal = $derived(
     trimmedSum(people.map((p) => personDueCents(p)).filter((c): c is number => c !== null && c !== undefined)),
   );
+
+  /** A crew's due-total: its lead's and its members' due-totals added up, skipping those with no rate (n/a). */
+  function crewDueTotal(crew: Crew): string {
+    const ids = [crew.leadId, ...crew.members.map((m) => m.personId)];
+    let sum = 0;
+    for (const id of ids) {
+      const person = people.find((p) => p.id === id);
+      const cents = person ? personDueCents(person) : null;
+      if (cents !== null && cents !== undefined) sum += cents;
+    }
+    return formatCents(sum);
+  }
 
   // The signed-in user's own figures: those of the person on the sheet with the user's name (by
   // name or alias, compared as names are: case and surrounding spaces ignored); null when none.
@@ -1591,6 +1605,7 @@
 
 {#key poolsVersion}
   <Pools {sheetId} {people} bind:pools />
+  <Crews {sheetId} {people} dueTotal={crewDueTotal} />
 {/key}
 
 <section data-testid="people">

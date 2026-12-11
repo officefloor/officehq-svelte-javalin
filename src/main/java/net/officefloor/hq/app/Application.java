@@ -124,6 +124,9 @@ public class Application {
             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
             config.routes.post("/api/sheets/{id}/pools/{poolId}/members", PoolController::addMember);
+            config.routes.get("/api/sheets/{id}/crews", CrewController::list);
+            config.routes.post("/api/sheets/{id}/crews", CrewController::add);
+            config.routes.post("/api/sheets/{id}/crews/{crewId}/members", CrewController::addMember);
             config.routes.get("/api/sheets/{id}/plans", PlanController::list);
             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);

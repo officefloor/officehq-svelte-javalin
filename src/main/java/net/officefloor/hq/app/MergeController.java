@@ -71,6 +71,7 @@ public final class MergeController {
                 moveAliases(c, sheet, from, intoId);
                 movePatrons(c, sheet, fromId, intoId);
                 movePools(c, fromId, intoId);
+                CrewController.movePerson(c, fromId, intoId);
                 movePeriodTotals(c, fromId, intoId);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET person_id = ? WHERE person_id = ?")) {
                     ps.setLong(1, intoId);

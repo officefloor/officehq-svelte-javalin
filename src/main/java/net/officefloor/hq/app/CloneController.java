@@ -22,7 +22,7 @@ import java.util.Map;
 /**
  * Cloning a sheet to another id, by a steward of this sheet. The other sheet must never have been
  * used. The clone gets this sheet's today, settings, roles and permissions, rates, holidays, void
- * reasons, templates, people (grades, terms, contacts, aliases, holds, retirements, patrons), pools
+ * reasons, templates, people (grades, terms, contacts, aliases, holds, retirements, patrons), pools, crews
  * and periods (all open), and the claims with their status, frozen figures, dates, notes, tags and
  * logs. Numbered claims are numbered afresh by the clone's own numbering, in the order the
  * originals were opened (by the sheet's today when each was opened, then in the order they were
@@ -70,6 +70,7 @@ public final class CloneController {
                 copySheetData(c, sheet, target);
                 Map<Long, Long> people = copyPeople(c, sheet, target);
                 copyPools(c, sheet, target, people);
+                CrewController.copy(c, sheet, target, people);
                 copyClaims(c, sheet, target, people);
 
                 List<String> lines = new ArrayList<>();
