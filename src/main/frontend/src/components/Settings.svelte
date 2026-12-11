@@ -90,6 +90,10 @@
   let escalateInput = $state('');
   let escalateNow = $state('');
   let escalateTyped = $state(false);
+  // The maximum of open claims per person (blank: none), as typed and as in force; not dated.
+  let maxOpenInput = $state('');
+  let maxOpenNow = $state('');
+  let maxOpenTyped = $state(false);
   // The review SLA in days (blank: none), as typed; the one in force is session.reviewSla. Not dated.
   let reviewSlaInput = $state('');
   let reviewSlaTyped = $state(false);
@@ -154,7 +158,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'score-mid' | 'score-high' | 'score-log' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'max-open' | 'review-sla' | 'score-mid' | 'score-high' | 'score-log' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -189,6 +193,8 @@
       graceNow = s.graceDays;
       escalateInput = s.escalateAfter;
       escalateNow = s.escalateAfter;
+      maxOpenInput = s.maxOpen;
+      maxOpenNow = s.maxOpen;
       reviewSlaInput = s.reviewSla;
       session.reviewSla = s.reviewSla;
       scoreMidInput = s.scoreMid;
@@ -234,7 +240,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || maxOpenTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || GRADES.some((g) => gradeLimitTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -249,6 +255,8 @@
     const sendGrace = graceTyped || touched('grace');
     const escalate = escalateInput.trim();
     const sendEscalate = escalateTyped || touched('escalate');
+    const maxOpen = maxOpenInput.trim();
+    const sendMaxOpen = maxOpenTyped || touched('max-open');
     const reviewSla = reviewSlaInput.trim();
     const sendReviewSla = reviewSlaTyped || touched('review-sla');
     const scoreMid = scoreMidInput.trim();
@@ -287,7 +295,7 @@
     const sendGradeLimits = GRADES.filter((g) => gradeLimitTyped[g] || touched(`clerk-limit-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendMaxOpen && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendGradeLimits.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -375,6 +383,10 @@
       settingsError = 'The escalation gap is a whole number of days, 0 or more, or blank for off.';
       return;
     }
+    if (sendMaxOpen && maxOpen !== '' && !isTerms(maxOpen)) {
+      settingsError = 'The maximum of open claims is a whole number, 0 or more, or blank for none.';
+      return;
+    }
     if (sendReviewSla && reviewSla !== '' && !isTerms(reviewSla)) {
       settingsError = 'The review SLA is a whole number of days, 0 or more, or blank for none.';
       return;
@@ -450,6 +462,7 @@
         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
         ...(sendGrace ? { graceDays: grace } : {}),
         ...(sendEscalate ? { escalateAfter: escalate } : {}),
+        ...(sendMaxOpen ? { maxOpen } : {}),
         ...(sendReviewSla ? { reviewSla } : {}),
         ...(sendScoreMid ? { scoreMid } : {}),
         ...(sendScoreHigh ? { scoreHigh } : {}),
@@ -488,6 +501,7 @@
       numberingFrom = s.periodNumberingFrom;
       graceNow = s.graceDays;
       escalateNow = s.escalateAfter;
+      maxOpenNow = s.maxOpen;
       session.reviewSla = s.reviewSla;
       session.scoreMid = s.scoreMid;
       session.scoreHigh = s.scoreHigh;
@@ -515,6 +529,7 @@
       if (sendNumbering) numberingTyped = false;
       if (sendGrace) graceTyped = false;
       if (sendEscalate) escalateTyped = false;
+      if (sendMaxOpen) maxOpenTyped = false;
       if (sendReviewSla) reviewSlaTyped = false;
       if (sendScoreMid) scoreMidTyped = false;
       if (sendScoreHigh) scoreHighTyped = false;
@@ -862,6 +877,21 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-escalate-after-current">{escalateNow}</strong></span>
+    <label>
+      Max open claims per person
+      <input
+        data-testid="setting-max-open"
+        inputmode="numeric"
+        placeholder="none"
+        bind:value={maxOpenInput}
+        onfocus={() => (lastFocused = 'max-open')}
+        oninput={() => {
+          settingsError = '';
+          maxOpenTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-max-open-current">{maxOpenNow}</strong></span>
     <label>
       Review SLA (days)
       <input

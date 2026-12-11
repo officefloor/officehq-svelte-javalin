@@ -1355,6 +1355,8 @@ public final class ClaimController {
             // While a flag on the person is in force, only a steward opens a claim of theirs.
             if (opening) {
                 PersonController.refuseIfFlagged(c, sheet, user, claim.personId());
+                // The sheet's maximum of open claims: no more than that many OPEN or PENDING per person.
+                SettingsController.refuseIfMaxOpen(c, sheet, claim.personId());
             }
             if (opening || reviewing) {
                 PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));

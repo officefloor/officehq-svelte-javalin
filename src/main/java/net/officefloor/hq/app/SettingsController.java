@@ -96,7 +96,7 @@ public final class SettingsController {
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            String scoreMid, String scoreHigh, String scoreLog) {
+            String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
     }
 
     /**
@@ -121,7 +121,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
             String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -339,6 +339,17 @@ public final class SettingsController {
                 escalateAfter = Integer.parseInt(text);
             }
         }
+        boolean setMaxOpen = body != null && body.maxOpen() != null;
+        Integer maxOpen = null;
+        if (setMaxOpen) {
+            String text = body.maxOpen().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The maximum of open claims is a whole number, 0 or more, or blank for none");
+                }
+                maxOpen = Integer.parseInt(text);
+            }
+        }
         boolean setProofKinds = body != null && body.proofKinds() != null;
         String proofKinds = null;
         if (setProofKinds) {
@@ -546,6 +557,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=escalate-after",
                         "value=" + (escalateAfter == null ? "" : escalateAfter.toString())));
+            }
+            if (setMaxOpen) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                    ps.setObject(1, maxOpen, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=max-open",
+                        "value=" + (maxOpen == null ? "" : maxOpen.toString())));
             }
             if (setReviewSla) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
@@ -797,6 +817,44 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's maximum of OPEN or PENDING claims per person; null when blank (none). */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT max_open FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int n = rs.getInt(1);
+                return rs.wasNull() ? null : n;
+            }
+        }
+    }
+
+    /**
+     * Refuses (409) opening a claim of the person when the sheet has a maximum of open claims and
+     * the person already has that many OPEN or PENDING claims. Rolls the transaction back first.
+     */
+    static void refuseIfMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM claim WHERE sheet_id = ? "
+                + "AND person_id = ? AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getLong(1) >= max) {
+                    c.rollback();
+                    throw new io.javalin.http.ConflictResponse("This person already has " + max
+                            + " open or pending claims, the most the sheet allows");
+                }
+            }
+        }
+    }
+
     /** The sheet's escalation gap in days; null when blank (off). */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
@@ -993,7 +1051,8 @@ public final class SettingsController {
                 String.join(",", proofKinds(c, sheet)),
                 Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""),
                 scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
-                scoreLog(c, sheet) ? "on" : "");
+                scoreLog(c, sheet) ? "on" : "",
+                maxOpen(c, sheet) == null ? "" : String.valueOf(maxOpen(c, sheet)));
     }
 
     /** Whether the sheet's score log is on. */
