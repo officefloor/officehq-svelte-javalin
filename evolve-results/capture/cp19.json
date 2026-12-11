@@ -1,0 +1,64 @@
+{
+  "checkpoint": 19,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp19_quick-add",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A quick-add bar on the people list takes a name and an amount and creates a DRAFT claim with that\namount, dated the sheet's today, with an empty note, for the named person. If the name is not on\nthe sheet the person is created first with grade A. Every rule that applies to the person and\nclaim forms applies here, and a refusal shows an error on the bar. The whole quick-add is one\nchange: a refused claim leaves no new person behind and writes nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA quick-add bar on the people list takes a name and an amount and creates a DRAFT claim with that\namount, dated the sheet's today, with an empty note, for the named person. If the name is not on\nthe sheet the person is created first with grade A. Every rule that applies to the person and\nclaim forms applies here, and a refusal shows an error on the bar. The whole quick-add is one\nchange: a refused claim leaves no new person behind and writes nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1eaf6ec13e44b1ddf1d1130a11c24b01ef82e167",
+  "reset_sha": "",
+  "preagent_sha": "c17ff805675d64fe5a22a59e9482c9ac4b641a0f",
+  "prev_sha": "c17ff805675d64fe5a22a59e9482c9ac4b641a0f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8471898,
+    "input_tokens": 28,
+    "output_tokens": 7822,
+    "cache_read_tokens": 677429,
+    "cache_creation_tokens": 69394,
+    "num_turns": 17,
+    "duration_ms": 116936,
+    "duration_api_ms": 67523,
+    "model": "claude-opus-5-5",
+    "session_id": "b8524e7b-4e71-49e5-8ef9-337761dabfb8",
+    "stop_reason": "success",
+    "result_text": "I've added the quick-add bar to the people list, and `bin/e2e` passes all 4 tests: the new quick-add test and the 3 existing scenarios.\n\n**How it behaves:**\n- The bar takes a name and an amount. It creates a DRAFT claim for that amount, dated the sheet's today, with an empty note.\n- Names are matched the same way the person form matches them: spaces around the name are ignored and case doesn't matter, so `\" dot \"` finds Dot.\n- If the name isn't on the sheet, the person is created with grade A first, and then the claim is added.\n- The person rules (name required, at most 200 characters) and the claim rules (amount 0.00 or more with at most two decimals, and no date in a closed period) all apply. A refusal shows its message in `quick-error`, and typing in the bar clears it.\n- **All or nothing:** the new person and the claim are saved in a single database transaction. A refusal rolls everything back, so no new person is left behind and nothing goes to the audit file.\n- When a new person is created, the audit file gets `PERSON_ADDED`, then its `ROLLUP`, then `CLAIM_ADDED`, matching the test. For an existing person it gets just `CLAIM_ADDED`.\n\n**What I changed:**\n- **Server:** a new `QuickAddController.java` with `POST /api/sheets/{id}/quick-add`, registered in `Application.java`. It reuses the existing checks and audit helpers from `PersonController` and `ClaimController`; I made those package-private rather than copying them.\n- **Front end:** a `quickAdd` call in `api/people.ts`, and the bar (`quick-name`, `quick-amount`, `quick-submit`, `quick-error`) in `components/People.svelte`.\n- **Stored data:** no schema change was needed.\n\nThe 409 error shows one combined message (\"its date is in a closed period, or the name is taken\"). The name case should never actually happen here, because an existing name is reused rather than refused.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8471898,
+        "num_turns": 17,
+        "duration_ms": 116936,
+        "duration_api_ms": 67523,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp19.agent.jsonl",
+  "agent_diff_file": "cp19.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
