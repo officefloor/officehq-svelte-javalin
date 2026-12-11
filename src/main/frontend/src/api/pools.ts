@@ -2,7 +2,9 @@ import { getJson, postJson } from './http';
 
 /** A member of a pool: the person (or, for a pool that is a member, null and that pool's id), the
  *  name, the share (two decimals), whether retired, and the cut of the pool's pot (two decimals;
- *  blank when the pool is unbalanced or it has no pot). */
+ *  blank when the pool is unbalanced, it has no pot, or the member is not current), the
+ *  membership's from- and to-date (null when not given), and whether those dates include the
+ *  sheet's today (a member that is not current is left out of the total, the balance and the cuts). */
 export interface PoolMember {
   personId: number | null;
   poolId: number | null;
@@ -10,6 +12,9 @@ export interface PoolMember {
   share: string;
   retired: boolean;
   cut: string;
+  from: string | null;
+  to: string | null;
+  current: boolean;
 }
 
 /** A pool on the sheet, its members in the order they were added, and its total as the store
@@ -41,9 +46,22 @@ export type MemberRef = { personId: number } | { poolId: number };
 
 /** Add a person or another pool to a pool with a share; refused when already in it, the share is
  *  bad, or (for a pool) it is already a member of a pool, would contain itself, or the chain of
- *  pools would be more than three deep. Answers the pool. */
-export function addPoolMember(sheetId: string, poolId: number, member: MemberRef, share: string): Promise<Pool> {
-  return postJson<Pool>(`${base(sheetId)}/${poolId}/members`, { ...member, share });
+ *  pools would be more than three deep, or the to-date is before the from-date. The dates are
+ *  optional (blank for none). Answers the pool. */
+export function addPoolMember(
+  sheetId: string,
+  poolId: number,
+  member: MemberRef,
+  share: string,
+  from: string,
+  to: string,
+): Promise<Pool> {
+  return postJson<Pool>(`${base(sheetId)}/${poolId}/members`, {
+    ...member,
+    share,
+    from: from.trim() || null,
+    to: to.trim() || null,
+  });
 }
 
 /** Hundredths of a percent from a share with at most two decimals, more than 0.00 and at most

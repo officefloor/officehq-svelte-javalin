@@ -3,7 +3,8 @@
   import { addPoolMember, formatShare, parseShare, type MemberRef, type Pool } from '../api/pools';
   import type { Person } from '../api/people';
 
-  // One pool: its total share (a retired member's share counts as 0.00), whether it is balanced
+  // One pool: its total share (a retired member's share counts as 0.00, and a member whose dates do
+  // not include the sheet's today is left out), whether it is balanced
   // (total exactly 100.00), its members with their shares and their cuts of the pot (as the store
   // worked them out; blank while the pool is unbalanced or there is no pot), and the entry that adds a member:
   // a person, or another pool (chosen as pool:<name>; the store refuses a pool already in one, one
@@ -19,6 +20,8 @@
   /** The member chosen: '' for none, a person's id, or pool:<pool id>. */
   let choice = $state('');
   let share = $state('');
+  let from = $state('');
+  let to = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -30,7 +33,7 @@
   }
 
   const total = $derived(
-    pool.members.reduce((sum, m) => sum + (retired(m.personId, m.retired) ? 0 : (parseShare(m.share) ?? 0)), 0),
+    pool.members.reduce((sum, m) => sum + (!m.current || retired(m.personId, m.retired) ? 0 : (parseShare(m.share) ?? 0)), 0),
   );
 
   async function add(): Promise<void> {
@@ -60,10 +63,16 @@
       error = 'A share is a percent with two decimals, more than 0.00 and at most 100.00.';
       return;
     }
+    if (from && to && to < from) {
+      error = 'The to-date cannot be before the from-date.';
+      return;
+    }
     saving = true;
     try {
-      await addPoolMember(sheetId, pool.id, member, share.trim());
+      await addPoolMember(sheetId, pool.id, member, share.trim(), from, to);
       share = '';
+      from = '';
+      to = '';
       onchanged();
     } catch (e) {
       const title = e instanceof HttpError ? (e.body as { title?: unknown } | undefined)?.title : undefined;
@@ -85,7 +94,7 @@
       <li data-testid="pool-member-{pool.name}-{m.personId ?? `pool-${m.name}`}">
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{m.share}</span>
-        <span data-testid="pool-cut">{total === 10000 ? (m.cut ?? '') : ''}</span>
+        <span data-testid="pool-cut">{total === 10000 && m.current ? (m.cut ?? '') : ''}</span>
       </li>
     {/each}
   </ul>
@@ -104,6 +113,14 @@
   <label>
     Share
     <input data-testid="pool-member-share" bind:value={share} oninput={() => (error = '')} />
+  </label>
+  <label>
+    From
+    <input type="date" data-testid="pool-member-from" bind:value={from} oninput={() => (error = '')} />
+  </label>
+  <label>
+    To
+    <input type="date" data-testid="pool-member-to" bind:value={to} oninput={() => (error = '')} />
   </label>
   <button type="button" data-testid="pool-member-add" disabled={saving} onclick={add}>Add member</button>
   {#if error}

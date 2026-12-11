@@ -80,6 +80,8 @@
 
   function previewChanged(): void {
     previewError = '';
+    preview = null; // the count shown is for the old grade and rate
+
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
