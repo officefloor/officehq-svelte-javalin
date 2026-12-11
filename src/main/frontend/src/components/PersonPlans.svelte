@@ -1,0 +1,92 @@
+<script lang="ts">
+  import { HttpError } from '../api/http';
+  import { addPlan, type Plan } from '../api/plans';
+
+  // One person's plans and the form that adds one, on their row.
+  let {
+    sheetId,
+    personId,
+    plans,
+    onadded,
+  }: {
+    sheetId: string;
+    personId: number;
+    /** The person's plans, in the order added. */
+    plans: Plan[];
+    onadded: (plan: Plan) => void;
+  } = $props();
+
+  let amount = $state('');
+  let start = $state('');
+  let every = $state('');
+  let end = $state('');
+  let error = $state('');
+  let saving = $state(false);
+
+  /** A whole number of days, at least 1. */
+  const EVERY = /^\d+$/;
+  const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
+    error = '';
+    if (!AMOUNT.test(amount.trim())) {
+      error = 'An amount is 0.00 or more, with at most two decimals.';
+      return;
+    }
+    if (start.trim() === '' || end.trim() === '') {
+      error = 'A plan needs a start and an end date.';
+      return;
+    }
+    if (!EVERY.test(every.trim()) || Number(every.trim()) < 1) {
+      error = 'Every is a whole number of days, at least 1.';
+      return;
+    }
+    if (end.trim() < start.trim()) {
+      error = 'The end cannot be before the start.';
+      return;
+    }
+    saving = true;
+    try {
+      onadded(await addPlan(sheetId, personId, { amount, start, every, end }));
+      amount = '';
+      start = '';
+      every = '';
+      end = '';
+    } catch (e) {
+      error =
+        e instanceof HttpError && e.status === 400
+          ? 'Check the plan: an amount of 0.00 or more (two decimals at most), every 1 day or more, an end on or after the start.'
+          : 'Could not add this plan.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<div data-testid="person-plans">
+  {#if plans.length > 0}
+    <ul>
+      {#each plans as plan (plan.id)}
+        <li data-testid="plan-row-{plan.id}">
+          <span data-testid="plan-amount-shown">{plan.amount}</span>
+          every <span data-testid="plan-every">{plan.every}</span> days
+          from <span data-testid="plan-start">{plan.start}</span>
+          to <span data-testid="plan-end">{plan.end}</span>,
+          made <span data-testid="plan-generated">{plan.generated}</span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  <form onsubmit={submit}>
+    <input data-testid="plan-form-amount" placeholder="Amount" bind:value={amount} oninput={() => (error = '')} />
+    <input type="date" data-testid="plan-form-start" bind:value={start} oninput={() => (error = '')} />
+    <input data-testid="plan-form-every" placeholder="Every N days" bind:value={every} oninput={() => (error = '')} />
+    <input type="date" data-testid="plan-form-end" bind:value={end} oninput={() => (error = '')} />
+    <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
+  </form>
+  {#if error}
+    <p role="alert" data-testid="plan-error">{error}</p>
+  {/if}
+</div>

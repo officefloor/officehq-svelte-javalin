@@ -69,6 +69,11 @@ public final class MergeController {
                 movePatrons(c, sheet, fromId, intoId);
                 movePools(c, fromId, intoId);
                 movePeriodTotals(c, fromId, intoId);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET person_id = ? WHERE person_id = ?")) {
+                    ps.setLong(1, intoId);
+                    ps.setLong(2, fromId);
+                    ps.executeUpdate();
+                }
                 for (String sql : List.of(
                         "DELETE FROM statement WHERE person_id = ?",
                         "DELETE FROM person_hold WHERE person_id = ?",

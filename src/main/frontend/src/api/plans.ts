@@ -1,0 +1,48 @@
+import { getJson, postJson } from './http';
+import type { Claim } from './claims';
+
+/** A person's plan: an amount every N days from a start date to an end date. */
+export interface Plan {
+  id: number;
+  personId: number;
+  amount: string;
+  start: string;
+  every: number;
+  end: string;
+  /** How many claims the plan has made so far. */
+  generated: number;
+}
+
+/** What a plan form submits; blank fields are sent as typed, for the server to refuse. */
+export interface PlanInput {
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
+}
+
+/** A generate done: how many claims it made, the claims made, and every plan now. */
+export interface Generated {
+  made: number;
+  claims: Claim[];
+  plans: Plan[];
+}
+
+function base(sheetId: string): string {
+  return `/api/sheets/${encodeURIComponent(sheetId)}`;
+}
+
+/** Every plan on the sheet, in the order added. */
+export function listPlans(sheetId: string): Promise<Plan[]> {
+  return getJson<Plan[]>(`${base(sheetId)}/plans`);
+}
+
+/** Add a plan for a person; answers the plan added. */
+export function addPlan(sheetId: string, personId: number, input: PlanInput): Promise<Plan> {
+  return postJson<Plan>(`${base(sheetId)}/people/${personId}/plans`, input);
+}
+
+/** Make every plan's claims that are due and not made yet. */
+export function generatePlans(sheetId: string): Promise<Generated> {
+  return postJson<Generated>(`${base(sheetId)}/plans/generate`, {});
+}

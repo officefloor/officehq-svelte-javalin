@@ -351,6 +351,8 @@ public final class TransferController {
     /** Removes the person and everything of theirs from this sheet. */
     private static void remove(Connection c, long personId) throws SQLException {
         for (String sql : List.of(
+                "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
+                "DELETE FROM plan WHERE person_id = ?",
                 "DELETE FROM claim_comment WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                 "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                 "DELETE FROM claim WHERE person_id = ?",

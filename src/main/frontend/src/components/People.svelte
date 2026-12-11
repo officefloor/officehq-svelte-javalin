@@ -3,6 +3,8 @@
   import { HttpError } from '../api/http';
   import { boundByStatement, bulkOpenClaims, bulkReassignClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
+  import PersonPlans from './PersonPlans.svelte';
+  import { generatePlans, listPlans, type Plan } from '../api/plans';
   import { listComments } from '../api/comments';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -23,6 +25,53 @@
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
   import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+
+  // Every plan on the sheet, in the order added.
+  let plans = $state<Plan[]>([]);
+
+  const plansByPerson = $derived.by(() => {
+    const by = new Map<number, Plan[]>();
+    for (const plan of plans) {
+      const list = by.get(plan.personId);
+      if (list) list.push(plan);
+      else by.set(plan.personId, [plan]);
+    }
+    return by;
+  });
+
+  // The last generate's count of claims made; null while none is shown (and while one runs).
+  let planGenerated = $state<number | null>(null);
+  let planGenerateError = $state('');
+  let generating = $state(false);
+
+  async function generate(): Promise<void> {
+    if (generating) return; // a second press before the first has answered
+    planGenerated = null;
+    planGenerateError = '';
+    generating = true;
+    try {
+      const done = await generatePlans(sheetId);
+      for (const claim of done.claims) claimSaved(claim);
+      plans = done.plans;
+      planGenerated = done.made;
+    } catch (e) {
+      planGenerateError =
+        e instanceof HttpError && e.status === 403
+          ? 'This sheet cannot be changed by you now.'
+          : 'Could not generate the plans\' claims.';
+    } finally {
+      generating = false;
+    }
+  }
+
+  /** Re-read the sheet's plans (after people were merged or moved away). */
+  async function reloadPlans(): Promise<void> {
+    try {
+      plans = await listPlans(sheetId);
+    } catch {
+      // The plans shown stay as they were; re-loading the sheet reads them again.
+    }
+  }
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -972,6 +1021,7 @@
     try {
       await mergePerson(sheetId, person.id, into);
       [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
+      await reloadPlans();
       delete mergeChoice[person.id];
       delete selectedPeople[person.id];
       poolsVersion++;
@@ -1005,6 +1055,7 @@
     try {
       await transferPerson(sheetId, person.id, to);
       [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
+      await reloadPlans();
       delete transferTo[person.id];
       delete selectedPeople[person.id];
       poolsVersion++;
@@ -1142,6 +1193,7 @@
         listTemplates(sheetId),
       ]);
       watched = Object.fromEntries(watchIds.map((id) => [id, true]));
+      plans = await listPlans(sheetId);
     } catch {
       listError = 'Could not load the people on this sheet.';
     }
@@ -1522,6 +1574,16 @@
     {/if}
   </div>
 
+  <div data-testid="plan-generate-bar">
+    <button type="button" data-testid="plan-generate" disabled={generating} onclick={generate}>Generate plans' claims</button>
+    {#if planGenerated !== null}
+      <span>Made <strong data-testid="plan-generated-count">{planGenerated}</strong></span>
+    {/if}
+    {#if planGenerateError}
+      <p role="alert" data-testid="plan-generate-error">{planGenerateError}</p>
+    {/if}
+  </div>
+
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
 
@@ -1532,7 +1594,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Plans</th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -1665,6 +1727,10 @@
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
                 Edit
               </button>
+            </td>
+            <td>
+              <PersonPlans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []}
+                onadded={(plan) => plans.push(plan)} />
             </td>
             <td>
               <PersonClaims
