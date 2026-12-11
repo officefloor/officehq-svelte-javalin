@@ -14,7 +14,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -474,6 +474,26 @@
     }
   }
 
+  let unstating = $state<number | null>(null);
+
+  /** Cancel the person's last statement: the row shows the one before it (or none). */
+  async function unstate(person: Person): Promise<void> {
+    if (unstating === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    unstating = person.id;
+    try {
+      const done = await cancelStatement(sheetId, person.id);
+      const i = people.findIndex((p) => p.id === done.person.id);
+      if (i >= 0) people[i] = done.person;
+      for (const claim of done.claims) claimSaved(claim);
+    } catch {
+      personErrors[person.id] = 'Could not cancel the last statement for this person.';
+    } finally {
+      unstating = null;
+    }
+  }
+
   // The people the signed-in user watches, by id, and the person whose watch toggle is being saved.
   let watched = $state<Record<number, boolean>>({});
   let watching = $state<number | null>(null);
@@ -880,6 +900,8 @@
               on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>
               <button type="button" data-testid="person-statement" disabled={stating === person.id}
                 onclick={() => statement(person)}>Statement</button>
+              <button type="button" data-testid="person-unstate" disabled={unstating === person.id}
+                onclick={() => unstate(person)}>Cancel statement</button>
               {#if personErrors[person.id]}
                 <p role="alert" data-testid="person-error">{personErrors[person.id]}</p>
               {/if}

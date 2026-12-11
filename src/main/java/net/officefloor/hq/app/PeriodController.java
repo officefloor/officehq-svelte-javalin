@@ -327,7 +327,7 @@ public final class PeriodController {
     }
 
     /**
-     * When the sheet's today is changed to {@code today}: with grace days set, closes every open
+     * When the sheet's today is changed to {@code today}: with grace days set, closes every open (not soft-closed)
      * period whose to-date plus the grace days is before it, in order of their to-dates, as a close
      * by hand would. Within the caller's transaction, after the new today is set; returns the
      * PERIOD_CLOSED lines (auto=yes), in order.
@@ -340,7 +340,7 @@ public final class PeriodController {
         }
         List<Period> due = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT " + PERIOD_COLUMNS
-                + " FROM period WHERE sheet_id = ? AND NOT closed AND to_date < ? ORDER BY to_date, id")) {
+                + " FROM period WHERE sheet_id = ? AND NOT closed AND NOT soft AND to_date < ? ORDER BY to_date, id")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(today.minusDays(grace)));
             try (ResultSet rs = ps.executeQuery()) {

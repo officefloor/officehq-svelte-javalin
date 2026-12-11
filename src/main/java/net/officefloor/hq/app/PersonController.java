@@ -294,6 +294,77 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/statement/cancel — a steward cancels the person's last
+     * statement: it is removed, and the claims it bound are live again (a figure an earlier statement
+     * bound is not restored). Anyone else is refused (403), as is a person with no statement (409).
+     */
+    public static void cancelStatement(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                c.rollback();
+                throw new io.javalin.http.ForbiddenResponse("Only a steward can cancel a statement");
+            }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            Person person = lockPerson(c, sheet, id);
+            if (person == null) {
+                c.rollback();
+                throw new NotFoundResponse("No such person");
+            }
+            long statementId;
+            BigDecimal dueTotal;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
+                            + "ORDER BY id DESC LIMIT 1")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new io.javalin.http.ConflictResponse("The person has no statement");
+                    }
+                    statementId = rs.getLong(1);
+                    dueTotal = rs.getBigDecimal(2);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
+                ps.setLong(1, statementId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND person_id = ?")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, id);
+                ps.executeUpdate();
+            }
+            List<ClaimController.Claim> claims = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT " + ClaimController.CLAIM_COLUMNS
+                    + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq DESC")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        claims.add(ClaimController.claimOf(rs));
+                    }
+                }
+            }
+            List<ClaimController.Claim> withLogs = new ArrayList<>();
+            for (ClaimController.Claim claim : claims) {
+                withLogs.add(claim.withLog(ClaimLog.of(c, claim.id())));
+            }
+            Person now = lockPerson(c, sheet, id);
+            Audit.commitAndRecord(c, Audit.entry("STATEMENT_CANCELLED", sheet, user, "name=" + person.name(),
+                    "due-total=" + (dueTotal == null ? "n/a" : dueTotal.setScale(2).toPlainString())),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(new StatementTaken(now, withLogs));
+        }
+    }
+
     /** Body of POST /api/sheets/{id}/people/{personId}/retire; a blank date is the sheet's today. */
     public record RetireRequest(String from) {
     }

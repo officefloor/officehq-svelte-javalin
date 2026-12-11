@@ -121,6 +121,11 @@ export function takeStatement(sheetId: string, id: number): Promise<StatementTak
   return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, {});
 }
 
+/** Cancel the person's last statement (a steward only); the claims it bound are live again. */
+export function cancelStatement(sheetId: string, id: number): Promise<StatementTaken> {
+  return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement/cancel`, {});
+}
+
 /** Retire the person from `from` (YYYY-MM-DD; blank for the sheet's today). */
 export function retirePerson(sheetId: string, id: number, from: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/retire`, { from });
