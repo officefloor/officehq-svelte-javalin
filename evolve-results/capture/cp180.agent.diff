@@ -1,0 +1,52 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e09ee89..1ded634 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -238,20 +238,26 @@ public final class ClaimController {
+ 
+     /**
+      * The due-by of a claim created now for the person on {@code date}: the terms-th business day
+-     * after the date (skipping Saturdays, Sundays and the holidays on the sheet now), for the person's
+-     * own terms when they have them, else the terms of the person's grade in force on that date (the
+-     * sheet's terms in force then when the grade has none of its own).
++     * after the date (skipping Saturdays, Sundays and the holidays on the sheet now), for the terms
++     * in force on the day it is created (see {@link #terms}).
+      */
+     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+         return HolidayController.businessDaysAfter(c, sheet, date, terms(c, sheet, personId, date));
+     }
+ 
+     /**
+-     * The terms a claim created now for the person on {@code date} is fixed with: the person's own
+-     * terms when they have them, else the terms of the person's grade in force on that date (the
+-     * sheet's terms in force then when the grade has none of its own).
++     * The terms a claim created now for the person (on any {@code date}) is fixed with: those in
++     * force on the day it is created, the sheet's today. The person's own terms in force that day
++     * when they have them, else the terms in force that day of the grade the person had that day
++     * (the sheet's terms in force that day when the grade has none of its own). The claim's own date
++     * does not choose the terms.
+      */
+     static int terms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        return termsOn(c, sheet, personId, SheetController.today(c, sheet));
++    }
++
++    /** The terms in force for the person on {@code date}: their own, else their grade's that day, else the sheet's. */
++    private static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+         String grade = null;
+         Integer own = null;
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 65f5678..5229de0 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -36,8 +36,8 @@ import java.util.regex.Pattern;
+  * <p>The settings that carry a figure — the clerk limit, the floor, the terms (the sheet's and each
+  * grade's), the late percent and the cap — are dated: a save records the value from a from-date
+  * (the sheet's today when none is given), keeping the values already recorded. See
+- * {@link DatedSettings}. A claim's floor, late percent and terms are those in force on its date; the
+- * clerk limit and the cap those in force on the sheet's today. The proof threshold (an amount with two
++ * {@link DatedSettings}. A claim's floor and late percent are those in force on its date, its terms
++ * those in force on the day it was created (the sheet's today then); the clerk limit and the cap those in force on the sheet's today. The proof threshold (an amount with two
+  * decimals, or blank for none) is dated too: a claim whose due is above the one in force on its date
+  * cannot be settled or approved while its proofs count is 0. A grade may have a proof threshold of
+  * its own (proof-threshold-A, proof-threshold-B, proof-threshold-C; dated, blank for none): a claim's
