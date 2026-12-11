@@ -242,7 +242,7 @@
     return sum === null || capCents === null || sum <= capCents ? 0 : sum - capCents;
   }
 
-  // The sheet's periods; a claim belongs to the one whose dates contain its date, or to none.
+  // The sheet's periods; a claim belongs to the one whose dates contain its due-by, or to none.
   let periods = $state<Period[]>([]);
 
   function periodSaved(saved: Period): void {
@@ -283,7 +283,7 @@
 
   /**
    * A person's due-total for a period: once it is closed or soft-closed, the figure fixed for them then (0.00 for
-   * someone added since); otherwise the dues (as they are now) of their claims dated in it that
+   * someone added since); otherwise the dues (as they are now) of their claims due by a day in it that
    * count by their status at the period's end.
    */
   function personPeriodDueCents(person: Person, period: Period): number {
@@ -293,7 +293,7 @@
     }
     let sum = 0;
     for (const claim of claimsByPerson.get(person.id) ?? []) {
-      if (claim.date < period.from || claim.date > period.to || !countsAtEnd(claim, period.to)) continue;
+      if (claim.dueBy < period.from || claim.dueBy > period.to || !countsAtEnd(claim, period.to)) continue;
       sum += claimDueCents(claim, person) ?? 0;
     }
     return sum;
@@ -735,7 +735,7 @@
     } catch (e) {
       quickError =
         e instanceof HttpError && e.status === 409
-          ? 'That claim cannot be added: its date is in a closed period, the person is retired before it, or the name is taken.'
+          ? 'That claim cannot be added: it would be due by a day in a closed period, the person is retired before it, or the name is taken.'
           : e instanceof HttpError && e.status === 400
             ? 'Check the name and the amount (0.00 or more, at most two decimals).'
             : 'Could not add this claim.';
@@ -768,7 +768,7 @@
     } catch (e) {
       pasteError =
         e instanceof HttpError && e.status === 409
-          ? 'Nothing was added: a name is not on the sheet, a date is in a closed period, a person is retired before it, or an amount is negative.'
+          ? 'Nothing was added: a name is not on the sheet, a claim would be due by a day in a closed period, a person is retired before it, or an amount is negative.'
           : e instanceof HttpError && e.status === 400
             ? 'Nothing was added: check every line is name,amount,date,note (amount 0.00 or more, at most two decimals; date YYYY-MM-DD or blank).'
             : 'Could not add these claims.';
@@ -1086,7 +1086,7 @@
                 personId={person.id}
                 claims={claimsByPerson.get(person.id) ?? []}
                 due={(claim) => formatDue(claimDueCents(claim, person))}
-                period={(claim) => periodOn(periods, claim.date)?.name ?? ''}
+                period={(claim) => periodOn(periods, claim.dueBy)?.name ?? ''}
                 {dueBy}
                 {overdue}
                 closedOn={(date) => periodOn(periods, date)?.closed === true}

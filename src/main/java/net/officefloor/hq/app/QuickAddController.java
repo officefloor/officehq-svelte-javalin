@@ -55,7 +55,6 @@ public final class QuickAddController {
                 Rollup.lockSheet(c, sheet);
                 Rollup.Snapshot before = Rollup.take(c, sheet);
                 LocalDate date = SheetController.entryDefault(c, sheet); // refuses an unknown sheet
-                PeriodController.refuseIfClosed(c, sheet, date);
                 List<String> lines = new ArrayList<>();
                 PersonController.Person found = find(c, sheet, person.name());
                 PersonController.Person added = null;
@@ -89,6 +88,7 @@ public final class QuickAddController {
                 }
                 long claimId;
                 LocalDate dueBy = ClaimController.dueBy(c, sheet, personId, date);
+                PeriodController.refuseIfClosed(c, sheet, dueBy);
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
@@ -105,7 +105,7 @@ public final class QuickAddController {
                     }
                 }
                 ClaimLog.append(c, sheet, claimId, user);
-                boolean late = ClaimController.markLate(c, sheet, claimId, date);
+                boolean late = ClaimController.markLate(c, sheet, claimId, dueBy);
                 lines.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, personName, claim.amount(),
                         date, null));
                 if (late) {

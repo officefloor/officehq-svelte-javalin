@@ -8,9 +8,9 @@ export interface Period {
   from: string;
   /** The last day of the period (YYYY-MM-DD), inclusive. */
   to: string;
-  /** Whether the period is closed: no claim dated in it can be added, edited, opened, settled or voided. */
+  /** Whether the period is closed: no claim due by a day in it can be added, edited, opened, settled or voided. */
   closed: boolean;
-  /** Whether the period is soft-closed: its figures are fixed as for a close, but claims dated in it
+  /** Whether the period is soft-closed: its figures are fixed as for a close, but claims due by a day in it
    *  may still be added and changed (an added one is a late entry). A soft-closed period is not closed. */
   soft: boolean;
   /** The due-total fixed when the period was closed or soft-closed (two decimals); null while it is open. */

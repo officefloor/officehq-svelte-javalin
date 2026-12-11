@@ -51,7 +51,7 @@
     dueBy: (claim: Claim) => string;
     /** Whether the claim is overdue: OPEN or PENDING, with its due-by before the sheet's today. */
     overdue: (claim: Claim) => boolean;
-    /** Whether `date` (YYYY-MM-DD) lies in a closed period, where no claim may change. */
+    /** Whether `date` (YYYY-MM-DD) lies in a closed period: no claim due by it may change. */
     closedOn: (date: string) => boolean;
     /** The date the person is retired from; no claim of theirs may be dated after it. */
     retiredFrom: string | null;
@@ -63,7 +63,7 @@
     onselect: (id: number, on: boolean) => void;
   } = $props();
 
-  const CLOSED = 'This claim is dated in a closed period and cannot be changed.';
+  const CLOSED = 'This claim is due by a day in a closed period and cannot be changed.';
   const NOT_DRAFT = (status: string): string =>
     `A ${status} claim cannot be edited; only a draft can. To change an open claim, void it and add a new one.`;
 
@@ -92,7 +92,7 @@
   async function changeStatus(claim: Claim, action: ClaimAction): Promise<void> {
     if (changing === claim.id) return; // a second press before the first has answered
     delete claimErrors[claim.id];
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
@@ -115,7 +115,7 @@
           ? 'Only a steward can void a settled claim.'
           : e instanceof HttpError && e.status === 403
           ? `Your role may not ${action} a claim on this sheet.`
-          : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
+          : e instanceof HttpError && e.status === 409 && closedOn(claim.dueBy)
           ? CLOSED
           : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && claim.proofs === 0
             && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.today)
@@ -143,7 +143,7 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot be re-settled; only a settled one can.`;
       return;
     }
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
@@ -173,7 +173,7 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot be deferred; only an open one can.`;
       return;
     }
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
@@ -187,7 +187,7 @@
       delete deferDates[claim.id];
     } catch (e) {
       claimErrors[claim.id] =
-        e instanceof HttpError && e.status === 409 && closedOn(claim.date)
+        e instanceof HttpError && e.status === 409 && closedOn(claim.dueBy)
           ? CLOSED
           : e instanceof HttpError && e.status === 409
           ? 'This claim is no longer open and cannot be deferred; reload the sheet.'
@@ -210,16 +210,12 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot be re-dated; only an open or pending one can.`;
       return;
     }
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
       claimErrors[claim.id] = 'Give the new date (YYYY-MM-DD) to re-date this claim to.';
-      return;
-    }
-    if (closedOn(to)) {
-      claimErrors[claim.id] = 'That date is in a closed period; no claim can be re-dated there.';
       return;
     }
     if (retiredFrom && to > retiredFrom) {
@@ -251,7 +247,7 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot take a proof.`;
       return;
     }
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
@@ -283,7 +279,7 @@
       claimErrors[claim.id] = `This claim is deferred until ${claim.deferredUntil}; it cannot be split.`;
       return;
     }
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
@@ -326,7 +322,7 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot be moved to another person.`;
       return;
     }
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
@@ -386,7 +382,7 @@
   async function openEditor(claim: Claim): Promise<void> {
     if (changing === claim.id) return;
     delete claimErrors[claim.id];
-    if (closedOn(claim.date)) {
+    if (closedOn(claim.dueBy)) {
       claimErrors[claim.id] = CLOSED;
       return;
     }
@@ -403,10 +399,10 @@
           ? 'Another user is editing this claim; try again once they have saved or cancelled.'
           : e instanceof HttpError && e.status === 403
           ? 'Your role may not edit a claim on this sheet.'
-          : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
+          : e instanceof HttpError && e.status === 409 && closedOn(claim.dueBy)
           ? CLOSED
           : e instanceof HttpError && e.status === 409
-          ? 'This claim cannot be edited (it is no longer a draft, or is dated in a closed period); reload the sheet.'
+          ? 'This claim cannot be edited (it is no longer a draft, or is due by a day in a closed period); reload the sheet.'
           : 'Could not open this claim for editing.';
       return;
     } finally {
@@ -431,8 +427,9 @@
       return;
     }
     const input = { amount: amount.trim(), date: date.trim(), note, corrects: correction ? corrects.trim() : '' };
-    if (input.date !== '' && closedOn(input.date)) {
-      formError = 'That date is in a closed period; no claim dated there can be added or changed.';
+    const edited = editingId === null ? undefined : claims.find((c) => c.id === editingId);
+    if (edited && closedOn(edited.dueBy)) {
+      formError = CLOSED;
       return;
     }
     saving = true;
@@ -453,10 +450,10 @@
           ? `Claim ${input.corrects} is not a settled claim of this person; a correction must correct one.`
           : e instanceof HttpError && e.status === 409 && retiredFrom !== null && (input.date === '' || input.date > retiredFrom)
           ? `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`
-          : e instanceof HttpError && e.status === 409 && editing && !closedOn(editing.date) && !closedOn(input.date || editing.date)
+          : e instanceof HttpError && e.status === 409 && editing && !closedOn(editing.dueBy)
           ? 'This claim is no longer a draft and cannot be edited; reload the sheet.'
           : e instanceof HttpError && e.status === 409
-          ? 'That claim is dated in a closed period, so it cannot be added or changed.'
+          ? 'That claim would be due by a day in a closed period, so it cannot be added or changed.'
           : editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
     } finally {
       saving = false;

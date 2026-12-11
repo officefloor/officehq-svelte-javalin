@@ -154,7 +154,7 @@ final class Rollup {
     }
 
     /**
-     * A period's due-total as the screen works it out: the dues of the claims dated from {@code from}
+     * A period's due-total as the screen works it out: the dues of the claims due by from {@code from}
      * to {@code to}, both inclusive, that count by their status at the end of {@code to} (see
      * {@link #periodTotals}); a claim with no figure adds nothing.
      */
@@ -168,7 +168,7 @@ final class Rollup {
 
     /**
      * Each person's due-total for the period from {@code from} to {@code to}: the due (as it is now)
-     * of their claims dated in it that count {@link #countsAtEnd at the period's end}, for every
+     * of their claims whose due-by is in it that count {@link #countsAtEnd at the period's end}, for every
      * person on the sheet (0.00 when none), by person id in the order they were added.
      */
     static Map<Long, BigDecimal> periodTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
@@ -194,7 +194,7 @@ final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
-                        + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ?")) {
+                        + "FROM claim WHERE sheet_id = ? AND due_by >= ? AND due_by <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, Date.valueOf(to));

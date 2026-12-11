@@ -63,7 +63,7 @@ public final class PasteController {
                     }
                     long personId = (Long) found[0];
                     LocalDate date = line.claim().date() != null ? line.claim().date() : entry;
-                    PeriodController.refuseIfClosed(c, sheet, date);
+                    PeriodController.refuseIfClosed(c, sheet, ClaimController.dueBy(c, sheet, personId, date));
                     PersonController.refuseIfRetired(c, sheet, personId, date);
                     ClaimController.refuseIfNotCorrecting(c, sheet, personId, line.claim());
                     targets.add(new Target(personId, (String) found[1], date));
@@ -98,7 +98,7 @@ public final class PasteController {
                     ClaimLog.append(c, sheet, claimIds.get(i), user);
                     audit.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, targets.get(i).name(), claim.amount(),
                             date, null));
-                    boolean late = ClaimController.markLate(c, sheet, claimIds.get(i), date);
+                    boolean late = ClaimController.markLate(c, sheet, claimIds.get(i), dueBy);
                     lates.add(late);
                     if (late) {
                         audit.add(ClaimController.auditEntry("LATE_ENTRY", sheet, user, targets.get(i).name(),

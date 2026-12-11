@@ -406,7 +406,8 @@ public final class PeriodController {
     }
 
     /**
-     * Refuses (409) a change to a claim dated {@code date} when a closed period contains that date.
+     * Refuses (409) a change to a claim whose due-by is {@code date} (a claim belongs to the period
+     * containing its due-by) when a closed period contains that date.
      * Rolls the transaction back first.
      */
     static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
