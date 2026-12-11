@@ -1,0 +1,199 @@
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 0f818f5..cc0ffb8 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -65,3 +65,21 @@ export interface DescendantFigures {
+ export function loadDescendantFigures(id: string): Promise<DescendantFigures> {
+   return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants`);
+ }
++
++/** A person found by a tree search. */
++export interface TreeSearchHit {
++  /** The id of the sheet the person is on. */
++  sheet: string;
++  id: number;
++  name: string;
++  /** The person's due-total as their sheet shows it (two decimals), or "n/a". */
++  dueTotal: string;
++}
++
++/**
++ * Every person over the sheet and every other sheet of its tree whose name or an alias contains the
++ * text (case ignored): the sheet's own people first in list order, then the other sheets' by sheet id.
++ */
++export function searchTree(id: string, text: string): Promise<TreeSearchHit[]> {
++  return getJson<TreeSearchHit[]>(`/api/sheets/${encodeURIComponent(id)}/search?q=${encodeURIComponent(text)}`);
++}
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+new file mode 100644
+index 0000000..0398ec8
+--- /dev/null
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -0,0 +1,52 @@
++<script lang="ts">
++  import { searchTree, type TreeSearchHit } from '../api/sheets';
++
++  // Search over the sheet and every other sheet of its tree: every person whose name or an alias
++  // contains the typed text (case ignored), one line per person as <sheet id> <name> <due-total>.
++  let { sheetId }: { sheetId: string } = $props();
++
++  let text = $state('');
++  let hits = $state<TreeSearchHit[]>([]);
++  // The number of lines found; blank while a search runs (and before the first).
++  let count = $state('');
++  let searching = $state(false);
++  let error = $state('');
++
++  async function search(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (searching) return;
++    count = '';
++    error = '';
++    hits = [];
++    searching = true;
++    try {
++      const found = await searchTree(sheetId, text);
++      hits = found;
++      count = String(found.length);
++    } catch {
++      error = 'Could not search the sheet tree.';
++    } finally {
++      searching = false;
++    }
++  }
++</script>
++
++<section data-testid="search-section">
++  <h3>Search the tree</h3>
++  <form data-testid="search-form" onsubmit={search}>
++    <label>
++      Name or alias
++      <input data-testid="search-name" bind:value={text} oninput={() => (error = '')} />
++    </label>
++    <button type="submit" data-testid="search" disabled={searching}>Search</button>
++    <span>Found <strong data-testid="search-count">{count}</strong></span>
++    {#if error}
++      <p role="alert" data-testid="search-error">{error}</p>
++    {/if}
++  </form>
++  <ul data-testid="search-results">
++    {#each hits as hit (`${hit.sheet}/${hit.id}`)}
++      <li data-testid="search-line">{hit.sheet} {hit.name} {hit.dueTotal}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 7d4a6cb..22580ce 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -5,6 +5,7 @@
+   import { PEOPLE_SORT_KEYS, type PeopleSortKey } from '../api/people';
+   import Settings from '../components/Settings.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import TreeSearch from '../components/TreeSearch.svelte';
+ 
+   let signinName = $state('');
+   let signinError = $state('');
+@@ -284,6 +285,7 @@
+           if (id === session.sheetId) shownId = id;
+         }} />
+         <Settings sheetId={session.sheetId} />
++        <TreeSearch sheetId={session.sheetId} />
+         <AuditViewer sheetId={session.sheetId} />
+       {/key}
+     </section>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 92b7336..8962124 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -55,6 +55,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/descendants", ConsolidatedController::descendants);
++            config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+new file mode 100644
+index 0000000..5fc1608
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -0,0 +1,77 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.Set;
++
++/**
++ * Tree search: over the sheet and every other sheet of its tree (see {@link Parents#tree}), every
++ * person whose name or one of whose aliases contains the typed text (case ignored), with their
++ * due-total as their sheet shows it ({@link Rollup#take}). The sheet's own people come first in list
++ * order, then the other sheets' by sheet id (each sheet's in list order).
++ */
++final class SearchController {
++
++    private SearchController() {
++    }
++
++    /** One person found; {@code dueTotal} two decimals, or "n/a". */
++    record Found(String sheet, long id, String name, String dueTotal) {
++    }
++
++    /** GET /api/sheets/{id}/search?q=... — the people of the sheet's tree matching the text. */
++    static void search(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        String text = java.util.Objects.requireNonNullElse(ctx.queryParam("q"), "").strip().toLowerCase(Locale.ROOT);
++        List<Found> found = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            List<String> sheets = new ArrayList<>();
++            if (Parents.exists(c, sheet)) {
++                sheets.add(sheet);
++                sheets.addAll(Parents.tree(c, sheet).stream().sorted().toList());
++            }
++            for (String id : sheets) {
++                Set<Long> aliasMatches = aliasMatches(c, id, text);
++                Rollup.Snapshot at = Rollup.take(c, id);
++                for (Map.Entry<Long, Rollup.Figures> e : at.people().entrySet()) {
++                    Rollup.Figures f = e.getValue();
++                    if (f.name().toLowerCase(Locale.ROOT).contains(text) || aliasMatches.contains(e.getKey())) {
++                        BigDecimal due = f.dueTotal();
++                        found.add(new Found(id, e.getKey(), f.name(), due == null ? "n/a" : due.toPlainString()));
++                    }
++                }
++            }
++        }
++        ctx.json(found);
++    }
++
++    /** The ids of the sheet's people one of whose aliases contains the text (lower case). */
++    private static Set<Long> aliasMatches(Connection c, String sheet, String text) throws SQLException {
++        Set<Long> ids = new HashSet<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (rs.getString(2).toLowerCase(Locale.ROOT).contains(text)) {
++                        ids.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        return ids;
++    }
++}
