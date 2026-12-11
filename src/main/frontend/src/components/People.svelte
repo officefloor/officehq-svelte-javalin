@@ -10,6 +10,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import { listVoidReasons, type VoidReason } from '../api/voidReasons';
   import Templates from './Templates.svelte';
+  import Pools from './Pools.svelte';
   import { listTemplates, type Template } from '../api/templates';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
@@ -1069,6 +1070,8 @@
 <VoidReasons {sheetId} reasons={voidReasons} onadded={(r) => voidReasons.push(r)} />
 
 <Templates {sheetId} {templates} onsaved={templateSaved} />
+
+<Pools {sheetId} {people} />
 
 <section data-testid="people">
   <h3>People</h3>

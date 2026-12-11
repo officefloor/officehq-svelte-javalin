@@ -32,7 +32,7 @@ final class History {
     /** The tables restored, parents first; they are emptied children first. */
     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
             "statement", "person_patron", "person_watch", "person_grade", "person_hold", "period_person_total",
-            "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template");
+            "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member");
 
     /** Each table's key columns, where it is not its id. */
     private static final Map<String, List<String>> KEYS = Map.of(
@@ -228,6 +228,8 @@ final class History {
                     "DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?)",
                     "DELETE FROM person_hold WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
                     "DELETE FROM person_grade WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
+                    "DELETE FROM pool_member WHERE sheet_id = ?",
+                    "DELETE FROM pool WHERE sheet_id = ?",
                     "DELETE FROM claim_template WHERE sheet_id = ?",
                     "DELETE FROM void_reason WHERE sheet_id = ?",
                     "DELETE FROM holiday WHERE sheet_id = ?",
