@@ -38,7 +38,10 @@ import java.util.regex.Pattern;
  * {@link DatedSettings}. A claim's floor, late percent and terms are those in force on its date; the
  * clerk limit and the cap those in force on the sheet's today. The proof threshold (an amount with two
  * decimals, or blank for none) is dated too: a claim whose due is above the one in force on its date
- * cannot be settled or approved while its proofs count is 0. The policy date and the period
+ * cannot be settled or approved while its proofs count is 0. A grade may have a proof threshold of
+ * its own (proof-threshold-A, proof-threshold-B, proof-threshold-C; dated, blank for none): a claim's
+ * threshold is its person's grade's (on the claim's date) in force on its date when one is set, else
+ * the sheet's. The policy date and the period
  * numbering from-date are not dated. The grace days (a whole number of days, or blank for off; not
  * dated) close a period automatically once the sheet's today passes its to-date plus them: see
  * {@code PeriodController.autoClose}.
@@ -87,6 +90,7 @@ public final class SettingsController {
      * as it is; a blank clerk limit means no limit; a floor and terms are required when sent.
      * {@code gradeTerms} are the terms of grades by grade; a blank one makes the grade use the sheet's terms.
      * {@code gradeGrace} are the grace days of grades by grade; a blank one is none.
+     * {@code gradeProofThreshold} are the proof thresholds of grades by grade; a blank one is none.
      * {@code from} is the from-date of each dated setting sent, by key (floor, late-pct, terms,
      * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold); an absent or blank one is the sheet's today.
      * {@code permissions} are the roles that may take an action (comma separated), by action (see
@@ -95,7 +99,7 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -212,6 +216,19 @@ public final class SettingsController {
             dated.put(DatedSettings.PROOF_THRESHOLD,
                     text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
         }
+        if (body != null && body.gradeProofThreshold() != null) {
+            for (Map.Entry<String, String> e : new TreeMap<>(body.gradeProofThreshold()).entrySet()) {
+                if (!GRADES.contains(e.getKey())) {
+                    throw new BadRequestResponse("A grade is A, B or C");
+                }
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("A proof threshold is an amount of 0.00 or more with at most two decimals");
+                }
+                dated.put(DatedSettings.PROOF_THRESHOLD + "-" + e.getKey(),
+                        text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
+            }
+        }
         if (body != null && body.noteThreshold() != null) {
             String text = body.noteThreshold().trim();
             if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
@@ -287,11 +304,11 @@ public final class SettingsController {
                 datedLines.add(Audit.entry("SETTING_CHANGED", sheet, user, fields.toArray(String[]::new)));
             }
             // The audit lines in the order the settings have always gone: clerk limit, floor, terms,
-            // the grades' terms, the grades' grace days, late percent, policy date, period numbering, cap, proof threshold, note threshold.
+            // the grades' terms, the grades' grace days, late percent, policy date, period numbering, cap, proof threshold, the grades' proof thresholds, note threshold.
             Map<String, String> trailing = new LinkedHashMap<>();
             int i = 0;
             for (String key : dated.keySet()) {
-                if (key.equals(DatedSettings.CAP) || key.equals(DatedSettings.PROOF_THRESHOLD)
+                if (key.equals(DatedSettings.CAP) || key.startsWith(DatedSettings.PROOF_THRESHOLD)
                         || key.equals(DatedSettings.NOTE_THRESHOLD)) {
                     trailing.put(key, datedLines.get(i));
                 } else {

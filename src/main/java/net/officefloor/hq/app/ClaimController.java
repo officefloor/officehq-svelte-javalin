@@ -846,10 +846,12 @@ public final class ClaimController {
                         : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
                                 LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
                 settledDue = Late.of(c, sheet).liveDue(claim, figure);
-                // A claim whose due is above the proof threshold in force on its date needs a proof
+                // A claim whose due is above the proof threshold in force on its date (its person's grade's
+                // then when one is set, else the sheet's) needs a proof
                 // before it is settled or approved; this is decided before the clerk limit.
                 if (claim.proofs() == 0 && settledDue != null) {
-                    BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOn(LocalDate.parse(claim.date()));
+                    BigDecimal threshold = DatedSettings.of(c, sheet).proofThresholdOf(
+                            Late.of(c, sheet).gradeOf(claim), LocalDate.parse(claim.date()));
                     if (threshold != null && settledDue.compareTo(threshold) > 0) {
                         c.rollback();
                         throw new ConflictResponse("A claim due above the proof threshold (" + threshold.toPlainString()

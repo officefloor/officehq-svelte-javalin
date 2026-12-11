@@ -13,10 +13,11 @@ import java.util.TreeMap;
 
 /**
  * A sheet's dated settings as the store holds them: for each key (floor, late-pct, terms, terms-A,
- * terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold) the values recorded, each from a from-date. The value in force
+ * terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, proof-threshold-A, proof-threshold-B,
+ * proof-threshold-C, note-threshold) the values recorded, each from a from-date. The value in force
  * on a date is the one with the latest from-date on or before it; before every from-date it is the
  * sheet's starting value (floor 1.00, late-pct 0.00, terms 14; none for the others). A value
- * recorded blank (null) is no clerk limit, no cap, no proof threshold, no note threshold, a grade using the sheet's terms, or a grade with no grace days.
+ * recorded blank (null) is no clerk limit, no cap, no proof threshold, a grade using the sheet's proof threshold, no note threshold, a grade using the sheet's terms, or a grade with no grace days.
  */
 final class DatedSettings {
 
@@ -135,6 +136,21 @@ final class DatedSettings {
     BigDecimal proofThresholdOn(LocalDate date) {
         String v = on(PROOF_THRESHOLD, date);
         return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The grade's own proof threshold in force on {@code date}; null when it has none then. */
+    BigDecimal gradeProofThresholdOn(String grade, LocalDate date) {
+        String v = grade == null ? null : on(PROOF_THRESHOLD + "-" + grade, date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /**
+     * The proof threshold in force on {@code date} for a claim whose person has {@code grade} then: the
+     * grade's own when one is set, else the sheet's; null for none.
+     */
+    BigDecimal proofThresholdOf(String grade, LocalDate date) {
+        BigDecimal own = gradeProofThresholdOn(grade, date);
+        return own == null ? proofThresholdOn(date) : own;
     }
 
     /** The note threshold in force on {@code date}; null for none. */

@@ -51,6 +51,12 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
         return grace == null ? dueBy : dueBy.plusDays(grace);
     }
 
+    /** The grade of the claim's person on the claim's date; null when unknown. */
+    String gradeOf(ClaimController.Claim claim) {
+        String first = firstGrades.get(claim.personId());
+        return first == null ? null : Grades.on(first, datedGrades.get(claim.personId()), LocalDate.parse(claim.date()));
+    }
+
     /** Whether the claim is overdue: open, not deferred, with its due-by plus its grace before the sheet's today. */
     boolean overdue(ClaimController.Claim claim) {
         return Rollup.isOpen(claim) && !Rollup.deferred(claim, today) && overdueFrom(claim).isBefore(today);

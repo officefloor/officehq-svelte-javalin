@@ -11,7 +11,8 @@
   // date (how a claim's live figures round; blank for the sheet's today), the period numbering
   // from-date (blank: off; numbers opened claims within their period), the cap (the most a
   // person's due-total can be; blank: none), the proof threshold (a claim due above the one in
-  // force on its date needs a proof before it is settled or approved; blank: none), the note threshold (a claim due above
+  // force on its date needs a proof before it is settled or approved; blank: none; a grade may have
+  // its own, which a claim whose person has that grade on its date uses in place of the sheet's), the note threshold (a claim due above
   // the one in force on its date cannot be opened with an empty note; blank: none) — the figures' ones shared through the session so
   // the figures follow them —, the grace days (blank: off; a change of today closes a period once
   // it is past its to-date plus them), the entry date (blank: off; while set, a new claim's default
@@ -35,10 +36,12 @@
   const gradeTermsNow = (g: Grade): string => inForce(`terms-${g}`) ?? termsNow;
   // A grade's grace days in force on the sheet's today; blank: none.
   const gradeGraceNow = (g: Grade): string => inForce(`grace-${g}`) ?? '';
+  // A grade's own proof threshold in force on the sheet's today; blank: none (the sheet's applies).
+  const gradeProofThresholdNow = (g: Grade): string => inForce(`proof-threshold-${g}`) ?? '';
 
   // The from-date typed beside each dated setting, by key; blank: the sheet's today.
   let fromInput = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '',
   });
   let roles = $state<Role[]>([]);
   let loadError = $state('');
@@ -56,6 +59,9 @@
   // The grades' grace days as typed (blank: none).
   let gradeGraceInput = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeGraceTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // The grades' own proof thresholds as typed (blank: none, the sheet's applies).
+  let gradeProofInput = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeProofTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   // The settings typed into since the last save: only those are saved.
   let limitTyped = $state(false);
   let floorTyped = $state(false);
@@ -92,7 +98,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -134,6 +140,7 @@
       for (const a of PERM_ACTIONS) permInput[a] = s.permissions[a] ?? '';
       for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
       for (const g of GRADES) gradeGraceInput[g] = s.gradeGrace?.[g] === undefined ? '' : String(s.gradeGrace[g]);
+      for (const g of GRADES) gradeProofInput[g] = settingOn(s.dated, `proof-threshold-${g}`, session.today) ?? '';
     } catch {
       loadError = 'Could not load the settings.';
     }
@@ -147,7 +154,7 @@
     const floor = floorInput.trim();
     const terms = termsInput.trim();
     const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || capTyped
-      || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+      || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -169,10 +176,11 @@
     const sendNoteThreshold = noteThresholdTyped || touched('note-threshold');
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
     const sendGraces = GRADES.filter((g) => gradeGraceTyped[g] || touched(`grace-${g}`));
+    const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
       || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
-        && sendGraces.length === 0 && sendPerms.length === 0);
+        && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
       return;
@@ -184,6 +192,13 @@
     if (sendProofThreshold && proofThreshold !== '' && !isLimit(proofThreshold)) {
       settingsError = 'A proof threshold is an amount of 0.00 or more with at most two decimals, or blank for none.';
       return;
+    }
+    for (const g of sendGradeProofs) {
+      const t = gradeProofInput[g].trim();
+      if (t !== '' && !isLimit(t)) {
+        settingsError = `The proof threshold of grade ${g} is an amount of 0.00 or more with at most two decimals, or blank for the sheet's.`;
+        return;
+      }
     }
     if (sendNoteThreshold && noteThreshold !== '' && !isLimit(noteThreshold)) {
       settingsError = 'A note threshold is an amount of 0.00 or more with at most two decimals, or blank for none.';
@@ -246,6 +261,7 @@
       ...(sendLate ? (['late-pct'] as const) : []),
       ...(sendCap ? (['cap'] as const) : []),
       ...(sendProofThreshold ? (['proof-threshold'] as const) : []),
+      ...sendGradeProofs.map((g) => `proof-threshold-${g}` as const),
       ...(sendNoteThreshold ? (['note-threshold'] as const) : []),
     ];
     for (const key of sendKeys) {
@@ -277,6 +293,9 @@
         ...(sendGraces.length > 0
           ? { gradeGrace: Object.fromEntries(sendGraces.map((g) => [g, gradeGraceInput[g].trim()])) }
           : {}),
+        ...(sendGradeProofs.length > 0
+          ? { gradeProofThreshold: Object.fromEntries(sendGradeProofs.map((g) => [g, gradeProofInput[g].trim()])) }
+          : {}),
         ...(sendPerms.length > 0
           ? { permissions: Object.fromEntries(sendPerms.map((a) => [a, permInput[a].trim()])) }
           : {}),
@@ -293,6 +312,7 @@
       for (const key of sendKeys) fromInput[key] = '';
       for (const g of sendGrades) gradeTermsTyped[g] = false;
       for (const g of sendGraces) gradeGraceTyped[g] = false;
+      for (const g of sendGradeProofs) gradeProofTyped[g] = false;
       if (sendLimit) limitTyped = false;
       if (sendFloor) floorTyped = false;
       if (sendTerms) termsTyped = false;
@@ -321,6 +341,7 @@
     else if (key === 'cap') capTyped = true;
     else if (key === 'proof-threshold') proofThresholdTyped = true;
     else if (key === 'note-threshold') noteThresholdTyped = true;
+    else if (key.startsWith('proof-threshold-')) gradeProofTyped[key.slice(16) as Grade] = true;
     else if (key.startsWith('terms-')) gradeTermsTyped[key.slice(6) as Grade] = true;
     else if (key.startsWith('grace-')) gradeGraceTyped[key.slice(6) as Grade] = true;
   }
@@ -653,6 +674,33 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-proof-threshold-current">{proofThresholdNow}</strong></span>
+    {#each GRADES as g (g)}
+      <label>
+        Proof threshold of grade {g}
+        <input
+          data-testid="setting-proof-threshold-{g}"
+          inputmode="decimal"
+          placeholder="the sheet's"
+          bind:value={gradeProofInput[g]}
+          onfocus={() => (lastFocused = `proof-threshold-${g}`)}
+          oninput={() => {
+            settingsError = '';
+            gradeProofTyped[g] = true;
+          }}
+        />
+      </label>
+      <label>
+        From
+        <input
+          data-testid="setting-proof-threshold-{g}-from"
+          placeholder="the sheet's today"
+          bind:value={fromInput[`proof-threshold-${g}`]}
+          onfocus={() => (lastFocused = `proof-threshold-${g}`)}
+          oninput={() => fromTyped(`proof-threshold-${g}`)}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-proof-threshold-{g}-current">{gradeProofThresholdNow(g)}</strong></span>
+    {/each}
     <label>
       Note threshold
       <input
