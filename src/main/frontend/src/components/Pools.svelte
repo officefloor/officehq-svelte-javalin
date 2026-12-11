@@ -5,9 +5,13 @@
   import PoolRow from './PoolRow.svelte';
 
   // The sheet's pools: the form that adds one, and a row for each with its members.
-  let { sheetId, people }: { sheetId: string; people: Person[] } = $props();
+  // The pools are bindable, so the people's cut totals can follow them.
+  let {
+    sheetId,
+    people,
+    pools = $bindable([]),
+  }: { sheetId: string; people: Person[]; pools?: Pool[] } = $props();
 
-  let pools = $state<Pool[]>([]);
   let listError = $state('');
   let name = $state('');
   let error = $state('');
