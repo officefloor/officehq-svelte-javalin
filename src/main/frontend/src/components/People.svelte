@@ -278,8 +278,8 @@
   /**
    * A claim's due (null when n/a): a settled claim's frozen due; a stated claim's bound due (late
    * charge included, as shown when the statement was taken); a correction's figure alone (no
-   * floor, no charge); otherwise the greater of the floor in force on its date and its rate figure
-   * plus the late charge on it.
+   * floor, no charge); otherwise its floored figure (the greater of the floor in force on its date
+   * and its rate figure) plus the late charge worked out on that floored figure.
    */
   function claimDueCents(claim: Claim, person: Person): number | null {
     const figure = claimFigureCents(claim, person);
@@ -288,7 +288,9 @@
     if (boundByStatement(claim)) return figure;
     if (isCorrection(claim.amount)) return figure;
     const floor = toCents(settingOn(session.dated, 'floor', claim.date) ?? '1.00');
-    return Math.max(floor, figure + lateCents(claim, figure));
+    // the floor first, then the late charge worked out on the floored figure
+    const floored = Math.max(floor, figure);
+    return floored + lateCents(claim, floored);
   }
 
   /** Whether the claim keeps a figure whatever the rates do: a settled or a stated one. */

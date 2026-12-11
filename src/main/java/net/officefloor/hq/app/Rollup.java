@@ -557,8 +557,8 @@ final class Rollup {
     }
 
     /**
-     * A counting claim's due: a settled claim's frozen due; otherwise the greater of the floor in force
-     * on its date and its figure plus the late charge on it (a correction: its figure alone); null for n/a.
+     * A counting claim's due: a settled claim's frozen due; otherwise its floored figure (the floor in force
+     * on its date at least) plus the late charge on that (a correction: its figure alone); null for n/a.
      */
     private static BigDecimal due(ClaimController.Claim claim, String grade, List<RateRow> rates,
             DatedSettings floor, Late late, Long addedSeq) {

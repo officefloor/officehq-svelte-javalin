@@ -65,8 +65,9 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
 
     /**
      * A live (unsettled) claim's due from its figure: a claim bound by a statement, the due the
-     * statement bound (late charge and floor included); otherwise the greater of the floor in force
-     * on the claim's date and its rate figure plus its late charge; a correction is its figure alone
+     * statement bound (floor and late charge included); otherwise its floored figure (the greater of
+     * the floor in force on the claim's date and its rate figure) plus the late charge worked out on
+     * that floored figure; a correction is its figure alone
      * (no floor, no charge). Null when it has no figure.
      */
     BigDecimal liveDue(ClaimController.Claim claim, BigDecimal figure) {
@@ -79,8 +80,9 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
         if (claim.correction()) {
             return figure;
         }
-        return ClaimController.floored(figure.add(charge(claim, figure)),
-                settings.floorOn(LocalDate.parse(claim.date())));
+        // the floor first, then the late charge worked out on the floored figure
+        BigDecimal floored = ClaimController.floored(figure, settings.floorOn(LocalDate.parse(claim.date())));
+        return floored.add(charge(claim, floored));
     }
 
     /**
