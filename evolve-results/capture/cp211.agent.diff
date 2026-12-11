@@ -1,0 +1,332 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 3f4299b..bf1b00a 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -84,6 +84,8 @@ export interface Settings {
+   scoreMid: string;
+   /** The high score threshold, a whole number: with the mid one set, a person scoring at or above it is HIGH; blank: unset. Not dated. */
+   scoreHigh: string;
++  /** The score log switch: 'on' while each change of the sheet's today writes a SCORE line per person; blank: off. Not dated. */
++  scoreLog: string;
+   /** The proof kinds (receipt, photo), comma separated: a claim above the proof threshold needs a proof of each before it is settled or approved; blank: none. Not dated. */
+   proofKinds: string;
+   /** The default grade (A, B or C) a quick-added person and an import line with a blank grade get; blank: A. Not dated. */
+@@ -139,7 +141,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
+  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
+  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
+  */
+-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; proofKinds?: string; defaultGrade?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
++export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+   return postJson<Settings>(`${base(sheetId)}/settings`, input);
+ }
+ 
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 5ff386f..ac955eb 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -99,6 +99,10 @@
+   let scoreMidTyped = $state(false);
+   let scoreHighInput = $state('');
+   let scoreHighTyped = $state(false);
++  // The score log switch ('on', blank: off), as typed, and the one in force. Not dated.
++  let scoreLogInput = $state('');
++  let scoreLogNow = $state('');
++  let scoreLogTyped = $state(false);
+   // The proof kinds (comma separated receipt, photo; blank: none), as typed; the ones in force are
+   // session.proofKinds. Not dated.
+   let proofKindsInput = $state('');
+@@ -150,7 +154,7 @@
+   }
+   // The setting field last focused: saved when none was typed into (clearing an already blank
+   // field types nothing, yet is meant to save it).
+-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'score-mid' | 'score-high' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
++  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'score-mid' | 'score-high' | 'score-log' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
+   let lastFocused = $state<SettingKey>('limit');
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+@@ -191,6 +195,8 @@
+       session.scoreMid = s.scoreMid;
+       scoreHighInput = s.scoreHigh;
+       session.scoreHigh = s.scoreHigh;
++      scoreLogInput = s.scoreLog;
++      scoreLogNow = s.scoreLog;
+       proofKindsInput = s.proofKinds;
+       session.proofKinds = s.proofKinds;
+       defaultGradeInput = s.defaultGrade;
+@@ -228,7 +234,7 @@
+     const text = limitInput.trim();
+     const floor = floorInput.trim();
+     const terms = termsInput.trim();
+-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
++    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || GRADES.some((g) => gradeLimitTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
+     const sendFloor = floorTyped || touched('floor');
+@@ -249,6 +255,8 @@
+     const sendScoreMid = scoreMidTyped || touched('score-mid');
+     const scoreHigh = scoreHighInput.trim();
+     const sendScoreHigh = scoreHighTyped || touched('score-high');
++    const scoreLog = scoreLogInput.trim();
++    const sendScoreLog = scoreLogTyped || touched('score-log');
+     const proofKinds = proofKindsInput.split(',').map((k) => k.trim()).join(',');
+     const sendProofKinds = proofKindsTyped || touched('proof-kinds');
+     const defaultGrade = defaultGradeInput.trim();
+@@ -279,7 +287,7 @@
+     const sendGradeLimits = GRADES.filter((g) => gradeLimitTyped[g] || touched(`clerk-limit-${g}`));
+     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
+     const sendLimit = limitTyped
+-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
++      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendGradeLimits.length === 0 && sendPerms.length === 0);
+     if (sendLimit && text !== '' && !isLimit(text)) {
+       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
+@@ -379,6 +387,10 @@
+       settingsError = 'The high score threshold is a whole number, or blank for none.';
+       return;
+     }
++    if (sendScoreLog && scoreLog !== '' && scoreLog !== 'on') {
++      settingsError = 'The score log is on, or blank for off.';
++      return;
++    }
+     if (sendProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k))) {
+       settingsError = 'Proof kinds are a comma separated list of receipt and photo, or blank for none.';
+       return;
+@@ -441,6 +453,7 @@
+         ...(sendReviewSla ? { reviewSla } : {}),
+         ...(sendScoreMid ? { scoreMid } : {}),
+         ...(sendScoreHigh ? { scoreHigh } : {}),
++        ...(sendScoreLog ? { scoreLog } : {}),
+         ...(sendProofKinds ? { proofKinds } : {}),
+         ...(sendDefaultGrade ? { defaultGrade } : {}),
+         ...(sendEntry ? { entryDate: entry } : {}),
+@@ -478,6 +491,7 @@
+       session.reviewSla = s.reviewSla;
+       session.scoreMid = s.scoreMid;
+       session.scoreHigh = s.scoreHigh;
++      scoreLogNow = s.scoreLog;
+       session.proofKinds = s.proofKinds;
+       defaultGradeNow = s.defaultGrade;
+       entryNow = s.entryDate;
+@@ -504,6 +518,7 @@
+       if (sendReviewSla) reviewSlaTyped = false;
+       if (sendScoreMid) scoreMidTyped = false;
+       if (sendScoreHigh) scoreHighTyped = false;
++      if (sendScoreLog) scoreLogTyped = false;
+       if (sendProofKinds) proofKindsTyped = false;
+       if (sendDefaultGrade) defaultGradeTyped = false;
+       if (sendEntry) entryTyped = false;
+@@ -892,6 +907,20 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-score-high-current">{session.scoreHigh}</strong></span>
++    <label>
++      Score log (on: a SCORE line per person each time today changes)
++      <input
++        data-testid="setting-score-log"
++        placeholder="off"
++        bind:value={scoreLogInput}
++        onfocus={() => (lastFocused = 'score-log')}
++        oninput={() => {
++          settingsError = '';
++          scoreLogTyped = true;
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-score-log-current">{scoreLogNow}</strong></span>
+     <label>
+       Proof kinds (each needed above the proof threshold)
+       <input
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index c479aac..8edc3be 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -94,8 +94,8 @@ public final class CloneController {
+     /** Creates the clone's sheet row with this sheet's today and undated settings. */
+     private static void startClone(Connection c, String sheet, String target, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO sheet (id, cloned_from, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high) "
+-                        + "SELECT ?, id, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high "
++                "INSERT INTO sheet (id, cloned_from, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log) "
++                        + "SELECT ?, id, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log "
+                         + "FROM sheet WHERE id = ?")) {
+             ps.setString(1, target);
+             ps.setString(2, user);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 382095d..67a1e8c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -32,8 +32,12 @@ final class Rollup {
+     private Rollup() {
+     }
+ 
+-    /** A person's figures; {@code dueTotal} is null for n/a. */
+-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal) {
++    /**
++     * A person's figures; {@code dueTotal} is null for n/a. {@code score} is their score as the screen
++     * shows it: the dues of their SETTLED claims that count, over 100, minus 5 for every overdue claim
++     * of theirs that counts, rounded half to even.
++     */
++    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, int score) {
+     }
+ 
+     /**
+@@ -128,6 +132,8 @@ final class Rollup {
+                     BigDecimal claimed = zero();
+                     BigDecimal due = zero();
+                     BigDecimal overdue = zero();
++                    BigDecimal settled = zero();
++                    int overdueCount = 0;
+                     boolean keepsFigure = false;
+                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
+                         // a correction counts toward due but not toward claimed; a hold leaves the
+@@ -140,10 +146,16 @@ final class Rollup {
+                         }
+                         String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
+                         BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
++                        if (late.overdue(claim)) {
++                            overdueCount++;
++                        }
+                         if (figure == null) {
+                             continue;
+                         }
+                         due = due.add(figure);
++                        if (claim.status().equals("SETTLED")) {
++                            settled = settled.add(figure);
++                        }
+                         if (late.overdue(claim)) {
+                             overdue = overdue.add(figure);
+                         }
+@@ -161,7 +173,8 @@ final class Rollup {
+                         due = null;
+                     }
+                     due = capped(due, cap);
+-                    people.put(id, new Figures(rs.getString(2), claimed, due, overdue));
++                    people.put(id, new Figures(rs.getString(2), claimed, due, overdue,
++                            score(settled, overdueCount)));
+                     claimedTotal = claimedTotal.add(claimed);
+                     overdues.add(overdue);
+                     if (due != null) {
+@@ -563,6 +576,22 @@ final class Rollup {
+         return lines;
+     }
+ 
++    /** A score: the settled dues over 100, minus 5 per overdue claim, rounded half to even. */
++    static int score(BigDecimal settled, int overdueCount) {
++        return settled.subtract(BigDecimal.valueOf(500L * overdueCount))
++                .divide(BigDecimal.valueOf(100))
++                .setScale(0, java.math.RoundingMode.HALF_EVEN).intValueExact();
++    }
++
++    /** One SCORE line per person, in list order, with their score as {@code at} holds it. */
++    static List<String> scoreLines(Snapshot at, String sheet, String user) {
++        List<String> lines = new ArrayList<>();
++        for (Figures f : at.people().values()) {
++            lines.add(Audit.entry("SCORE", sheet, user, "name=" + f.name(), "score=" + f.score()));
++        }
++        return lines;
++    }
++
+     /** One SNAPSHOT line per person, in list order, with their due-total as {@code at} holds it. */
+     static List<String> snapshotLines(Snapshot at, String sheet, String user) {
+         List<String> lines = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index de0962a..269858b 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -96,7 +96,7 @@ public final class SettingsController {
+             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
+             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
+             Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-            String scoreMid, String scoreHigh) {
++            String scoreMid, String scoreHigh, String scoreLog) {
+     }
+ 
+     /**
+@@ -121,7 +121,7 @@ public final class SettingsController {
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
+             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
+             String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
++            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+     }
+ 
+     /** Body of POST /api/sheets/{id}/roles. */
+@@ -383,6 +383,15 @@ public final class SettingsController {
+         Integer scoreMid = setScoreMid ? scoreThreshold(body.scoreMid(), "mid") : null;
+         boolean setScoreHigh = body != null && body.scoreHigh() != null;
+         Integer scoreHigh = setScoreHigh ? scoreThreshold(body.scoreHigh(), "high") : null;
++        boolean setScoreLog = body != null && body.scoreLog() != null;
++        boolean scoreLog = false;
++        if (setScoreLog) {
++            String text = body.scoreLog().trim();
++            if (!text.isEmpty() && !text.equals("on")) {
++                throw new BadRequestResponse("The score log is on, or blank for off");
++            }
++            scoreLog = !text.isEmpty();
++        }
+         boolean setEntry = body != null && body.entryDate() != null;
+         java.time.LocalDate entryDate = null;
+         if (setEntry) {
+@@ -565,6 +574,15 @@ public final class SettingsController {
+                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=score-high",
+                         "value=" + (scoreHigh == null ? "" : scoreHigh.toString())));
+             }
++            if (setScoreLog) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
++                    ps.setBoolean(1, scoreLog);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=score-log",
++                        "value=" + (scoreLog ? "on" : "")));
++            }
+             if (setProofKinds) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                     ps.setString(1, proofKinds);
+@@ -974,7 +992,18 @@ public final class SettingsController {
+                 reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)),
+                 String.join(",", proofKinds(c, sheet)),
+                 Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""),
+-                scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"));
++                scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
++                scoreLog(c, sheet) ? "on" : "");
++    }
++
++    /** Whether the sheet's score log is on. */
++    static boolean scoreLog(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBoolean(1);
++            }
++        }
+     }
+ 
+     /** The rounding mode in force on {@code date} as its setting text; null for none. */
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index eb18ecd..a4aafb2 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -146,6 +146,9 @@ public final class SheetController {
+             // No record of its own: a SNAPSHOT of each person's due-total on the day being left, the periods it closes automatically, then the figures it moves.
+             List<String> lines = new java.util.ArrayList<>();
+             if (!today.equals(was)) {
++                if (SettingsController.scoreLog(c, id)) {
++                    lines.addAll(Rollup.scoreLines(before, id, user));
++                }
+                 lines.addAll(Rollup.snapshotLines(before, id, user));
+                 Rollup.keepSnapshots(c, before, id, was, today);
+             }
+diff --git a/src/main/resources/db/migration/V113__sheet_score_log.sql b/src/main/resources/db/migration/V113__sheet_score_log.sql
+new file mode 100644
+index 0000000..30f8bd2
+--- /dev/null
++++ b/src/main/resources/db/migration/V113__sheet_score_log.sql
+@@ -0,0 +1,7 @@
++-- The sheet's score log switch: while on, a change of the sheet's today writes a SCORE line per
++-- person (their score on the day being left) before the SNAPSHOT lines. Not dated.
++ALTER TABLE sheet ADD COLUMN score_log BOOLEAN DEFAULT FALSE NOT NULL;
++
++-- Re-create the history trigger so it reads the table's columns as they now are (see V69).
++DROP TRIGGER sheet_history;
++CREATE TRIGGER sheet_history AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';

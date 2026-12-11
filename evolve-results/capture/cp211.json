@@ -1,0 +1,64 @@
+{
+  "checkpoint": 211,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp211_score-lines",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d239b0ef005ea77671e80676c6256245f6063d3b",
+  "reset_sha": "",
+  "preagent_sha": "3345a3fdb4bd1bc46dbae46565b64ab4979fb545",
+  "prev_sha": "3345a3fdb4bd1bc46dbae46565b64ab4979fb545",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7863638,
+    "input_tokens": 40,
+    "output_tokens": 9070,
+    "cache_read_tokens": 801699,
+    "cache_creation_tokens": 55558,
+    "num_turns": 20,
+    "duration_ms": 251035,
+    "duration_api_ms": 81936,
+    "model": "claude-opus-5-5",
+    "session_id": "4036e768-08a9-4276-bd32-c799660ecd33",
+    "stop_reason": "success",
+    "result_text": "I added the score log switch, and all 4 tests in `bin/e2e` now pass: the new \"score lines\" test and the three existing scenarios.\n\n**How it works:**\n- **Setting:** Score log sits with the other settings, next to the score thresholds, with `data-testid=\"setting-score-log\"` and `setting-score-log-current`. It takes `on` or blank for off, isn't dated, and saving it writes `SETTING_CHANGED key=score-log value=on` (or `value=`). Anything else is refused with the usual settings error.\n- **Store:** a new migration, `V113__sheet_score_log.sql`, adds a `score_log` column to the sheet. Cloning a sheet copies it, like the score thresholds.\n- **Changing today:** while the log is on, moving the sheet's today writes one `SCORE name=<name> score=<score>` line per person, in list order, just before the `SNAPSHOT` lines. The score is the one before the date moves, so it's the score on the day being left.\n\n**One thing to know:** until now the score was only worked out in the front end (`People.svelte`), so the server had no way to put it in the audit file. I added a second copy of the same formula on the server, in `Rollup.java`: settled dues \u00f7 100, minus 5 per overdue claim, rounded half to even. The two copies now have to be kept in step: if the score rule changes in one place, it must change in the other too.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7863638,
+        "num_turns": 20,
+        "duration_ms": 251035,
+        "duration_api_ms": 81936,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp211.agent.jsonl",
+  "agent_diff_file": "cp211.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
