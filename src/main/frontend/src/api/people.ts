@@ -72,6 +72,8 @@ export interface Person {
   /** The last day (YYYY-MM-DD) the flag is in force: while the sheet's today is on or before it,
    *  only a steward may open a claim of the person; null when never flagged. */
   flagUntil: string | null;
+  /** The user name who may approve or reject the person's PENDING claims as a steward may; null for none. */
+  approver: string | null;
 }
 
 /** A past retirement: from its from-date to the day the person was unretired (both YYYY-MM-DD). */
@@ -223,6 +225,11 @@ export function bulkGradePeople(sheetId: string, ids: number[], grade: Grade, fr
  *  steward may, and a blank reason is refused. */
 export function flagPerson(sheetId: string, id: number, reason: string, until: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/flag`, { reason, until });
+}
+
+/** Set the person's approver (a user name; blank clears it). */
+export function setPersonApprover(sheetId: string, id: number, user: string): Promise<Person> {
+  return postJson<Person>(`${base(sheetId)}/${id}/approver`, { user });
 }
 
 /** Unretire a retired person on the sheet's today; anyone not retired is refused. */

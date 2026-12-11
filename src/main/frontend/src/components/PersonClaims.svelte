@@ -198,7 +198,7 @@
           : e instanceof HttpError && e.status === 403 && (action === 'settle' || action === 'approve') && claim.editedBy === session.user
           ? `Whoever last edited a claim cannot ${action} it; another user must.`
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
-          ? 'Only a steward can approve or reject a pending claim.'
+          ? 'Only a steward or the person\'s approver can approve or reject a pending claim.'
           : e instanceof HttpError && e.status === 403 && action === 'review'
           ? 'Only a steward can review a claim.'
           : e instanceof HttpError && e.status === 403 && action === 'void' && claim.status === 'SETTLED'

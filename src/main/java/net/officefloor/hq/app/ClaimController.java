@@ -1338,9 +1338,10 @@ public final class ClaimController {
             if (t.to().equals("SETTLED") && !judged) {
                 refuseIfFourEyes(c, user, claim);
             }
-            // Only a steward approves or rejects a pending claim.
+            // Only a steward, or the person's approver, approves or rejects a pending claim.
             if (claim.status().equals("PENDING") && !t.to().equals("VOID")
-                    && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))
+                    && !PersonController.isApprover(c, sheet, user, claim.personId())) {
                 c.rollback();
                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
             }

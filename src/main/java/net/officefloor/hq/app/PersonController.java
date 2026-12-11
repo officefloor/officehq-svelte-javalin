@@ -46,7 +46,7 @@ public final class PersonController {
             String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact,
             List<String> aliases, boolean clashing, String origin, List<Retirement> retirements, List<String> tags,
-            List<String> snapshots, List<String> statementLines, String flagReason, String flagUntil) {
+            List<String> snapshots, List<String> statementLines, String flagReason, String flagUntil, String approver) {
 
         /**
      * A person with a retirement date set is retired at once, whatever the date; from the day it is
@@ -68,7 +68,7 @@ public final class PersonController {
             boolean clash = sheet != null && PersonController.clashing(c, sheet, name, aliases);
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
                     held, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots, statementLines,
-                    flagReason, flagUntil);
+                    flagReason, flagUntil, approver);
         }
     }
 
@@ -131,7 +131,7 @@ public final class PersonController {
     static final String PERSON_SELECT =
             "SELECT p.id, p.name, " + Grades.todaySql("p") + ", p.version, "
                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
-                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, " + PersonTerms.todaySql("p") + ", p.contact, p.origin, p.tags, p.flag_reason, p.flag_until FROM person p LEFT JOIN statement last ON last.id = "
+                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, " + PersonTerms.todaySql("p") + ", p.contact, p.origin, p.tags, p.flag_reason, p.flag_until, p.approver FROM person p LEFT JOIN statement last ON last.id = "
                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
 
     static Person personOf(Connection c, ResultSet rs) throws SQLException {
@@ -148,7 +148,7 @@ public final class PersonController {
                 aliasesOf(c, rs.getLong(1)), false, rs.getString(13), retirementsOf(c, rs.getLong(1)),
                 ClaimController.tagList(rs.getString(14)), snapshotsOf(c, rs.getLong(1)),
                 statementLinesOf(c, rs.getLong(1)), rs.getString(15),
-                rs.getDate(16) == null ? null : rs.getDate(16).toLocalDate().toString()).withClashing(c);
+                rs.getDate(16) == null ? null : rs.getDate(16).toLocalDate().toString(), rs.getString(17)).withClashing(c);
     }
 
     /**
@@ -544,7 +544,7 @@ public final class PersonController {
                     takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
                     person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin(),
                     person.retirements(), person.tags(), person.snapshots(), statementLinesOf(c, person.id()),
-                    person.flagReason(), person.flagUntil());
+                    person.flagReason(), person.flagUntil(), person.approver());
             List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
                     "claims=" + stated.counted()));
@@ -741,6 +741,58 @@ public final class PersonController {
         }
     }
 
+    /** Body of POST /api/sheets/{id}/people/{personId}/approver; a blank user clears it. */
+    public record ApproverRequest(String user) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/approver — sets the person's approver, a user name who
+     * may approve or reject the person's PENDING claims as a steward may (APPROVER_SET); a blank
+     * name clears it. An unknown person is refused, writing nothing.
+     */
+    public static void setApprover(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        ApproverRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ApproverRequest.class);
+        String approver = body == null || body.user() == null ? "" : body.user().trim();
+        if (approver.length() > 100) {
+            throw new BadRequestResponse("An approver's name is at most 100 characters");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Person person = lockPerson(c, sheet, id);
+            if (person == null) {
+                c.rollback();
+                throw new NotFoundResponse("No such person");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, approver.isEmpty() ? null : approver);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Person now = lockPerson(c, sheet, id);
+            Audit.commitAndRecord(c, List.of(Audit.entry("APPROVER_SET", sheet, user,
+                    "name=" + person.name(), "user=" + approver)));
+            ctx.json(now);
+        }
+    }
+
+    /** Whether the user name is the person's approver on the sheet. */
+    static boolean isApprover(Connection c, String sheet, String user, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT approver FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && user.equals(rs.getString(1));
+            }
+        }
+    }
+
     /**
      * Refuses (403) opening a claim of the person while a flag on them is in force (the sheet's today
      * on or before its until-date) unless the user is a steward; the transaction is rolled back.
@@ -816,7 +868,7 @@ public final class PersonController {
                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
                     person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin(),
                     person.retirements(), person.tags(), person.snapshots(), person.statementLines(),
-                    person.flagReason(), person.flagUntil()));
+                    person.flagReason(), person.flagUntil(), person.approver()));
         }
     }
 

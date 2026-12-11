@@ -115,7 +115,7 @@ public final class ImportPeopleController {
                         audit.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                         people.add(new PersonController.Person(id, line.name(), line.grade(), 0, 0, null, null, null,
                                 false, Grades.history(line.grade(), null), List.of(), line.termsDays(),
-                                line.contactKey(), List.of(), false, null, List.of(), List.of(), List.of(), List.of(), null, null));
+                                line.contactKey(), List.of(), false, null, List.of(), List.of(), List.of(), List.of(), null, null, null));
                         added++;
                     } else {
                         Integer firstTerms = PersonTerms.first(c, current.id());

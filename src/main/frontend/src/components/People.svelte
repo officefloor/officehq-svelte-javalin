@@ -29,7 +29,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -1287,6 +1287,27 @@
     }
   }
 
+  // The approver typed on each person's row, by person id, and the row whose approver is being saved.
+  let approverInputs = $state<Record<number, string>>({});
+  let savingApprover = $state<number | null>(null);
+
+  async function saveApprover(person: Person): Promise<void> {
+    if (savingApprover === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    savingApprover = person.id;
+    try {
+      const saved = await setPersonApprover(sheetId, person.id, (approverInputs[person.id] ?? '').trim());
+      const i = people.findIndex((p) => p.id === saved.id);
+      if (i >= 0) people[i] = saved;
+      delete approverInputs[person.id];
+    } catch {
+      personErrors[person.id] = 'Could not set this person\'s approver.';
+    } finally {
+      savingApprover = null;
+    }
+  }
+
   let unretiring = $state<number | null>(null);
 
   async function unretire(person: Person): Promise<void> {
@@ -2176,6 +2197,11 @@
                 bind:value={flagUntils[person.id]} oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-flag" disabled={flagging === person.id}
                 onclick={() => flag(person)}>Flag</button>
+              approver <span data-testid="person-approver">{person.approver ?? ''}</span>
+              <input type="text" data-testid="person-approver-input" aria-label="Approver for {person.name}"
+                bind:value={approverInputs[person.id]} oninput={() => delete personErrors[person.id]} />
+              <button type="button" data-testid="person-approver-save" disabled={savingApprover === person.id}
+                onclick={() => saveApprover(person)}>Set approver</button>
               {#each person.retirements as past, i (i)}
                 <div data-testid="person-retirement-line">{past.from} to {past.to}</div>
               {/each}
