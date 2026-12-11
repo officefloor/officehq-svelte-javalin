@@ -1,0 +1,195 @@
+diff --git a/src/main/frontend/src/api/audit.ts b/src/main/frontend/src/api/audit.ts
+index 4058bab..1a58f0b 100644
+--- a/src/main/frontend/src/api/audit.ts
++++ b/src/main/frontend/src/api/audit.ts
+@@ -6,3 +6,10 @@ export function listAudit(sheetId: string, name: string): Promise<string[]> {
+   const q = name.trim() === '' ? '' : `?name=${encodeURIComponent(name)}`;
+   return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/audit${q}`);
+ }
++
++/** The audit lines about one claim as the file holds them, newest first. */
++export function claimTimeline(sheetId: string, claimId: number): Promise<string[]> {
++  return getJson<string[]>(
++    `/api/sheets/${encodeURIComponent(sheetId)}/claims/${claimId}/timeline`,
++  );
++}
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 6127828..14f58ad 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -25,6 +25,7 @@
+     type ClaimAction,
+   } from '../api/claims';
+   import { addComment } from '../api/comments';
++  import { claimTimeline } from '../api/audit';
+   import type { Retirement } from '../api/people';
+   import { addClaimFromTemplate } from '../api/templates';
+ 
+@@ -116,6 +117,18 @@
+ 
+   // The error of the last status change refused on each claim, by claim id.
+   let claimErrors = $state<Record<number, string>>({});
++  // The timeline shown for each claim, by claim id: its audit lines, newest first.
++  let timelines = $state<Record<number, string[]>>({});
++
++  async function showTimeline(claim: Claim) {
++    delete timelines[claim.id];
++    delete claimErrors[claim.id];
++    try {
++      timelines[claim.id] = await claimTimeline(sheetId, claim.id);
++    } catch (e) {
++      claimErrors[claim.id] = e instanceof Error ? e.message : String(e);
++    }
++  }
+   let changing = $state<number | null>(null);
+   // The reason typed for rejecting each pending claim, by claim id.
+   let rejectReasons = $state<Record<number, string>>({});
+@@ -945,6 +958,15 @@
+                   <li data-testid="claim-log-line">{line}</li>
+                 {/each}
+               </ol>
++              <button type="button" data-testid="claim-timeline"
++                onclick={() => showTimeline(claim)}>Timeline</button>
++              {#if timelines[claim.id]}
++                <ol>
++                  {#each timelines[claim.id] as line, i (i)}
++                    <li data-testid="claim-timeline-line">{line}</li>
++                  {/each}
++                </ol>
++              {/if}
+             </td>
+             <td>
+               <ol data-testid="claim-comments">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b6cf9fb..59fe0f1 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -104,6 +104,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/comments", CommentController::list);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", CommentController::add);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lines", ClaimController::addLine);
++            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index c562722..a86a945 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -154,6 +154,48 @@ public final class Audit {
+         return false;
+     }
+ 
++    /**
++     * The sheet's lines about one claim exactly as the file holds them, newest first: with a number,
++     * the lines carrying {@code number=} that number; without one, the lines carrying no number that
++     * name the person (compared as names are compared), the amount and the date together.
++     */
++    public static synchronized java.util.List<String> readClaim(String sheet, String number, String person,
++            String amount, String date) {
++        String key = person == null ? "" : person.strip().toLowerCase(java.util.Locale.ROOT);
++        java.util.List<String> out = new java.util.ArrayList<>();
++        for (String line : read(sheet, null)) {
++            java.util.Map<String, String> f = fields(line);
++            boolean about = number != null
++                    ? number.equals(f.get("number"))
++                    : !f.containsKey("number")
++                            && f.containsKey("person")
++                            && f.get("person").strip().toLowerCase(java.util.Locale.ROOT).equals(key)
++                            && amount.equals(f.get("amount"))
++                            && date.equals(f.get("date"));
++            if (about) {
++                out.add(line);
++            }
++        }
++        return out;
++    }
++
++    /** The line's fields after its event, by key: the first value of each key. */
++    private static java.util.Map<String, String> fields(String line) {
++        java.util.regex.Matcher m = FIELD.matcher(line);
++        java.util.List<int[]> spans = new java.util.ArrayList<>();
++        java.util.List<String> keys = new java.util.ArrayList<>();
++        while (m.find()) {
++            spans.add(new int[] { m.start(), m.end() });
++            keys.add(m.group(1));
++        }
++        java.util.Map<String, String> out = new java.util.HashMap<>();
++        for (int i = 0; i < spans.size(); i++) {
++            int end = i + 1 < spans.size() ? spans.get(i + 1)[0] : line.length();
++            out.putIfAbsent(keys.get(i), line.substring(spans.get(i)[1], end));
++        }
++        return out;
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 019b7b3..9cd3872 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -56,4 +56,35 @@ public final class AuditController {
+             }
+         }
+     }
++
++    /**
++     * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about the claim, newest first,
++     * as the file holds them: those carrying its number, or for a claim with no number those naming
++     * its person, amount and date together.
++     */
++    public static void claimTimeline(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        long claimId;
++        try {
++            claimId = Long.parseLong(ctx.pathParam("claimId"));
++        } catch (NumberFormatException e) {
++            throw new BadRequestResponse("A claim id is required");
++        }
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT cl.number, cl.amount, cl.claim_date, p.name FROM claim cl"
++                                + " JOIN person p ON p.id = cl.person_id AND p.sheet_id = cl.sheet_id"
++                                + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new io.javalin.http.NotFoundResponse("No such claim");
++                }
++                ctx.json(Audit.readClaim(sheet, rs.getString(1), rs.getString(4),
++                        rs.getBigDecimal(2).toPlainString(), rs.getDate(3).toLocalDate().toString()));
++            }
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/MergeController.java b/src/main/java/net/officefloor/hq/app/MergeController.java
+index 4c0bb79..3126fb8 100644
+--- a/src/main/java/net/officefloor/hq/app/MergeController.java
++++ b/src/main/java/net/officefloor/hq/app/MergeController.java
+@@ -201,9 +201,8 @@ public final class MergeController {
+                         + "WHERE m.pool_id = o.pool_id AND m.person_id = ?)) WHERE o.person_id = ? AND EXISTS "
+                         + "(SELECT 1 FROM pool_member m WHERE m.pool_id = o.pool_id AND m.person_id = ?)")) {
+             ps.setLong(1, fromId);
+-            ps.setLong(2, fromId);
+-            ps.setLong(3, intoId);
+-            ps.setLong(4, fromId);
++            ps.setLong(2, intoId);
++            ps.setLong(3, fromId);
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -229,8 +228,9 @@ public final class MergeController {
+                         + "WHERE m.period_id = o.period_id AND m.person_id = ?), 0) END WHERE o.person_id = ? AND EXISTS "
+                         + "(SELECT 1 FROM period_person_total m WHERE m.period_id = o.period_id AND m.person_id = ?)")) {
+             ps.setLong(1, fromId);
+-            ps.setLong(2, intoId);
+-            ps.setLong(3, fromId);
++            ps.setLong(2, fromId);
++            ps.setLong(3, intoId);
++            ps.setLong(4, fromId);
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(

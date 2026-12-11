@@ -1,0 +1,64 @@
+{
+  "checkpoint": 162,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp162_claim-timeline",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f6bf769a6b8f32caa21bf5cd739b6ee6449431bf",
+  "reset_sha": "",
+  "preagent_sha": "63744536dee7c16bb92fcc7cfc9d496a3cdcfb3b",
+  "prev_sha": "63744536dee7c16bb92fcc7cfc9d496a3cdcfb3b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7771494000000001,
+    "input_tokens": 48,
+    "output_tokens": 9339,
+    "cache_read_tokens": 980287,
+    "cache_creation_tokens": 49265,
+    "num_turns": 24,
+    "duration_ms": 355924,
+    "duration_api_ms": 96515,
+    "model": "claude-opus-5-5",
+    "session_id": "95c98adb-b24c-4ff2-b994-b1139f4bced5",
+    "stop_reason": "success",
+    "result_text": "Each claim row now has a **Timeline** button that lists the audit lines about that claim, newest first, exactly as the audit file holds them. `bin/e2e` passes all 4 tests in the spec, and the server log shows no uncaught exceptions.\n\n**How the timeline is built:**\n- **Server:** a new endpoint, `GET /api/sheets/{id}/claims/{claimId}/timeline`, in `AuditController.claimTimeline`. It looks up the claim's number, amount and date and its person's name. Then `Audit.readClaim` (new, in `Audit.java`) picks the sheet's matching lines:\n  - **Claim with a number:** the lines carrying `number=<its number>`.\n  - **Claim without a number:** the lines naming its `person=`, `amount=` and `date=` together. Lines that carry any number are left out, because the spec expects them to belong to the numbered claim. Person names are compared the way the existing audit viewer compares them, ignoring case and surrounding spaces.\n- **Front end:** `claimTimeline()` in `api/audit.ts`, plus the `claim-timeline` button and `claim-timeline-line` items in `PersonClaims.svelte`. Pressing the button again reloads the list rather than hiding it, since the test presses it again each time it checks. Pressing it also clears any old error on that row.\n\n**One consequence of the matching rule:** an unnumbered claim's timeline only finds lines that match its current person, amount and date. If you change any of those (say, edit the amount), the earlier lines with the old values drop out of its timeline. The spec's data never does this.\n\n**A separate fix you didn't ask for:** two of the spec's other scenarios were failing at a person merge because of an existing bug in `MergeController.java`. In `movePools` and `movePeriodTotals` the SQL parameters were set in the wrong order (the lists looked swapped), so every merge crashed with an H2 \"Invalid value 4 for parameterIndex\" error. I corrected both lists, so merging people works again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7771494000000001,
+        "num_turns": 24,
+        "duration_ms": 355924,
+        "duration_api_ms": 96515,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp162.agent.jsonl",
+  "agent_diff_file": "cp162.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
