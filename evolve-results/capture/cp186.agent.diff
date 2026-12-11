@@ -1,0 +1,200 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index 3a626cf..eff33e3 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -105,3 +105,9 @@ export function periodOn(periods: Period[], date: string): Period | undefined {
+ export function pasteOpenings(sheetId: string, text: string): Promise<{ added: number }> {
+   return postJson<{ added: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/openings`, { text });
+ }
++
++/** Generate the four calendar quarters of `year`, named yyyy-Q1 to yyyy-Q4; quarters already named or
++ *  overlapping a period are left out. Answers the periods made; refused (400) when the year is not YYYY. */
++export function generateQuarters(sheetId: string, year: string): Promise<Period[]> {
++  return postJson<Period[]>(`${base(sheetId)}/generate-quarters`, { year });
++}
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 0a22767..34afe35 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -3,7 +3,7 @@
+   import { HttpError } from '../api/http';
+   import { fiscalYear } from '../api/settings';
+   import { session } from '../session.svelte';
+-  import { addPeriod, closePeriod, generateFiscalYear, generatePeriods, lockPeriod, reopenPeriod, softClosePeriod, unlockPeriod, type Period } from '../api/periods';
++  import { addPeriod, closePeriod, generateFiscalYear, generatePeriods, generateQuarters, lockPeriod, reopenPeriod, softClosePeriod, unlockPeriod, type Period } from '../api/periods';
+ 
+   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
+   // store returns goes to `onsaved`, which keeps the sheet's periods.
+@@ -192,6 +192,31 @@
+     }
+   }
+ 
++  let quarterYear = $state('');
++
++  /** Generate the four calendar quarters of the year typed, each as the period form would add it. */
++  async function generateQuartersOfYear(): Promise<void> {
++    if (generating) return; // a second press before the first has answered
++    genError = '';
++    generated = '';
++    const y = quarterYear.trim();
++    if (!/^\d{4}$/.test(y)) {
++      genError = 'Type the year as YYYY.';
++      return;
++    }
++    generating = true;
++    try {
++      const made = await generateQuarters(sheetId, y);
++      made.forEach(onsaved);
++      generated = String(made.length);
++    } catch (e) {
++      genError =
++        e instanceof HttpError && e.status === 400 ? 'Type the year as YYYY.' : 'Could not generate the quarters.';
++    } finally {
++      generating = false;
++    }
++  }
++
+   function overlapping(f: string, t: string): Period | undefined {
+     return periods.find((p) => p.from <= t && f <= p.to);
+   }
+@@ -294,6 +319,14 @@
+     <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>
+       Generate fiscal year
+     </button>
++    <label>
++      Quarters of year
++      <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="YYYY"
++        bind:value={quarterYear} oninput={() => (genError = '')} />
++    </label>
++    <button type="button" data-testid="period-generate-quarters" disabled={generating} onclick={generateQuartersOfYear}>
++      Generate quarters
++    </button>
+     {#if generated !== ''}
+       <span>Made <span data-testid="period-generated">{generated}</span></span>
+     {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2303e65..f77db8b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -145,6 +145,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFy);
++            config.routes.post("/api/sheets/{id}/periods/generate-quarters", PeriodController::generateQuarters);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 4547394..a585a4a 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -275,40 +275,79 @@ public final class PeriodController {
+     private static void makeMonths(Connection c, String sheet, String user, YearMonth from, YearMonth last,
+                                    List<Period> made, List<String> lines) throws SQLException {
+         for (YearMonth month = from; !month.isAfter(last); month = month.plusMonths(1)) {
+-            String name = month.toString();
+-            LocalDate first = month.atDay(1);
+-            LocalDate end = month.atEndOfMonth();
+-            boolean taken;
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = ? OR (from_date <= ? AND to_date >= ?))")) {
+-                ps.setString(1, sheet);
+-                ps.setString(2, name.toLowerCase());
+-                ps.setDate(3, Date.valueOf(end));
+-                ps.setDate(4, Date.valueOf(first));
+-                try (ResultSet rs = ps.executeQuery()) {
+-                    taken = rs.next();
+-                }
+-            }
+-            if (taken) {
+-                continue;
++            makeIfFree(c, sheet, user, month.toString(), month.atDay(1), month.atEndOfMonth(), made, lines);
++        }
++    }
++
++    /** Body of POST /api/sheets/{id}/periods/generate-quarters. */
++    public record GenerateQuartersRequest(String year) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/periods/generate-quarters — the four calendar quarters of the year typed,
++     * named yyyy-Q1 to yyyy-Q4, each as the period form would add it: a quarter whose name is taken or
++     * whose days overlap a period is left out. A year that is not a whole number of four digits is
++     * refused (400). Answers the periods made, in quarter order.
++     */
++    public static void generateQuarters(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        GenerateQuartersRequest body = ctx.bodyAsClass(GenerateQuartersRequest.class);
++        String text = body == null || body.year() == null ? "" : body.year().trim();
++        if (!text.matches("\\d{4}")) {
++            throw new BadRequestResponse("A year is a year as YYYY");
++        }
++        int year = Integer.parseInt(text);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup.lockSheet(c, sheet);
++            SheetController.today(c, sheet); // refuses an unknown sheet
++            List<Period> made = new ArrayList<>();
++            List<String> lines = new ArrayList<>();
++            for (int q = 1; q <= 4; q++) {
++                YearMonth first = YearMonth.of(year, q * 3 - 2);
++                makeIfFree(c, sheet, user, year + "-Q" + q, first.atDay(1), first.plusMonths(2).atEndOfMonth(),
++                        made, lines);
+             }
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+-                    new String[] {"id"})) {
+-                ps.setString(1, sheet);
+-                ps.setString(2, name);
+-                ps.setDate(3, Date.valueOf(first));
+-                ps.setDate(4, Date.valueOf(end));
+-                ps.executeUpdate();
+-                try (ResultSet keys = ps.getGeneratedKeys()) {
+-                    keys.next();
+-                    made.add(new Period(keys.getLong(1), name, first.toString(), end.toString(), false, null,
+-                            Map.of(), null));
++            Audit.commitAndRecord(c, lines);
++            ctx.json(made);
++        }
++    }
++
++    /**
++     * Makes the period {@code name} from {@code first} to {@code end} unless its name is taken or its
++     * days overlap a period; adds it to {@code made} and its PERIOD_ADDED line to {@code lines}. Within
++     * the caller's transaction.
++     */
++    private static void makeIfFree(Connection c, String sheet, String user, String name, LocalDate first,
++                                   LocalDate end, List<Period> made, List<String> lines) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = ? OR (from_date <= ? AND to_date >= ?))")) {
++            ps.setString(1, sheet);
++            ps.setString(2, name.toLowerCase());
++            ps.setDate(3, Date.valueOf(end));
++            ps.setDate(4, Date.valueOf(first));
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    return;
+                 }
+             }
+-            lines.add(Audit.entry("PERIOD_ADDED", sheet, user,
+-                    "period=" + name, "from=" + first, "to=" + end));
+         }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
++                new String[] {"id"})) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            ps.setDate(3, Date.valueOf(first));
++            ps.setDate(4, Date.valueOf(end));
++            ps.executeUpdate();
++            try (ResultSet keys = ps.getGeneratedKeys()) {
++                keys.next();
++                made.add(new Period(keys.getLong(1), name, first.toString(), end.toString(), false, null,
++                        Map.of(), null));
++            }
++        }
++        lines.add(Audit.entry("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + end));
+     }
+ 
+     private static final String PERIOD_COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked";
