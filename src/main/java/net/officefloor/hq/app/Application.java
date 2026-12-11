@@ -62,6 +62,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/descendants", ConsolidatedController::descendants);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);

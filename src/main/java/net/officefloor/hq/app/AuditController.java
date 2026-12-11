@@ -44,6 +44,19 @@ public final class AuditController {
         ctx.json(lines);
     }
 
+    /**
+     * GET /api/sheets/{id}/activity — for every user and every event in the sheet's audit lines, one
+     * line {@code <user> <EVENT> <count>}, sorted by user then event.
+     */
+    public static void activity(Context ctx) {
+        SheetController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        ctx.json(Audit.activity(sheet));
+    }
+
     /** The sheet the person of this name on the sheet came from; null when they were not transferred in. */
     private static String originOf(String sheet, String name) throws SQLException {
         try (Connection c = Database.dataSource().getConnection();

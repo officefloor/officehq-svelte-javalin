@@ -13,3 +13,8 @@ export function claimTimeline(sheetId: string, claimId: number): Promise<string[
     `/api/sheets/${encodeURIComponent(sheetId)}/claims/${claimId}/timeline`,
   );
 }
+
+/** The sheet's activity: one line `<user> <EVENT> <count>` per user and event, sorted by user then event. */
+export function listActivity(sheetId: string): Promise<string[]> {
+  return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/activity`);
+}

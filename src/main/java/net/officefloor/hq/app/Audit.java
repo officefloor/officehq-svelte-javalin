@@ -196,6 +196,25 @@ public final class Audit {
         return out;
     }
 
+    /**
+     * The sheet's activity: for every user and every event in the sheet's lines of the file, one
+     * line {@code <user> <EVENT> <count>}, sorted by user then event.
+     */
+    public static synchronized java.util.List<String> activity(String sheet) {
+        java.util.SortedMap<String, java.util.SortedMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : read(sheet, null)) {
+            String[] parts = line.split(" ", 4);
+            if (parts.length < 3 || !parts[2].startsWith("by=")) {
+                continue;
+            }
+            String user = parts[2].substring("by=".length());
+            counts.computeIfAbsent(user, u -> new java.util.TreeMap<>()).merge(parts[0], 1, Integer::sum);
+        }
+        java.util.List<String> out = new java.util.ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        return out;
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {

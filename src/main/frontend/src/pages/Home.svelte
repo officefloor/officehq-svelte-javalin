@@ -6,6 +6,7 @@
   import { PEOPLE_SORT_KEYS, type PeopleSortKey } from '../api/people';
   import Settings from '../components/Settings.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import Activity from '../components/Activity.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import { loadLocale, saveLocale } from '../api/user';
   import { LOCALES } from '../locale.svelte';
@@ -369,6 +370,7 @@
         <Notes sheetId={session.sheetId} />
         <TreeSearch sheetId={session.sheetId} />
         <AuditViewer sheetId={session.sheetId} />
+        <Activity sheetId={session.sheetId} />
       {/key}
     </section>
   {/if}
