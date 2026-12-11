@@ -404,11 +404,11 @@ final class Rollup {
     }
 
     /**
-     * Whether the claim shows and totals the figure its last statement bound it to: a stated claim,
-     * except while PENDING (then it shows its live figure; rejected, it is bound again).
+     * Whether the claim shows and totals the figure its last statement bound it to: a stated claim
+     * (PENDING ones included).
      */
     static boolean boundByStatement(ClaimController.Claim claim) {
-        return claim.stated() && !claim.status().equals("PENDING");
+        return claim.stated();
     }
 
     /** The sheet's rates (level 0), then those of its ancestors up to {@link Parents#LEVELS} levels up. */
@@ -538,7 +538,7 @@ final class Rollup {
     }
 
     /**
-     * A counting claim's figure: its settled due, else its stated figure (not while PENDING), else its
+     * A counting claim's figure: its settled due, else its stated figure, else its
      * amount at its rate (before any late charge or floor).
      */
     private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,

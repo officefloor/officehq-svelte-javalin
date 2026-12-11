@@ -137,11 +137,11 @@ export function counts(claim: Claim): boolean {
 }
 
 /**
- * Whether a claim shows and totals the figure its last statement bound it to: a stated claim,
- * except while PENDING (it then shows its live figure; rejected, it is bound again).
+ * Whether a claim shows and totals the figure its last statement bound it to: a stated claim
+ * (PENDING ones included).
  */
 export function boundByStatement(claim: Claim): boolean {
-  return claim.stated && claim.status !== 'PENDING';
+  return claim.stated;
 }
 
 /**

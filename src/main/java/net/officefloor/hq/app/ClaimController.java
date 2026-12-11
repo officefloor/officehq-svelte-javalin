@@ -1222,7 +1222,7 @@ public final class ClaimController {
             // (which takes the sheet's next batch number with the first claim it settles), else none.
             boolean rebatch = t.event().equals("CLAIM_SETTLED") || t.event().equals("CLAIM_REJECTED");
             // Settling (or approving) fixes the claim's due: the figure as it shows now — the one its
-            // statement bound it to, else (and always while PENDING) its amount at its person's grade's
+            // statement bound it to, else its amount at its person's grade's
             // rate in force on the claim's date — plus the late charge on it now. Later rate, late
             // percent and today changes leave it be.
             String event = toReview ? CLAIM_REVIEW : reviewing ? "CLAIM_OPENED" : t.event();
