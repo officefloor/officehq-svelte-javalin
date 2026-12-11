@@ -36,8 +36,8 @@ import java.util.regex.Pattern;
  * <p>The settings that carry a figure — the clerk limit, the floor, the terms (the sheet's and each
  * grade's), the late percent and the cap — are dated: a save records the value from a from-date
  * (the sheet's today when none is given), keeping the values already recorded. See
- * {@link DatedSettings}. A claim's floor, late percent and terms are those in force on its date; the
- * clerk limit and the cap those in force on the sheet's today. The proof threshold (an amount with two
+ * {@link DatedSettings}. A claim's floor and late percent are those in force on its date, its terms
+ * those in force on the day it was created (the sheet's today then); the clerk limit and the cap those in force on the sheet's today. The proof threshold (an amount with two
  * decimals, or blank for none) is dated too: a claim whose due is above the one in force on its date
  * cannot be settled or approved while its proofs count is 0. A grade may have a proof threshold of
  * its own (proof-threshold-A, proof-threshold-B, proof-threshold-C; dated, blank for none): a claim's

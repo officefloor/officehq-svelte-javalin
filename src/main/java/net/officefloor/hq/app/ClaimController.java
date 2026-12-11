@@ -238,20 +238,26 @@ public final class ClaimController {
 
     /**
      * The due-by of a claim created now for the person on {@code date}: the terms-th business day
-     * after the date (skipping Saturdays, Sundays and the holidays on the sheet now), for the person's
-     * own terms when they have them, else the terms of the person's grade in force on that date (the
-     * sheet's terms in force then when the grade has none of its own).
+     * after the date (skipping Saturdays, Sundays and the holidays on the sheet now), for the terms
+     * in force on the day it is created (see {@link #terms}).
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         return HolidayController.businessDaysAfter(c, sheet, date, terms(c, sheet, personId, date));
     }
 
     /**
-     * The terms a claim created now for the person on {@code date} is fixed with: the person's own
-     * terms when they have them, else the terms of the person's grade in force on that date (the
-     * sheet's terms in force then when the grade has none of its own).
+     * The terms a claim created now for the person (on any {@code date}) is fixed with: those in
+     * force on the day it is created, the sheet's today. The person's own terms in force that day
+     * when they have them, else the terms in force that day of the grade the person had that day
+     * (the sheet's terms in force that day when the grade has none of its own). The claim's own date
+     * does not choose the terms.
      */
     static int terms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return termsOn(c, sheet, personId, SheetController.today(c, sheet));
+    }
+
+    /** The terms in force for the person on {@code date}: their own, else their grade's that day, else the sheet's. */
+    private static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = null;
         Integer own = null;
         try (PreparedStatement ps = c.prepareStatement(
