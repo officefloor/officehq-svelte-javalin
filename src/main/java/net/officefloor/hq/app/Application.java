@@ -17,10 +17,12 @@ public class Application {
     public static void main(String[] args) {
         int port = port(args);
 
-        // Schema is built from empty on every start (Flyway migrations in db/migration).
+        // Schema is built from empty on every start (Flyway migrations in db/migration, and the
+        // Java migrations listed here).
         Flyway.configure()
                 .dataSource(Database.dataSource())
                 .locations("classpath:db/migration")
+                .javaMigrations(new V52__Claim_due_by_business_days())
                 .load()
                 .migrate();
 

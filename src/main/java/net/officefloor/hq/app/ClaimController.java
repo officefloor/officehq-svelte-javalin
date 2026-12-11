@@ -111,10 +111,10 @@ public final class ClaimController {
     }
 
     /**
-     * The due-by of a claim created now for the person on {@code date}: the date plus the person's
+     * The due-by of a claim created now for the person on {@code date}: the terms-th business day
+     * after the date (skipping Saturdays, Sundays and the holidays on the sheet now), for the person's
      * own terms when they have them, else the terms of the person's grade in force on that date (the
-     * sheet's terms in force then when the grade has none of its own), moved past the holidays on
-     * the sheet now to the next day that is not a holiday.
+     * sheet's terms in force then when the grade has none of its own).
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = null;
@@ -131,8 +131,8 @@ public final class ClaimController {
                 }
             }
         }
-        return HolidayController.pastHolidays(c, sheet,
-                date.plusDays(own != null ? own : DatedSettings.of(c, sheet).termsOf(grade, date)));
+        return HolidayController.businessDaysAfter(c, sheet, date,
+                own != null ? own : DatedSettings.of(c, sheet).termsOf(grade, date));
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */

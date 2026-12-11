@@ -2,7 +2,7 @@
   import { addHoliday, listHolidays } from '../api/holidays';
 
   // The sheet's holidays, with the entry that adds one. A claim's due-by, fixed when it is created,
-  // is moved past the holidays on the sheet then. The list is read when the sheet is shown.
+  // counts its terms in business days, skipping weekends and the holidays on the sheet then. The list is read when the sheet is shown.
   let { sheetId }: { sheetId: string } = $props();
 
   let holidays = $state<string[]>([]);
