@@ -37,7 +37,19 @@ public final class ClaimController {
      * (null when it is not settled, or its grade had no rate then).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Long number, String settledDue, String openedBy) {
+            Long number, String settledDue, String openedBy, boolean stated, String statedDue) {
+    }
+
+    /** The columns {@link #claimOf} reads, in order. */
+    static final String CLAIM_COLUMNS =
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due";
+
+    /** The claim in the current row of a query selecting {@link #CLAIM_COLUMNS}. */
+    static Claim claimOf(ResultSet rs) throws SQLException {
+        return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
+                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                rs.getObject(7, Long.class), plain(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                plain(rs.getBigDecimal(11)));
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
@@ -55,14 +67,11 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim "
-                             + "WHERE sheet_id = ? ORDER BY id DESC")) {
+                     "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    claims.add(new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            rs.getObject(7, Long.class), plain(rs.getBigDecimal(8)), rs.getString(9)));
+                    claims.add(claimOf(rs));
                 }
             }
         }
@@ -96,7 +105,7 @@ public final class ClaimController {
                 Audit.commitAndRecord(c, auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date,
                         null));
                 ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
-                        date.toString(), body.note(), "DRAFT", null, null, null));
+                        date.toString(), body.note(), "DRAFT", null, null, null, false, null));
             }
         }
     }
@@ -110,26 +119,20 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
-            long personId;
-            String status;
-            Long number;
-            String settledDue;
-            String openedBy;
+            Claim was;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id, status, number, settled_due, opened_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         throw new NotFoundResponse("No such claim");
                     }
-                    personId = rs.getLong(1);
-                    status = rs.getString(2);
-                    number = rs.getObject(3, Long.class);
-                    settledDue = plain(rs.getBigDecimal(4));
-                    openedBy = rs.getString(5);
+                    was = claimOf(rs);
                 }
             }
+            long personId = was.personId();
+            Long number = was.number();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, body.amount());
@@ -143,8 +146,8 @@ public final class ClaimController {
             }
             Audit.commitAndRecord(c, auditEntry("CLAIM_EDITED", sheet, user,
                     personName(c, sheet, personId), body.amount(), date, number));
-            ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(), status,
-                    number, settledDue, openedBy));
+            ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
+                    was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue()));
         }
     }
 
@@ -173,17 +176,14 @@ public final class ClaimController {
             c.setAutoCommit(false);
             Claim claim;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim "
-                            + "WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         throw new NotFoundResponse("No such claim");
                     }
-                    claim = new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            rs.getObject(7, Long.class), plain(rs.getBigDecimal(8)), rs.getString(9));
+                    claim = claimOf(rs);
                 }
             }
             if (!t.from().contains(claim.status())) {
@@ -235,7 +235,7 @@ public final class ClaimController {
             }
             Audit.commitAndRecord(c, entry);
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(),
-                    newNumber, plain(settledDue), openedBy));
+                    newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue()));
         }
     }
 
@@ -266,7 +266,7 @@ public final class ClaimController {
      * latest from-date on or before it; a rate with no from-date applies from the beginning of
      * time), rounded half to even to cents; null when no rate of the grade applies on that date.
      */
-    private static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
+    static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade "
@@ -284,12 +284,12 @@ public final class ClaimController {
         }
     }
 
-    private static String plain(BigDecimal value) {
+    static String plain(BigDecimal value) {
         return value == null ? null : value.toPlainString();
     }
 
     /** The person's name; an unknown person is refused. */
-    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+    static String personName(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);

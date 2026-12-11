@@ -6,7 +6,7 @@
   import Rates from './Rates.svelte';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
-  import { GRADES, StaleEditError, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, listPeople, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -54,19 +54,26 @@
   }
 
   /**
-   * A claim's due: the due fixed when it was settled, when it has one; otherwise its amount at its
-   * person's grade's rate in force on the claim's date (null when none applies).
+   * A claim's due: the due fixed when it was settled, when it has one; otherwise the figure its
+   * person's last statement bound it to, when it is bound; otherwise its amount at its person's
+   * grade's rate in force on the claim's date (null when none applies).
    */
   function claimDueCents(claim: Claim, grade: Grade): number | null {
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
+    if (claim.stated) return claim.statedDue === null ? null : toCents(claim.statedDue);
     return dueCents(toCents(claim.amount), grade, claim.date);
+  }
+
+  /** Whether the claim keeps a figure whatever the rates do: a settled or a stated one. */
+  function keepsFigure(claim: Claim): boolean {
+    return (claim.status === 'SETTLED' && claim.settledDue !== null) || (claim.stated && claim.statedDue !== null);
   }
 
   /**
    * A person's due-total: the sum of the figures of their claims that count (OPEN and SETTLED),
    * each already rounded; 0.00 when nothing counts. When their grade has no rate on the sheet's
-   * today it is null (n/a), unless a settled claim keeps a figure: then it is the sum of the
-   * figures there are.
+   * today it is null (n/a), unless a settled or stated claim keeps a figure: then it is the sum of
+   * the figures there are.
    */
   function personDueCents(person: Person): number | null {
     let sum = 0;
@@ -76,7 +83,7 @@
       const due = claimDueCents(claim, person.grade);
       if (due === null) continue;
       sum += due;
-      if (claim.status === 'SETTLED' && claim.settledDue !== null) settledFigure = true;
+      if (keepsFigure(claim)) settledFigure = true;
     }
     if (rateOn(rates, person.grade, session.today) === undefined && !settledFigure) return null;
     return sum;
@@ -89,6 +96,26 @@
     const i = claims.findIndex((c) => c.id === saved.id);
     if (i >= 0) claims[i] = saved;
     else claims.unshift(saved);
+  }
+
+  // The error of the last action refused on each person's row, by person id.
+  let personErrors = $state<Record<number, string>>({});
+  let stating = $state<number | null>(null);
+
+  async function statement(person: Person): Promise<void> {
+    if (stating === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    stating = person.id;
+    try {
+      const taken = await takeStatement(sheetId, person.id);
+      const i = people.findIndex((p) => p.id === taken.person.id);
+      if (i >= 0) people[i] = taken.person;
+      for (const claim of taken.claims) claimSaved(claim);
+    } catch {
+      personErrors[person.id] = 'Could not take a statement for this person.';
+    } finally {
+      stating = null;
+    }
   }
 
   // The one person form: adds a person, or saves the person being edited (`editingId`), as of the
@@ -116,6 +143,7 @@
   }
 
   function openEditor(person: Person): void {
+    delete personErrors[person.id];
     editingId = person.id;
     editingVersion = person.version;
     name = person.name;
@@ -203,7 +231,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each people as person (person.id)}
@@ -212,6 +240,16 @@
             <td data-testid="person-grade">{person.grade}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td data-testid="person-due-total">{formatDue(personDueCents(person))}</td>
+            <td>
+              <span data-testid="person-statement-count">{person.statementCount}</span>
+              last <span data-testid="person-stated-total">{person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : ''}</span>
+              on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>
+              <button type="button" data-testid="person-statement" disabled={stating === person.id}
+                onclick={() => statement(person)}>Statement</button>
+              {#if personErrors[person.id]}
+                <p role="alert" data-testid="person-error">{personErrors[person.id]}</p>
+              {/if}
+            </td>
             <td>
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
                 Edit

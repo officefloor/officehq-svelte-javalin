@@ -123,7 +123,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Opened by</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -133,6 +133,7 @@
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-due">{due(claim)}</td>
+            <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
             <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-status">{claim.status}</span>

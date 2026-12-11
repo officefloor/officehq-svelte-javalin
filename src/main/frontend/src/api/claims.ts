@@ -18,6 +18,13 @@ export interface Claim {
   settledDue: string | null;
   /** The signed-in user who opened the claim; null if it was never opened. They may not settle it. */
   openedBy: string | null;
+  /** Whether the person's last statement bound this claim (it counted then). */
+  stated: boolean;
+  /**
+   * The figure the last statement bound the claim to (two decimals); null when unbound, or bound
+   * while it had none (n/a). A bound claim shows and totals this, whatever rates or grades do since.
+   */
+  statedDue: string | null;
 }
 
 /** DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. SETTLED and VOID are final. */

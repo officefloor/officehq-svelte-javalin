@@ -1,3 +1,4 @@
+import type { Claim } from './claims';
 import { HttpError, getJson, postJson, putJson } from './http';
 
 export const GRADES = ['A', 'B', 'C'] as const;
@@ -9,6 +10,12 @@ export interface Person {
   grade: Grade;
   /** Bumped on every save; an edit sends the version it loaded. */
   version: number;
+  /** How many statements were taken for the person. */
+  statementCount: number;
+  /** The last statement's due-total (two decimals, or "n/a"); null before the first statement. */
+  statedTotal: string | null;
+  /** The sheet's today (YYYY-MM-DD) when the last statement was taken; null before the first. */
+  statementDate: string | null;
 }
 
 export interface PersonInput {
@@ -47,4 +54,15 @@ export async function updatePerson(sheetId: string, id: number, input: PersonInp
     }
     throw e;
   }
+}
+
+/** What taking a statement returns: the person as they now show, and their claims, newest first. */
+export interface StatementTaken {
+  person: Person;
+  claims: Claim[];
+}
+
+/** Take a statement for the person, binding their counting claims to their figures now. */
+export function takeStatement(sheetId: string, id: number): Promise<StatementTaken> {
+  return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, {});
 }
