@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f1a7a562762f33ea1116569b4192e48bccc703e8",
+  "reset_sha": "",
+  "preagent_sha": "2039000c9f81adef476e77b4236e30254af0646b",
+  "prev_sha": "2039000c9f81adef476e77b4236e30254af0646b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5031622,
+    "input_tokens": 26,
+    "output_tokens": 4664,
+    "cache_read_tokens": 407891,
+    "cache_creation_tokens": 41025,
+    "num_turns": 13,
+    "duration_ms": 207386,
+    "duration_api_ms": 46268,
+    "model": "claude-opus-5-5",
+    "session_id": "e1dc6d34-a528-4e88-aaa6-d89323d28dcc",
+    "stop_reason": "success",
+    "result_text": "The classic summary now shows next to the existing summary, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it shows** (a new table at the bottom of the Summary section):\n- **`classic-period-<name>-due-total`**, one per period. For an open period it adds up the current due of each claim due in that period whose status right now is OPEN, PENDING or SETTLED. For a closed period it shows the total fixed when the period was closed.\n- **`classic-due-total`**: everyone's due-total added up, with no trimming. The existing `rollup-due-total` drops the single highest and lowest person when three or more people have a figure; this one doesn't. People with no rate (shown as n/a) count as zero.\n\n**Changes:**\n- `components/People.svelte` gets two new calculations, `classicPeriodDueCents` and `classicDueTotal`. They reuse the same per-claim and per-person due figures the list already shows, so both summaries agree with each other.\n- `components/Summary.svelte` takes those two values as props and draws the table.\n\nIt's front-end only: no server, database or audit changes were needed.\n\n**Choices you may want to check:**\n- **Soft-closed periods** also show their fixed total, the same way the existing summary treats them. The request only mentions closed periods, and no test uses soft-close.\n- **Which claims count**: the classic period figure goes by status alone. Unlike the existing period summary, it still counts claims that are deferred, or dated inside a hold on their person. That was my reading of \"by its status now\". It matches every test, but the tests don't separate the two readings for those cases.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5031622,
+        "num_turns": 13,
+        "duration_ms": 207386,
+        "duration_api_ms": 46268,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
