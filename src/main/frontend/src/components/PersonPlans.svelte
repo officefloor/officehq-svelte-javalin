@@ -10,6 +10,7 @@
     plans,
     onadded,
     onplans,
+    onamount,
   }: {
     sheetId: string;
     personId: number;
@@ -18,6 +19,8 @@
     onadded: (plan: Plan) => void;
     /** Every plan on the sheet, as a pause or resume left them. */
     onplans: (plans: Plan[]) => void;
+    /** A plan's amount changed, and with it the amounts of its DRAFT claims. */
+    onamount: () => void;
   } = $props();
 
   /** Each plan's pause/resume refusal, by plan id. */
@@ -59,6 +62,7 @@
     try {
       onplans(await setPlanAmount(sheetId, plan.id, value));
       newAmounts[plan.id] = '';
+      onamount();
     } catch (e) {
       rowErrors[plan.id] =
         e instanceof HttpError && e.status === 400

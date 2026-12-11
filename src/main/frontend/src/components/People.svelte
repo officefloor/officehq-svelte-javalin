@@ -435,6 +435,15 @@
     }
   }
 
+  /** A plan's new amount may have reached its DRAFT claims: re-read them. */
+  async function planAmountChanged(): Promise<void> {
+    try {
+      claims = await listClaims(sheetId);
+    } catch {
+      // The claims shown stay as they were; re-loading the sheet reads them again.
+    }
+  }
+
   function periodSaved(saved: Period): void {
     const i = periods.findIndex((p) => p.id === saved.id);
     if (i >= 0) periods[i] = saved;
@@ -2524,7 +2533,7 @@
             </td>
             <td>
               <PersonPlans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []}
-                onadded={(plan) => plans.push(plan)} onplans={(all) => (plans = all)} />
+                onadded={(plan) => plans.push(plan)} onplans={(all) => (plans = all)} onamount={planAmountChanged} />
             </td>
             <td>
               <PersonClaims

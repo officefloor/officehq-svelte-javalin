@@ -36,7 +36,9 @@ import java.util.regex.Pattern;
  * is skipped, not postponed: generate makes nothing for it and the plan's next dates leave it out.
  *
  * <p>A plan's amount can be changed, on the sheet's today. The new amount applies to the claims
- * generated from then on; claims already generated keep theirs. Each plan lists its changes, oldest
+ * generated from then on; claims it already generated that are still DRAFT take it too, each as
+ * the claim form would edit it (writing CLAIM_EDITED), while claims in any other status keep
+ * theirs. Each plan lists its changes, oldest
  * first, as {@code <date> amount=<amount>}.
  */
 public final class PlanController {
@@ -516,13 +518,47 @@ public final class PlanController {
                     ps.setBigDecimal(3, amount);
                     ps.executeUpdate();
                 }
-                Audit.commitAndRecord(c, Audit.entry("PLAN_CHANGED", sheet, user, "name=" + name,
+                List<String> lines = new ArrayList<>();
+                lines.add(Audit.entry("PLAN_CHANGED", sheet, user, "name=" + name,
                         "start=" + start, "amount=" + amount.toPlainString()));
+                editDrafts(c, planId, user, amount, lines);
+                Audit.commitAndRecord(c, lines);
                 ctx.json(plans(c, sheet));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
             }
+        }
+    }
+
+    /**
+     * Gives the plan's generated claims that are still DRAFT the new amount, oldest plan date first,
+     * each as the claim form would edit it (a refusal refuses the whole change); claims in any other
+     * status keep theirs.
+     */
+    private static void editDrafts(Connection c, long planId, String user, BigDecimal amount, List<String> lines)
+            throws SQLException {
+        record Draft(long id, String sheet) {
+        }
+        List<Draft> drafts = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT cl.id, cl.sheet_id FROM plan_claim pc JOIN claim cl ON cl.id = pc.claim_id "
+                        + "WHERE pc.plan_id = ? AND cl.status = 'DRAFT' ORDER BY pc.plan_date, cl.id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    drafts.add(new Draft(rs.getLong(1), rs.getString(2)));
+                }
+            }
+        }
+        if (drafts.isEmpty()) {
+            return;
+        }
+        lockAll(c, drafts.stream().map(Draft::sheet).distinct().toList());
+        for (Draft d : drafts) {
+            Rollup.Snapshot before = Rollup.take(c, d.sheet());
+            ClaimController.editAmountIn(c, d.sheet(), user, d.id(), amount, null, lines);
+            lines.addAll(Rollup.lines(before, Rollup.take(c, d.sheet()), d.sheet(), user));
         }
     }
 
