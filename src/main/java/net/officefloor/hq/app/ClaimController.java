@@ -37,7 +37,7 @@ public final class ClaimController {
      * (null when it is not settled, or its grade had no rate then).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Long number, String settledDue, String openedBy, boolean stated, String statedDue, Long corrects) {
+            String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects) {
 
         /** Whether this claim is a correction: its amount is negative. */
         boolean correction() {
@@ -53,8 +53,8 @@ public final class ClaimController {
     static Claim claimOf(ResultSet rs) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                rs.getObject(7, Long.class), plain(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                plain(rs.getBigDecimal(11)), rs.getObject(12, Long.class));
+                rs.getString(7), plain(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                plain(rs.getBigDecimal(11)), rs.getString(12));
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
@@ -65,7 +65,7 @@ public final class ClaimController {
      * A checked request: the amount, the date (null for the sheet's today), the note and the number
      * of the claim a correction (a negative amount) corrects (null for any other claim).
      */
-    record Valid(BigDecimal amount, LocalDate date, String note, Long corrects) {
+    record Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
     }
 
     /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
@@ -110,7 +110,7 @@ public final class ClaimController {
                 ps.setBigDecimal(3, body.amount());
                 ps.setDate(4, Date.valueOf(date));
                 ps.setString(5, body.note());
-                ps.setObject(6, body.corrects(), java.sql.Types.BIGINT);
+                ps.setString(6, body.corrects());
                 ps.executeUpdate();
                 long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -159,14 +159,14 @@ public final class ClaimController {
             long personId = was.personId();
             PersonController.refuseIfRetired(c, sheet, personId, date);
             refuseIfNotCorrecting(c, sheet, personId, body);
-            Long number = was.number();
+            String number = was.number();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? "
                             + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, body.amount());
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, body.note());
-                ps.setObject(4, body.corrects(), java.sql.Types.BIGINT);
+                ps.setString(4, body.corrects());
                 ps.setLong(5, id);
                 ps.setString(6, sheet);
                 if (ps.executeUpdate() == 0) {
@@ -289,13 +289,13 @@ public final class ClaimController {
                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
             }
             String openedBy = t.to().equals("OPEN") ? user : claim.openedBy();
-            // Opening takes the sheet's next number; settling and voiding keep it (a number is never
-            // reused). The audit line carries the number the claim has.
-            Long number = claim.number();
+            // Opening takes the next number (see nextNumber); settling and voiding keep it (a number is
+            // never reused). The audit line carries the number the claim has.
+            String number = claim.number();
             if (t.to().equals("OPEN")) {
-                number = nextNumber(c, sheet);
+                number = nextNumber(c, sheet, LocalDate.parse(claim.date()));
             }
-            Long newNumber = number;
+            String newNumber = number;
             // Settling fixes the claim's due: the figure its statement bound it to, else its amount at
             // its person's grade's rate in force on the claim's date, plus the late charge on it now.
             // Later rate, late percent and today changes leave it be.
@@ -311,7 +311,7 @@ public final class ClaimController {
                     "UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
                             + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setString(1, t.to());
-                ps.setObject(2, newNumber, java.sql.Types.BIGINT);
+                ps.setString(2, newNumber);
                 ps.setBigDecimal(3, settledDue);
                 ps.setString(4, openedBy);
                 ps.setLong(5, id);
@@ -335,20 +335,52 @@ public final class ClaimController {
     }
 
     /**
-     * Takes the sheet's next claim number. The update locks the sheet's row until the transaction
-     * ends, so two claims opened at once get consecutive numbers, and a rolled-back open gives its
-     * number back.
+     * Takes the next number for a claim dated {@code date} being opened. While the sheet's period
+     * numbering is on (its from-date is set and the sheet's today is on or after it) that is the
+     * next in the claim's period, {@code <period name>-<n>}, or for a claim in no period the next
+     * {@code X-<n>}; otherwise it is the sheet's next sheet-wide number. Each counter is bumped in
+     * place, locking its row until the transaction ends, so two claims opened at once get
+     * consecutive numbers, and a rolled-back open gives its number back.
      */
-    private static long nextNumber(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
-            ps.setString(1, sheet);
+    private static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
+        LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
+        if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
+            Long periodId = null;
+            String periodName = null;
+            try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM period WHERE sheet_id = ? "
+                    + "AND from_date <= ? AND to_date >= ? FETCH FIRST 1 ROW ONLY")) {
+                ps.setString(1, sheet);
+                ps.setDate(2, Date.valueOf(date));
+                ps.setDate(3, Date.valueOf(date));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        periodId = rs.getLong(1);
+                        periodName = rs.getString(2);
+                    }
+                }
+            }
+            if (periodId != null) {
+                long n = bump(c, "UPDATE period SET last_claim_number = last_claim_number + 1 WHERE id = ?",
+                        "SELECT last_claim_number FROM period WHERE id = ?", periodId);
+                return periodName + "-" + n;
+            }
+            return "X-" + bump(c, "UPDATE sheet SET last_x_claim_number = last_x_claim_number + 1 WHERE id = ?",
+                    "SELECT last_x_claim_number FROM sheet WHERE id = ?", sheet);
+        }
+        return Long.toString(bump(c, "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?",
+                "SELECT last_claim_number FROM sheet WHERE id = ?", sheet));
+    }
+
+    /** Adds one to a counter, by {@code update}, and reads it back, by {@code select}, for the row {@code key}. */
+    private static long bump(Connection c, String update, String select, Object key) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(update)) {
+            ps.setObject(1, key);
             if (ps.executeUpdate() == 0) {
                 throw new NotFoundResponse("No such sheet");
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
+        try (PreparedStatement ps = c.prepareStatement(select)) {
+            ps.setObject(1, key);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getLong(1);
@@ -401,7 +433,7 @@ public final class ClaimController {
                 + "AND number = ? AND status = 'SETTLED'")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
-            ps.setLong(3, body.corrects());
+            ps.setString(3, body.corrects());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     c.rollback();
@@ -439,7 +471,7 @@ public final class ClaimController {
      * and, when the claim has one, its number.
      */
     static String auditEntry(String event, String sheet, String user, String person, BigDecimal amount,
-            LocalDate date, Long number) {
+            LocalDate date, String number) {
         if (number == null) {
             return Audit.entry(event, sheet, user, "person=" + person, "amount=" + amount.toPlainString(),
                     "date=" + date);
@@ -469,14 +501,14 @@ public final class ClaimController {
             throw new BadRequestResponse("A note is at most " + NOTE_MAX + " characters");
         }
         BigDecimal value = new BigDecimal(amount).setScale(2);
-        Long corrects = null;
+        String corrects = null;
         if (value.signum() < 0) {
             String named = body.corrects() == null ? "" : body.corrects().trim();
             if (!named.isEmpty()) {
-                if (!named.matches("\\d{1,15}")) {
+                if (named.length() > 230) {
                     throw new BadRequestResponse("A claim is named by its number");
                 }
-                corrects = Long.parseLong(named);
+                corrects = named;
             }
         }
         return new Valid(value, date, note, corrects);

@@ -115,7 +115,7 @@
     amount = claim.amount;
     date = claim.date;
     note = claim.note;
-    corrects = claim.corrects === null ? '' : String(claim.corrects);
+    corrects = claim.corrects ?? '';
     formError = '';
   }
 
@@ -128,7 +128,7 @@
       return;
     }
     const correction = isCorrection(amount);
-    if (correction && !/^\d+$/.test(corrects.trim())) {
+    if (correction && corrects.trim() === '') {
       formError = 'A negative amount is a correction: give the number of the settled claim it corrects.';
       return;
     }
@@ -149,7 +149,7 @@
       const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
       formError =
         e instanceof HttpError && e.status === 409 && correction && !claims.some(
-          (c) => c.status === 'SETTLED' && String(c.number) === input.corrects)
+          (c) => c.status === 'SETTLED' && c.number === input.corrects)
           ? `Claim ${input.corrects} is not a settled claim of this person; a correction must correct one.`
           : e instanceof HttpError && e.status === 409 && retiredFrom !== null && (input.date === '' || input.date > retiredFrom)
           ? `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`
@@ -180,7 +180,7 @@
     </label>
     <label>
       Corrects claim no.
-      <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (formError = '')} />
+      <input data-testid="claim-form-corrects" bind:value={corrects} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}

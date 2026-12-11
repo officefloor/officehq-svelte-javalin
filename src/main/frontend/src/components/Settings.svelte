@@ -6,7 +6,8 @@
 
   // The sheet's settings: the clerk limit, the floor (the least a claim's live due can be) and the
   // terms (the days after its date by which a claim is due), the late percent and the policy
-  // date (how a claim's live figures round; blank for the sheet's today) — shared through the session so
+  // date (how a claim's live figures round; blank for the sheet's today), the period numbering
+  // from-date (blank: off; numbers opened claims within their period) — the figures' ones shared through the session so
   // the figures follow them — and the role each user name has (clerk
   // unless set).
   // The parent re-mounts this for every sheet load, so they are re-read from the store each time.
@@ -21,12 +22,15 @@
   let termsInput = $state('');
   let lateInput = $state('');
   let policyInput = $state('');
+  let numberingInput = $state('');
+  let numberingFrom = $state('');
   // The settings typed into since the last save: only those are saved.
   let limitTyped = $state(false);
   let floorTyped = $state(false);
   let termsTyped = $state(false);
   let lateTyped = $state(false);
   let policyTyped = $state(false);
+  let numberingTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -49,6 +53,8 @@
       session.latePct = s.latePct;
       policyInput = s.policyDate;
       session.policyDate = s.policyDate;
+      numberingInput = s.periodNumberingFrom;
+      numberingFrom = s.periodNumberingFrom;
     } catch {
       loadError = 'Could not load the settings.';
     }
@@ -67,7 +73,9 @@
     const sendLate = lateTyped;
     const policy = policyInput.trim();
     const sendPolicy = policyTyped;
-    const sendLimit = limitTyped || (!sendFloor && !sendTerms && !sendLate && !sendPolicy);
+    const numbering = numberingInput.trim();
+    const sendNumbering = numberingTyped;
+    const sendLimit = limitTyped || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
       return;
@@ -88,6 +96,10 @@
       settingsError = "A policy date is YYYY-MM-DD, or blank for the sheet's today.";
       return;
     }
+    if (sendNumbering && !isPolicyDate(numbering)) {
+      settingsError = 'Period numbering from is YYYY-MM-DD, or blank for off.';
+      return;
+    }
     savingSettings = true;
     try {
       const s = await saveSettings(sheetId, {
@@ -96,18 +108,21 @@
         ...(sendTerms ? { terms } : {}),
         ...(sendLate ? { latePct: late } : {}),
         ...(sendPolicy ? { policyDate: policy } : {}),
+        ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
       });
       clerkLimit = s.clerkLimit;
       session.floor = s.floor;
       session.terms = s.terms;
       session.latePct = s.latePct;
       session.policyDate = s.policyDate;
+      numberingFrom = s.periodNumberingFrom;
       roles = s.roles;
       if (sendLimit) limitTyped = false;
       if (sendFloor) floorTyped = false;
       if (sendTerms) termsTyped = false;
       if (sendLate) lateTyped = false;
       if (sendPolicy) policyTyped = false;
+      if (sendNumbering) numberingTyped = false;
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -218,6 +233,19 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-policy-date-current">{session.policyDate}</strong></span>
+    <label>
+      Period numbering from
+      <input
+        data-testid="setting-period-numbering-from"
+        placeholder="off"
+        bind:value={numberingInput}
+        oninput={() => {
+          settingsError = '';
+          numberingTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-period-numbering-from-current">{numberingFrom}</strong></span>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}
       <p role="alert" data-testid="settings-error">{settingsError}</p>

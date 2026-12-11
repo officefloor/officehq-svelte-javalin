@@ -9,8 +9,11 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** The sheet's number for an opened claim; null for a draft (a voided claim keeps the number it had). */
-  number: number | null;
+  /**
+   * The number an opened claim took: sheet-wide ("1"), or under period numbering within its period
+   * ("P2-1") or, in no period, "X-1"; null for a draft (a voided claim keeps the number it had).
+   */
+  number: string | null;
   /**
    * The due fixed when the claim was settled (two decimals); null when it is not settled, or its
    * grade had no rate then. Later rate changes do not alter it.
@@ -26,7 +29,7 @@ export interface Claim {
    */
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the settled claim it corrects; else null. */
-  corrects: number | null;
+  corrects: string | null;
 }
 
 /** DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. SETTLED and VOID are final. */

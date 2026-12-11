@@ -25,7 +25,7 @@ record Rounding(LocalDate policy, Map<String, LocalDate> numbered) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    numbered.put(key(rs.getLong(1), rs.getLong(2)), rs.getDate(3).toLocalDate());
+                    numbered.put(key(rs.getLong(1), rs.getString(2)), rs.getDate(3).toLocalDate());
                 }
             }
         }
@@ -73,7 +73,7 @@ record Rounding(LocalDate policy, Map<String, LocalDate> numbered) {
         return date.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
 
-    private static String key(long personId, long number) {
+    private static String key(long personId, String number) {
         return personId + ":" + number;
     }
 }

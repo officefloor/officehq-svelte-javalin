@@ -20,6 +20,8 @@ export interface Settings {
   latePct: string;
   /** The policy date (YYYY-MM-DD); blank for the sheet's today. */
   policyDate: string;
+  /** Period numbering from (YYYY-MM-DD); blank: off. */
+  periodNumberingFrom: string;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
 }
@@ -33,7 +35,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
 }
 
 /** Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit. */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 
@@ -51,7 +53,7 @@ export function isTerms(text: string): boolean {
   return /^\d{1,4}$/.test(text.trim());
 }
 
-/** A policy date: YYYY-MM-DD, or blank for the sheet's today. */
+/** A date: YYYY-MM-DD, or blank (a policy date's blank is the sheet's today; period numbering's is off). */
 export function isPolicyDate(text: string): boolean {
   const t = text.trim();
   if (t === '') return true;
