@@ -65,3 +65,21 @@ export interface DescendantFigures {
 export function loadDescendantFigures(id: string): Promise<DescendantFigures> {
   return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants`);
 }
+
+/** A person found by a tree search. */
+export interface TreeSearchHit {
+  /** The id of the sheet the person is on. */
+  sheet: string;
+  id: number;
+  name: string;
+  /** The person's due-total as their sheet shows it (two decimals), or "n/a". */
+  dueTotal: string;
+}
+
+/**
+ * Every person over the sheet and every other sheet of its tree whose name or an alias contains the
+ * text (case ignored): the sheet's own people first in list order, then the other sheets' by sheet id.
+ */
+export function searchTree(id: string, text: string): Promise<TreeSearchHit[]> {
+  return getJson<TreeSearchHit[]>(`/api/sheets/${encodeURIComponent(id)}/search?q=${encodeURIComponent(text)}`);
+}
