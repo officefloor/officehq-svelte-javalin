@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 3ce4b2b..cb1ba86 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -7,13 +7,14 @@
+ 
+   // The sheet's crews: the form that adds one (a name and a lead chosen from the people), and a
+   // row for each with its lead, its members and its due-total, worked out by `dueTotal`.
++  // The crews, as loaded here, are bound back to the parent.
+   let {
+     sheetId,
+     people,
+     dueTotal,
+-  }: { sheetId: string; people: Person[]; dueTotal: (crew: Crew) => string } = $props();
++    crews = $bindable([]),
++  }: { sheetId: string; people: Person[]; dueTotal: (crew: Crew) => string; crews?: Crew[] } = $props();
+ 
+-  let crews = $state<Crew[]>([]);
+   let listError = $state('');
+   let name = $state('');
+   let lead = $state('');
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index ef66c7e..e6a7187 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -17,6 +17,7 @@
+     dueTotal,
+     overdueTotal,
+     mine,
++    myCrewTotal = null,
+   }: {
+     sheetId: string;
+     peopleCount: number;
+@@ -27,6 +28,8 @@
+     overdueTotal: number;
+     /** The signed-in user's own due-total and overdue-total, as shown; null when no one on the sheet has their name. */
+     mine: { due: string; overdue: string } | null;
++    /** The due-totals of the crews the signed-in user leads, added up, as shown; null when they lead none. */
++    myCrewTotal?: string | null;
+   } = $props();
+ 
+   const byStatus = $derived(countByStatus(claims));
+@@ -67,6 +70,7 @@
+   <span>Overdue <strong data-testid="header-overdue-total">{fig(formatCents(overdueTotal))}</strong></span>
+   <span>Mine: due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong>,
+     overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
++  <span>My crews: due <strong data-testid="my-crew-due-total">{fig(myCrewTotal ?? '')}</strong></span>
+ </header>
+ 
+ <p data-testid="consolidated" class="consolidated">
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c88ab01..00c8636 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -560,12 +560,14 @@
+ 
+   // The signed-in user's own figures: those of the person on the sheet with the user's name (by
+   // name or alias, compared as names are: case and surrounding spaces ignored); null when none.
+-  const myFigures = $derived.by(() => {
++  const me = $derived.by(() => {
+     const key = session.user.trim().toLowerCase();
+-    if (key === '') return null;
+-    const me = people.find((p) =>
++    if (key === '') return undefined;
++    return people.find((p) =>
+       [p.name, ...(p.aliases ?? [])].some((n) => n.trim().toLowerCase() === key),
+     );
++  });
++  const myFigures = $derived.by(() => {
+     if (!me) return null;
+     return {
+       due: formatDue(personDueCents(me)),
+@@ -573,6 +575,18 @@
+     };
+   });
+ 
++  // The sheet's crews, as the crews section loads them.
++  let crews = $state<Crew[]>([]);
++
++  // The signed-in user's crew total: the due-totals of the crews led by the person with the user's
++  // name, added up; null when no such person leads a crew.
++  const myCrewTotal = $derived.by(() => {
++    if (!me) return null;
++    const led = crews.filter((c) => c.leadId === me!.id);
++    if (led.length === 0) return null;
++    return formatCents(led.reduce((sum, c) => sum + toCents(crewDueTotal(c)), 0));
++  });
++
+   // Everyone's settled-total and open-total, each simply added up (not trimmed).
+   const splitTotal = $derived(
+     people.reduce(
+@@ -1592,7 +1606,7 @@
+   }
+ </script>
+ 
+-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} />
++<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} />
+ 
+ <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
+ 
+@@ -1605,7 +1619,7 @@
+ 
+ {#key poolsVersion}
+   <Pools {sheetId} {people} bind:pools />
+-  <Crews {sheetId} {people} dueTotal={crewDueTotal} />
++  <Crews {sheetId} {people} dueTotal={crewDueTotal} bind:crews />
+ {/key}
+ 
+ <section data-testid="people">
