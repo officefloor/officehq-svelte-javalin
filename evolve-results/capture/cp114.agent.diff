@@ -1,0 +1,127 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 3b6eadc..c1aaf0d 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -75,10 +75,12 @@ export interface Claim {
+  * DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. A clerk settling above the clerk limit leaves
+  * the claim PENDING: a steward approves it (SETTLED) or rejects it (back to OPEN); it may be voided.
+  * VOID is final; a steward may void a SETTLED claim within 7 days of its settlement.
++ * A DRAFT may be deleted (DELETED counts nowhere, not even in the status counts); on the same
++ * sheet-today it was deleted it may be restored to a DRAFT.
+  */
+-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ 
+-/** Every status a claim can have, in the order they are counted and shown. */
++/** Every status a claim is counted by, in the order they are counted and shown (DELETED counts nowhere). */
+ export const CLAIM_STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+ 
+ /** How many of these claims have each status; a status no claim has counts 0. */
+@@ -88,7 +90,7 @@ export function countByStatus(claims: Claim[]): Map<ClaimStatus, number> {
+   return by;
+ }
+ 
+-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
++export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
+ 
+ /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled as open everywhere). */
+ export function isOpen(claim: Claim): boolean {
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 5266f8b..67e0eb3 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -113,6 +113,8 @@
+     approve: 'approved',
+     reject: 'rejected',
+     void: 'voided',
++    delete: 'deleted',
++    restore: 'restored',
+   };
+ 
+   async function changeStatus(claim: Claim, action: ClaimAction): Promise<void> {
+@@ -162,6 +164,8 @@
+           ? 'This claim is due above the note threshold; add a note before it can be opened.'
+           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)
+           ? `This claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
++          : e instanceof HttpError && e.status === 409 && action === 'restore' && claim.status === 'DELETED'
++          ? 'A deleted claim can be restored only on the day it was deleted.'
+           : e instanceof HttpError && e.status === 409 && action === 'void' && claim.status === 'SETTLED'
+           ? 'A settled claim can be voided only within 7 days of its settlement.'
+           : e instanceof HttpError && e.status === 409
+@@ -782,6 +786,10 @@
+                 onclick={() => redate(claim)}>Re-date</button>
+               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
+                 onclick={() => changeStatus(claim, 'void')}>Void</button>
++              <button type="button" data-testid="claim-delete" disabled={changing === claim.id}
++                onclick={() => changeStatus(claim, 'delete')}>Delete</button>
++              <button type="button" data-testid="claim-restore" disabled={changing === claim.id}
++                onclick={() => changeStatus(claim, 'restore')}>Restore</button>
+               {#if voidReasons.length > 0}
+                 <select data-testid="claim-void-reason" aria-label="Reason to void"
+                   value={voidChoices[claim.id] ?? ''}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 25e9732..6568fc0 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -631,7 +631,9 @@ public final class ClaimController {
+             "settle", new Transition("CLAIM_SETTLED", List.of("OPEN"), "SETTLED"),
+             "approve", new Transition("CLAIM_APPROVED", List.of("PENDING"), "SETTLED"),
+             "reject", new Transition("CLAIM_REJECTED", List.of("PENDING"), "OPEN"),
+-            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID"));
++            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID"),
++            "delete", new Transition("CLAIM_DELETED", List.of("DRAFT"), "DELETED"),
++            "restore", new Transition("CLAIM_RESTORED", List.of("DELETED"), "DRAFT"));
+ 
+     /** How many days after its settlement (the status log's SETTLED date) a steward may still void a settled claim. */
+     static final int VOID_SETTLED_DAYS = 7;
+@@ -646,8 +648,9 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, approve, reject or void a
+-     * claim. A change the claim's current status does not allow is refused (409) and writes nothing.
++     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, approve, reject, void, delete
++     * or restore a claim. Only a DRAFT is deleted (DELETED counts nowhere); a DELETED claim is
++     * restored to a DRAFT only on the sheet-today it was deleted. A change the claim's current status does not allow is refused (409) and writes nothing.
+      */
+     public static void changeStatus(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+@@ -897,6 +900,14 @@ public final class ClaimController {
+                 c.rollback();
+                 throw new ConflictResponse("A " + claim.status() + " claim cannot be changed to " + t.to());
+             }
++            // A deleted claim is restored only on the same sheet-today it was deleted.
++            if (t.event().equals("CLAIM_RESTORED")) {
++                LocalDate deletedOn = ClaimLog.lastOn(c, id, "DELETED");
++                if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
++                    c.rollback();
++                    throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
++                }
++            }
+             // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
+             if (t.to().equals("SETTLED") && Rollup.deferred(claim, SheetController.today(c, sheet))) {
+                 c.rollback();
+diff --git a/src/main/java/net/officefloor/hq/app/HolidayController.java b/src/main/java/net/officefloor/hq/app/HolidayController.java
+index b3dc470..f16984f 100644
+--- a/src/main/java/net/officefloor/hq/app/HolidayController.java
++++ b/src/main/java/net/officefloor/hq/app/HolidayController.java
+@@ -93,7 +93,7 @@ public final class HolidayController {
+         List<Due> dues = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ? AND due_by >= ? "
+-                        + "AND status NOT IN ('SETTLED', 'VOID') AND terms IS NOT NULL")) {
++                        + "AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND terms IS NOT NULL")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(holiday));
+             try (ResultSet rs = ps.executeQuery()) {
+diff --git a/src/main/resources/db/migration/V66__claim_deleted.sql b/src/main/resources/db/migration/V66__claim_deleted.sql
+new file mode 100644
+index 0000000..accc013
+--- /dev/null
++++ b/src/main/resources/db/migration/V66__claim_deleted.sql
+@@ -0,0 +1,5 @@
++-- A DRAFT claim may be deleted: it is kept as DELETED, counting nowhere, and may be restored to a
++-- DRAFT on the same sheet-today it was deleted.
++ALTER TABLE claim DROP CONSTRAINT claim_status_known;
++ALTER TABLE claim ADD CONSTRAINT claim_status_known
++    CHECK (status IN ('DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'DELETED'));
