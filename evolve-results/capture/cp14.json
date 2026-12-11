@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4e850b2b172dcf026cccabc02af9897c8acf811f",
+  "reset_sha": "",
+  "preagent_sha": "4c395c266b9715f352b21e37c11e889a3ee909bf",
+  "prev_sha": "4c395c266b9715f352b21e37c11e889a3ee909bf",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.48065839999999993,
+    "input_tokens": 24,
+    "output_tokens": 6821,
+    "cache_read_tokens": 367752,
+    "cache_creation_tokens": 33824,
+    "num_turns": 13,
+    "duration_ms": 105295,
+    "duration_api_ms": 59292,
+    "model": "claude-opus-5-5",
+    "session_id": "39125f99-b040-4a93-a5d6-4e273dd303ca",
+    "stop_reason": "success",
+    "result_text": "I've added the version check for person edits and stopped every form from storing a record twice when it's double-submitted. `bin/e2e` passes all 4 tests in the spec.\n\n**Edit conflict**\n- **Stored data:** a new migration, `V12__person_version.sql`, adds a `version` column to people. It starts at 0 and goes up by one on every save.\n- **Server** (`PersonController.update`): a save must now include the version the editor loaded. The server locks the person's row and compares versions. If someone else has saved the person since, it answers 412 with the person's current values, stores nothing and writes nothing to the audit file. Otherwise it saves the person and bumps the version. The person list now includes each person's version.\n- **Front end:** the editor remembers the version it loaded and sends it with the save. On a conflict, the form shows `person-form-error`, stays open with the current values, and the person's row is updated to match. Saving again, or reopening the editor and saving, then works.\n\n**Double submit:** each form now ignores a second submit while the first is still waiting for an answer. Disabling the button alone doesn't do this, because a double click can land before the button redraws as disabled. The guard is on the person, claim, rate and set-today forms, and on a claim's Open/Settle/Void buttons. The test checks this with a double-clicked claim, which now stores one claim and one audit line.\n\nThe double-submit protection is in the browser only; the server would still accept a genuinely repeated request.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.48065839999999993,
+        "num_turns": 13,
+        "duration_ms": 105295,
+        "duration_api_ms": 59292,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
