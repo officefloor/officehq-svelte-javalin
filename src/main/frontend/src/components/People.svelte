@@ -278,10 +278,26 @@
     return { count, cents };
   }
 
-  const sheetOverdue = $derived(overdueOf(claims));
+  /**
+   * A sheet total of the people's figures: added up, leaving out the single highest and the single
+   * lowest when three or more people have a figure.
+   */
+  function trimmedSum(figures: number[]): number {
+    const sum = figures.reduce((total, f) => total + f, 0);
+    if (figures.length < 3) return sum;
+    return sum - Math.max(...figures) - Math.min(...figures);
+  }
 
-  // Everyone's due-total added up, skipping those with no rate.
-  const dueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
+  // The sheet's overdue claims (all of them counted) and its overdue-total, trimmed: every person has a figure.
+  const sheetOverdue = $derived({
+    count: overdueOf(claims).count,
+    cents: trimmedSum(people.map((p) => overdueOf(claimsByPerson.get(p.id) ?? []).cents)),
+  });
+
+  // Everyone's due-total added up, skipping those with no rate (n/a), trimmed.
+  const dueTotal = $derived(
+    trimmedSum(people.map((p) => personDueCents(p)).filter((c): c is number => c !== null && c !== undefined)),
+  );
 
   // Who names whom as a patron on this sheet.
   let patrons = $state<Patron[]>([]);

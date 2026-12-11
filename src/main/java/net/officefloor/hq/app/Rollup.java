@@ -80,8 +80,8 @@ final class Rollup {
         Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = zero();
-        BigDecimal dueTotal = zero();
-        BigDecimal overdueTotal = zero();
+        List<BigDecimal> dues = new ArrayList<>();
+        List<BigDecimal> overdues = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -125,14 +125,31 @@ final class Rollup {
                     due = capped(due, cap);
                     people.put(id, new Figures(rs.getString(2), claimed, due, overdue));
                     claimedTotal = claimedTotal.add(claimed);
-                    overdueTotal = overdueTotal.add(overdue);
+                    overdues.add(overdue);
                     if (due != null) {
-                        dueTotal = dueTotal.add(due);
+                        dues.add(due);
                     }
                 }
             }
         }
-        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
+        return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
+    }
+
+    /**
+     * A sheet total of the people's figures: added up, leaving out the single highest and the single
+     * lowest when three or more people have a figure (as the screen has it).
+     */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = zero();
+        for (BigDecimal f : figures) {
+            sum = sum.add(f);
+        }
+        if (figures.size() < 3) {
+            return sum;
+        }
+        BigDecimal max = figures.stream().max(BigDecimal::compareTo).orElseThrow();
+        BigDecimal min = figures.stream().min(BigDecimal::compareTo).orElseThrow();
+        return sum.subtract(max).subtract(min);
     }
 
     /**
