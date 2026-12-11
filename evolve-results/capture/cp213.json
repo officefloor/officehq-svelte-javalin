@@ -1,0 +1,64 @@
+{
+  "checkpoint": 213,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp213_parent-plans",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "535996d0b6cb295ccbfc2ba5f52dc5e858729c8c",
+  "reset_sha": "",
+  "preagent_sha": "276a1ef5f1833f0d6cada2e77c9f582bee9bbb2f",
+  "prev_sha": "276a1ef5f1833f0d6cada2e77c9f582bee9bbb2f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7266498,
+    "input_tokens": 34,
+    "output_tokens": 9965,
+    "cache_read_tokens": 674349,
+    "cache_creation_tokens": 49043,
+    "num_turns": 18,
+    "duration_ms": 192498,
+    "duration_api_ms": 85069,
+    "model": "claude-opus-5-5",
+    "session_id": "a307e07a-bc12-4971-bac1-1b0d853301ac",
+    "stop_reason": "success",
+    "result_text": "Plans can now name one of the sheet's descendants, and all 4 tests in `bin/e2e` pass.\n\n**What it does:**\n- **Plan form:** there's a new optional sheet field (`plan-form-sheet`). If it's filled in and the sheet isn't a descendant of the current one (the sheet itself counts as not a descendant), the plan is refused with the usual `plan-error`.\n- **Audit:** `PLAN_ADDED` ends with ` sheet=<id>` only when a sheet was given, so plans without one are recorded exactly as before.\n- **Generating:** for a plan with a sheet, claims go to the person with the same name on that sheet. If there's no such person, nothing is made. The amount and dates come from the plan's own sheet, including its \"today\". Everything else follows the other sheet's rules: payment terms, holidays, closed periods and retirement. The `CLAIM_ADDED`, `LATE_ENTRY` and `ROLLUP` records go in that sheet's audit, and the plan's \"made\" count includes these claims.\n- **Storage:** a new migration, `V114__plan_target_sheet.sql`, adds a nullable `target_sheet` column to `plan`. The backend change is in `PlanController.java`; the front end changes are in `PersonPlans.svelte` and `api/plans.ts`.\n\n**Choices the request didn't settle, which you may want to check:**\n- The person is matched by name ignoring case, and the earliest-added match wins.\n- A plan whose named sheet is archived makes nothing.\n- Generating now locks every sheet involved, always in order of sheet id, so two generates can't block each other.\n- Claims made on another sheet aren't added to the current screen's list, but they are counted.\n- A plan's row shows its sheet, in a new `plan-sheet` element.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7266498,
+        "num_turns": 18,
+        "duration_ms": 192498,
+        "duration_api_ms": 85069,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp213.agent.jsonl",
+  "agent_diff_file": "cp213.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
