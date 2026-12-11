@@ -13,8 +13,8 @@ import java.util.Map;
 
 /**
  * A person's holds ({@code person_hold}): each from a from-date to an optional to-date, both
- * inclusive. A person may have several over time. The OPEN (and PENDING) claims of a person dated
- * within one of their holds count in no live total, unless a statement binds them.
+ * inclusive. A person may have several over time. Their claims still count in every total; a hold in
+ * force on the sheet's today only takes the person out of the pools' cuts.
  */
 final class Holds {
 

@@ -589,7 +589,7 @@ public final class PersonController {
         List<Holds.Hold> holds = person.holds();
         for (ClaimController.Claim claim : claims) {
             // as the totals count them: OPEN, PENDING and SETTLED, but not the unbound open
-            // claims dated within one of the person's holds
+            // claims of a person whose retirement date has been reached
             boolean counts = Rollup.countsLive(claim, holds,
                     person.retiredFrom() == null ? null : LocalDate.parse(person.retiredFrom()), today);
             if (!counts) {

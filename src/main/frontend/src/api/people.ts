@@ -39,12 +39,12 @@ export interface Person {
   statementDate: string | null;
   /** The date (YYYY-MM-DD) the person is retired from; null when not retired. A person with one
    *  set counts as retired at once, whatever the date; from the day it is reached (the sheet's
-   *  today on or after it) their OPEN and PENDING claims leave the live totals, as a hold's would. */
+   *  today on or after it) their OPEN and PENDING claims leave the live totals. */
   retiredFrom: string | null;
   /** Whether the person has any hold. */
   held: boolean;
-  /** The person's holds, by from-date: their OPEN claims dated within one count in no live total,
-   *  unless a statement binds them. */
+  /** The person's holds, by from-date: their claims still count in every total; a hold in force on
+   *  the sheet's today only takes them out of the pools' cuts. */
   holds: Hold[];
   /** The person's own terms in days, ahead of their grade's and the sheet's; null when none. */
   terms: number | null;

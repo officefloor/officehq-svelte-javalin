@@ -29,7 +29,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -109,21 +109,17 @@
     return by;
   });
 
-  const holdsById = $derived(new Map(people.map((p) => [p.id, p.holds ?? []])));
-
   // The retirement date of each person who has one, by id.
   const retiredFromById = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
 
   /**
    * Whether an open claim (OPEN or PENDING, not bound by a statement) is left out of the live totals,
-   * as a hold leaves it out: it is held itself, it is dated within one of its person's holds, or its
-   * person's retirement date has been reached (the sheet's today on or after it).
+   * its person's retirement date has been reached (the sheet's today on or after it). A hold (the
+   * person's or the claim's own) no longer leaves a claim out of any total.
    */
   function heldOut(claim: Claim): boolean {
-    if (claim.held) return true;
     const retiredFrom = retiredFromById.get(claim.personId) ?? null;
-    if (retiredFrom !== null && retiredFrom <= session.today) return true;
-    return (holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
+    return retiredFrom !== null && retiredFrom <= session.today;
   }
 
   /**

@@ -73,8 +73,8 @@ export interface Claim {
   /** Whether a steward waived the claim's late charge: it then bears none, whatever its overdue state. */
   waived: boolean;
   /**
-   * Whether the claim is held: an OPEN or PENDING claim can be held and released. A held claim leaves
-   * every live total exactly as a held person's claims do (a figure a statement binds stays in).
+   * Whether the claim is held: an OPEN or PENDING claim can be held and released. A held claim still
+   * counts in every total, as a held person's claims do.
    */
   held: boolean;
   /** The claim's external reference (unique on the sheet regardless of case); null when none. */
