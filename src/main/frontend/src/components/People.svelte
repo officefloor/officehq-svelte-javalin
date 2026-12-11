@@ -144,12 +144,17 @@
     });
   }
 
-  /** A person's claimed: the sum of their counting claims' amounts, in cents. */
-  function claimedCents(personId: number): number {
-    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0);
+  /** Whether a claim adds to claimed: it counts and does not correct another claim. */
+  function countsClaimed(c: Claim): boolean {
+    return countsLive(c) && !c.corrects;
   }
 
-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0));
+  /** A person's claimed: the sum of their counting claims' amounts, leaving out corrections, in cents. */
+  function claimedCents(personId: number): number {
+    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (countsClaimed(c) ? toCents(c.amount) : 0), 0);
+  }
+
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (countsClaimed(c) ? toCents(c.amount) : 0), 0));
 
   // The sheet's rates, each for a grade from a from-date (or from the beginning of time).
   let rates = $state<Rate[]>([]);

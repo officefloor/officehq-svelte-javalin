@@ -105,7 +105,10 @@ final class Rollup {
                         if (!countsLive(claim, held, retiredFrom, today)) {
                             continue;
                         }
-                        claimed = claimed.add(new BigDecimal(claim.amount()));
+                        // a correction counts toward due but not toward claimed
+                        if (claim.corrects() == null) {
+                            claimed = claimed.add(new BigDecimal(claim.amount()));
+                        }
                         String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
                         BigDecimal figure = due(claim, grade, rates, floor, late);
                         if (figure == null) {
