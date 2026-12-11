@@ -167,3 +167,8 @@ export function bulkGradePeople(sheetId: string, ids: number[], grade: Grade, fr
 export function addAlias(sheetId: string, id: number, alias: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/aliases`, { alias });
 }
+
+/** Merge the person into another (a steward only): their claims, aliases, patrons and pools move to the other, and they leave the sheet. */
+export function mergePerson(sheetId: string, id: number, into: number): Promise<void> {
+  return postJson<void>(`${base(sheetId)}/${id}/merge`, { into });
+}

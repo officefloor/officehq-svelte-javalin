@@ -21,7 +21,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, mergePerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -818,6 +818,41 @@
     }
   }
 
+  // The person chosen on each row to merge that person into, by person id, and the row being merged.
+  let mergeChoice = $state<Record<number, string>>({});
+  let merging = $state<number | null>(null);
+  // Bumped after a merge, so the pools are read again with their moved members.
+  let poolsVersion = $state(0);
+
+  /** Merge the person into the one chosen on their row; then re-read what the merge moved. */
+  async function merge(person: Person): Promise<void> {
+    if (merging === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const into = Number(mergeChoice[person.id] ?? '');
+    if (!into) {
+      personErrors[person.id] = 'Choose the person to merge into.';
+      return;
+    }
+    merging = person.id;
+    try {
+      await mergePerson(sheetId, person.id, into);
+      [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
+      delete mergeChoice[person.id];
+      delete selectedPeople[person.id];
+      poolsVersion++;
+    } catch (e) {
+      personErrors[person.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward can merge people.'
+          : e instanceof HttpError && e.status === 409
+            ? 'These people cannot be merged: they are the same person, or one of them is retired.'
+            : 'Could not merge this person.';
+    } finally {
+      merging = null;
+    }
+  }
+
   // The people selected for a bulk action, by person id.
   let selectedPeople = $state<Record<number, boolean>>({});
 
@@ -1071,7 +1106,9 @@
 
 <Templates {sheetId} {templates} onsaved={templateSaved} />
 
-<Pools {sheetId} {people} />
+{#key poolsVersion}
+  <Pools {sheetId} {people} />
+{/key}
 
 <section data-testid="people">
   <h3>People</h3>
@@ -1282,6 +1319,15 @@
                 oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-retire" disabled={retiring === person.id}
                 onclick={() => retire(person)}>Retire</button>
+              <select data-testid="person-merge-into" aria-label="Merge {person.name} into"
+                bind:value={mergeChoice[person.id]} onchange={() => delete personErrors[person.id]}>
+                <option value="">Merge into…</option>
+                {#each people as other (other.id)}
+                  <option value={String(other.id)}>{other.name}</option>
+                {/each}
+              </select>
+              <button type="button" data-testid="person-merge" disabled={merging === person.id}
+                onclick={() => merge(person)}>Merge</button>
             </td>
             <td>
               <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
