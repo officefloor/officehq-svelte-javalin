@@ -9,7 +9,15 @@
     personId,
     claims,
     onsaved,
-  }: { sheetId: string; personId: number; claims: Claim[]; onsaved: (claim: Claim) => void } = $props();
+    due,
+  }: {
+    sheetId: string;
+    personId: number;
+    claims: Claim[];
+    onsaved: (claim: Claim) => void;
+    /** The claim's due as the screen shows it. */
+    due: (claim: Claim) => string;
+  } = $props();
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -83,7 +91,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>Amount</th><th>Date</th><th>Note</th><th></th></tr>
+        <tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -91,6 +99,7 @@
             <td data-testid="claim-amount">{claim.amount}</td>
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
+            <td data-testid="claim-due">{due(claim)}</td>
             <td>
               {#if editingId === claim.id}
                 <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>

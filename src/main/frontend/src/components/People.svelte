@@ -3,6 +3,8 @@
   import { HttpError } from '../api/http';
   import { formatCents, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
+  import Rates from './Rates.svelte';
+  import { applyRate, listRates, type Rate } from '../api/rates';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
@@ -31,6 +33,34 @@
 
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + toCents(c.amount), 0));
 
+  // The sheet's rate for each grade that has one, in hundredths of a percent (12.50% is 1250).
+  let rates = $state<Rate[]>([]);
+  const rateByGrade = $derived(new Map(rates.map((r) => [r.grade, toCents(r.pct)])));
+
+  function rateSaved(saved: Rate): void {
+    const i = rates.findIndex((r) => r.grade === saved.grade);
+    if (i >= 0) rates[i] = saved;
+    else rates.push(saved);
+  }
+
+  /** `cents` at the rate for `grade`, in cents; null when the grade has no rate. */
+  function dueCents(cents: number, grade: Grade): number | null {
+    const rate = rateByGrade.get(grade);
+    return rate === undefined ? null : applyRate(cents, rate);
+  }
+
+  function formatDue(cents: number | null): string {
+    return cents === null ? 'n/a' : formatCents(cents);
+  }
+
+  /** A person's due-total: their claimed at their grade's rate; null when the grade has no rate. */
+  function personDueCents(person: Person): number | null {
+    return dueCents(claimedCents(person.id), person.grade);
+  }
+
+  // Everyone's due-total added up, skipping those with no rate.
+  const dueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
+
   function claimSaved(saved: Claim): void {
     const i = claims.findIndex((c) => c.id === saved.id);
     if (i >= 0) claims[i] = saved;
@@ -46,7 +76,7 @@
 
   onMount(async () => {
     try {
-      [people, claims] = await Promise.all([listPeople(sheetId), listClaims(sheetId)]);
+      [people, claims, rates] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listRates(sheetId)]);
     } catch {
       listError = 'Could not load the people on this sheet.';
     }
@@ -96,6 +126,8 @@
   }
 </script>
 
+<Rates {sheetId} {rates} onsaved={rateSaved} />
+
 <section data-testid="people">
   <h3>People</h3>
 
@@ -130,7 +162,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each people as person (person.id)}
@@ -138,6 +170,7 @@
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{person.grade}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
+            <td data-testid="person-due-total">{formatDue(personDueCents(person))}</td>
             <td>
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
                 Edit
@@ -148,6 +181,7 @@
                 {sheetId}
                 personId={person.id}
                 claims={claimsByPerson.get(person.id) ?? []}
+                due={(claim) => formatDue(dueCents(toCents(claim.amount), person.grade))}
                 onsaved={claimSaved}
               />
             </td>
@@ -158,4 +192,5 @@
   {/if}
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
 </section>
