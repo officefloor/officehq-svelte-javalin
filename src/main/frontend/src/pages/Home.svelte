@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { loadSheet, setSheetToday } from '../api/sheets';
+  import People from '../components/People.svelte';
 
   let signinName = $state('');
   let signinError = $state('');
@@ -8,6 +9,8 @@
   let sheetInput = $state('');
   let sheetError = $state('');
   let loading = $state(false);
+  // Bumped on every sheet load, so the sheet's contents are re-read even when the same id loads.
+  let loads = $state(0);
 
   let todayInput = $state('');
   let todayError = $state('');
@@ -46,6 +49,7 @@
       const sheet = await loadSheet(id);
       session.sheetId = sheet.id;
       session.today = sheet.today;
+      loads += 1;
       todayInput = sheet.today;
       todayError = '';
     } catch {
@@ -125,7 +129,9 @@
           <p role="alert" data-testid="sheet-error">{todayError}</p>
         {/if}
       </form>
-      <p data-testid="home-empty">Nothing here yet.</p>
+      {#key loads}
+        <People sheetId={session.sheetId} />
+      {/key}
     </section>
   {/if}
 {/if}
