@@ -1,0 +1,207 @@
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index ad4153e..5ed1cc7 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -68,6 +68,10 @@ export interface DescendantFigures {
+   gradeDueTotals: Record<string, string>;
+   /** Per status, how many of the descendants' claims are in it. */
+   statusCounts: Record<string, number>;
++  /** Over the whole tree (the sheet and its descendants): the people, each counted once (people whose
++   *  names or aliases match, as names are compared, are one), and the due-total and overdue-total
++   *  trimmed once over every person of the tree (two decimals). */
++  tree: { peopleCount: number; dueTotal: string; overdueTotal: string };
+ }
+ 
+ /** The figures of the sheet's descendants: as the store holds them now, or, while an as-of date is
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 5550035..e68ba30 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -8,8 +8,11 @@
+   // The sheet's header counters, kept in view at all times: everyone on the sheet (retired people
+   // included), the claims in each status (as the summary counts them), and the sheet's due-total and
+   // overdue-total (as the rollup shows them). The parent passes in the figures it already works out.
+-  // Beside them, the consolidated figures over the sheet and all its descendants: the sheet's own
+-  // figures as shown here, plus each descendant's as that sheet shows it (read when the sheet loads).
++  // Beside them, the consolidated figures over the sheet and all its descendants. The people count,
++  // due-total and overdue-total are worked out over the whole tree at once (read from the server):
++  // people whose names or aliases match are one person, and the trim leaves out the single highest
++  // and lowest person's figure of the tree. The grade and status figures are the sheet's own as shown
++  // here, plus each descendant's as that sheet shows it.
+   // While an as-of date is set, every sheet of the tree is shown as it stood at the end of that day.
+   let {
+     sheetId,
+@@ -46,12 +49,18 @@
+     gradeDue: {} as Record<string, number>,
+     statusCounts: {} as Record<string, number>,
+   });
+-  const own = $derived({ peopleCount, dueTotal, overdueTotal });
++  // The tree's people count, due-total and overdue-total; the sheet's own figures until read.
++  let tree = $state<{ sheetId: string; asOf: string | null; peopleCount: number; dueTotal: number; overdueTotal: number } | null>(null);
++  const shownTree = $derived(
++    tree && tree.sheetId === sheetId && tree.asOf === (session.asOf ?? null) ? tree : { peopleCount, dueTotal, overdueTotal },
++  );
+ 
+-  // Read when the sheet loads, and again whenever the as-of date changes.
++  // Read when the sheet loads, again whenever the as-of date changes, and whenever the sheet's own
++  // figures move (they are part of the tree's).
+   $effect(() => {
+     const id = sheetId;
+-    void session.asOf;
++    const asOf = session.asOf ?? null;
++    void [peopleCount, dueTotal, overdueTotal, claims];
+     let stale = false;
+     loadDescendantFigures(id)
+       .then((figures) => {
+@@ -65,6 +74,15 @@
+           ),
+           statusCounts: { ...(figures.statusCounts ?? {}) },
+         };
++        tree = figures.tree
++          ? {
++              sheetId: id,
++              asOf,
++              peopleCount: figures.tree.peopleCount,
++              dueTotal: toCents(figures.tree.dueTotal),
++              overdueTotal: toCents(figures.tree.overdueTotal),
++            }
++          : null;
+       })
+       .catch(() => {
+         // the sheet's own figures stand alone
+@@ -89,9 +107,9 @@
+ 
+ <p data-testid="consolidated" class="consolidated">
+   With sub-sheets:
+-  <span>People <strong data-testid="consolidated-people-count">{own.peopleCount + below.peopleCount}</strong></span>
+-  <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(own.dueTotal + below.dueTotal))}</strong></span>
+-  <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(own.overdueTotal + below.overdueTotal))}</strong></span>
++  <span>People <strong data-testid="consolidated-people-count">{shownTree.peopleCount}</strong></span>
++  <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(shownTree.dueTotal))}</strong></span>
++  <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(shownTree.overdueTotal))}</strong></span>
+   {#each GRADES as g (g)}
+     <span>Grade {g} due <strong data-testid="consolidated-grade-{g}-due-total">{fig(formatCents((gradeDue.get(g) ?? 0) + (below.gradeDue[g] ?? 0)))}</strong></span>
+   {/each}
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index ebf379b..96b0897 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -10,6 +10,7 @@ import java.sql.SQLException;
+ import java.util.ArrayDeque;
+ import java.util.ArrayList;
+ import java.util.Deque;
++import java.util.HashMap;
+ import java.util.HashSet;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+@@ -40,7 +41,16 @@ final class ConsolidatedController {
+      * the same way.
+      */
+     record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own,
+-            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
++            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, Tree tree) {
++    }
++
++    /**
++     * The figures over the whole tree (the sheet and all its descendants), the totals two decimals:
++     * the people counted once each across the tree (people whose names or aliases match, as names are
++     * compared, are one person), and the due-total and overdue-total trimmed once over every person
++     * of the tree ({@link Rollup#trimmedSum}).
++     */
++    record Tree(int peopleCount, String dueTotal, String overdueTotal) {
+     }
+ 
+     /** The grades a person can be on. */
+@@ -69,8 +79,12 @@ final class ConsolidatedController {
+                 statusCounts.put(s, 0);
+             }
+             List<String> below = descendantsOf(c, sheet);
++            List<BigDecimal> treeDues = new ArrayList<>();
++            List<BigDecimal> treeOverdues = new ArrayList<>();
++            Map<Long, Set<String>> treeKeys = new LinkedHashMap<>();
+             for (String id : below) {
+                 Rollup.Snapshot at = Rollup.take(c, id);
++                addTreeFigures(c, id, at, treeDues, treeOverdues, treeKeys);
+                 people += at.people().size();
+                 due = due.add(at.dueTotal());
+                 overdue = overdue.add(at.overdueTotal());
+@@ -80,10 +94,13 @@ final class ConsolidatedController {
+             Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+             gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.toPlainString()));
+             Rollup.Snapshot self = Rollup.take(c, sheet);
++            addTreeFigures(c, sheet, self, treeDues, treeOverdues, treeKeys);
+             Own own = new Own(self.people().size(), self.dueTotal().toPlainString(),
+                     self.overdueTotal().toPlainString());
++            Tree tree = new Tree(distinctPeople(treeKeys), Rollup.trimmedSum(treeDues).toPlainString(),
++                    Rollup.trimmedSum(treeOverdues).toPlainString());
+             ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own,
+-                    gradeDueTotals, statusCounts));
++                    gradeDueTotals, statusCounts, tree));
+         }
+     }
+ 
+@@ -112,6 +129,64 @@ final class ConsolidatedController {
+         }
+     }
+ 
++    /**
++     * Adds the sheet's people to the tree's figures: each person's due-total (n/a left out) and
++     * overdue-total, as the sheet shows them, and their name and aliases as names are compared.
++     */
++    private static void addTreeFigures(Connection c, String sheet, Rollup.Snapshot at, List<BigDecimal> dues,
++            List<BigDecimal> overdues, Map<Long, Set<String>> keys) throws SQLException {
++        for (Map.Entry<Long, Rollup.Figures> e : at.people().entrySet()) {
++            Rollup.Figures f = e.getValue();
++            if (f.dueTotal() != null) {
++                dues.add(f.dueTotal());
++            }
++            overdues.add(f.overdueTotal());
++            keys.put(e.getKey(), new HashSet<>());
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name_key FROM person WHERE sheet_id = ? "
++                        + "UNION ALL SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Set<String> of = keys.get(rs.getLong(1));
++                    if (of != null && rs.getString(2) != null) {
++                        of.add(rs.getString(2).strip());
++                    }
++                }
++            }
++        }
++    }
++
++    /** How many people there are once those sharing a name or alias (as names are compared) are taken as one. */
++    private static int distinctPeople(Map<Long, Set<String>> keys) {
++        Map<Long, Long> parent = new HashMap<>();
++        Map<String, Long> byKey = new HashMap<>();
++        for (Map.Entry<Long, Set<String>> e : keys.entrySet()) {
++            parent.put(e.getKey(), e.getKey());
++            for (String key : e.getValue()) {
++                Long other = byKey.putIfAbsent(key, e.getKey());
++                if (other != null) {
++                    parent.put(root(parent, e.getKey()), root(parent, other));
++                }
++            }
++        }
++        Set<Long> roots = new HashSet<>();
++        for (Long id : parent.keySet()) {
++            roots.add(root(parent, id));
++        }
++        return roots.size();
++    }
++
++    private static Long root(Map<Long, Long> parent, Long id) {
++        Long at = id;
++        while (!parent.get(at).equals(at)) {
++            at = parent.get(at);
++        }
++        return at;
++    }
++
+     /** Counts the sheet's claims in each status. */
+     private static void addStatusCounts(Connection c, String sheet, Map<String, Integer> counts) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
