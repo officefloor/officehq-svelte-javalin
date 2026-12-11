@@ -49,7 +49,8 @@ import java.util.regex.Pattern;
  * dated) is shared out over each balanced pool's members: see {@link PoolController}. The parent (a
  * sheet id, or blank for none; not dated) is the sheet whose rates a grade takes on a date when this
  * sheet has none in force then: see {@link Parents}. It must be a sheet that exists, not this sheet,
- * and not one that has this sheet as an ancestor.
+ * and not one that has this sheet as an ancestor. The fiscal year start month (a whole number 1 to 12,
+ * 1 unless set; not dated) is the month a fiscal year starts in: see {@link PeriodController}.
  */
 public final class SettingsController {
 
@@ -87,7 +88,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth) {
     }
 
     /**
@@ -105,7 +106,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
-            String pot, String parent) {
+            String pot, String parent, String fiscalStartMonth) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -291,6 +292,15 @@ public final class SettingsController {
                 pot = new BigDecimal(text).setScale(2);
             }
         }
+        boolean setFiscal = body != null && body.fiscalStartMonth() != null;
+        int fiscalStartMonth = 1;
+        if (setFiscal) {
+            String text = body.fiscalStartMonth().trim();
+            if (!text.matches("\\d{1,2}") || Integer.parseInt(text) < 1 || Integer.parseInt(text) > 12) {
+                throw new BadRequestResponse("A fiscal year start month is a whole number from 1 to 12");
+            }
+            fiscalStartMonth = Integer.parseInt(text);
+        }
         boolean setParent = body != null && body.parent() != null;
         String parent = setParent && !body.parent().isBlank() ? body.parent().trim() : null;
         // Each dated value's from-date: the one given, else (blank) the sheet's today.
@@ -420,6 +430,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=parent",
                         "value=" + (parent == null ? "" : parent)));
+            }
+            if (setFiscal) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                    ps.setInt(1, fiscalStartMonth);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=fiscal-start-month",
+                        "value=" + fiscalStartMonth));
             }
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
@@ -593,6 +612,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's fiscal year start month, 1 to 12 (1 unless set). */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 1;
+            }
+        }
+    }
+
     /** The sheet's pot with two decimals; null when blank (none). */
     static BigDecimal pot(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
@@ -644,7 +673,7 @@ public final class SettingsController {
                 Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString(),
                 entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString(), gradeGrace,
                 pot(c, sheet) == null ? "" : pot(c, sheet).setScale(2).toPlainString(),
-                Objects.requireNonNullElse(Parents.parentOf(c, sheet), ""));
+                Objects.requireNonNullElse(Parents.parentOf(c, sheet), ""), fiscalStartMonth(c, sheet));
     }
 
     private static String sheetId(Context ctx) {

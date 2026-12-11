@@ -94,6 +94,7 @@
     archived = sheet.archived;
     session.lastBatch = sheet.lastBatch;
     session.parent = sheet.parent;
+    session.fiscalStartMonth = sheet.fiscalStartMonth;
     loads += 1;
     todayInput = sheet.today;
     sheetActionError = '';

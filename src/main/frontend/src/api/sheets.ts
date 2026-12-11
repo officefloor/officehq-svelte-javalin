@@ -23,6 +23,8 @@ export interface Sheet {
   lastBatch: number;
   /** The id of the sheet's parent sheet; blank for none. */
   parent: string;
+  /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+  fiscalStartMonth: number;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

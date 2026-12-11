@@ -175,44 +175,85 @@ public final class PeriodController {
             }
             List<Period> made = new ArrayList<>();
             List<String> lines = new ArrayList<>();
-            YearMonth last = YearMonth.from(toDate);
-            for (YearMonth month = YearMonth.from(fromDate); !month.isAfter(last); month = month.plusMonths(1)) {
-                String name = month.toString();
-                LocalDate first = month.atDay(1);
-                LocalDate end = month.atEndOfMonth();
-                boolean taken;
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = ? OR (from_date <= ? AND to_date >= ?))")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, name.toLowerCase());
-                    ps.setDate(3, Date.valueOf(end));
-                    ps.setDate(4, Date.valueOf(first));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        taken = rs.next();
-                    }
-                }
-                if (taken) {
-                    continue;
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
-                        new String[] {"id"})) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, name);
-                    ps.setDate(3, Date.valueOf(first));
-                    ps.setDate(4, Date.valueOf(end));
-                    ps.executeUpdate();
-                    try (ResultSet keys = ps.getGeneratedKeys()) {
-                        keys.next();
-                        made.add(new Period(keys.getLong(1), name, first.toString(), end.toString(), false, null,
-                                Map.of()));
-                    }
-                }
-                lines.add(Audit.entry("PERIOD_ADDED", sheet, user,
-                        "period=" + name, "from=" + first, "to=" + end));
-            }
+            makeMonths(c, sheet, user, YearMonth.from(fromDate), YearMonth.from(toDate), made, lines);
             Audit.commitAndRecord(c, lines);
             ctx.json(made);
+        }
+    }
+
+    /** Body of POST /api/sheets/{id}/periods/generate-fy. */
+    public record GenerateFyRequest(String year) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-fy — the fiscal year FY&lt;year&gt;'s twelve monthly
+     * periods, from its first month (the sheet's fiscal year start month of that year), made exactly
+     * as {@link #generate} makes them. A year that is not a whole number of four digits is refused
+     * (400). Answers the periods made, in month order.
+     */
+    public static void generateFy(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        GenerateFyRequest body = ctx.bodyAsClass(GenerateFyRequest.class);
+        String text = body == null || body.year() == null ? "" : body.year().trim();
+        if (!text.matches("\\d{4}")) {
+            throw new BadRequestResponse("A fiscal year is a year as YYYY");
+        }
+        int year = Integer.parseInt(text);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            SheetController.today(c, sheet); // refuses an unknown sheet
+            YearMonth first = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
+            List<Period> made = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            makeMonths(c, sheet, user, first, first.plusMonths(11), made, lines);
+            Audit.commitAndRecord(c, lines);
+            ctx.json(made);
+        }
+    }
+
+    /**
+     * Makes one period per calendar month from {@code from} to {@code last}, each named yyyy-mm, leaving
+     * out a month whose name is taken or whose days overlap a period; adds each made to {@code made} and
+     * its PERIOD_ADDED line to {@code lines}. Within the caller's transaction.
+     */
+    private static void makeMonths(Connection c, String sheet, String user, YearMonth from, YearMonth last,
+                                   List<Period> made, List<String> lines) throws SQLException {
+        for (YearMonth month = from; !month.isAfter(last); month = month.plusMonths(1)) {
+            String name = month.toString();
+            LocalDate first = month.atDay(1);
+            LocalDate end = month.atEndOfMonth();
+            boolean taken;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = ? OR (from_date <= ? AND to_date >= ?))")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name.toLowerCase());
+                ps.setDate(3, Date.valueOf(end));
+                ps.setDate(4, Date.valueOf(first));
+                try (ResultSet rs = ps.executeQuery()) {
+                    taken = rs.next();
+                }
+            }
+            if (taken) {
+                continue;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                    new String[] {"id"})) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setDate(3, Date.valueOf(first));
+                ps.setDate(4, Date.valueOf(end));
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    made.add(new Period(keys.getLong(1), name, first.toString(), end.toString(), false, null,
+                            Map.of()));
+                }
+            }
+            lines.add(Audit.entry("PERIOD_ADDED", sheet, user,
+                    "period=" + name, "from=" + first, "to=" + end));
         }
     }
 

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { addPeriod, closePeriod, generatePeriods, reopenPeriod, softClosePeriod, type Period } from '../api/periods';
+  import { fiscalYear } from '../api/settings';
+  import { session } from '../session.svelte';
+  import { addPeriod, closePeriod, generateFiscalYear, generatePeriods, reopenPeriod, softClosePeriod, type Period } from '../api/periods';
 
   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
   // store returns goes to `onsaved`, which keeps the sheet's periods.
@@ -134,6 +136,33 @@
     }
   }
 
+  let fyYear = $state('');
+
+  /** Generate the fiscal year typed: its twelve monthly periods, as the generator above makes them. */
+  async function generateFy(): Promise<void> {
+    if (generating) return; // a second press before the first has answered
+    genError = '';
+    generated = '';
+    const y = fyYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Type the fiscal year as YYYY.';
+      return;
+    }
+    generating = true;
+    try {
+      const made = await generateFiscalYear(sheetId, y);
+      made.forEach(onsaved);
+      generated = String(made.length);
+    } catch (e) {
+      genError =
+        e instanceof HttpError && e.status === 400
+          ? 'Type the fiscal year as YYYY.'
+          : 'Could not generate the fiscal year.';
+    } finally {
+      generating = false;
+    }
+  }
+
   function overlapping(f: string, t: string): Period | undefined {
     return periods.find((p) => p.from <= t && f <= p.to);
   }
@@ -215,6 +244,14 @@
       <input type="date" data-testid="period-generate-to" bind:value={genTo} oninput={() => (genError = '')} />
     </label>
     <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
+    <label>
+      Fiscal year
+      <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={fyYear}
+        oninput={() => (genError = '')} />
+    </label>
+    <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>
+      Generate fiscal year
+    </button>
     {#if generated !== ''}
       <span>Made <span data-testid="period-generated">{generated}</span></span>
     {/if}
@@ -225,7 +262,7 @@
 
   <table data-testid="period-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due</th><th>Closed</th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Closed</th></tr>
     </thead>
     <tbody>
       {#each sorted as p (p.id)}
@@ -233,6 +270,7 @@
           <td data-testid="period-name">{p.name}</td>
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
+          <td data-testid="period-fy">{fiscalYear(p.from, session.fiscalStartMonth)}</td>
           <td data-testid="period-due-total">{dueTotal(p)}</td>
           <td>
             <span data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</span>

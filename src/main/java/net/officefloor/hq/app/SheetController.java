@@ -39,7 +39,7 @@ public final class SheetController {
      * the parent sheet's id, blank for none.
      */
     public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
-            Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent) {
+            Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent, int fiscalStartMonth) {
     }
 
     /**
@@ -53,7 +53,8 @@ public final class SheetController {
         return new Sheet(id, today.toString(), dated.floorOn(today).toPlainString(), dated.termsOn(today),
                 dated.latePctOn(today).toPlainString(), SettingsController.policyDate(c, id),
                 cap == null ? "" : cap.toPlainString(), dated.history(), isArchived(c, id),
-                ClaimController.lastBatch(c, id), java.util.Objects.requireNonNullElse(Parents.parentOf(c, id), ""));
+                ClaimController.lastBatch(c, id), java.util.Objects.requireNonNullElse(Parents.parentOf(c, id), ""),
+                SettingsController.fiscalStartMonth(c, id));
     }
 
     /** Body of POST /api/sheets/{id}/today. */

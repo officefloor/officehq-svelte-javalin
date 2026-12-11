@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
-  import { getSettings, isLimit, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
+  import { getSettings, isLimit, isMonth, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
   import { GRADES, type Grade } from '../api/people';
   import { session } from '../session.svelte';
 
@@ -83,6 +83,9 @@
   let potInput = $state('');
   let potNow = $state('');
   let potTyped = $state(false);
+  // The fiscal year start month (1 to 12), as typed; the one in force is session.fiscalStartMonth. Not dated.
+  let fiscalInput = $state('1');
+  let fiscalTyped = $state(false);
   // The parent sheet (blank: none), as typed; the one in force is session.parent. Not dated.
   let parentInput = $state('');
   let parentTyped = $state(false);
@@ -107,7 +110,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'parent' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -146,6 +149,8 @@
       potNow = s.pot;
       parentInput = s.parent;
       session.parent = s.parent;
+      fiscalInput = String(s.fiscalStartMonth);
+      session.fiscalStartMonth = s.fiscalStartMonth;
       capInput = s.cap;
       proofThresholdInput = s.proofThreshold;
       noteThresholdInput = s.noteThreshold;
@@ -166,7 +171,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || parentTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -185,6 +190,8 @@
     const sendPot = potTyped || touched('pot');
     const parent = parentInput.trim();
     const sendParent = parentTyped || touched('parent');
+    const fiscal = fiscalInput.trim();
+    const sendFiscal = fiscalTyped || touched('fiscal');
     const cap = capInput.trim();
     const sendCap = capTyped || touched('cap');
     const proofThreshold = proofThresholdInput.trim();
@@ -196,7 +203,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendParent && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -273,6 +280,10 @@
       settingsError = 'A pot is an amount of 0.00 or more with at most two decimals, or blank for none.';
       return;
     }
+    if (sendFiscal && !isMonth(fiscal)) {
+      settingsError = 'A fiscal year start month is a whole number from 1 to 12.';
+      return;
+    }
     const sendKeys: DatedKey[] = [
       ...(sendLimit ? (['clerk-limit'] as const) : []),
       ...(sendFloor ? (['floor'] as const) : []),
@@ -307,6 +318,7 @@
         ...(sendEntry ? { entryDate: entry } : {}),
         ...(sendPot ? { pot } : {}),
         ...(sendParent ? { parent } : {}),
+        ...(sendFiscal ? { fiscalStartMonth: fiscal } : {}),
         ...(sendCap ? { cap } : {}),
         ...(sendProofThreshold ? { proofThreshold } : {}),
         ...(sendNoteThreshold ? { noteThreshold } : {}),
@@ -331,6 +343,7 @@
       entryNow = s.entryDate;
       potNow = s.pot;
       session.parent = s.parent;
+      session.fiscalStartMonth = s.fiscalStartMonth;
       roles = s.roles;
       showPerms(s.permissions);
       for (const a of sendPerms) permTyped[a] = false;
@@ -348,6 +361,7 @@
       if (sendEntry) entryTyped = false;
       if (sendPot) potTyped = false;
       if (sendParent) parentTyped = false;
+      if (sendFiscal) fiscalTyped = false;
       if (sendCap) capTyped = false;
       if (sendProofThreshold) proofThresholdTyped = false;
       if (sendNoteThreshold) noteThresholdTyped = false;
@@ -680,6 +694,21 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-parent-current">{session.parent}</strong></span>
+    <label>
+      Fiscal year start month
+      <input
+        data-testid="setting-fiscal-start-month"
+        inputmode="numeric"
+        placeholder="1"
+        bind:value={fiscalInput}
+        onfocus={() => (lastFocused = 'fiscal')}
+        oninput={() => {
+          settingsError = '';
+          fiscalTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-fiscal-start-month-current">{session.fiscalStartMonth}</strong></span>
     <label>
       Cap
       <input
