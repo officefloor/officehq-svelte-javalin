@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "edf40fe14a75b78cc4b399b10f868fcddf615ee5",
+  "reset_sha": "",
+  "preagent_sha": "00d90fe1f74e2947cbb8ed24e6316db3da5e1d2c",
+  "prev_sha": "00d90fe1f74e2947cbb8ed24e6316db3da5e1d2c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5050008,
+    "input_tokens": 26,
+    "output_tokens": 5278,
+    "cache_read_tokens": 403164,
+    "cache_creation_tokens": 39838,
+    "num_turns": 12,
+    "duration_ms": 201021,
+    "duration_api_ms": 49986,
+    "model": "claude-opus-5-5",
+    "session_id": "deec606e-eafa-424a-891f-fbc79c852a68",
+    "stop_reason": "success",
+    "result_text": "I've added the audit viewer to the screen, and `bin/e2e` passes all 4 tests in the spec, including the three scenarios.\n\n**What it does:** under each loaded sheet there is now a filter box (`audit-filter`), a Show button (`audit-show`) and a list of lines (`audit-line`).\n- **Filter blank:** it lists every line of the audit file that belongs to this sheet, exactly as the file holds it, newest first.\n- **Name in the filter:** it lists only the lines where `name=` or `person=` matches that name, ignoring case and surrounding spaces. So `\" ada \"` finds Ada's lines, and a name that matches nobody gives an empty list.\n- **Reads, never writes:** each press of Show reads the file again. Nothing is stored in the database or written to the audit file.\n\n**How it's built:**\n- **Server:** a new `GET /api/sheets/{id}/audit?name=` endpoint in `AuditController.java`, registered in `Application.java`. The reading and filtering is a new `Audit.read(...)` method in `Audit.java`.\n- **Front end:** `api/audit.ts` and a new `AuditViewer.svelte` component, placed in `Home.svelte`.\n\n**Choices the spec didn't settle:**\n- **Matching names with spaces:** a value runs up to the next ` key=` in the line, so a name like `Ada Lovelace` still matches. A trailing `for=<steward>` added for delegated users doesn't stop a match either.\n- **Errors and clearing:** if the server can't be reached, the viewer shows an error (`audit-error`). The old list is cleared while a new one loads.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5050008,
+        "num_turns": 12,
+        "duration_ms": 201021,
+        "duration_api_ms": 49986,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

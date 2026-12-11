@@ -1,0 +1,191 @@
+diff --git a/src/main/frontend/src/api/audit.ts b/src/main/frontend/src/api/audit.ts
+new file mode 100644
+index 0000000..13d1363
+--- /dev/null
++++ b/src/main/frontend/src/api/audit.ts
+@@ -0,0 +1,7 @@
++import { getJson } from './http';
++
++/** The sheet's audit lines as the file holds them, newest first; with a name, only that person's. */
++export function listAudit(sheetId: string, name: string): Promise<string[]> {
++  const q = name.trim() === '' ? '' : `?name=${encodeURIComponent(name)}`;
++  return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/audit${q}`);
++}
+diff --git a/src/main/frontend/src/components/AuditViewer.svelte b/src/main/frontend/src/components/AuditViewer.svelte
+new file mode 100644
+index 0000000..4f64f19
+--- /dev/null
++++ b/src/main/frontend/src/components/AuditViewer.svelte
+@@ -0,0 +1,46 @@
++<script lang="ts">
++  import { listAudit } from '../api/audit';
++
++  // The audit viewer: the sheet's lines of the audit file, newest first, optionally only those
++  // about one person. It reads the file each time it is shown; it keeps no record of its own.
++  let { sheetId }: { sheetId: string } = $props();
++
++  let filter = $state('');
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let showing = $state(false);
++
++  async function show(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (showing) return;
++    error = '';
++    lines = [];
++    showing = true;
++    try {
++      lines = await listAudit(sheetId, filter);
++    } catch {
++      error = 'Could not read the audit lines.';
++    } finally {
++      showing = false;
++    }
++  }
++</script>
++
++<section data-testid="audit-viewer">
++  <h3>Audit</h3>
++  <form onsubmit={show}>
++    <label>
++      Person
++      <input data-testid="audit-filter" bind:value={filter} oninput={() => (error = '')} />
++    </label>
++    <button type="submit" data-testid="audit-show" disabled={showing}>Show</button>
++    {#if error}
++      <p role="alert" data-testid="audit-error">{error}</p>
++    {/if}
++  </form>
++  <ol>
++    {#each lines as line, i (i)}
++      <li data-testid="audit-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index ec1e9b4..f4bb8ad 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -3,6 +3,7 @@
+   import { archiveSheet, loadSheet, setSheetToday } from '../api/sheets';
+   import People from '../components/People.svelte';
+   import Settings from '../components/Settings.svelte';
++  import AuditViewer from '../components/AuditViewer.svelte';
+ 
+   let signinName = $state('');
+   let signinError = $state('');
+@@ -233,6 +234,7 @@
+           if (id === session.sheetId) shownId = id;
+         }} />
+         <Settings sheetId={session.sheetId} />
++        <AuditViewer sheetId={session.sheetId} />
+       {/key}
+     </section>
+   {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7f94074..3ac9783 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -52,6 +52,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
++            config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 14d4af7..c562722 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -101,6 +101,59 @@ public final class Audit {
+         lines.forEach(Audit::record);
+     }
+ 
++    /** A field's key at the start of a token: the word before its {@code =}. */
++    private static final java.util.regex.Pattern FIELD = java.util.regex.Pattern.compile(" ([A-Za-z][A-Za-z0-9_-]*)=");
++
++    /**
++     * The sheet's lines exactly as the file holds them, newest first. With a name, only the lines
++     * about that person: those carrying {@code name=} or {@code person=} that name, compared as names
++     * are compared (case and surrounding spaces ignored). Reads the file; keeps nothing of its own.
++     */
++    public static synchronized java.util.List<String> read(String sheet, String name) {
++        java.util.List<String> all;
++        try {
++            all = Files.exists(FILE) ? Files.readAllLines(FILE, StandardCharsets.UTF_8) : java.util.List.of();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++        String key = name == null ? "" : name.strip().toLowerCase(java.util.Locale.ROOT);
++        java.util.List<String> out = new java.util.ArrayList<>();
++        for (int i = all.size() - 1; i >= 0; i--) {
++            String line = all.get(i);
++            String[] parts = line.split(" ", 3);
++            if (parts.length < 2 || !parts[1].equals("sheet=" + sheet)) {
++                continue;
++            }
++            if (key.isEmpty() || isAbout(line, key)) {
++                out.add(line);
++            }
++        }
++        return out;
++    }
++
++    /** Whether the line carries {@code name=} or {@code person=} the given (lower-cased, stripped) name. */
++    private static boolean isAbout(String line, String key) {
++        java.util.regex.Matcher m = FIELD.matcher(line);
++        java.util.List<int[]> fields = new java.util.ArrayList<>();
++        java.util.List<String> keys = new java.util.ArrayList<>();
++        while (m.find()) {
++            fields.add(new int[] { m.start(), m.end() });
++            keys.add(m.group(1));
++        }
++        for (int i = 0; i < fields.size(); i++) {
++            String k = keys.get(i);
++            if (!k.equals("name") && !k.equals("person")) {
++                continue;
++            }
++            int end = i + 1 < fields.size() ? fields.get(i + 1)[0] : line.length();
++            String value = line.substring(fields.get(i)[1], end);
++            if (value.strip().toLowerCase(java.util.Locale.ROOT).equals(key)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+new file mode 100644
+index 0000000..a06c632
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++
++/** The audit viewer: shows the sheet's lines of the audit file, as the file holds them. */
++public final class AuditController {
++
++    private AuditController() {
++    }
++
++    /**
++     * GET /api/sheets/{id}/audit?name= — the sheet's audit lines, newest first; with a name, only the
++     * lines about that person.
++     */
++    public static void list(Context ctx) {
++        SheetController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        ctx.json(Audit.read(sheet, ctx.queryParam("name")));
++    }
++}
