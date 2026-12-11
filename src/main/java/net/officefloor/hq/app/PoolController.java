@@ -11,10 +11,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -26,7 +29,10 @@ import java.util.regex.Pattern;
  * <p>Each member of a balanced pool has a cut of the sheet's pot (see {@link SettingsController}): the
  * pot times their share divided by 100, rounded half to even to two decimals; a retired member's cut
  * is 0.00. The remainder (the pot minus the cuts added up) goes to the member, not retired, with the
- * largest share (the earliest added on a tie), so the cuts total exactly the pot. An unbalanced pool,
+ * largest share (the earliest added on a tie), so the cuts total exactly the pot. A person with a hold
+ * in force on the sheet's today has no cut (0.00) either, and the pot is spread over the members with
+ * a cut: each one's cut is the pot times their share divided by the shares of the members with a cut
+ * added up (all 0.00 when no member has a cut). The total share and balance ignore holds. An unbalanced pool,
  * or a sheet without a pot, has no cuts (blank).
  *
  * <p>A member may also be another pool, with a share like a person's (never retired). A pool is a
@@ -274,6 +280,14 @@ public final class PoolController {
         members.forEach((pool, list) -> list.stream().filter(m -> m.poolId() != null)
                 .forEach(m -> parents.put(m.poolId(), pool)));
         BigDecimal sheetPot = SettingsController.pot(c, sheet);
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
+        Set<Long> held = new HashSet<>();
+        holds.forEach((person, list) -> {
+            if (Holds.covers(list, today)) {
+                held.add(person);
+            }
+        });
         Map<Long, BigDecimal> pots = new LinkedHashMap<>();
         Map<Long, List<Member>> cut = new LinkedHashMap<>();
         List<Long> todo = new ArrayList<>();
@@ -288,7 +302,7 @@ public final class PoolController {
             BigDecimal pot = pots.get(id);
             List<Member> list = members.get(id);
             if (totals.get(id) == 10000 && pot != null) {
-                list = withCuts(list, pot);
+                list = withCuts(list, pot, held);
             }
             cut.put(id, list);
             for (Member m : list) {
@@ -334,19 +348,30 @@ public final class PoolController {
         return 1 + most;
     }
 
-    /** The members of a balanced pool with their cuts of the pot, the remainder to the largest share. */
-    private static List<Member> withCuts(List<Member> members, BigDecimal pot) {
+    /**
+     * The members of a balanced pool with their cuts of the pot, the remainder to the largest share.
+     * A retired member, or a person with a hold in force on the sheet's today ({@code held}), has no
+     * cut (0.00); the pot is spread over the other members in proportion to their shares.
+     */
+    private static List<Member> withCuts(List<Member> members, BigDecimal pot, Set<Long> held) {
         List<BigDecimal> cuts = new ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO;
         int largest = -1;
         int largestShare = -1;
+        int cutShares = 0;
+        for (Member m : members) {
+            if (hasCut(m, held)) {
+                cutShares += parse(m.share());
+            }
+        }
         for (int i = 0; i < members.size(); i++) {
             Member m = members.get(i);
             int share = parse(m.share());
-            BigDecimal cut = m.retired() ? BigDecimal.ZERO.setScale(2)
-                    : pot.multiply(BigDecimal.valueOf(share, 2)).divide(BigDecimal.valueOf(100))
-                            .setScale(2, RoundingMode.HALF_EVEN);
-            if (!m.retired() && share > largestShare) {
+            boolean hasCut = hasCut(m, held);
+            BigDecimal cut = !hasCut ? BigDecimal.ZERO.setScale(2)
+                    : pot.multiply(BigDecimal.valueOf(share)).divide(BigDecimal.valueOf(cutShares), 2,
+                            RoundingMode.HALF_EVEN);
+            if (hasCut && share > largestShare) {
                 largest = i;
                 largestShare = share;
             }
@@ -362,6 +387,11 @@ public final class PoolController {
             out.add(new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString()));
         }
         return out;
+    }
+
+    /** Whether a member has a cut: not retired, and not a person with a hold in force today. */
+    private static boolean hasCut(Member m, Set<Long> held) {
+        return !m.retired() && (m.personId() == null || !held.contains(m.personId()));
     }
 
     /** Hundredths of a percent from a share typed as digits with at most two decimals. */
