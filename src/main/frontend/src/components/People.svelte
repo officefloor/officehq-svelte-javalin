@@ -9,6 +9,7 @@
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
+  import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { GRADES, StaleEditError, addPerson, gradeOn, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
@@ -322,6 +323,17 @@
   // claims count in every total whether or not they are listed.
   const listed = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
+  /** Download the people as CSV: everyone in list order, retired people included, as the list shows them today. */
+  function exportPeople(): void {
+    const rows = people.map((person) => [
+      person.name,
+      gradeOn(person, session.today),
+      person.retiredFrom ?? '',
+      formatDue(personDueCents(person)),
+    ]);
+    downloadCsv(`people-${sheetId}.csv`, toCsv([['name', 'grade', 'retired-from', 'due-total'], ...rows]));
+  }
+
   // The retire-from date typed on each person's row, by person id; blank is the sheet's today.
   let retireDates = $state<Record<number, string>>({});
   let retiring = $state<number | null>(null);
@@ -527,6 +539,8 @@
       <p role="alert" data-testid="quick-error">{quickError}</p>
     {/if}
   </form>
+
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
 
   {#if listError}
     <p role="alert" data-testid="people-error">{listError}</p>
