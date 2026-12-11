@@ -1,0 +1,82 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f3041ba..a58e610 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -11,6 +11,7 @@
+   import { listVoidReasons, type VoidReason } from '../api/voidReasons';
+   import Templates from './Templates.svelte';
+   import Pools from './Pools.svelte';
++  import type { Pool } from '../api/pools';
+   import { listTemplates, type Template } from '../api/templates';
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+@@ -885,6 +886,24 @@
+   let merging = $state<number | null>(null);
+   // Bumped after a merge, so the pools are read again with their moved members.
+   let poolsVersion = $state(0);
++  // The sheet's pools as the pools section last read them, for each person's cut total.
++  let pools = $state<Pool[]>([]);
++
++  // Each person's cut total in cents: their cuts across every pool they are a member of, added up
++  // (a pool that shows no cuts adds nothing).
++  const cutCentsById = $derived.by(() => {
++    const by = new Map<number, number>();
++    for (const pool of pools) {
++      for (const m of pool.members) {
++        if (m.personId === null || m.cut === '') continue;
++        by.set(m.personId, (by.get(m.personId) ?? 0) + toCents(m.cut));
++      }
++    }
++    return by;
++  });
++
++  // The sheet's cut total: everyone's cut totals added up.
++  const cutTotal = $derived(people.reduce((sum, p) => sum + (cutCentsById.get(p.id) ?? 0), 0));
+ 
+   /** Merge the person into the one chosen on their row; then re-read what the merge moved. */
+   async function merge(person: Person): Promise<void> {
+@@ -1246,7 +1265,7 @@
+ <Templates {sheetId} {templates} onsaved={templateSaved} />
+ 
+ {#key poolsVersion}
+-  <Pools {sheetId} {people} />
++  <Pools {sheetId} {people} bind:pools />
+ {/key}
+ 
+ <section data-testid="people">
+@@ -1442,6 +1461,7 @@
+               excess <span data-testid="person-excess">{formatCents(excessCents(person))}</span>
+               settled <span data-testid="person-settled-total">{formatCents(split.settled)}</span>
+               open <span data-testid="person-open-total">{formatCents(split.open)}</span>
++              cut <span data-testid="person-cut-total">{formatCents(cutCentsById.get(person.id) ?? 0)}</span>
+             </td>
+             <td>
+               {#each sortedPeriods as period (period.id)}
+@@ -1568,6 +1588,7 @@
+     Settled total <strong data-testid="rollup-settled-total">{formatCents(splitTotal.settled)}</strong>,
+     open total <strong data-testid="rollup-open-total">{formatCents(splitTotal.open)}</strong>
+   </p>
++  <p>Cut total <strong data-testid="rollup-cut-total">{formatCents(cutTotal)}</strong></p>
+   <p>
+     Overdue <strong data-testid="rollup-overdue-count">{sheetOverdue.count}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{formatCents(sheetOverdue.cents)}</strong>
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 1f20ada..2277821 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -5,9 +5,13 @@
+   import PoolRow from './PoolRow.svelte';
+ 
+   // The sheet's pools: the form that adds one, and a row for each with its members.
+-  let { sheetId, people }: { sheetId: string; people: Person[] } = $props();
++  // The pools are bindable, so the people's cut totals can follow them.
++  let {
++    sheetId,
++    people,
++    pools = $bindable([]),
++  }: { sheetId: string; people: Person[]; pools?: Pool[] } = $props();
+ 
+-  let pools = $state<Pool[]>([]);
+   let listError = $state('');
+   let name = $state('');
+   let error = $state('');
