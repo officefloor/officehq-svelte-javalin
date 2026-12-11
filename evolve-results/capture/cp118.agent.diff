@@ -1,0 +1,281 @@
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index 21242c8..766726f 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -101,3 +101,17 @@ export function rateIn(levels: Rate[][], grade: Grade, date: string): Rate | und
+   }
+   return undefined;
+ }
++
++/** What a rate import answers: how many rates were set, and each as set, in order. */
++export interface ImportedRates {
++  set: number;
++  rates: Rate[];
++}
++
++/**
++ * Paste lines of grade,rate,from,to (from and to may be absent or blank): every line is checked by
++ * the rate form's rules first, and if any fails nothing is set; otherwise each is set in order.
++ */
++export function importRates(sheetId: string, text: string): Promise<ImportedRates> {
++  return postJson<ImportedRates>(`${base(sheetId)}/import`, { text });
++}
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index f2cea04..ab847db 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { GRADES, type Grade } from '../api/people';
+-  import { isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
++  import { importRates, isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
+ 
+   // The sheet's rates — each grade's rate in force on the sheet's today, and every rate set, by
+   // grade and from-date — with the form that sets one. Every rate the store returns goes to
+@@ -49,6 +49,35 @@
+     }
+   }
+ 
++  // The rate import box: lines of grade,rate,from,to, all checked first, then each set in order.
++  let importText = $state('');
++  let importError = $state('');
++  let importSet = $state<number | null>(null);
++  let importing = $state(false);
++
++  async function submitImport(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (importing) return; // a second submit before the first has answered
++    importError = '';
++    importSet = null; // the old count is gone while the import runs
++    if (importText.trim() === '') {
++      importError = 'Paste at least one line of grade,rate,from,to.';
++      return;
++    }
++    importing = true;
++    try {
++      const done = await importRates(sheetId, importText);
++      done.rates.forEach(onsaved);
++      importSet = done.set;
++      importText = '';
++    } catch {
++      importError =
++        'Nothing was set: check every line is grade,rate,from,to (grade A, B or C; a rate of 0.00 or more with at most two decimals; dates as YYYY-MM-DD, the to-date not before the from-date).';
++    } finally {
++      importing = false;
++    }
++  }
++
+   function previewChanged(): void {
+     previewError = '';
+   }
+@@ -117,6 +146,20 @@
+     {/if}
+   </form>
+ 
++  <form data-testid="import-rates-form" onsubmit={submitImport}>
++    <label>
++      Import rates (one per line: grade,rate,from,to)
++      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
++    </label>
++    <button type="submit" data-testid="import-rates-submit" disabled={importing}>Import rates</button>
++    {#if importSet !== null}
++      <span>Set <strong data-testid="import-rates-set">{importSet}</strong></span>
++    {/if}
++    {#if importError}
++      <p role="alert" data-testid="import-rates-error">{importError}</p>
++    {/if}
++  </form>
++
+   <form data-testid="rate-preview-form" onsubmit={runPreview}>
+     <label>
+       Grade
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 1adaa1a..85f4c0f 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -97,6 +97,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/preview", RateController::preview);
++            config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 7044cb3..dfe7c34 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -84,31 +84,92 @@ public final class RateController {
+         return rates;
+     }
+ 
++    /** A rate checked by the rate form's rules, ready to be set. */
++    private record Checked(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
++    }
++
+     /** POST /api/sheets/{id}/rates — set a grade's rate. */
+     public static void set(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         RateRequest body = ctx.bodyAsClass(RateRequest.class);
+-        if (body == null || body.grade() == null || !GRADES.contains(body.grade())) {
++        if (body == null) {
+             throw new BadRequestResponse("A grade is one of A, B or C");
+         }
+-        String text = body.pct() == null ? "" : body.pct().trim();
++        Checked rate = check(body.grade(), body.pct(), body.from(), body.to());
++        ctx.json(apply(sheet, user, rate));
++    }
++
++    /** Body of POST /api/sheets/{id}/rates/import: lines of grade,rate,from,to. */
++    public record ImportRequest(String text) {
++    }
++
++    /** What POST /api/sheets/{id}/rates/import answers: how many were set, and each rate as set. */
++    public record ImportResult(int set, List<Rate> rates) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/rates/import — lines of grade,rate,from,to (from and to may be absent or
++     * blank; blank lines are skipped). Every line is checked by the rate form's rules first; if any
++     * fails, nothing is set. Otherwise each line is set in order exactly as {@link #set} sets it.
++     */
++    public static void importRates(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        ImportRequest body = ctx.bodyAsClass(ImportRequest.class);
++        String text = body == null || body.text() == null ? "" : body.text();
++        List<Checked> checked = new ArrayList<>();
++        int n = 0;
++        for (String line : text.split("\\r?\\n")) {
++            n++;
++            if (line.isBlank()) {
++                continue;
++            }
++            String[] f = line.split(",", -1);
++            if (f.length < 2 || f.length > 4) {
++                throw new BadRequestResponse("Line " + n + " is not grade,rate,from,to");
++            }
++            try {
++                checked.add(check(f[0].trim(), f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
++            } catch (BadRequestResponse e) {
++                throw new BadRequestResponse("Line " + n + ": " + e.getMessage());
++            }
++        }
++        if (checked.isEmpty()) {
++            throw new BadRequestResponse("Paste at least one line of grade,rate,from,to");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.today(c, sheet); // refuses an unknown sheet before anything is set
++        }
++        List<Rate> set = new ArrayList<>();
++        for (Checked rate : checked) {
++            set.add(apply(sheet, user, rate));
++        }
++        ctx.json(new ImportResult(set.size(), set));
++    }
++
++    /** Checks a rate by the rate form's rules, refusing it with a 400 when one fails. */
++    private static Checked check(String grade, String pctText, String fromText, String toText) {
++        if (grade == null || !GRADES.contains(grade)) {
++            throw new BadRequestResponse("A grade is one of A, B or C");
++        }
++        String text = pctText == null ? "" : pctText.trim();
+         if (!PCT.matcher(text).matches()) {
+             throw new BadRequestResponse("A rate is a percent of 0.00 or more with at most two decimals");
+         }
+         BigDecimal pct = new BigDecimal(text).setScale(2);
+         LocalDate from = null;
+-        if (body.from() != null && !body.from().isBlank()) {
++        if (fromText != null && !fromText.isBlank()) {
+             try {
+-                from = LocalDate.parse(body.from().trim());
++                from = LocalDate.parse(fromText.trim());
+             } catch (DateTimeParseException e) {
+                 throw new BadRequestResponse("A from-date is a date as YYYY-MM-DD");
+             }
+         }
+         LocalDate to = null;
+-        if (body.to() != null && !body.to().isBlank()) {
++        if (toText != null && !toText.isBlank()) {
+             try {
+-                to = LocalDate.parse(body.to().trim());
++                to = LocalDate.parse(toText.trim());
+             } catch (DateTimeParseException e) {
+                 throw new BadRequestResponse("A to-date is a date as YYYY-MM-DD");
+             }
+@@ -116,6 +177,18 @@ public final class RateController {
+                 throw new BadRequestResponse("A to-date may not be before the from-date");
+             }
+         }
++        return new Checked(grade, pct, from, to);
++    }
++
++    /**
++     * Sets a checked rate, replacing the grade's rate with the same from-date, and writes RATE_SET
++     * with the rollup lines it changes.
++     */
++    private static Rate apply(String sheet, String user, Checked rate) throws SQLException {
++        String grade = rate.grade();
++        BigDecimal pct = rate.pct();
++        LocalDate from = rate.from();
++        LocalDate to = rate.to();
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             Rollup.lockSheet(c, sheet);
+@@ -128,7 +201,7 @@ public final class RateController {
+                 ps.setBigDecimal(1, pct);
+                 ps.setDate(2, to == null ? null : Date.valueOf(to));
+                 ps.setString(3, sheet);
+-                ps.setString(4, body.grade());
++                ps.setString(4, grade);
+                 ps.setDate(5, from == null ? null : Date.valueOf(from));
+                 updated = ps.executeUpdate();
+             }
+@@ -136,7 +209,7 @@ public final class RateController {
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+                     ps.setString(1, sheet);
+-                    ps.setString(2, body.grade());
++                    ps.setString(2, grade);
+                     ps.setBigDecimal(3, pct);
+                     ps.setDate(4, from == null ? null : Date.valueOf(from));
+                     ps.setDate(5, to == null ? null : Date.valueOf(to));
+@@ -150,7 +223,7 @@ public final class RateController {
+                 }
+             }
+             String entry = Audit.entry("RATE_SET", sheet, user,
+-                    "grade=" + body.grade(), "rate=" + pct.toPlainString());
++                    "grade=" + grade, "rate=" + pct.toPlainString());
+             if (from != null) {
+                 entry += " from=" + from;
+             }
+@@ -160,8 +233,8 @@ public final class RateController {
+             Audit.commitAndRecord(c, entry,
+                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+         }
+-        ctx.json(new Rate(body.grade(), pct.toPlainString(), from == null ? null : from.toString(),
+-                to == null ? null : to.toString()));
++        return new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
++                to == null ? null : to.toString());
+     }
+ 
+     /** Body of POST /api/sheets/{id}/rates/preview. */
+diff --git a/src/main/resources/db/migration/V69__history_triggers_refresh.sql b/src/main/resources/db/migration/V69__history_triggers_refresh.sql
+new file mode 100644
+index 0000000..e6fc9e4
+--- /dev/null
++++ b/src/main/resources/db/migration/V69__history_triggers_refresh.sql
+@@ -0,0 +1,12 @@
++-- Re-create the history triggers of the tables whose columns were changed since their trigger was
++-- created (sheet by V64-V65, claim by V66, pool_member by V67, person by V68), so each reads its
++-- table as it now is: H2 leaves a trigger on an altered table bound to the rebuilt copy's name and
++-- columns, and such a trigger records nothing for its sheet (or leaves the new columns out).
++DROP TRIGGER sheet_history;
++CREATE TRIGGER sheet_history AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER claim_history;
++CREATE TRIGGER claim_history AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER pool_member_history;
++CREATE TRIGGER pool_member_history AFTER INSERT, UPDATE, DELETE ON pool_member FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER person_history;
++CREATE TRIGGER person_history AFTER INSERT, UPDATE, DELETE ON person FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
