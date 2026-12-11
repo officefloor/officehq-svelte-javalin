@@ -94,4 +94,24 @@ final class Parents {
         seen.remove(sheet);
         return new ArrayList<>(seen);
     }
+
+    /** The sheet's descendants, at any depth (among the sheets that exist), sorted by id. */
+    static List<String> descendants(Connection c, String sheet) throws SQLException {
+        Set<String> seen = new java.util.TreeSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent = ?")) {
+            while (!todo.isEmpty()) {
+                ps.setString(1, todo.poll());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String id = rs.getString(1);
+                        if (!id.equals(sheet) && seen.add(id)) {
+                            todo.add(id);
+                        }
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(seen);
+    }
 }

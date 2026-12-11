@@ -17,7 +17,8 @@ public final class AuditController {
 
     /**
      * GET /api/sheets/{id}/audit?name= — the sheet's audit lines, newest first; with a name, only the
-     * lines about that person. When that person was transferred here, the lines about them from the
+     * lines about that person, followed by those of each of the sheet's descendants (at any depth),
+     * sheets by id, each sheet's lines newest first. When that person was transferred here, the lines about them from the
      * sheet they came from follow, newest first, as that sheet's lines are held.
      */
     public static void list(Context ctx) throws SQLException {
@@ -28,7 +29,15 @@ public final class AuditController {
         }
         String name = ctx.queryParam("name");
         List<String> lines = new ArrayList<>(Audit.read(sheet, name));
-        String origin = name == null || name.isBlank() ? null : originOf(sheet, name.strip());
+        boolean named = name != null && !name.isBlank();
+        if (named) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                for (String child : Parents.descendants(c, sheet)) {
+                    lines.addAll(Audit.read(child, name));
+                }
+            }
+        }
+        String origin = named ? originOf(sheet, name.strip()) : null;
         if (origin != null) {
             lines.addAll(Audit.read(origin, name));
         }
