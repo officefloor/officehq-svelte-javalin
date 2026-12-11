@@ -1,0 +1,674 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 5830d98..333d3f3 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -30,7 +30,8 @@ export interface Person {
+   statementCount: number;
+   /** The last statement's due-total (two decimals, or "n/a"); null before the first statement. */
+   statedTotal: string | null;
+-  /** The sheet's today (YYYY-MM-DD) when the last statement was taken; null before the first. */
++  /** The last statement's date (YYYY-MM-DD): the date it was taken as of, else the sheet's today
++   *  when it was taken; null before the first. */
+   statementDate: string | null;
+   /** The date (YYYY-MM-DD) the person is retired from; null when not retired. A person with one
+    *  set counts as retired at once, whatever the date; from the day it is reached (the sheet's
+@@ -117,9 +118,12 @@ export interface StatementTaken {
+   claims: Claim[];
+ }
+ 
+-/** Take a statement for the person, binding their counting claims to their figures now. */
+-export function takeStatement(sheetId: string, id: number): Promise<StatementTaken> {
+-  return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, {});
++/**
++ * Take a statement for the person, binding their counting claims to their figures now, or, given
++ * `asOf` (YYYY-MM-DD, on or before the sheet's today), to their figures as they stood at its end.
++ */
++export function takeStatement(sheetId: string, id: number, asOf = ''): Promise<StatementTaken> {
++  return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, asOf === '' ? {} : { asOf });
+ }
+ 
+ /** Cancel the person's last statement (a steward only); the claims it bound are live again. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c99fbb3..a42953e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -472,16 +472,25 @@
+   let personErrors = $state<Record<number, string>>({});
+   let stating = $state<number | null>(null);
+ 
++  // The date typed beside each person's statement button, by person id; blank takes it now.
++  let statementAsOfs = $state<Record<number, string>>({});
++
+   async function statement(person: Person): Promise<void> {
+     if (stating === person.id) return; // a second press before the first has answered
+     delete personErrors[person.id];
+     delete patronErrors[person.id];
++    const asOf = (statementAsOfs[person.id] ?? '').trim();
++    if (asOf !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
++      personErrors[person.id] = 'Type a statement date as YYYY-MM-DD.';
++      return;
++    }
+     stating = person.id;
+     try {
+-      const taken = await takeStatement(sheetId, person.id);
++      const taken = await takeStatement(sheetId, person.id, asOf);
+       const i = people.findIndex((p) => p.id === taken.person.id);
+       if (i >= 0) people[i] = taken.person;
+       for (const claim of taken.claims) claimSaved(claim);
++      delete statementAsOfs[person.id];
+     } catch {
+       personErrors[person.id] = 'Could not take a statement for this person.';
+     } finally {
+@@ -913,6 +922,8 @@
+               <span data-testid="person-statement-count">{person.statementCount}</span>
+               last <span data-testid="person-stated-total">{person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : ''}</span>
+               on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>
++              <input type="date" data-testid="person-statement-asof" aria-label="Statement as of"
++                bind:value={statementAsOfs[person.id]} oninput={() => delete personErrors[person.id]} />
+               <button type="button" data-testid="person-statement" disabled={stating === person.id}
+                 onclick={() => statement(person)}>Statement</button>
+               <button type="button" data-testid="person-unstate" disabled={unstating === person.id}
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+new file mode 100644
+index 0000000..3a95893
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -0,0 +1,303 @@
++package net.officefloor.hq.app;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.io.ObjectInputStream;
++import java.io.ObjectOutputStream;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * The sheet as it stood on an earlier date. Every insert, update and delete of a row in the tables
++ * the sheet's figures are worked from is recorded (by {@link HistoryTrigger}) as that row's next
++ * version, stamped with the sheet's today when the change was made. The sheet as of a date is each
++ * row's last version made while the sheet's today was on or before it: every change made then
++ * counts, every later change does not.
++ *
++ * <p>{@link #restore} rewrites the sheet to that state in the caller's transaction, so the figures
++ * can be worked out by the usual code; the caller takes a savepoint first and rolls back to it after.
++ */
++final class History {
++
++    /** The tables restored, parents first; they are emptied children first. */
++    private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
++            "statement", "person_patron", "person_watch", "person_grade", "person_hold", "period_person_total",
++            "claim_log");
++
++    /** Each table's key columns, where it is not its id. */
++    private static final Map<String, List<String>> KEYS = Map.of(
++            "rate", List.of("SHEET_ID", "GRADE", "FROM_DATE"),
++            "setting_value", List.of("SHEET_ID", "SETTING_KEY", "FROM_DATE"),
++            "person_grade", List.of("PERSON_ID", "FROM_DATE"),
++            "period_person_total", List.of("PERIOD_ID", "PERSON_ID"));
++
++    /** How a table without a sheet id reaches its sheet: its column naming the parent, and the parent. */
++    private static final Map<String, String[]> PARENTS = Map.of(
++            "person_grade", new String[] {"PERSON_ID", "person"},
++            "person_hold", new String[] {"PERSON_ID", "person"},
++            "period_person_total", new String[] {"PERIOD_ID", "period"},
++            "claim_log", new String[] {"CLAIM_ID", "claim"});
++
++    /** Set while a restore rewrites the sheet, so its own writes are not recorded as changes. */
++    private static final ThreadLocal<Boolean> RESTORING = ThreadLocal.withInitial(() -> false);
++
++    private History() {
++    }
++
++    /** A followed table: its name (lower case), its columns in order, which are generated, and its key's positions. */
++    record Table(String name, List<String> columns, List<Boolean> generated, int[] key) {
++
++        int column(String column) {
++            return columns.indexOf(column);
++        }
++    }
++
++    /** Reads a followed table's columns. */
++    static Table table(Connection c, String tableName) throws SQLException {
++        List<String> columns = new ArrayList<>();
++        List<Boolean> generated = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT COLUMN_NAME, IS_GENERATED FROM INFORMATION_SCHEMA.COLUMNS "
++                        + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION")) {
++            ps.setString(1, tableName.toUpperCase());
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    columns.add(rs.getString(1));
++                    generated.add("ALWAYS".equalsIgnoreCase(rs.getString(2)));
++                }
++            }
++        }
++        String name = tableName.toLowerCase();
++        List<String> keyColumns = KEYS.getOrDefault(name, List.of("ID"));
++        int[] key = new int[keyColumns.size()];
++        for (int i = 0; i < key.length; i++) {
++            key[i] = columns.indexOf(keyColumns.get(i));
++        }
++        return new Table(name, List.copyOf(columns), List.copyOf(generated), key);
++    }
++
++    /** Records a change of a row of {@code table}: its values before (null: inserted) and after (null: deleted). */
++    static void record(Connection c, Table table, Object[] oldRow, Object[] newRow) throws SQLException {
++        if (RESTORING.get()) {
++            return;
++        }
++        Object[] row = newRow != null ? newRow : oldRow;
++        String sheet;
++        LocalDate madeOn;
++        if (table.name().equals("sheet")) {
++            // the sheet's own row: a change of its today is made while the old today held
++            sheet = String.valueOf(row[table.column("ID")]);
++            Object today = (oldRow != null ? oldRow : newRow)[table.column("TODAY")];
++            madeOn = toLocalDate(today);
++        } else {
++            sheet = sheetOf(c, table, row);
++            if (sheet == null) {
++                return;
++            }
++            madeOn = SheetController.today(c, sheet);
++        }
++        if (oldRow != null && newRow != null && !keyOf(table, oldRow).equals(keyOf(table, newRow))) {
++            insert(c, sheet, table, keyOf(table, oldRow), madeOn, null);
++        }
++        insert(c, sheet, table, keyOf(table, row), madeOn, newRow == null ? null : image(table, newRow));
++    }
++
++    private static void insert(Connection c, String sheet, Table table, String key, LocalDate madeOn,
++            byte[] image) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("INSERT INTO row_history "
++                + "(sheet_id, tbl, row_key, made_on, deleted, image) VALUES (?, ?, ?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, table.name());
++            ps.setString(3, key);
++            ps.setDate(4, Date.valueOf(madeOn));
++            ps.setBoolean(5, image == null);
++            ps.setBytes(6, image);
++            ps.executeUpdate();
++        }
++    }
++
++    private static String sheetOf(Connection c, Table table, Object[] row) throws SQLException {
++        int sheetColumn = table.column("SHEET_ID");
++        if (sheetColumn >= 0) {
++            return row[sheetColumn] == null ? null : row[sheetColumn].toString();
++        }
++        String[] parent = PARENTS.get(table.name());
++        if (parent == null) {
++            return null;
++        }
++        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM " + parent[1] + " WHERE id = ?")) {
++            ps.setObject(1, row[table.column(parent[0])]);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    private static String keyOf(Table table, Object[] row) {
++        StringBuilder key = new StringBuilder();
++        for (int i : table.key()) {
++            key.append(row[i] == null ? "" : row[i].toString()).append('|');
++        }
++        return key.toString();
++    }
++
++    private static byte[] image(Table table, Object[] row) {
++        LinkedHashMap<String, Object> values = new LinkedHashMap<>();
++        for (int i = 0; i < row.length && i < table.columns().size(); i++) {
++            if (!table.generated().get(i)) {
++                values.put(table.columns().get(i), row[i]);
++            }
++        }
++        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
++        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
++            out.writeObject(values);
++        } catch (IOException e) {
++            throw new IllegalStateException(e);
++        }
++        return bytes.toByteArray();
++    }
++
++    @SuppressWarnings("unchecked")
++    private static Map<String, Object> values(byte[] image) {
++        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(image))) {
++            return (Map<String, Object>) in.readObject();
++        } catch (IOException | ClassNotFoundException e) {
++            throw new IllegalStateException(e);
++        }
++    }
++
++    private static LocalDate toLocalDate(Object value) {
++        if (value instanceof LocalDate d) {
++            return d;
++        }
++        if (value instanceof java.sql.Date d) {
++            return d.toLocalDate();
++        }
++        return LocalDate.parse(value.toString().substring(0, 10));
++    }
++
++    /**
++     * Rewrites the sheet, in the caller's transaction, to how it stood at the end of {@code asOf}:
++     * each followed row's last version made while the sheet's today was on or before it, with
++     * {@code asOf} as the sheet's today. The caller rolls back to a savepoint taken before.
++     */
++    static void restore(Connection c, String sheet, LocalDate asOf) throws SQLException {
++        // each row's last version then, by table, by key (null: deleted by then)
++        Map<String, LinkedHashMap<String, byte[]>> then = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT tbl, row_key, deleted, image FROM row_history "
++                + "WHERE sheet_id = ? AND made_on <= ? ORDER BY seq")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(asOf));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    LinkedHashMap<String, byte[]> rows = then.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>());
++                    String key = rs.getString(2);
++                    rows.remove(key); // keep each row where its last version puts it
++                    rows.put(key, rs.getBoolean(3) ? null : rs.getBytes(4));
++                }
++            }
++        }
++        byte[] sheetImage = then.getOrDefault("sheet", new LinkedHashMap<>()).values().stream()
++                .reduce((a, b) -> b).orElse(null);
++        if (sheetImage == null) {
++            // no change to the sheet's own row was made by then: it stood as it was first recorded
++            try (PreparedStatement ps = c.prepareStatement("SELECT image FROM row_history "
++                    + "WHERE sheet_id = ? AND tbl = 'sheet' AND NOT deleted ORDER BY seq LIMIT 1")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    sheetImage = rs.next() ? rs.getBytes(1) : null;
++                }
++            }
++        }
++        RESTORING.set(true);
++        try {
++            for (String sql : List.of(
++                    "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",
++                    "DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?)",
++                    "DELETE FROM person_hold WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
++                    "DELETE FROM person_grade WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",
++                    "DELETE FROM person_watch WHERE sheet_id = ?",
++                    "DELETE FROM person_patron WHERE sheet_id = ?",
++                    "DELETE FROM statement WHERE sheet_id = ?",
++                    "DELETE FROM claim WHERE sheet_id = ?",
++                    "DELETE FROM period WHERE sheet_id = ?",
++                    "DELETE FROM rate WHERE sheet_id = ?",
++                    "DELETE FROM setting_value WHERE sheet_id = ?",
++                    "DELETE FROM person WHERE sheet_id = ?")) {
++                try (PreparedStatement ps = c.prepareStatement(sql)) {
++                    ps.setString(1, sheet);
++                    ps.executeUpdate();
++                }
++            }
++            for (String name : TABLES) {
++                Table table = table(c, name);
++                for (byte[] image : then.getOrDefault(name, new LinkedHashMap<>()).values()) {
++                    if (image != null) {
++                        insertRow(c, table, values(image));
++                    }
++                }
++            }
++            if (sheetImage != null) {
++                Map<String, Object> values = values(sheetImage);
++                Table table = table(c, "sheet");
++                List<String> set = new ArrayList<>();
++                List<Object> args = new ArrayList<>();
++                for (Map.Entry<String, Object> e : values.entrySet()) {
++                    int i = table.column(e.getKey());
++                    if (i >= 0 && !table.generated().get(i) && !e.getKey().equals("ID")) {
++                        set.add(e.getKey() + " = ?");
++                        args.add(e.getValue());
++                    }
++                }
++                if (!set.isEmpty()) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE sheet SET " + String.join(", ", set) + " WHERE id = ?")) {
++                        int n = 1;
++                        for (Object arg : args) {
++                            ps.setObject(n++, arg);
++                        }
++                        ps.setString(n, sheet);
++                        ps.executeUpdate();
++                    }
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                ps.setDate(1, Date.valueOf(asOf));
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
++        } finally {
++            RESTORING.set(false);
++        }
++    }
++
++    private static void insertRow(Connection c, Table table, Map<String, Object> values) throws SQLException {
++        List<String> columns = new ArrayList<>();
++        List<Object> args = new ArrayList<>();
++        for (Map.Entry<String, Object> e : values.entrySet()) {
++            int i = table.column(e.getKey());
++            if (i >= 0 && !table.generated().get(i)) {
++                columns.add(e.getKey());
++                args.add(e.getValue());
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + table.name() + " ("
++                + String.join(", ", columns) + ") VALUES (" + "?, ".repeat(columns.size() - 1) + "?)")) {
++            int n = 1;
++            for (Object arg : args) {
++                ps.setObject(n++, arg);
++            }
++            ps.executeUpdate();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/HistoryTrigger.java b/src/main/java/net/officefloor/hq/app/HistoryTrigger.java
+new file mode 100644
+index 0000000..265ba89
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/HistoryTrigger.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app;
++
++import java.sql.Connection;
++import java.sql.SQLException;
++
++/**
++ * The H2 trigger on each table {@link History} follows (see V48__row_history.sql): records every
++ * insert, update and delete of a row as its next version, in the changing transaction.
++ */
++public final class HistoryTrigger implements org.h2.api.Trigger {
++
++    private History.Table table;
++
++    @Override
++    public void init(Connection conn, String schemaName, String triggerName, String tableName, boolean before,
++            int type) throws SQLException {
++        table = History.table(conn, tableName);
++    }
++
++    @Override
++    public void fire(Connection conn, Object[] oldRow, Object[] newRow) throws SQLException {
++        History.record(conn, table, oldRow, newRow);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 5fb9ba3..629a35a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -13,7 +13,9 @@ import java.sql.ResultSet;
+ import java.sql.SQLException;
+ import java.sql.Statement;
+ import java.util.ArrayList;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Set;
+ 
+ /**
+@@ -204,62 +206,85 @@ public final class PersonController {
+     public record StatementTaken(Person person, List<ClaimController.Claim> claims) {
+     }
+ 
++    /** Body of POST /api/sheets/{id}/people/{personId}/statement; a blank or absent {@code asOf} takes it now. */
++    public record StatementRequest(String asOf) {
++    }
++
++    /**
++     * What a statement works out: the claims that count (by id) with the figure each is bound to
++     * (null: none), how many counted, and the due-total (null: n/a).
++     */
++    private record Stated(Map<Long, BigDecimal> figures, int counted, BigDecimal dueTotal) {
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/statement — take a statement for the person: record
+      * their due-total now, bind each of their claims that counts (SETTLED, or OPEN unless dated within
+      * one of their holds and not bound by a statement) to the figure it
+      * has now, and unbind the rest.
++     *
++     * <p>Given {@code asOf} (on or before the sheet's today; a later date is refused), the statement
++     * is taken as the sheet stood at the end of that date ({@link History}): every change made while
++     * the sheet's today was on or before it counts and that date stands in for the sheet's today in
++     * every figure. The claims of theirs that counted then are bound to their figures then, the rest
++     * are unbound, and the statement carries that date and that day's due-total. A person who was not
++     * on the sheet then is refused.
+      */
+     public static void statement(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         long id = ctx.pathParamAsClass("personId", Long.class).get();
++        String asOfText = null;
++        if (!ctx.body().isBlank()) {
++            StatementRequest body = ctx.bodyAsClass(StatementRequest.class);
++            asOfText = body == null || body.asOf() == null || body.asOf().isBlank() ? null : body.asOf().trim();
++        }
++        LocalDate asOf = null;
++        if (asOfText != null) {
++            try {
++                asOf = LocalDate.parse(asOfText);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new BadRequestResponse("A statement date is a date as YYYY-MM-DD");
++            }
++        }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             Rollup.lockSheet(c, sheet);
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             LocalDate today = SheetController.today(c, sheet);
++            if (asOf != null && asOf.isAfter(today)) {
++                c.rollback();
++                throw new BadRequestResponse("A statement may not be taken as of a date after the sheet's today");
++            }
+             Person person = lockPerson(c, sheet, id);
+             if (person == null) {
+                 c.rollback();
+                 throw new NotFoundResponse("No such person");
+             }
+-            List<ClaimController.Claim> claims = new ArrayList<>();
+-            try (PreparedStatement ps = c.prepareStatement("SELECT " + ClaimController.CLAIM_COLUMNS
+-                    + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq DESC FOR UPDATE")) {
+-                ps.setString(1, sheet);
+-                ps.setLong(2, id);
+-                try (ResultSet rs = ps.executeQuery()) {
+-                    while (rs.next()) {
+-                        claims.add(ClaimController.claimOf(rs));
+-                    }
++            List<ClaimController.Claim> claims = claimsOf(c, sheet, id, true);
++            Stated stated;
++            if (asOf == null) {
++                stated = stated(c, sheet, person, claims, today);
++            } else {
++                java.sql.Savepoint savepoint = c.setSavepoint();
++                try {
++                    History.restore(c, sheet, asOf);
++                    Person then = lockPerson(c, sheet, id);
++                    stated = then == null ? null : stated(c, sheet, then, claimsOf(c, sheet, id, false), asOf);
++                } finally {
++                    c.rollback(savepoint);
++                }
++                if (stated == null) {
++                    c.rollback();
++                    throw new ConflictResponse("The person was not on the sheet then");
+                 }
+             }
+-            Late late = Late.of(c, sheet);
+-            BigDecimal sum = BigDecimal.ZERO.setScale(2);
+-            boolean anyFigure = false;
+-            int counted = 0;
+             List<ClaimController.Claim> bound = new ArrayList<>();
+-            List<Holds.Hold> holds = person.holds();
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
+                 for (ClaimController.Claim claim : claims) {
+-                    // as the totals count them: OPEN, PENDING and SETTLED, but not the unbound open
+-                    // claims dated within one of the person's holds
+-                    boolean counts = Rollup.countsLive(claim, holds,
+-                            person.retiredFrom() == null ? null : LocalDate.parse(person.retiredFrom()), today);
+-                    BigDecimal figure = null;
+-                    if (counts) {
+-                        counted++;
+-                        figure = figureOf(c, sheet, claim, late.rounding());
+-                        if (figure != null) {
+-                            // the statement binds the rate figure; the late charge keeps following
+-                            // today and the floor is applied last
+-                            sum = sum.add(claim.status().equals("SETTLED") && claim.settledDue() != null
+-                                    ? figure : late.liveDue(claim, figure));
+-                            anyFigure = true;
+-                        }
+-                    }
++                    boolean counts = stated.figures().containsKey(claim.id());
++                    BigDecimal figure = stated.figures().get(claim.id());
+                     ps.setBoolean(1, counts);
+                     ps.setBigDecimal(2, figure);
+                     ps.setLong(3, claim.id());
+@@ -272,32 +297,90 @@ public final class PersonController {
+                 }
+                 ps.executeBatch();
+             }
+-            // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
+-            BigDecimal dueTotal = anyFigure
+-                    || ClaimController.dueNow(c, sheet, id, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
+-            dueTotal = Rollup.capped(dueTotal, late.settings().capOn(today));
++            BigDecimal dueTotal = stated.dueTotal();
++            LocalDate takenOn = asOf == null ? today : asOf;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by) "
+                             + "VALUES (?, ?, ?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, id);
+                 ps.setBigDecimal(3, dueTotal);
+-                ps.setInt(4, counted);
+-                ps.setDate(5, Date.valueOf(today));
++                ps.setInt(4, stated.counted());
++                ps.setDate(5, Date.valueOf(takenOn));
+                 ps.setString(6, user);
+                 ps.executeUpdate();
+             }
+             Person now = new Person(person.id(), person.name(), person.grade(), person.version(),
+                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
+-                    today.toString(), person.retiredFrom(), person.held(), person.grades(),
++                    takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
+                     person.holds(), person.terms());
+-            Audit.commitAndRecord(c, Audit.entry("STATEMENT", sheet, user, "name=" + person.name(),
+-                    "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted),
++            List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
++                    "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
++                    "claims=" + stated.counted()));
++            if (asOf != null) {
++                fields.add("asof=" + asOf);
++            }
++            Audit.commitAndRecord(c, Audit.entry("STATEMENT", sheet, user, fields.toArray(String[]::new)),
+                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+             ctx.json(new StatementTaken(now, bound));
+         }
+     }
+ 
++    /** The person's claims on the sheet, newest first; locked for the transaction when asked. */
++    private static List<ClaimController.Claim> claimsOf(Connection c, String sheet, long id, boolean lock)
++            throws SQLException {
++        List<ClaimController.Claim> claims = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT " + ClaimController.CLAIM_COLUMNS
++                + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq DESC" + (lock ? " FOR UPDATE" : ""))) {
++            ps.setString(1, sheet);
++            ps.setLong(2, id);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    claims.add(ClaimController.claimOf(rs));
++                }
++            }
++        }
++        return claims;
++    }
++
++    /**
++     * Works out a statement of the person's claims as the store (and this transaction) holds them,
++     * with {@code today} as the sheet's today: which claims count and the figure each is bound to,
++     * and the due-total.
++     */
++    private static Stated stated(Connection c, String sheet, Person person, List<ClaimController.Claim> claims,
++            LocalDate today) throws SQLException {
++        Late late = Late.of(c, sheet);
++        BigDecimal sum = BigDecimal.ZERO.setScale(2);
++        boolean anyFigure = false;
++        int counted = 0;
++        Map<Long, BigDecimal> figures = new LinkedHashMap<>();
++        List<Holds.Hold> holds = person.holds();
++        for (ClaimController.Claim claim : claims) {
++            // as the totals count them: OPEN, PENDING and SETTLED, but not the unbound open
++            // claims dated within one of the person's holds
++            boolean counts = Rollup.countsLive(claim, holds,
++                    person.retiredFrom() == null ? null : LocalDate.parse(person.retiredFrom()), today);
++            if (!counts) {
++                continue;
++            }
++            counted++;
++            BigDecimal figure = figureOf(c, sheet, claim, late.rounding());
++            figures.put(claim.id(), figure);
++            if (figure != null) {
++                // the statement binds the rate figure; the late charge keeps following
++                // today and the floor is applied last
++                sum = sum.add(claim.status().equals("SETTLED") && claim.settledDue() != null
++                        ? figure : late.liveDue(claim, figure));
++                anyFigure = true;
++            }
++        }
++        // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
++        BigDecimal dueTotal = anyFigure
++                || ClaimController.dueNow(c, sheet, person.id(), BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
++        return new Stated(figures, counted, Rollup.capped(dueTotal, late.settings().capOn(today)));
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/statement/cancel — a steward cancels the person's last
+      * statement: it is removed, and the claims it bound are live again (a figure an earlier statement
+diff --git a/src/main/resources/db/migration/V48__row_history.sql b/src/main/resources/db/migration/V48__row_history.sql
+new file mode 100644
+index 0000000..561e9bf
+--- /dev/null
++++ b/src/main/resources/db/migration/V48__row_history.sql
+@@ -0,0 +1,29 @@
++-- Every version a row of the sheet's figures has had: one line per insert, update or delete, in the
++-- order they were made (by seq), each with the sheet's today when the change was made and the row's
++-- values after it (none for a delete). It lets a statement be taken as of an earlier date: the
++-- sheet as it stood then is every row's last version made while the sheet's today was on or before
++-- that date. Written by History's trigger on each table it follows.
++CREATE TABLE row_history (
++    seq      BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL,
++    tbl      VARCHAR(40)  NOT NULL,
++    row_key  VARCHAR(600) NOT NULL,
++    made_on  DATE         NOT NULL,
++    deleted  BOOLEAN      NOT NULL,
++    image    VARBINARY
++);
++CREATE INDEX row_history_sheet ON row_history (sheet_id, made_on, seq);
++
++CREATE TRIGGER sheet_history AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER person_history AFTER INSERT, UPDATE, DELETE ON person FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER claim_history AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER claim_log_history AFTER INSERT, UPDATE, DELETE ON claim_log FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER rate_history AFTER INSERT, UPDATE, DELETE ON rate FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER setting_value_history AFTER INSERT, UPDATE, DELETE ON setting_value FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER period_history AFTER INSERT, UPDATE, DELETE ON period FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER period_person_total_history AFTER INSERT, UPDATE, DELETE ON period_person_total FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER statement_history AFTER INSERT, UPDATE, DELETE ON statement FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER person_grade_history AFTER INSERT, UPDATE, DELETE ON person_grade FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER person_hold_history AFTER INSERT, UPDATE, DELETE ON person_hold FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER person_patron_history AFTER INSERT, UPDATE, DELETE ON person_patron FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER person_watch_history AFTER INSERT, UPDATE, DELETE ON person_watch FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
