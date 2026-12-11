@@ -82,7 +82,7 @@ public final class QuickAddController {
                     }
                     personName = person.name();
                     added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null, null, false,
-                            Grades.history(person.grade(), null), java.util.List.of(), null, null, java.util.List.of(), false, null, java.util.List.of(), java.util.List.of(), java.util.List.of());
+                            Grades.history(person.grade(), null), java.util.List.of(), null, null, java.util.List.of(), false, null, java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
                     Rollup.Snapshot mid = Rollup.take(c, sheet);
                     lines.add(Audit.entry("PERSON_ADDED", sheet, user,
                             "name=" + personName, "grade=" + person.grade()));

@@ -447,7 +447,7 @@
   /**
    * A period's classic due-total: once it is closed or soft-closed, the figure fixed then; otherwise
    * the dues (as they are now) of the claims due by a day in it whose status now is OPEN, PENDING or
-   * SETTLED, leaving out an open one held out (dated within a hold of its person's, or of a person
+   * SETTLED, leaving out a deferred one and an open one held out (dated within a hold of its person's, or of a person
    * whose retirement date has been reached) unless a statement binds it, as the live totals do.
    */
   function classicPeriodDueCents(period: Period): number {
@@ -456,6 +456,8 @@
     for (const claim of claims) {
       if (claim.dueBy < period.from || claim.dueBy > period.to) continue;
       if (claim.status !== 'OPEN' && claim.status !== 'PENDING' && claim.status !== 'SETTLED') continue;
+      // a deferred claim counts in no total until its deferral ends, as in the live totals
+      if (isDeferred(claim, session.today)) continue;
       if (isOpen(claim) && !boundByStatement(claim) && heldOut(claim)) continue;
       const person = personById.get(claim.personId);
       if (person === undefined) continue;
@@ -1889,6 +1891,9 @@
               {/each}
               {#each person.snapshots as line, i (i)}
                 <div data-testid="person-snapshot-line">{line}</div>
+              {/each}
+              {#each person.statementLines as line, i (i)}
+                <div data-testid="person-statement-line-line">{line}</div>
               {/each}
               <select data-testid="person-merge-into" aria-label="Merge {person.name} into"
                 bind:value={mergeChoice[person.id]} onchange={() => delete personErrors[person.id]}>

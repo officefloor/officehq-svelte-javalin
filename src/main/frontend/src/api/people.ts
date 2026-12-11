@@ -64,6 +64,9 @@ export interface Person {
   /** The person's snapshot lines, oldest first: one per SNAPSHOT written for them when the
    *  sheet's today changed, as "<the day being left> <due-total>". */
   snapshots: string[];
+  /** The person's statements still standing, oldest first by date (those a merge or transfer
+   *  brought over among them), as "<statement date> <due-total>". */
+  statementLines: string[];
 }
 
 /** A past retirement: from its from-date to the day the person was unretired (both YYYY-MM-DD). */
