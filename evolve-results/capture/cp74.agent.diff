@@ -1,0 +1,413 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index b86051b..e4fe6fd 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -17,6 +17,7 @@ export class HttpError extends Error {
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const headers = new Headers(init?.headers);
+   if (session.user) headers.set('X-User', session.user);
++  if (session.asOf) headers.set('X-As-Of', session.asOf);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     const body = await res.json().catch(() => undefined);
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a42953e..616a8d4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -490,10 +490,11 @@
+       const i = people.findIndex((p) => p.id === taken.person.id);
+       if (i >= 0) people[i] = taken.person;
+       for (const claim of taken.claims) claimSaved(claim);
+-      delete statementAsOfs[person.id];
+     } catch {
+       personErrors[person.id] = 'Could not take a statement for this person.';
+     } finally {
++      // The date typed is for this submission only: it never carries into the next one.
++      delete statementAsOfs[person.id];
+       stating = null;
+     }
+   }
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 831b9f6..dce2a6e 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -25,6 +25,11 @@
+   let archived = $state(false);
+   let archiving = $state(false);
+ 
++  // The as-of date typed in, and why setting it was refused; the date in force is session.asOf.
++  let asOfInput = $state('');
++  let asOfError = $state('');
++  let settingAsOf = $state(false);
++
+   function signIn(event: SubmitEvent): void {
+     event.preventDefault();
+     const name = signinName.trim();
+@@ -36,12 +41,14 @@
+     session.user = name;
+     session.sheetId = '';
+     session.today = '';
++    session.asOf = '';
+   }
+ 
+   function signOut(): void {
+     session.user = '';
+     session.sheetId = '';
+     session.today = '';
++    session.asOf = '';
+     signinName = '';
+   }
+ 
+@@ -55,15 +62,7 @@
+     }
+     loading = true;
+     try {
+-      const sheet = await loadSheet(id);
+-      session.sheetId = sheet.id;
+-      session.today = sheet.today;
+-      session.policyDate = sheet.policyDate;
+-      session.dated = sheet.dated;
+-      archived = sheet.archived;
+-      loads += 1;
+-      todayInput = sheet.today;
+-      sheetActionError = '';
++      await show(id);
+     } catch {
+       sheetError = `Could not load sheet ${id}.`;
+     } finally {
+@@ -71,6 +70,50 @@
+     }
+   }
+ 
++  /** Loads the sheet and shows it, as of the screen's as-of date when one is set. */
++  async function show(id: string): Promise<void> {
++    const sheet = await loadSheet(id);
++    session.sheetId = sheet.id;
++    session.today = sheet.today;
++    session.policyDate = sheet.policyDate;
++    session.dated = sheet.dated;
++    archived = sheet.archived;
++    loads += 1;
++    todayInput = sheet.today;
++    sheetActionError = '';
++  }
++
++  /** Shows the sheet as of a date (blank: as it stands now), on this user's screen only. */
++  async function changeAsOf(date: string): Promise<void> {
++    if (settingAsOf) return;
++    asOfError = '';
++    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      asOfError = 'Type an as-of date as YYYY-MM-DD.';
++      return;
++    }
++    const was = session.asOf;
++    settingAsOf = true;
++    session.asOf = date;
++    try {
++      await show(session.sheetId);
++    } catch {
++      session.asOf = was;
++      asOfError = date === '' ? 'Could not clear the as-of date.' : `Could not show the sheet as of ${date}.`;
++    } finally {
++      settingAsOf = false;
++    }
++  }
++
++  function setAsOf(event: SubmitEvent): void {
++    event.preventDefault();
++    void changeAsOf(asOfInput.trim());
++  }
++
++  function clearAsOf(): void {
++    asOfInput = '';
++    void changeAsOf('');
++  }
++
+   async function archive(): Promise<void> {
+     if (archiving) return;
+     sheetActionError = '';
+@@ -160,6 +203,18 @@
+           Archive sheet
+         </button>
+       </p>
++      <form data-testid="asof-form" onsubmit={setAsOf}>
++        <span>As of <strong data-testid="sheet-asof">{session.asOf}</strong></span>
++        <label>
++          Show as of
++          <input type="date" data-testid="asof-date" bind:value={asOfInput} oninput={() => (asOfError = '')} />
++        </label>
++        <button type="submit" data-testid="asof-set" disabled={settingAsOf}>Set as-of</button>
++        <button type="button" data-testid="asof-clear" disabled={settingAsOf} onclick={clearAsOf}>Clear</button>
++        {#if asOfError}
++          <p role="alert" data-testid="asof-error">{asOfError}</p>
++        {/if}
++      </form>
+       {#if sheetActionError}
+         <p role="alert" data-testid="sheet-error">{sheetActionError}</p>
+       {/if}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 40b6e38..b3ef292 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -9,7 +9,10 @@
+ //                     // date with settingOn (api/settings.ts)
+ //   session.policyDate // the loaded sheet's policy date (YYYY-MM-DD), '' for the sheet's today: a
+ //                     // claim dated before it rounds half up, on or after it half to even
++//   session.asOf      // the as-of date (YYYY-MM-DD) this user's screen shows the sheet at, '' for
++//                     // none: while set, every read is of the sheet as it stood then (and today
++//                     // is that date), and every change is refused
+ 
+ import type { DatedValues } from './api/settings';
+ 
+-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues });
++export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '' });
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6230a1c..fc19b89 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -39,6 +39,9 @@ public class Application {
+             // An archived sheet may not be changed: every change to it is refused.
+             config.routes.before("/api/sheets/{id}/*", SheetController::refuseArchived);
+ 
++            // A screen shown as of a date may change nothing: every change is refused while it is set.
++            config.routes.before("/api/sheets/{id}/*", AsOf::refuseChange);
++
+             // Whom a user acting under a steward's delegation acts for, for their audit lines.
+             config.routes.before("/api/sheets/{id}/*", Delegations::bind);
+             config.routes.after("/api/sheets/{id}/*", Delegations::unbind);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+new file mode 100644
+index 0000000..7d22180
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -0,0 +1,112 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.lang.reflect.InvocationHandler;
++import java.lang.reflect.InvocationTargetException;
++import java.lang.reflect.Proxy;
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++
++/**
++ * The as-of view: a signed-in user's screen may show a sheet as it stood at the end of a date. The
++ * SPA then sends that date on every request ({@link #HEADER}); every read of the sheet is answered
++ * from the sheet as {@link History#restore} rebuilds it for that date (with the date as the sheet's
++ * today), and every change is refused, writing nothing.
++ *
++ * <p>A read handler obtains its connection with {@link #connection(Context, String)} in place of
++ * {@code Database.dataSource().getConnection()}: without an as-of date it is that plain connection;
++ * with one, the sheet is restored in a transaction that is rolled back when the connection is closed.
++ */
++final class AsOf {
++
++    /** The as-of date (YYYY-MM-DD) the SPA sends on every request while one is set. */
++    static final String HEADER = "X-As-Of";
++
++    private AsOf() {
++    }
++
++    /** The as-of date the request carries; null when none is set. */
++    static LocalDate of(Context ctx) {
++        String text = ctx.header(HEADER);
++        if (text == null || text.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(text.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("An as-of date is a date as YYYY-MM-DD");
++        }
++    }
++
++    /**
++     * A connection to read the sheet through: the store as it is now, or, when the request carries
++     * an as-of date, the sheet as it stood then. Close it (try-with-resources) as usual.
++     */
++    static Connection connection(Context ctx, String sheet) throws SQLException {
++        LocalDate asOf = of(ctx);
++        Connection c = Database.dataSource().getConnection();
++        if (asOf == null) {
++            return c;
++        }
++        try {
++            c.setAutoCommit(false);
++            History.restore(c, sheet, asOf);
++        } catch (SQLException | RuntimeException e) {
++            c.rollback();
++            c.setAutoCommit(true);
++            c.close();
++            throw e;
++        }
++        return view(c);
++    }
++
++    /** The restored connection: nothing made through it is ever committed; closing it rolls back. */
++    private static Connection view(Connection c) {
++        InvocationHandler handler = (proxy, method, args) -> {
++            switch (method.getName()) {
++                case "close":
++                    try {
++                        c.rollback();
++                        c.setAutoCommit(true);
++                    } finally {
++                        c.close();
++                    }
++                    return null;
++                case "commit":
++                case "setAutoCommit":
++                    return null; // the view stays one transaction, rolled back at close
++                default:
++                    try {
++                        return method.invoke(c, args);
++                    } catch (InvocationTargetException e) {
++                        throw e.getCause();
++                    }
++            }
++        };
++        return (Connection) Proxy.newProxyInstance(AsOf.class.getClassLoader(), new Class<?>[] {Connection.class},
++                handler);
++    }
++
++    /**
++     * Before every change to a sheet: while an as-of date is set the screen shows the past, so every
++     * form submission or action is refused, writing nothing. Loading a sheet is not a change; the
++     * bulk status changes go through with every selected claim refused (see ClaimController).
++     */
++    static void refuseChange(Context ctx) {
++        String method = ctx.method().name();
++        if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS")) {
++            return;
++        }
++        String path = ctx.path();
++        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")) {
++            return;
++        }
++        if (of(ctx) != null) {
++            throw new ConflictResponse("The sheet is shown as of a date: it can not be changed");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 66eca60..f27c5b3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -133,7 +133,7 @@ public final class ClaimController {
+         SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<Claim> claims = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = AsOf.connection(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
+             ps.setString(1, sheet);
+@@ -540,9 +540,10 @@ public final class ClaimController {
+             }
+         }
+         List<Claim> changed = new ArrayList<>();
+-        // A viewer, or anyone on an archived sheet, changes nothing: the bulk goes through with every selected claim refused.
++        // A viewer, anyone on an archived sheet, or a screen shown as of a date changes nothing: the bulk goes through with every selected claim refused.
+         try (Connection c = Database.dataSource().getConnection()) {
+-            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)) {
++            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
++                    || AsOf.of(ctx) != null) {
+                 return new Bulk(changed, selected.size());
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PatronController.java b/src/main/java/net/officefloor/hq/app/PatronController.java
+index 5e3f9bf..0e85ae6 100644
+--- a/src/main/java/net/officefloor/hq/app/PatronController.java
++++ b/src/main/java/net/officefloor/hq/app/PatronController.java
+@@ -33,7 +33,7 @@ public final class PatronController {
+         SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<Patron> patrons = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = AsOf.connection(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 215f218..88fd339 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -56,7 +56,7 @@ public final class PeriodController {
+         SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<Period> periods = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = AsOf.connection(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT " + PERIOD_COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 629a35a..e4a1686 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -92,7 +92,7 @@ public final class PersonController {
+         SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<Person> people = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = AsOf.connection(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      PERSON_SELECT + "WHERE p.sheet_id = ? ORDER BY p.id")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index f4e1d43..d237bfe 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -44,7 +44,7 @@ public final class RateController {
+         SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<Rate> rates = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = AsOf.connection(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 1fb3420..192c0a6 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -100,7 +100,7 @@ public final class SettingsController {
+     public static void get(Context ctx) throws SQLException {
+         SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+-        try (Connection c = Database.dataSource().getConnection()) {
++        try (Connection c = AsOf.connection(ctx, sheet)) {
+             ctx.json(settings(c, sheet));
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 359ec9e..16debdf 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -73,6 +73,9 @@ public final class SheetController {
+             } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
+                 // Another user started the same sheet at the same moment: it exists now, as wanted.
+             }
++        }
++        // The sheet as the user's screen shows it: as it stands now, or as of the screen's as-of date.
++        try (Connection c = AsOf.connection(ctx, id)) {
+             ctx.json(sheet(c, id));
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/WatchController.java b/src/main/java/net/officefloor/hq/app/WatchController.java
+index 95904e3..56d94df 100644
+--- a/src/main/java/net/officefloor/hq/app/WatchController.java
++++ b/src/main/java/net/officefloor/hq/app/WatchController.java
+@@ -33,7 +33,7 @@ public final class WatchController {
+         String user = SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+         List<Long> ids = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = AsOf.connection(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? ORDER BY id")) {
+             ps.setString(1, sheet);
