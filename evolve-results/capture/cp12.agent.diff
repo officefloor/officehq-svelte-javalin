@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index 4a55a22..2cd51c9 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -37,11 +37,14 @@ export function isPct(text: string): boolean {
+ 
+ /**
+  * `cents` times a percent (given in hundredths, so 12.50% is 1250), divided by 100, in whole cents
+- * rounded half up (away from zero). Exact: worked in integers.
++ * rounded half to even (1.025 becomes 1.02, 1.035 becomes 1.04). Exact: worked in integers.
+  */
+ export function applyRate(cents: number, pctHundredths: number): number {
+   const product = BigInt(cents) * BigInt(pctHundredths);
+-  return Number((product + 5000n) / 10000n);
++  const quotient = product / 10000n;
++  const remainder = product % 10000n;
++  if (remainder > 5000n || (remainder === 5000n && quotient % 2n === 1n)) return Number(quotient + 1n);
++  return Number(quotient);
+ }
+ 
+ /**
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b7ca221..b86ee62 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -63,11 +63,23 @@
+   }
+ 
+   /**
+-   * A person's due-total: their claimed at their grade's rate in force on the sheet's today; null
+-   * when none applies.
++   * A person's due-total: the sum of the figures of their claims that count (OPEN and SETTLED),
++   * each already rounded; 0.00 when nothing counts. When their grade has no rate on the sheet's
++   * today it is null (n/a), unless a settled claim keeps a figure: then it is the sum of the
++   * figures there are.
+    */
+   function personDueCents(person: Person): number | null {
+-    return dueCents(claimedCents(person.id), person.grade, session.today);
++    let sum = 0;
++    let settledFigure = false;
++    for (const claim of claimsByPerson.get(person.id) ?? []) {
++      if (!counts(claim)) continue;
++      const due = claimDueCents(claim, person.grade);
++      if (due === null) continue;
++      sum += due;
++      if (claim.status === 'SETTLED' && claim.settledDue !== null) settledFigure = true;
++    }
++    if (rateOn(rates, person.grade, session.today) === undefined && !settledFigure) return null;
++    return sum;
+   }
+ 
+   // Everyone's due-total added up, skipping those with no rate.
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d7c9f94..e5d0fd5 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -254,7 +254,7 @@ public final class ClaimController {
+     /**
+      * {@code amount} at the rate of the person's grade in force on {@code date} (the one with the
+      * latest from-date on or before it; a rate with no from-date applies from the beginning of
+-     * time), rounded half up to cents; null when no rate of the grade applies on that date.
++     * time), rounded half to even to cents; null when no rate of the grade applies on that date.
+      */
+     private static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
+             LocalDate date) throws SQLException {
+@@ -269,7 +269,7 @@ public final class ClaimController {
+                 if (!rs.next()) {
+                     return null;
+                 }
+-                return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
++                return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+             }
+         }
+     }
