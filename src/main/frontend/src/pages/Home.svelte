@@ -6,8 +6,15 @@
   import Settings from '../components/Settings.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
+  import { loadLocale, saveLocale } from '../api/user';
+  import { LOCALES } from '../locale.svelte';
 
   let signinName = $state('');
+
+  // The locale chosen in the select, and why saving it was refused; the one in force is session.locale.
+  let localeInput = $state('en');
+  let localeError = $state('');
+  let savingLocale = $state(false);
   let signinError = $state('');
 
   let sheetInput = $state('');
@@ -55,7 +62,40 @@
     session.sheetId = '';
     session.today = '';
     session.asOf = '';
+    session.locale = 'en';
+    localeInput = 'en';
     shownId = '';
+    void readLocale();
+  }
+
+  /** Re-reads the signed-in user's locale from the store. */
+  async function readLocale(): Promise<void> {
+    const user = session.user;
+    try {
+      const { locale } = await loadLocale();
+      if (session.user === user && !savingLocale) {
+        session.locale = locale;
+        localeInput = locale;
+      }
+    } catch {
+      // keep the locale shown
+    }
+  }
+
+  async function changeLocale(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingLocale) return;
+    localeError = '';
+    savingLocale = true;
+    try {
+      const { locale } = await saveLocale(localeInput);
+      session.locale = locale;
+      localeInput = locale;
+    } catch {
+      localeError = `Could not save the locale ${localeInput}.`;
+    } finally {
+      savingLocale = false;
+    }
   }
 
   function signOut(): void {
@@ -63,6 +103,7 @@
     session.sheetId = '';
     session.today = '';
     session.asOf = '';
+    session.locale = 'en';
     shownId = '';
     signinName = '';
   }
@@ -87,7 +128,7 @@
 
   /** Loads the sheet and shows it, as of the screen's as-of date when one is set. */
   async function show(id: string): Promise<void> {
-    const sheet = await loadSheet(id);
+    const [sheet] = await Promise.all([loadSheet(id), readLocale()]);
     session.sheetId = sheet.id;
     session.today = sheet.today;
     session.policyDate = sheet.policyDate;
@@ -207,6 +248,21 @@
   <header>
     <span>Signed in as <strong data-testid="current-user">{session.user}</strong></span>
     <button type="button" data-testid="signout" onclick={signOut}>Sign out</button>
+    <form data-testid="user-locale-form" onsubmit={changeLocale}>
+      <span>Locale <strong data-testid="user-locale-current">{session.locale}</strong></span>
+      <label>
+        Change to
+        <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
+          {#each LOCALES as l (l)}
+            <option value={l}>{l}</option>
+          {/each}
+        </select>
+      </label>
+      <button type="submit" data-testid="user-locale-save" disabled={savingLocale}>Save locale</button>
+      {#if localeError}
+        <p role="alert" data-testid="user-locale-error">{localeError}</p>
+      {/if}
+    </form>
   </header>
 
   <form data-testid="sheet-form" onsubmit={load}>

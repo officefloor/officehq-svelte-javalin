@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
   import { addPoolMember, formatShare, parseShare, type MemberRef, type Pool } from '../api/pools';
   import type { Person } from '../api/people';
@@ -80,14 +81,14 @@
 
 <li data-testid="pool-row-{pool.name}">
   <strong data-testid="pool-name">{pool.name}</strong>
-  Total <span data-testid="pool-total-share">{formatShare(total)}</span>
+  Total <span data-testid="pool-total-share">{fig(formatShare(total))}</span>
   Balanced <span data-testid="pool-balanced">{total === 10000 ? 'yes' : 'no'}</span>
   <ul>
     {#each pool.members as m (m.personId ?? `pool-${m.poolId}`)}
       <li data-testid="pool-member-{pool.name}-{m.personId ?? `pool-${m.name}`}">
         <span data-testid="pool-member-name">{m.name}</span>
-        <span data-testid="pool-share">{m.share}</span>
-        <span data-testid="pool-cut">{total === 10000 && m.current ? (m.cut ?? '') : ''}</span>
+        <span data-testid="pool-share">{fig(m.share)}</span>
+        <span data-testid="pool-cut">{fig(total === 10000 && m.current ? (m.cut ?? '') : '')}</span>
       </li>
     {/each}
   </ul>

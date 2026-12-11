@@ -159,6 +159,13 @@ public final class PlanController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
+                // A viewer, anyone on an archived sheet, or a screen shown as of a date makes nothing.
+                if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                        || AsOf.of(ctx) != null) {
+                    c.rollback();
+                    ctx.json(new Generated(0, List.of(), plans(c, sheet)));
+                    return;
+                }
                 Rollup.lockSheet(c, sheet);
                 Rollup.Snapshot before = Rollup.take(c, sheet);
                 LocalDate today = SheetController.today(c, sheet);

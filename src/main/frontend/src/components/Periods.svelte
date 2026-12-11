@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
   import { fiscalYear } from '../api/settings';
   import { session } from '../session.svelte';
@@ -285,8 +286,8 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYear(p.from, session.fiscalStartMonth)}</td>
-          <td data-testid="period-due-total">{dueTotal(p)}</td>
-          <td data-testid="period-cap">{p.cap ?? ''}</td>
+          <td data-testid="period-due-total">{fig(dueTotal(p))}</td>
+          <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td>
             <span data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</span>
             <button type="button" data-testid="period-close" disabled={closing === p.id}

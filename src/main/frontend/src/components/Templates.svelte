@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { isAmount, isCorrection } from '../api/claims';
   import { saveTemplate, type Template } from '../api/templates';
 
@@ -82,7 +83,7 @@
         {#each templates as t (t.name)}
           <tr data-testid="template-row-{t.name}">
             <td data-testid="template-name">{t.name}</td>
-            <td data-testid="template-amount">{t.amount}</td>
+            <td data-testid="template-amount">{fig(t.amount)}</td>
             <td data-testid="template-note">{t.note}</td>
           </tr>
         {/each}

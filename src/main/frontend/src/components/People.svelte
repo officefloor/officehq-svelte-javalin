@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { onMount, tick } from 'svelte';
   import { HttpError } from '../api/http';
   import { boundByStatement, bulkOpenClaims, bulkReassignClaims, bulkRedateClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
@@ -1805,31 +1806,31 @@
             <td data-testid="person-terms">{person.terms ?? ''}</td>
             <td data-testid="person-contact">{person.contact ?? ''}</td>
             <td data-testid="person-tags">{(person.tags ?? []).join(', ')}</td>
-            <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
+            <td data-testid="person-claimed">{fig(formatCents(claimedCents(person.id)))}</td>
             <td>
-              <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>
-              excess <span data-testid="person-excess">{formatCents(excessCents(person))}</span>
-              settled <span data-testid="person-settled-total">{formatCents(split.settled)}</span>
-              open <span data-testid="person-open-total">{formatCents(split.open)}</span>
-              cut <span data-testid="person-cut-total">{formatCents(cutCentsById.get(person.id) ?? 0)}</span>
+              <span data-testid="person-due-total">{fig(formatDue(personDueCents(person)))}</span>
+              excess <span data-testid="person-excess">{fig(formatCents(excessCents(person)))}</span>
+              settled <span data-testid="person-settled-total">{fig(formatCents(split.settled))}</span>
+              open <span data-testid="person-open-total">{fig(formatCents(split.open))}</span>
+              cut <span data-testid="person-cut-total">{fig(formatCents(cutCentsById.get(person.id) ?? 0))}</span>
             </td>
             <td>
               {#each sortedPeriods as period (period.id)}
-                <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDueCents(person, period))}</span></span>
+                <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(formatCents(personPeriodDueCents(person, period)))}</span></span>
               {/each}
             </td>
             <td>
               <span data-testid="person-overdue-count">{personOverdue.count}</span>
-              overdue, <span data-testid="person-overdue-total">{formatCents(personOverdue.cents)}</span>
+              overdue, <span data-testid="person-overdue-total">{fig(formatCents(personOverdue.cents))}</span>
             </td>
             <td>
-              0–30 <span data-testid="person-aged-0-30">{formatCents(aged.upTo30)}</span>
-              31–60 <span data-testid="person-aged-31-60">{formatCents(aged.upTo60)}</span>
-              61+ <span data-testid="person-aged-61">{formatCents(aged.over60)}</span>
+              0–30 <span data-testid="person-aged-0-30">{fig(formatCents(aged.upTo30))}</span>
+              31–60 <span data-testid="person-aged-31-60">{fig(formatCents(aged.upTo60))}</span>
+              61+ <span data-testid="person-aged-61">{fig(formatCents(aged.over60))}</span>
             </td>
             <td>
               <span data-testid="person-statement-count">{person.statementCount}</span>
-              last <span data-testid="person-stated-total">{person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : ''}</span>
+              last <span data-testid="person-stated-total">{fig(person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : '')}</span>
               on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>
               <input type="date" data-testid="person-statement-asof" aria-label="Statement as of"
                 bind:value={statementAsOfs[person.id]} oninput={() => delete personErrors[person.id]} />
@@ -1887,7 +1888,7 @@
             </td>
             <td>
               <span data-testid="person-patrons">{patronNames(person.id)}</span>
-              backing <span data-testid="person-backing">{formatCents(backingCents(person.id))}</span>
+              backing <span data-testid="person-backing">{fig(formatCents(backingCents(person.id)))}</span>
               <select data-testid="person-patron-select" bind:value={patronChoice[person.id]}
                 onchange={() => delete patronErrors[person.id]}>
                 <option value="">Choose…</option>
@@ -1946,16 +1947,16 @@
     </table>
   {/if}
 
-  <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
-  <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{fig(formatCents(claimedTotal))}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{fig(formatCents(dueTotal))}</strong></p>
   <p>
-    Settled total <strong data-testid="rollup-settled-total">{formatCents(splitTotal.settled)}</strong>,
-    open total <strong data-testid="rollup-open-total">{formatCents(splitTotal.open)}</strong>
+    Settled total <strong data-testid="rollup-settled-total">{fig(formatCents(splitTotal.settled))}</strong>,
+    open total <strong data-testid="rollup-open-total">{fig(formatCents(splitTotal.open))}</strong>
   </p>
-  <p>Cut total <strong data-testid="rollup-cut-total">{formatCents(cutTotal)}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{fig(formatCents(cutTotal))}</strong></p>
   <p>
     Overdue <strong data-testid="rollup-overdue-count">{sheetOverdue.count}</strong>
-    totalling <strong data-testid="rollup-overdue-total">{formatCents(sheetOverdue.cents)}</strong>
+    totalling <strong data-testid="rollup-overdue-total">{fig(formatCents(sheetOverdue.cents))}</strong>
   </p>
   {#if monthDue.size > 0}
     <table data-testid="month-totals">
@@ -1964,7 +1965,7 @@
         {#each [...monthDue] as [month, cents] (month)}
           <tr>
             <td>{month}</td>
-            <td data-testid="month-{month}-due-total">{formatCents(cents)}</td>
+            <td data-testid="month-{month}-due-total">{fig(formatCents(cents))}</td>
           </tr>
         {/each}
       </tbody>
@@ -1977,7 +1978,7 @@
         {#each sheetTags as tag (tag)}
           <tr>
             <td>{tag}</td>
-            <td data-testid="tag-{tag}-due-total">{formatCents(tagDue.get(tag) ?? 0)}</td>
+            <td data-testid="tag-{tag}-due-total">{fig(formatCents(tagDue.get(tag) ?? 0))}</td>
           </tr>
         {/each}
       </tbody>

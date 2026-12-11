@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { CLAIM_STATUSES, countByStatus, formatCents, toCents, type Claim } from '../api/claims';
   import { loadDescendantFigures } from '../api/sheets';
   import { session } from '../session.svelte';
@@ -72,17 +73,17 @@
   {#each CLAIM_STATUSES as s (s)}
     <span>{s} <strong data-testid="header-claims-{s}-count">{byStatus.get(s) ?? 0}</strong></span>
   {/each}
-  <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
-  <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
-  <span>Mine: due <strong data-testid="my-due-total">{mine?.due ?? ''}</strong>,
-    overdue <strong data-testid="my-overdue-total">{mine?.overdue ?? ''}</strong></span>
+  <span>Due <strong data-testid="header-due-total">{fig(formatCents(dueTotal))}</strong></span>
+  <span>Overdue <strong data-testid="header-overdue-total">{fig(formatCents(overdueTotal))}</strong></span>
+  <span>Mine: due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong>,
+    overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
 </header>
 
 <p data-testid="consolidated" class="consolidated">
   With sub-sheets:
   <span>People <strong data-testid="consolidated-people-count">{own.peopleCount + below.peopleCount}</strong></span>
-  <span>Due <strong data-testid="consolidated-due-total">{formatCents(own.dueTotal + below.dueTotal)}</strong></span>
-  <span>Overdue <strong data-testid="consolidated-overdue-total">{formatCents(own.overdueTotal + below.overdueTotal)}</strong></span>
+  <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(own.dueTotal + below.dueTotal))}</strong></span>
+  <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(own.overdueTotal + below.overdueTotal))}</strong></span>
 </p>
 
 <style>

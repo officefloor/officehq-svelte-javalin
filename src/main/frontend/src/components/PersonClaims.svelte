@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
   import { session } from '../session.svelte';
   import {
@@ -828,14 +829,14 @@
                 onchange={(e) => onselect(claim.id, e.currentTarget.checked)} />
             </td>
             <td data-testid="claim-number">{claim.number ?? ''}</td>
-            <td data-testid="claim-amount">{claim.amount}</td>
+            <td data-testid="claim-amount">{fig(claim.amount)}</td>
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-ref">{claim.ref ?? ''}</td>
             <td data-testid="claim-tags">{formatTags(claim)}</td>
             <td data-testid="claim-period">{period(claim)}</td>
             <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
-            <td data-testid="claim-due">{due(claim)}</td>
+            <td data-testid="claim-due">{fig(due(claim))}</td>
             <td data-testid="claim-due-by">{dueBy(claim)}</td>
             <td data-testid="claim-overdue">{overdue(claim) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>

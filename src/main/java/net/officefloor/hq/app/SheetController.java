@@ -178,7 +178,8 @@ public final class SheetController {
         }
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
-                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")) {
+                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")
+                || path.endsWith("/plans/generate")) {
             return;
         }
         try (Connection c = Database.dataSource().getConnection()) {
@@ -237,7 +238,8 @@ public final class SheetController {
         }
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
-                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")) {
+                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")
+                || path.endsWith("/plans/generate")) {
             return;
         }
         String user = ctx.header(USER_HEADER);

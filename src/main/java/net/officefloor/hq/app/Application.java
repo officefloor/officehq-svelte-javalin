@@ -48,6 +48,10 @@ public class Application {
             config.routes.before("/api/sheets/{id}/*", Delegations::bind);
             config.routes.after("/api/sheets/{id}/*", Delegations::unbind);
 
+            // The signed-in user's own locale (not a change to any sheet).
+            config.routes.get("/api/user/locale", UserLocaleController::get);
+            config.routes.post("/api/user/locale", UserLocaleController::save);
+
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);

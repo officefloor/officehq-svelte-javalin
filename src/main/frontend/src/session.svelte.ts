@@ -17,7 +17,8 @@
 //   session.fiscalStartMonth // the loaded sheet's fiscal year start month (1 to 12, 1 unless set):
 //                     // a fiscal year FY<yyyy> starts on that month's first day in year yyyy
 //   session.lastBatch // the number of the loaded sheet's last bulk settle batch, 0 for none
+//   session.locale    // the signed-in user's locale (en, de): how figures are shown (see locale.svelte.ts)
 
 import type { DatedValues } from './api/settings';
 
-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0, parent: '', fiscalStartMonth: 1 });
+export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, locale: 'en' });

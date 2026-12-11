@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { GRADES, type Grade } from '../api/people';
   import { importRates, isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
 
@@ -179,7 +180,7 @@
     {#if preview}
       <p>
         Claims changed: <span data-testid="rate-preview-count">{preview.count}</span>,
-        difference: <span data-testid="rate-preview-diff">{preview.diff}</span>
+        difference: <span data-testid="rate-preview-diff">{fig(preview.diff)}</span>
       </p>
     {/if}
     {#if previewError}
@@ -195,7 +196,7 @@
       {#each GRADES as g (g)}
         <tr>
           <td>{g}</td>
-          <td data-testid="rate-current-{g}">{rateIn([rates, ...inherited], g, today)?.pct ?? 'n/a'}</td>
+          <td data-testid="rate-current-{g}">{fig(rateIn([rates, ...inherited], g, today)?.pct ?? 'n/a')}</td>
         </tr>
       {/each}
     </tbody>
@@ -211,7 +212,7 @@
           <td>{r.grade}</td>
           <td data-testid="rate-from">{r.from ?? 'start'}</td>
           <td data-testid="rate-to">{r.to ?? ''}</td>
-          <td data-testid="rate-pct">{r.pct}</td>
+          <td data-testid="rate-pct">{fig(r.pct)}</td>
           <td data-testid="rate-version">{r.version}</td>
         </tr>
       {/each}

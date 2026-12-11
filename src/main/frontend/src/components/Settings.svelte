@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
   import { getSettings, isLimit, isRounding, isMonth, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
@@ -526,7 +527,7 @@
         oninput={() => fromTyped('limit')}
       />
     </label>
-    <span>In force: <strong data-testid="setting-clerk-limit-current">{clerkLimit ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-clerk-limit-current">{fig(clerkLimit ?? '')}</strong></span>
     <label>
       Floor
       <input
@@ -550,7 +551,7 @@
         oninput={() => fromTyped('floor')}
       />
     </label>
-    <span>In force: <strong data-testid="setting-floor-current">{floorNow}</strong></span>
+    <span>In force: <strong data-testid="setting-floor-current">{fig(floorNow)}</strong></span>
     <label>
       Terms (days)
       <input
@@ -652,7 +653,7 @@
         oninput={() => fromTyped('late')}
       />
     </label>
-    <span>In force: <strong data-testid="setting-late-pct-current">{latePctNow}</strong></span>
+    <span>In force: <strong data-testid="setting-late-pct-current">{fig(latePctNow)}</strong></span>
     <label>
       Policy date
       <input
@@ -724,7 +725,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-pot-current">{potNow}</strong></span>
+    <span>In force: <strong data-testid="setting-pot-current">{fig(potNow)}</strong></span>
     <label>
       Alert threshold
       <input
@@ -739,7 +740,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-alert-threshold-current">{alertNow}</strong></span>
+    <span>In force: <strong data-testid="setting-alert-threshold-current">{fig(alertNow)}</strong></span>
     <label>
       Parent sheet
       <input
@@ -793,7 +794,7 @@
         oninput={() => fromTyped('cap')}
       />
     </label>
-    <span>In force: <strong data-testid="setting-cap-current">{capNow}</strong></span>
+    <span>In force: <strong data-testid="setting-cap-current">{fig(capNow)}</strong></span>
     <label>
       Proof threshold
       <input
@@ -818,7 +819,7 @@
         oninput={() => fromTyped('proof-threshold')}
       />
     </label>
-    <span>In force: <strong data-testid="setting-proof-threshold-current">{proofThresholdNow}</strong></span>
+    <span>In force: <strong data-testid="setting-proof-threshold-current">{fig(proofThresholdNow)}</strong></span>
     {#each GRADES as g (g)}
       <label>
         Proof threshold of grade {g}
@@ -844,7 +845,7 @@
           oninput={() => fromTyped(`proof-threshold-${g}`)}
         />
       </label>
-      <span>In force: <strong data-testid="setting-proof-threshold-{g}-current">{gradeProofThresholdNow(g)}</strong></span>
+      <span>In force: <strong data-testid="setting-proof-threshold-{g}-current">{fig(gradeProofThresholdNow(g))}</strong></span>
     {/each}
     <label>
       Note threshold
@@ -870,7 +871,7 @@
         oninput={() => fromTyped('note-threshold')}
       />
     </label>
-    <span>In force: <strong data-testid="setting-note-threshold-current">{noteThresholdNow}</strong></span>
+    <span>In force: <strong data-testid="setting-note-threshold-current">{fig(noteThresholdNow)}</strong></span>
     <label>
       Review threshold
       <input
@@ -895,7 +896,7 @@
         oninput={() => fromTyped('review-threshold')}
       />
     </label>
-    <span>In force: <strong data-testid="setting-review-threshold-current">{reviewThresholdNow}</strong></span>
+    <span>In force: <strong data-testid="setting-review-threshold-current">{fig(reviewThresholdNow)}</strong></span>
     <label>
       Rounding mode
       <input

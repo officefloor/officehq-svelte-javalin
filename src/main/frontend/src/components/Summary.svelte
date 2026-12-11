@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { CLAIM_STATUSES, countByStatus, formatCents, type Claim } from '../api/claims';
   import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
@@ -72,7 +73,7 @@
         <tr>
           <td>{g}</td>
           <td data-testid="summary-grade-{g}-count">{byGrade.get(g)?.count ?? 0}</td>
-          <td data-testid="summary-grade-{g}-due-total">{formatCents(byGrade.get(g)?.cents ?? 0)}</td>
+          <td data-testid="summary-grade-{g}-due-total">{fig(formatCents(byGrade.get(g)?.cents ?? 0))}</td>
           <td data-testid="summary-grade-{g}-active">{byGrade.get(g)?.active ?? 0}</td>
         </tr>
       {/each}
@@ -84,9 +85,9 @@
       {#each sortedPeriods as p, i (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{formatCents(periodDue(p))}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{fig(formatCents(periodDue(p)))}</td>
           <td data-testid="summary-period-{p.name}-change"
-            >{periodChanges[i] === null ? '' : formatCents(periodChanges[i])}</td
+            >{periodChanges[i] === null ? '' : fig(formatCents(periodChanges[i]))}</td
           >
         </tr>
       {/each}
@@ -110,12 +111,12 @@
       {#each sortedPeriods as p (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="classic-period-{p.name}-due-total">{formatCents(classicPeriodDue(p))}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{fig(formatCents(classicPeriodDue(p)))}</td>
         </tr>
       {/each}
     </tbody>
     <tfoot>
-      <tr><td>Sheet</td><td data-testid="classic-due-total">{formatCents(classicDueTotal)}</td></tr>
+      <tr><td>Sheet</td><td data-testid="classic-due-total">{fig(formatCents(classicDueTotal))}</td></tr>
     </tfoot>
   </table>
   {#if voidReasons.length > 0}
