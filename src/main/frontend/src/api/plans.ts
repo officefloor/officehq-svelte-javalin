@@ -14,6 +14,8 @@ export interface Plan {
   end: string;
   /** How many claims the plan has made so far. */
   generated: number;
+  /** The first five plan dates after the sheet's today and on or before the end, in date order. */
+  nextDates: string[];
 }
 
 /** What a plan form submits; blank fields are sent as typed, for the server to refuse. */

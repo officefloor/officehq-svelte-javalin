@@ -89,7 +89,8 @@
           {/if}
           from <span data-testid="plan-start">{plan.start}</span>
           to <span data-testid="plan-end">{plan.end}</span>,
-          made <span data-testid="plan-generated">{plan.generated}</span>
+          made <span data-testid="plan-generated">{plan.generated}</span>;
+          next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>
         </li>
       {/each}
     </ul>
