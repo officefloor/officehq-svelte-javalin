@@ -1,0 +1,64 @@
+{
+  "checkpoint": 38,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp38_terms-per-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Terms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTerms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0e0ff7ee9793428692315c8e961ff6bb5fc1f1c7",
+  "reset_sha": "",
+  "preagent_sha": "e8c9c0cdc04f24a50c9145c47ac5ea55d58138da",
+  "prev_sha": "e8c9c0cdc04f24a50c9145c47ac5ea55d58138da",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1034742000000002,
+    "input_tokens": 48,
+    "output_tokens": 14007,
+    "cache_read_tokens": 1287471,
+    "cache_creation_tokens": 70706,
+    "num_turns": 25,
+    "duration_ms": 182343,
+    "duration_api_ms": 127733,
+    "model": "claude-opus-5-5",
+    "session_id": "678263ea-502f-45fd-b022-2d166c718bde",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own terms, and a claim's due-by is set once when the claim is created. `bin/e2e` passes all 4 acceptance tests, and the front-end type check reports 0 errors and 0 warnings.\n\n**What a user sees**\n- Settings has three new fields, Terms of grade A, B and C, each showing the value in force. A grade without its own terms shows, and uses, the sheet's terms. Saving one writes `SETTING_CHANGED \u2026 key=terms-<grade> value=<days>` to the audit file.\n- Saving a grade's field blank removes its own terms so it goes back to the sheet's. I added this; the request didn't ask for it. That save writes an empty `value=` to the audit file.\n- A claim's due-by is worked out when the claim is created, from the claim's date plus the terms of the person's grade on that date. Changing the terms, the grade, or the claim's date afterwards leaves it as it was.\n- Moving a claim to another person also keeps its due-by. The request doesn't cover that case.\n\n**What changed underneath**\n- **Stored data:** a new migration, `V29__grade_terms_claim_due_by.sql`, adds a table for each sheet's per-grade terms and a stored `due_by` on every claim. Existing claims are given their date plus the sheet's current terms.\n- **Server:** both ways of creating a claim (the normal add and quick-add) now store the due-by. The late charge and overdue checks read that stored date instead of recalculating it from the terms.\n- **Front end:** the claim list shows the stored due-by, and the Settings screen has the three new fields.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1034742000000002,
+        "num_turns": 25,
+        "duration_ms": 182343,
+        "duration_api_ms": 127733,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp38.agent.jsonl",
+  "agent_diff_file": "cp38.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
