@@ -229,6 +229,7 @@ public final class ClaimController {
             if (t.to().equals("SETTLED")) {
                 settledDue = dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
                         LocalDate.parse(claim.date()));
+                SettingsController.refuseIfOverClerkLimit(c, sheet, user, settledDue);
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "

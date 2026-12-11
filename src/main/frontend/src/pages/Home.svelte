@@ -2,6 +2,7 @@
   import { session } from '../session.svelte';
   import { loadSheet, setSheetToday } from '../api/sheets';
   import People from '../components/People.svelte';
+  import Settings from '../components/Settings.svelte';
 
   let signinName = $state('');
   let signinError = $state('');
@@ -140,6 +141,7 @@
       </label>
       {#key loads}
         <People sheetId={session.sheetId} {showRetired} />
+        <Settings sheetId={session.sheetId} />
       {/key}
     </section>
   {/if}

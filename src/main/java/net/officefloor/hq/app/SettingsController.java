@@ -1,0 +1,173 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * The sheet's settings: the role each user name has (clerk, the default for any name, or steward)
+ * and the clerk limit (an amount with two decimals, or none). A clerk may settle a claim only when
+ * its due is at or below the clerk limit; a steward settles anything.
+ */
+public final class SettingsController {
+
+    static final String CLERK = "clerk";
+    static final String STEWARD = "steward";
+    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    private static final Pattern LIMIT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
+    private static final int NAME_MAX = 200;
+
+    private SettingsController() {
+    }
+
+    /** A user name's role. */
+    public record Role(String user, String role) {
+    }
+
+    /** The settings as the screen shows them; {@code clerkLimit} is null for no limit. */
+    public record Settings(String clerkLimit, List<Role> roles) {
+    }
+
+    /** Body of POST /api/sheets/{id}/settings; a blank or absent limit means no limit. */
+    public record SettingsRequest(String clerkLimit) {
+    }
+
+    /** Body of POST /api/sheets/{id}/roles. */
+    public record RoleRequest(String user, String role) {
+    }
+
+    /** GET /api/sheets/{id}/settings — the clerk limit and the roles set, by user name. */
+    public static void get(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(settings(c, sheet));
+        }
+    }
+
+    /** POST /api/sheets/{id}/settings — save the clerk limit. */
+    public static void save(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        SettingsRequest body = ctx.bodyAsClass(SettingsRequest.class);
+        String text = body == null || body.clerkLimit() == null ? "" : body.clerkLimit().trim();
+        BigDecimal limit = null;
+        if (!text.isEmpty()) {
+            if (!LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("A clerk limit is an amount of 0.00 or more with at most two decimals");
+            }
+            limit = new BigDecimal(text).setScale(2);
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            SheetController.today(c, sheet); // refuses an unknown sheet
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, limit);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.commitAndRecord(c, Audit.entry("SETTING_CHANGED", sheet, user, "key=clerk-limit",
+                    "value=" + (limit == null ? "" : limit.toPlainString())));
+            ctx.json(settings(c, sheet));
+        }
+    }
+
+    /** POST /api/sheets/{id}/roles — assign a role to a user name. */
+    public static void setRole(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        RoleRequest body = ctx.bodyAsClass(RoleRequest.class);
+        String name = body == null || body.user() == null ? "" : body.user().trim();
+        String role = body == null || body.role() == null ? "" : body.role().trim();
+        if (name.isEmpty() || name.length() > NAME_MAX || name.contains(" ")) {
+            throw new BadRequestResponse("A user name is required, without spaces");
+        }
+        if (!ROLES.contains(role)) {
+            throw new BadRequestResponse("A role is clerk or steward");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            SheetController.today(c, sheet); // refuses an unknown sheet
+            try (PreparedStatement ps = c.prepareStatement(
+                    "MERGE INTO sheet_role (sheet_id, user_name, role) KEY (sheet_id, user_name) VALUES (?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setString(3, role);
+                ps.executeUpdate();
+            }
+            Audit.commitAndRecord(c, Audit.entry("ROLE_SET", sheet, user, "user=" + name, "role=" + role));
+            ctx.json(new Role(name, role));
+        }
+    }
+
+    /** The user name's role on the sheet: clerk unless set otherwise. */
+    static String roleOf(Connection c, String sheet, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, user);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : CLERK;
+            }
+        }
+    }
+
+    /**
+     * Refuses (403) a clerk settling a claim whose due is above the sheet's clerk limit. A due of
+     * n/a (null) is within any limit; a sheet with no limit refuses nothing.
+     */
+    static void refuseIfOverClerkLimit(Connection c, String sheet, String user, BigDecimal due) throws SQLException {
+        if (due == null || !CLERK.equals(roleOf(c, sheet, user))) {
+            return;
+        }
+        BigDecimal limit = clerkLimit(c, sheet);
+        if (limit != null && due.compareTo(limit) > 0) {
+            c.rollback();
+            throw new ForbiddenResponse("A clerk can settle a claim only when its due is at or below "
+                    + limit.toPlainString());
+        }
+    }
+
+    private static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
+    private static Settings settings(Connection c, String sheet) throws SQLException {
+        List<Role> roles = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    roles.add(new Role(rs.getString(1), rs.getString(2)));
+                }
+            }
+        }
+        BigDecimal limit = clerkLimit(c, sheet);
+        return new Settings(limit == null ? null : limit.toPlainString(), roles);
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        return id;
+    }
+}

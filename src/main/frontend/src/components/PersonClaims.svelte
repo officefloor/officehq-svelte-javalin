@@ -1,5 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
+  import { session } from '../session.svelte';
   import {
     addClaim,
     changeClaimStatus,
@@ -63,8 +64,10 @@
       onsaved(await changeClaimStatus(sheetId, claim.id, action));
     } catch (e) {
       claimErrors[claim.id] =
-        e instanceof HttpError && e.status === 403 && action === 'settle'
+        e instanceof HttpError && e.status === 403 && action === 'settle' && claim.openedBy === session.user
           ? 'Whoever opened a claim cannot settle it; another user must.'
+          : e instanceof HttpError && e.status === 403 && action === 'settle'
+          ? "This claim's due is above the clerk limit; only a steward can settle it."
           : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
           ? CLOSED
           : e instanceof HttpError && e.status === 409

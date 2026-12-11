@@ -1,0 +1,44 @@
+import { getJson, postJson } from './http';
+
+/** clerk is every name's role unless it was set to steward. */
+export const ROLES = ['clerk', 'steward'] as const;
+export type RoleName = (typeof ROLES)[number];
+
+export interface Role {
+  user: string;
+  role: RoleName;
+}
+
+export interface Settings {
+  /** The clerk limit with two decimals; null: no limit. */
+  clerkLimit: string | null;
+  /** The roles set on the sheet, by user name. */
+  roles: Role[];
+}
+
+function base(sheetId: string): string {
+  return `/api/sheets/${encodeURIComponent(sheetId)}`;
+}
+
+export function getSettings(sheetId: string): Promise<Settings> {
+  return getJson<Settings>(`${base(sheetId)}/settings`);
+}
+
+/** Save the settings; a blank clerk limit means no limit. */
+export function saveSettings(sheetId: string, input: { clerkLimit: string }): Promise<Settings> {
+  return postJson<Settings>(`${base(sheetId)}/settings`, input);
+}
+
+/** Assign a role to a user name; refused unless the role is clerk or steward. */
+export function setRole(sheetId: string, input: { user: string; role: string }): Promise<Role> {
+  return postJson<Role>(`${base(sheetId)}/roles`, input);
+}
+
+export function isRole(text: string): text is RoleName {
+  return (ROLES as readonly string[]).includes(text);
+}
+
+/** An amount of 0.00 or more with at most two decimals. */
+export function isLimit(text: string): boolean {
+  return /^\d{1,13}(\.\d{1,2})?$/.test(text.trim());
+}
