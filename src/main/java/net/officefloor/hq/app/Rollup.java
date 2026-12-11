@@ -359,6 +359,15 @@ final class Rollup {
         return lines;
     }
 
+    /** One SNAPSHOT line per person, in list order, with their due-total as {@code at} holds it. */
+    static List<String> snapshotLines(Snapshot at, String sheet, String user) {
+        List<String> lines = new ArrayList<>();
+        for (Figures f : at.people().values()) {
+            lines.add(Audit.entry("SNAPSHOT", sheet, user, "name=" + f.name(), "due-total=" + format(f.dueTotal())));
+        }
+        return lines;
+    }
+
     /**
      * The claim's due as the screen shows it now: its figure (at its person's grade in force on the
      * claim's date) plus the late charge on it; null for n/a.

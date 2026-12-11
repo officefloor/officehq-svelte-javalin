@@ -107,8 +107,12 @@ public final class SheetController {
             if (!today.equals(was)) {
                 ClaimController.releaseLocks(c, id);
             }
-            // No record of its own: the periods it closes automatically, then the figures it moves.
-            List<String> lines = new java.util.ArrayList<>(PeriodController.autoClose(c, id, user, today));
+            // No record of its own: a SNAPSHOT of each person's due-total on the day being left, the periods it closes automatically, then the figures it moves.
+            List<String> lines = new java.util.ArrayList<>();
+            if (!today.equals(was)) {
+                lines.addAll(Rollup.snapshotLines(before, id, user));
+            }
+            lines.addAll(PeriodController.autoClose(c, id, user, today));
             lines.addAll(Rollup.lines(before, Rollup.take(c, id), id, user));
             Audit.commitAndRecord(c, lines);
             ctx.json(sheet(c, id));
