@@ -32,7 +32,7 @@ public final class PersonController {
      * last one, its due-total ("n/a" when there was none) and its date; both null before the first.
      */
     public record Person(long id, String name, String grade, long version, long statementCount,
-            String statedTotal, String statementDate, String retiredFrom) {
+            String statedTotal, String statementDate, String retiredFrom, boolean held) {
 
         /** A person with a retirement date set is retired at once, whatever the date. */
         public boolean retired() {
@@ -44,7 +44,7 @@ public final class PersonController {
     static final String PERSON_SELECT =
             "SELECT p.id, p.name, p.grade, p.version, "
                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
-                    + "last.due_total, last.taken_on, p.retired_from FROM person p LEFT JOIN statement last ON last.id = "
+                    + "last.due_total, last.taken_on, p.retired_from, p.held FROM person p LEFT JOIN statement last ON last.id = "
                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
 
     static Person personOf(ResultSet rs) throws SQLException {
@@ -55,7 +55,7 @@ public final class PersonController {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), count,
                 count == 0 ? null : total == null ? "n/a" : total.toPlainString(),
                 on == null ? null : on.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString());
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
     }
 
     /**
@@ -113,7 +113,7 @@ public final class PersonController {
                 Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user,
                         "name=" + body.name(), "grade=" + body.grade()),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-                ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null));
+                ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false));
             }
         }
     }
@@ -166,7 +166,7 @@ public final class PersonController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
         }
         ctx.json(new Person(id, body.name(), body.grade(), next, current.statementCount(),
-                current.statedTotal(), current.statementDate(), current.retiredFrom()));
+                current.statedTotal(), current.statementDate(), current.retiredFrom(), current.held()));
     }
 
     /** A statement taken: the person as they now show, and their claims as they now are, newest first. */
@@ -247,7 +247,7 @@ public final class PersonController {
             }
             Person now = new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
-                    today.toString(), person.retiredFrom());
+                    today.toString(), person.retiredFrom(), person.held());
             Audit.commitAndRecord(c, Audit.entry("STATEMENT", sheet, user, "name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
@@ -300,7 +300,55 @@ public final class PersonController {
                     "name=" + person.name(), "from=" + from),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
-                    person.statementCount(), person.statedTotal(), person.statementDate(), from.toString()));
+                    person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
+                    person.held()));
+        }
+    }
+
+    /** Body of POST /api/sheets/{id}/people/{personId}/hold: whether the person is to be held. */
+    public record HoldRequest(Boolean held) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/hold — put the person on hold ({@code held} true) or
+     * take them off it (false). While held, their OPEN claims count in no live total; their SETTLED
+     * claims still count. Refuses holding a person already held, or releasing one who is not.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        HoldRequest body = ctx.bodyAsClass(HoldRequest.class);
+        if (body == null || body.held() == null) {
+            throw new BadRequestResponse("Whether the person is to be held is required");
+        }
+        boolean held = body.held();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            Person person = lockPerson(c, sheet, id);
+            if (person == null) {
+                c.rollback();
+                throw new NotFoundResponse("No such person");
+            }
+            if (person.held() == held) {
+                c.rollback();
+                throw new ConflictResponse(held ? "This person is already on hold" : "This person is not on hold");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBoolean(1, held);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.commitAndRecord(c, Audit.entry(held ? "PERSON_HELD" : "PERSON_RELEASED", sheet, user,
+                    "name=" + person.name()),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
+                    person.statementCount(), person.statedTotal(), person.statementDate(), person.retiredFrom(),
+                    held));
         }
     }
 

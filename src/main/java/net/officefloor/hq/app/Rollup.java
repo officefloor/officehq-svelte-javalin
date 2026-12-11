@@ -75,17 +75,18 @@ final class Rollup {
         BigDecimal claimedTotal = zero();
         BigDecimal dueTotal = zero();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     String grade = rs.getString(3);
+                    boolean held = rs.getBoolean(4);
                     BigDecimal claimed = zero();
                     BigDecimal due = zero();
                     boolean keepsFigure = false;
                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
-                        if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
+                        if (!countsLive(claim, held)) {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
@@ -115,14 +116,15 @@ final class Rollup {
 
     /**
      * A period's due-total as the screen works it out: the figures of the claims that count (OPEN
-     * and SETTLED) dated from {@code from} to {@code to}, both inclusive; a claim with no figure
+     * and SETTLED, but not the OPEN claims of a person on hold) dated from {@code from} to {@code to}, both inclusive; a claim with no figure
      * adds nothing.
      */
     static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<RateRow> rates = rates(c, sheet);
         BigDecimal total = zero();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
+                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id), "
+                        + "(SELECT p.held FROM person p WHERE p.id = person_id) "
                         + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ? "
                         + "AND status IN ('OPEN', 'SETTLED')")) {
             ps.setString(1, sheet);
@@ -130,7 +132,11 @@ final class Rollup {
             ps.setDate(3, Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    BigDecimal figure = figure(ClaimController.claimOf(rs), rs.getString(12), rates);
+                    ClaimController.Claim claim = ClaimController.claimOf(rs);
+                    if (!countsLive(claim, rs.getBoolean(13))) {
+                        continue;
+                    }
+                    BigDecimal figure = figure(claim, rs.getString(12), rates);
                     if (figure != null) {
                         total = total.add(figure);
                     }
@@ -138,6 +144,14 @@ final class Rollup {
             }
         }
         return total;
+    }
+
+    /**
+     * Whether the claim counts in the live totals: OPEN and SETTLED claims do, except that the OPEN
+     * claims of a person on hold do not.
+     */
+    private static boolean countsLive(ClaimController.Claim claim, boolean personHeld) {
+        return claim.status().equals("SETTLED") || (claim.status().equals("OPEN") && !personHeld);
     }
 
     private static List<RateRow> rates(Connection c, String sheet) throws SQLException {

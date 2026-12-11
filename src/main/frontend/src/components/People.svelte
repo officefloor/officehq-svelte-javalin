@@ -8,7 +8,7 @@
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
-  import { GRADES, StaleEditError, addPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -29,12 +29,22 @@
     return by;
   });
 
-  /** A person's claimed: the sum of their OPEN and SETTLED claims' amounts, in cents. */
-  function claimedCents(personId: number): number {
-    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (counts(c) ? toCents(c.amount) : 0), 0);
+  const heldIds = $derived(new Set(people.filter((p) => p.held).map((p) => p.id)));
+
+  /**
+   * Whether the claim counts in the live totals: OPEN and SETTLED claims do, except that the OPEN
+   * claims of a person on hold do not.
+   */
+  function countsLive(claim: Claim): boolean {
+    return counts(claim) && !(claim.status === 'OPEN' && heldIds.has(claim.personId));
   }
 
-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? toCents(c.amount) : 0), 0));
+  /** A person's claimed: the sum of their counting claims' amounts, in cents. */
+  function claimedCents(personId: number): number {
+    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0);
+  }
+
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (countsLive(c) ? toCents(c.amount) : 0), 0));
 
   // The sheet's rates, each for a grade from a from-date (or from the beginning of time).
   let rates = $state<Rate[]>([]);
@@ -72,7 +82,8 @@
   }
 
   /**
-   * A person's due-total: the sum of the figures of their claims that count (OPEN and SETTLED),
+   * A person's due-total: the sum of the figures of their claims that count (OPEN and SETTLED; not
+   * OPEN while they are on hold),
    * each already rounded; 0.00 when nothing counts. When their grade has no rate on the sheet's
    * today it is null (n/a), unless a settled or stated claim keeps a figure: then it is the sum of
    * the figures there are.
@@ -81,7 +92,7 @@
     let sum = 0;
     let settledFigure = false;
     for (const claim of claimsByPerson.get(person.id) ?? []) {
-      if (!counts(claim)) continue;
+      if (!countsLive(claim)) continue;
       const due = claimDueCents(claim, person.grade);
       if (due === null) continue;
       sum += due;
@@ -111,7 +122,7 @@
     let sum = 0;
     for (const claim of claims) {
       const grade = gradeOf.get(claim.personId);
-      if (grade === undefined || !counts(claim) || claim.date < period.from || claim.date > period.to) continue;
+      if (grade === undefined || !countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
       sum += claimDueCents(claim, grade) ?? 0;
     }
     return sum;
@@ -143,6 +154,24 @@
       personErrors[person.id] = 'Could not take a statement for this person.';
     } finally {
       stating = null;
+    }
+  }
+
+  let holding = $state<number | null>(null);
+
+  /** Put the person on hold, or take them off it when held. */
+  async function toggleHold(person: Person): Promise<void> {
+    if (holding === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    holding = person.id;
+    try {
+      const saved = await holdPerson(sheetId, person.id, !person.held);
+      const i = people.findIndex((p) => p.id === saved.id);
+      if (i >= 0) people[i] = saved;
+    } catch {
+      personErrors[person.id] = person.held ? 'Could not take this person off hold.' : 'Could not put this person on hold.';
+    } finally {
+      holding = null;
     }
   }
 
@@ -347,7 +376,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Retired</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Retired</th><th>Hold</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -373,6 +402,11 @@
                 oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-retire" disabled={retiring === person.id}
                 onclick={() => retire(person)}>Retire</button>
+            </td>
+            <td>
+              <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+              <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id}
+                onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
             </td>
             <td>
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>

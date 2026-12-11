@@ -19,6 +19,8 @@ export interface Person {
   /** The date (YYYY-MM-DD) the person is retired from; null when not retired. A person with one
    *  set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  held: boolean;
 }
 
 export interface PersonInput {
@@ -87,4 +89,9 @@ export function takeStatement(sheetId: string, id: number): Promise<StatementTak
 /** Retire the person from `from` (YYYY-MM-DD; blank for the sheet's today). */
 export function retirePerson(sheetId: string, id: number, from: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/retire`, { from });
+}
+
+/** Put the person on hold (`held` true) or take them off it (false). */
+export function holdPerson(sheetId: string, id: number, held: boolean): Promise<Person> {
+  return postJson<Person>(`${base(sheetId)}/${id}/hold`, { held });
 }
