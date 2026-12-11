@@ -33,6 +33,18 @@ export function setRate(sheetId: string, input: RateInput): Promise<Rate> {
   return postJson<Rate>(base(sheetId), input);
 }
 
+/** What a candidate rate would do: how many claims' dues would differ, and the sum of the differences. */
+export interface RatePreview {
+  count: number;
+  /** New due minus current due over those claims, two decimals, negative when lower. */
+  diff: string;
+}
+
+/** Preview a candidate rate for a grade on every date; nothing is saved. */
+export function previewRate(sheetId: string, grade: Grade, pct: string): Promise<RatePreview> {
+  return postJson<RatePreview>(`${base(sheetId)}/preview`, { grade, pct });
+}
+
 /** A percent of 0.00 or more with at most two decimals. */
 export function isPct(text: string): boolean {
   return /^\d{1,7}(\.\d{1,2})?$/.test(text.trim());

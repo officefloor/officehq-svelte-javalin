@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES, type Grade } from '../api/people';
-  import { isPct, rateOn, setRate, type Rate } from '../api/rates';
+  import { isPct, previewRate, rateOn, setRate, type Rate, type RatePreview } from '../api/rates';
 
   // The sheet's rates — each grade's rate in force on the sheet's today, and every rate set, by
   // grade and from-date — with the form that sets one. Every rate the store returns goes to
@@ -22,6 +22,35 @@
   let to = $state('');
   let formError = $state('');
   let saving = $state(false);
+
+  let previewGrade = $state<Grade>('A');
+  let previewPct = $state('');
+  let preview = $state<RatePreview | null>(null);
+  let previewError = $state('');
+  let previewing = $state(false);
+
+  async function runPreview(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (previewing) return;
+    preview = null; // the old count is gone while the preview runs
+    previewError = '';
+    if (!isPct(previewPct)) {
+      previewError = 'A rate is a percent of 0.00 or more with at most two decimals.';
+      return;
+    }
+    previewing = true;
+    try {
+      preview = await previewRate(sheetId, previewGrade, previewPct.trim());
+    } catch {
+      previewError = 'Could not preview this rate.';
+    } finally {
+      previewing = false;
+    }
+  }
+
+  function previewChanged(): void {
+    previewError = '';
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -84,6 +113,31 @@
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}
       <p role="alert" data-testid="rate-form-error">{formError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="rate-preview-form" onsubmit={runPreview}>
+    <label>
+      Grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
+        {#each GRADES as g (g)}
+          <option value={g}>{g}</option>
+        {/each}
+      </select>
+    </label>
+    <label>
+      Candidate rate (%)
+      <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} oninput={previewChanged} />
+    </label>
+    <button type="submit" data-testid="rate-preview" disabled={previewing}>Preview</button>
+    {#if preview}
+      <p>
+        Claims changed: <span data-testid="rate-preview-count">{preview.count}</span>,
+        difference: <span data-testid="rate-preview-diff">{preview.diff}</span>
+      </p>
+    {/if}
+    {#if previewError}
+      <p role="alert" data-testid="rate-preview-error">{previewError}</p>
     {/if}
   </form>
 

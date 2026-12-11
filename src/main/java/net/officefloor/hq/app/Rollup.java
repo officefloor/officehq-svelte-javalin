@@ -440,6 +440,58 @@ final class Rollup {
         return best;
     }
 
+    /** What a candidate rate would do: how many claims would show a different due, and by how much in all. */
+    record Preview(int count, BigDecimal diff) {
+    }
+
+    /**
+     * What the sheet's OPEN and PENDING claims of people on {@code grade} (the grade in force on each
+     * claim's date) would show were {@code pct} that grade's rate on every date: the number whose due
+     * would differ, and the sum of new due minus current due (n/a counting as 0.00). A claim bound by a
+     * statement keeps its figure; settled claims are not looked at. Nothing is written.
+     */
+    static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
+        List<RateRow> rates = rates(c, sheet);
+        List<RateRow> candidate = new ArrayList<>();
+        for (RateRow r : rates) {
+            if (!r.grade().equals(grade)) {
+                candidate.add(r);
+            }
+        }
+        candidate.add(new RateRow(grade, pct, null, null));
+        Late late = Late.of(c, sheet);
+        DatedSettings floor = late.settings();
+        Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
+        int count = 0;
+        BigDecimal diff = zero();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
+                        + "FROM claim WHERE sheet_id = ? AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ClaimController.Claim claim = ClaimController.claimOf(rs);
+                    if (!isOpen(claim) || boundByStatement(claim)) {
+                        continue;
+                    }
+                    String on = Grades.on(rs.getString(ClaimController.CLAIM_COLUMN_COUNT + 1),
+                            grades.get(claim.personId()), LocalDate.parse(claim.date()));
+                    if (!grade.equals(on)) {
+                        continue;
+                    }
+                    BigDecimal now = due(claim, on, rates, floor, late);
+                    BigDecimal then = due(claim, on, candidate, floor, late);
+                    if (same(now, then)) {
+                        continue;
+                    }
+                    count++;
+                    diff = diff.add(then == null ? zero() : then).subtract(now == null ? zero() : now);
+                }
+            }
+        }
+        return new Preview(count, diff.setScale(2));
+    }
+
     /** A due-total held to the sheet's cap (null: no cap); n/a (null) is not capped. */
     static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
         return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap;

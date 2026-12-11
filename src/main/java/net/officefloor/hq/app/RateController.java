@@ -141,6 +141,38 @@ public final class RateController {
                 to == null ? null : to.toString()));
     }
 
+    /** Body of POST /api/sheets/{id}/rates/preview. */
+    public record PreviewRequest(String grade, String pct) {
+    }
+
+    /** What POST /api/sheets/{id}/rates/preview answers; {@code diff} with two decimals. */
+    public record PreviewResult(int count, String diff) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/rates/preview — how many OPEN and PENDING claims of people on a grade
+     * would show a different due were a candidate rate that grade's rate on every date, and the sum of
+     * the differences. Nothing is saved and nothing is audited.
+     */
+    public static void preview(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        PreviewRequest body = ctx.bodyAsClass(PreviewRequest.class);
+        if (body == null || body.grade() == null || !GRADES.contains(body.grade())) {
+            throw new BadRequestResponse("A grade is one of A, B or C");
+        }
+        String text = body.pct() == null ? "" : body.pct().trim();
+        if (!PCT.matcher(text).matches()) {
+            throw new BadRequestResponse("A rate is a percent of 0.00 or more with at most two decimals");
+        }
+        BigDecimal pct = new BigDecimal(text).setScale(2);
+        try (Connection c = AsOf.connection(ctx, sheet)) {
+            SheetController.today(c, sheet); // refuses an unknown sheet
+            Rollup.Preview p = Rollup.preview(c, sheet, body.grade(), pct);
+            ctx.json(new PreviewResult(p.count(), p.diff().toPlainString()));
+        }
+    }
+
     private static String sheetId(Context ctx) {
         String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {
