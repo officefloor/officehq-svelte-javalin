@@ -12,6 +12,10 @@
   // Bumped on every sheet load, so the sheet's contents are re-read even when the same id loads.
   let loads = $state(0);
 
+  // Whether retired people are listed: off when the screen is first opened, and left as it is by
+  // loading a sheet.
+  let showRetired = $state(false);
+
   let todayInput = $state('');
   let todayError = $state('');
   let savingToday = $state(false);
@@ -130,8 +134,12 @@
           <p role="alert" data-testid="sheet-error">{todayError}</p>
         {/if}
       </form>
+      <label>
+        <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />
+        Show retired
+      </label>
       {#key loads}
-        <People sheetId={session.sheetId} />
+        <People sheetId={session.sheetId} {showRetired} />
       {/key}
     </section>
   {/if}

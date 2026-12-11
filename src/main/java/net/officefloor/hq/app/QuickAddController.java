@@ -61,6 +61,7 @@ public final class QuickAddController {
                 if (found != null) {
                     personId = found.id();
                     personName = found.name();
+                    PersonController.refuseIfRetired(c, sheet, personId, today);
                 } else {
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -75,7 +76,7 @@ public final class QuickAddController {
                         }
                     }
                     personName = person.name();
-                    added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null);
+                    added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null, null);
                     Rollup.Snapshot mid = Rollup.take(c, sheet);
                     lines.add(Audit.entry("PERSON_ADDED", sheet, user,
                             "name=" + personName, "grade=" + person.grade()));

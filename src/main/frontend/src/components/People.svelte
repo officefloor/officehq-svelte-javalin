@@ -8,11 +8,11 @@
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
-  import { GRADES, StaleEditError, addPerson, listPeople, quickAdd, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
-  let { sheetId }: { sheetId: string } = $props();
+  let { sheetId, showRetired }: { sheetId: string; showRetired: boolean } = $props();
 
   let people = $state<Person[]>([]);
   let listError = $state('');
@@ -146,6 +146,35 @@
     }
   }
 
+  // The people listed: retired people (anyone with a retirement date) only when asked for. Their
+  // claims count in every total whether or not they are listed.
+  const listed = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
+
+  // The retire-from date typed on each person's row, by person id; blank is the sheet's today.
+  let retireDates = $state<Record<number, string>>({});
+  let retiring = $state<number | null>(null);
+
+  async function retire(person: Person): Promise<void> {
+    if (retiring === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    const from = (retireDates[person.id] ?? '').trim();
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      personErrors[person.id] = 'Type a retirement date as YYYY-MM-DD.';
+      return;
+    }
+    retiring = person.id;
+    try {
+      const saved = await retirePerson(sheetId, person.id, from);
+      const i = people.findIndex((p) => p.id === saved.id);
+      if (i >= 0) people[i] = saved;
+      delete retireDates[person.id];
+    } catch {
+      personErrors[person.id] = 'Could not retire this person.';
+    } finally {
+      retiring = null;
+    }
+  }
+
   // The one person form: adds a person, or saves the person being edited (`editingId`), as of the
   // version of that person the editor loaded (`editingVersion`).
   let editingId = $state<number | null>(null);
@@ -196,7 +225,7 @@
     } catch (e) {
       quickError =
         e instanceof HttpError && e.status === 409
-          ? 'That claim cannot be added: its date is in a closed period, or the name is taken.'
+          ? 'That claim cannot be added: its date is in a closed period, the person is retired before it, or the name is taken.'
           : e instanceof HttpError && e.status === 400
             ? 'Check the name and the amount (0.00 or more, at most two decimals).'
             : 'Could not add this claim.';
@@ -318,10 +347,10 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Retired</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
-        {#each people as person (person.id)}
+        {#each listed as person (person.id)}
           <tr data-testid="person-row-{person.id}">
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{person.grade}</td>
@@ -338,6 +367,14 @@
               {/if}
             </td>
             <td>
+              <span data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</span>
+              from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span>
+              <input type="date" data-testid="person-retire-date" bind:value={retireDates[person.id]}
+                oninput={() => delete personErrors[person.id]} />
+              <button type="button" data-testid="person-retire" disabled={retiring === person.id}
+                onclick={() => retire(person)}>Retire</button>
+            </td>
+            <td>
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
                 Edit
               </button>
@@ -350,6 +387,7 @@
                 due={(claim) => formatDue(claimDueCents(claim, person.grade))}
                 period={(claim) => periodOn(periods, claim.date)?.name ?? ''}
                 closedOn={(date) => periodOn(periods, date)?.closed === true}
+                retiredFrom={person.retiredFrom}
                 onsaved={claimSaved}
               />
             </td>

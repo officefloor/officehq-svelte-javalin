@@ -20,6 +20,7 @@
     due,
     period,
     closedOn,
+    retiredFrom,
   }: {
     sheetId: string;
     personId: number;
@@ -31,6 +32,8 @@
     period: (claim: Claim) => string;
     /** Whether `date` (YYYY-MM-DD) lies in a closed period, where no claim may change. */
     closedOn: (date: string) => boolean;
+    /** The date the person is retired from; no claim of theirs may be dated after it. */
+    retiredFrom: string | null;
   } = $props();
 
   const CLOSED = 'This claim is dated in a closed period and cannot be changed.';
@@ -121,7 +124,9 @@
     } catch (e) {
       const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
       formError =
-        e instanceof HttpError && e.status === 409 && editing && !closedOn(editing.date) && !closedOn(input.date || editing.date)
+        e instanceof HttpError && e.status === 409 && retiredFrom !== null && (input.date === '' || input.date > retiredFrom)
+          ? `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`
+          : e instanceof HttpError && e.status === 409 && editing && !closedOn(editing.date) && !closedOn(input.date || editing.date)
           ? 'This claim is no longer a draft and cannot be edited; reload the sheet.'
           : e instanceof HttpError && e.status === 409
           ? 'That claim is dated in a closed period, so it cannot be added or changed.'

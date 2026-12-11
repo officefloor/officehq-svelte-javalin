@@ -16,6 +16,9 @@ export interface Person {
   statedTotal: string | null;
   /** The sheet's today (YYYY-MM-DD) when the last statement was taken; null before the first. */
   statementDate: string | null;
+  /** The date (YYYY-MM-DD) the person is retired from; null when not retired. A person with one
+   *  set counts as retired at once, whatever the date. */
+  retiredFrom: string | null;
 }
 
 export interface PersonInput {
@@ -79,4 +82,9 @@ export interface StatementTaken {
 /** Take a statement for the person, binding their counting claims to their figures now. */
 export function takeStatement(sheetId: string, id: number): Promise<StatementTaken> {
   return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, {});
+}
+
+/** Retire the person from `from` (YYYY-MM-DD; blank for the sheet's today). */
+export function retirePerson(sheetId: string, id: number, from: string): Promise<Person> {
+  return postJson<Person>(`${base(sheetId)}/${id}/retire`, { from });
 }

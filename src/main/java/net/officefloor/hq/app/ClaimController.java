@@ -91,6 +91,7 @@ public final class ClaimController {
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
             String personName = personName(c, sheet, personId);
             PeriodController.refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, sheet, personId, date);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -145,6 +146,7 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + was.status() + " claim cannot be edited; only a DRAFT can");
             }
             long personId = was.personId();
+            PersonController.refuseIfRetired(c, sheet, personId, date);
             Long number = was.number();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? "
