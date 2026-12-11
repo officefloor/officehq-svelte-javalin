@@ -5,6 +5,7 @@
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
+  import Holidays from './Holidays.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { listPeriods, periodOn, type Period } from '../api/periods';
@@ -892,6 +893,8 @@
 <Rates {sheetId} {rates} today={session.today} onsaved={rateSaved} />
 
 <Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
+
+<Holidays {sheetId} />
 
 <section data-testid="people">
   <h3>People</h3>
