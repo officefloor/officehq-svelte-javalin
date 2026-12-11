@@ -5,6 +5,7 @@
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
+  import Summary from './Summary.svelte';
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
@@ -603,3 +604,5 @@
     totalling <strong data-testid="rollup-overdue-total">{formatCents(sheetOverdue.cents)}</strong>
   </p>
 </section>
+
+<Summary {people} {claims} {periods} today={session.today} personDue={personDueCents} periodDue={periodDueCents} />
