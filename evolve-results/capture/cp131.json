@@ -1,0 +1,64 @@
+{
+  "checkpoint": 131,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp131_plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "947859e7030c8cd944c600db9201c5af89ad4a94",
+  "reset_sha": "",
+  "preagent_sha": "6c6b246ede1f6e85b4bc740ff67001631060146f",
+  "prev_sha": "6c6b246ede1f6e85b4bc740ff67001631060146f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.0687696,
+    "input_tokens": 92,
+    "output_tokens": 23983,
+    "cache_read_tokens": 3557508,
+    "cache_creation_tokens": 109655,
+    "num_turns": 48,
+    "duration_ms": 1664974,
+    "duration_api_ms": 217069,
+    "model": "claude-opus-5-5",
+    "session_id": "e71eb655-cde2-4137-a0ce-aafd05d1ea4c",
+    "stop_reason": "success",
+    "result_text": "People can now have plans, and a generate button turns them into draft claims. `bin/e2e` passes all 4 tests. Before the change, the two plan tests failed and the other two passed.\n\n**How it behaves**\n- **Adding a plan:** each person's row has a new Plans column with a form for amount, start, every N days and end. The form refuses an end before the start, an interval that isn't a whole number of at least 1, or an amount that isn't 0.00 or more with at most two decimals. The error shows on the row and nothing is stored. An accepted plan writes `PLAN_ADDED name=\u2026 amount=\u2026 start=\u2026 every=\u2026 end=\u2026` to the audit file.\n- **Generating:** the button goes through the sheet's plans in the order they were added. For each plan date (the start, then every N days) up to the earlier of the end and the sheet's today, it makes a DRAFT claim if that plan hasn't made one for that date yet. The claim has the plan's amount, is dated that day and has an empty note.\n- **Claim form rules:** each date goes through the same checks as the claim form: a due-by in a closed period is refused, and so is a date after the person's retirement. A refused date is skipped and tried again on the next generate.\n- **Audit:** generated claims write the normal `CLAIM_ADDED` lines (plus `LATE_ENTRY` and the rollup lines when they apply).\n- **Counts:** the screen shows how many claims each generate made, and each plan shows how many it has made so far.\n\n**What changed**\n- **Data:** a new migration, `V74__plan.sql`, adds a `plan` table and a `plan_claim` table that records which dates each plan has already made a claim for.\n- **Server:** a new `PlanController.java` handles listing, adding and generating, and the three routes are registered in `Application.java`.\n- **Screen:** a new `api/plans.ts` and `PersonPlans.svelte`; `People.svelte` loads the plans and holds the generate button and its count.\n\n**How generate works inside**\nThe existing claim checks roll back the whole database transaction when they refuse a date. So generate checks every date first, re-locking the sheet after each refusal, and only then writes all the new claims and their audit lines in one go.\n\n**Existing code touched to make room for plans**\n- **As-of view:** plans are now part of the history used for viewing a sheet as of a past date (`History.java`). Without this, rebuilding a sheet that has plans would fail.\n- **Merging people:** the merged person's plans move to the person they were merged into (`MergeController.java`).\n- **Transferring someone to another sheet:** their plans are deleted along with everything else of theirs (`TransferController.java`).\n\nCloning a sheet does not copy its plans. The request didn't ask for it, so I left it out.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.0687696,
+        "num_turns": 48,
+        "duration_ms": 1664974,
+        "duration_api_ms": 217069,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp131.agent.jsonl",
+  "agent_diff_file": "cp131.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

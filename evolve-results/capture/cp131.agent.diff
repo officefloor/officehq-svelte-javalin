@@ -1,0 +1,674 @@
+diff --git a/src/main/frontend/src/api/plans.ts b/src/main/frontend/src/api/plans.ts
+new file mode 100644
+index 0000000..966fc9c
+--- /dev/null
++++ b/src/main/frontend/src/api/plans.ts
+@@ -0,0 +1,48 @@
++import { getJson, postJson } from './http';
++import type { Claim } from './claims';
++
++/** A person's plan: an amount every N days from a start date to an end date. */
++export interface Plan {
++  id: number;
++  personId: number;
++  amount: string;
++  start: string;
++  every: number;
++  end: string;
++  /** How many claims the plan has made so far. */
++  generated: number;
++}
++
++/** What a plan form submits; blank fields are sent as typed, for the server to refuse. */
++export interface PlanInput {
++  amount: string;
++  start: string;
++  every: string;
++  end: string;
++}
++
++/** A generate done: how many claims it made, the claims made, and every plan now. */
++export interface Generated {
++  made: number;
++  claims: Claim[];
++  plans: Plan[];
++}
++
++function base(sheetId: string): string {
++  return `/api/sheets/${encodeURIComponent(sheetId)}`;
++}
++
++/** Every plan on the sheet, in the order added. */
++export function listPlans(sheetId: string): Promise<Plan[]> {
++  return getJson<Plan[]>(`${base(sheetId)}/plans`);
++}
++
++/** Add a plan for a person; answers the plan added. */
++export function addPlan(sheetId: string, personId: number, input: PlanInput): Promise<Plan> {
++  return postJson<Plan>(`${base(sheetId)}/people/${personId}/plans`, input);
++}
++
++/** Make every plan's claims that are due and not made yet. */
++export function generatePlans(sheetId: string): Promise<Generated> {
++  return postJson<Generated>(`${base(sheetId)}/plans/generate`, {});
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0481a3e..a5fe1be 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,6 +3,8 @@
+   import { HttpError } from '../api/http';
+   import { boundByStatement, bulkOpenClaims, bulkReassignClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
+   import PersonClaims from './PersonClaims.svelte';
++  import PersonPlans from './PersonPlans.svelte';
++  import { generatePlans, listPlans, type Plan } from '../api/plans';
+   import { listComments } from '../api/comments';
+   import Rates from './Rates.svelte';
+   import Periods from './Periods.svelte';
+@@ -24,6 +26,53 @@
+   import { listWatches, setWatch } from '../api/watches';
+   import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+ 
++  // Every plan on the sheet, in the order added.
++  let plans = $state<Plan[]>([]);
++
++  const plansByPerson = $derived.by(() => {
++    const by = new Map<number, Plan[]>();
++    for (const plan of plans) {
++      const list = by.get(plan.personId);
++      if (list) list.push(plan);
++      else by.set(plan.personId, [plan]);
++    }
++    return by;
++  });
++
++  // The last generate's count of claims made; null while none is shown (and while one runs).
++  let planGenerated = $state<number | null>(null);
++  let planGenerateError = $state('');
++  let generating = $state(false);
++
++  async function generate(): Promise<void> {
++    if (generating) return; // a second press before the first has answered
++    planGenerated = null;
++    planGenerateError = '';
++    generating = true;
++    try {
++      const done = await generatePlans(sheetId);
++      for (const claim of done.claims) claimSaved(claim);
++      plans = done.plans;
++      planGenerated = done.made;
++    } catch (e) {
++      planGenerateError =
++        e instanceof HttpError && e.status === 403
++          ? 'This sheet cannot be changed by you now.'
++          : 'Could not generate the plans\' claims.';
++    } finally {
++      generating = false;
++    }
++  }
++
++  /** Re-read the sheet's plans (after people were merged or moved away). */
++  async function reloadPlans(): Promise<void> {
++    try {
++      plans = await listPlans(sheetId);
++    } catch {
++      // The plans shown stay as they were; re-loading the sheet reads them again.
++    }
++  }
++
+   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
+   // re-read from the store each time.
+   let {
+@@ -972,6 +1021,7 @@
+     try {
+       await mergePerson(sheetId, person.id, into);
+       [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
++      await reloadPlans();
+       delete mergeChoice[person.id];
+       delete selectedPeople[person.id];
+       poolsVersion++;
+@@ -1005,6 +1055,7 @@
+     try {
+       await transferPerson(sheetId, person.id, to);
+       [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
++      await reloadPlans();
+       delete transferTo[person.id];
+       delete selectedPeople[person.id];
+       poolsVersion++;
+@@ -1142,6 +1193,7 @@
+         listTemplates(sheetId),
+       ]);
+       watched = Object.fromEntries(watchIds.map((id) => [id, true]));
++      plans = await listPlans(sheetId);
+     } catch {
+       listError = 'Could not load the people on this sheet.';
+     }
+@@ -1522,6 +1574,16 @@
+     {/if}
+   </div>
+ 
++  <div data-testid="plan-generate-bar">
++    <button type="button" data-testid="plan-generate" disabled={generating} onclick={generate}>Generate plans' claims</button>
++    {#if planGenerated !== null}
++      <span>Made <strong data-testid="plan-generated-count">{planGenerated}</strong></span>
++    {/if}
++    {#if planGenerateError}
++      <p role="alert" data-testid="plan-generate-error">{planGenerateError}</p>
++    {/if}
++  </div>
++
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
+ 
+@@ -1532,7 +1594,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Plans</th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each listed as person (person.id)}
+@@ -1666,6 +1728,10 @@
+                 Edit
+               </button>
+             </td>
++            <td>
++              <PersonPlans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []}
++                onadded={(plan) => plans.push(plan)} />
++            </td>
+             <td>
+               <PersonClaims
+                 {sheetId}
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+new file mode 100644
+index 0000000..8a3cb10
+--- /dev/null
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -0,0 +1,92 @@
++<script lang="ts">
++  import { HttpError } from '../api/http';
++  import { addPlan, type Plan } from '../api/plans';
++
++  // One person's plans and the form that adds one, on their row.
++  let {
++    sheetId,
++    personId,
++    plans,
++    onadded,
++  }: {
++    sheetId: string;
++    personId: number;
++    /** The person's plans, in the order added. */
++    plans: Plan[];
++    onadded: (plan: Plan) => void;
++  } = $props();
++
++  let amount = $state('');
++  let start = $state('');
++  let every = $state('');
++  let end = $state('');
++  let error = $state('');
++  let saving = $state(false);
++
++  /** A whole number of days, at least 1. */
++  const EVERY = /^\d+$/;
++  const AMOUNT = /^\d+(\.\d{1,2})?$/;
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return; // a second submit before the first has answered
++    error = '';
++    if (!AMOUNT.test(amount.trim())) {
++      error = 'An amount is 0.00 or more, with at most two decimals.';
++      return;
++    }
++    if (start.trim() === '' || end.trim() === '') {
++      error = 'A plan needs a start and an end date.';
++      return;
++    }
++    if (!EVERY.test(every.trim()) || Number(every.trim()) < 1) {
++      error = 'Every is a whole number of days, at least 1.';
++      return;
++    }
++    if (end.trim() < start.trim()) {
++      error = 'The end cannot be before the start.';
++      return;
++    }
++    saving = true;
++    try {
++      onadded(await addPlan(sheetId, personId, { amount, start, every, end }));
++      amount = '';
++      start = '';
++      every = '';
++      end = '';
++    } catch (e) {
++      error =
++        e instanceof HttpError && e.status === 400
++          ? 'Check the plan: an amount of 0.00 or more (two decimals at most), every 1 day or more, an end on or after the start.'
++          : 'Could not add this plan.';
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<div data-testid="person-plans">
++  {#if plans.length > 0}
++    <ul>
++      {#each plans as plan (plan.id)}
++        <li data-testid="plan-row-{plan.id}">
++          <span data-testid="plan-amount-shown">{plan.amount}</span>
++          every <span data-testid="plan-every">{plan.every}</span> days
++          from <span data-testid="plan-start">{plan.start}</span>
++          to <span data-testid="plan-end">{plan.end}</span>,
++          made <span data-testid="plan-generated">{plan.generated}</span>
++        </li>
++      {/each}
++    </ul>
++  {/if}
++  <form onsubmit={submit}>
++    <input data-testid="plan-form-amount" placeholder="Amount" bind:value={amount} oninput={() => (error = '')} />
++    <input type="date" data-testid="plan-form-start" bind:value={start} oninput={() => (error = '')} />
++    <input data-testid="plan-form-every" placeholder="Every N days" bind:value={every} oninput={() => (error = '')} />
++    <input type="date" data-testid="plan-form-end" bind:value={end} oninput={() => (error = '')} />
++    <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
++  </form>
++  {#if error}
++    <p role="alert" data-testid="plan-error">{error}</p>
++  {/if}
++</div>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 68c48b3..93caf97 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -112,6 +112,9 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
+             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
+             config.routes.post("/api/sheets/{id}/pools/{poolId}/members", PoolController::addMember);
++            config.routes.get("/api/sheets/{id}/plans", PlanController::list);
++            config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
++            config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
+             config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
+             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index 28d8f23..f403210 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -32,7 +32,7 @@ final class History {
+     /** The tables restored, parents first; they are emptied children first. */
+     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
+             "statement", "person_patron", "person_watch", "person_grade", "person_hold", "person_retirement", "period_person_total",
+-            "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member");
++            "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member", "plan", "plan_claim");
+ 
+     /** Each table's key columns, where it is not its id. */
+     private static final Map<String, List<String>> KEYS = Map.of(
+@@ -48,7 +48,8 @@ final class History {
+             "person_retirement", new String[] {"PERSON_ID", "person"},
+             "period_person_total", new String[] {"PERIOD_ID", "period"},
+             "claim_log", new String[] {"CLAIM_ID", "claim"},
+-            "claim_comment", new String[] {"CLAIM_ID", "claim"});
++            "claim_comment", new String[] {"CLAIM_ID", "claim"},
++            "plan_claim", new String[] {"PLAN_ID", "plan"});
+ 
+     /** Set while a restore rewrites the sheet, so its own writes are not recorded as changes. */
+     private static final ThreadLocal<Boolean> RESTORING = ThreadLocal.withInitial(() -> false);
+@@ -224,6 +225,8 @@ final class History {
+         RESTORING.set(true);
+         try {
+             for (String sql : List.of(
++                    "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE sheet_id = ?)",
++                    "DELETE FROM plan WHERE sheet_id = ?",
+                     "DELETE FROM claim_comment WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",
+                     "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",
+                     "DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?)",
+diff --git a/src/main/java/net/officefloor/hq/app/MergeController.java b/src/main/java/net/officefloor/hq/app/MergeController.java
+index a1edeb3..f09b232 100644
+--- a/src/main/java/net/officefloor/hq/app/MergeController.java
++++ b/src/main/java/net/officefloor/hq/app/MergeController.java
+@@ -69,6 +69,11 @@ public final class MergeController {
+                 movePatrons(c, sheet, fromId, intoId);
+                 movePools(c, fromId, intoId);
+                 movePeriodTotals(c, fromId, intoId);
++                try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET person_id = ? WHERE person_id = ?")) {
++                    ps.setLong(1, intoId);
++                    ps.setLong(2, fromId);
++                    ps.executeUpdate();
++                }
+                 for (String sql : List.of(
+                         "DELETE FROM statement WHERE person_id = ?",
+                         "DELETE FROM person_hold WHERE person_id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+new file mode 100644
+index 0000000..043a0de
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -0,0 +1,283 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.HttpResponseException;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import java.util.regex.Pattern;
++
++/**
++ * A person's plans: an amount (0.00 or more, at most two decimals), a start date, every N days (a
++ * whole number, at least 1) and an end date on or after the start. Generating makes, for every plan
++ * on the sheet in the order they were added, a DRAFT claim with the plan's amount and an empty note
++ * for every plan date (the start, then every N days) up to the end and the sheet's today that the
++ * plan has not made a claim for yet, dated that day, by the claim form's rules: a date the claim
++ * form would refuse is skipped, and tried again by the next generate.
++ */
++public final class PlanController {
++
++    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
++    private static final Pattern EVERY = Pattern.compile("\\d{1,5}");
++
++    private PlanController() {
++    }
++
++    /** A plan as the screen shows it; {@code generated} is how many claims it has made so far. */
++    public record Plan(long id, long personId, String amount, String start, int every, String end, int generated) {
++    }
++
++    /** Body of POST /api/sheets/{id}/people/{personId}/plans. */
++    public record PlanRequest(String amount, String start, String every, String end) {
++    }
++
++    /** A generate done: how many claims it made, the claims (in the order made) and every plan now. */
++    public record Generated(int made, List<ClaimController.Claim> claims, List<Plan> plans) {
++    }
++
++    /** GET /api/sheets/{id}/plans — every plan on the sheet, in the order added. */
++    public static void list(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = AsOf.connection(ctx, sheet)) {
++            ctx.json(plans(c, sheet));
++        }
++    }
++
++    /** POST /api/sheets/{id}/people/{personId}/plans — add a plan for a person. */
++    public static void add(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        PlanRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(PlanRequest.class);
++        if (body == null) {
++            throw new BadRequestResponse("An amount, a start, an interval and an end are required");
++        }
++        BigDecimal amount = amount(body.amount());
++        LocalDate start = date(body.start(), "start");
++        LocalDate end = date(body.end(), "end");
++        int every = every(body.every());
++        if (end.isBefore(start)) {
++            throw new BadRequestResponse("A plan's end cannot be before its start");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup.lockSheet(c, sheet);
++                String name = ClaimController.personName(c, sheet, personId);
++                long id;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) "
++                                + "VALUES (?, ?, ?, ?, ?, ?)",
++                        Statement.RETURN_GENERATED_KEYS)) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    ps.setBigDecimal(3, amount);
++                    ps.setDate(4, Date.valueOf(start));
++                    ps.setInt(5, every);
++                    ps.setDate(6, Date.valueOf(end));
++                    ps.executeUpdate();
++                    try (ResultSet keys = ps.getGeneratedKeys()) {
++                        keys.next();
++                        id = keys.getLong(1);
++                    }
++                }
++                Audit.commitAndRecord(c, Audit.entry("PLAN_ADDED", sheet, user, "name=" + name,
++                        "amount=" + amount.toPlainString(), "start=" + start, "every=" + every, "end=" + end));
++                ctx.status(201).json(new Plan(id, personId, amount.toPlainString(), start.toString(), every,
++                        end.toString(), 0));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
++    /** A plan date to make a claim for, once the claim form's rules have let it through. */
++    private record Due(long planId, long personId, String name, BigDecimal amount, LocalDate date, LocalDate dueBy,
++            int terms) {
++    }
++
++    /** POST /api/sheets/{id}/plans/generate — make the plans' claims that are due and not made yet. */
++    public static void generate(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Rollup.lockSheet(c, sheet);
++                Rollup.Snapshot before = Rollup.take(c, sheet);
++                LocalDate today = SheetController.today(c, sheet);
++                // Every plan date due and not yet made, checked by the claim form's rules before
++                // anything is written (a refusal rolls back the transaction it is checked in).
++                List<Due> due = new ArrayList<>();
++                for (PlanRow plan : planRows(c, sheet)) {
++                    Set<LocalDate> made = madeDates(c, plan.id());
++                    LocalDate last = plan.end().isBefore(today) ? plan.end() : today;
++                    for (LocalDate d = plan.start(); !d.isAfter(last); d = d.plusDays(plan.every())) {
++                        if (made.contains(d)) {
++                            continue;
++                        }
++                        try {
++                            int terms = ClaimController.terms(c, sheet, plan.personId(), d);
++                            LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, d, terms);
++                            PeriodController.refuseIfClosed(c, sheet, dueBy);
++                            PersonController.refuseIfRetired(c, sheet, plan.personId(), d);
++                            due.add(new Due(plan.id(), plan.personId(), plan.name(), plan.amount(), d, dueBy, terms));
++                        } catch (HttpResponseException refused) {
++                            // skipped: tried again next time; the refusal ended the transaction
++                            c.rollback();
++                            Rollup.lockSheet(c, sheet);
++                        }
++                    }
++                }
++                List<String> audit = new ArrayList<>();
++                List<ClaimController.Claim> claims = new ArrayList<>();
++                for (Due d : due) {
++                    long id;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, terms) "
++                                    + "VALUES (?, ?, ?, ?, ?, ?, ?)",
++                            Statement.RETURN_GENERATED_KEYS)) {
++                        ps.setString(1, sheet);
++                        ps.setLong(2, d.personId());
++                        ps.setBigDecimal(3, d.amount());
++                        ps.setDate(4, Date.valueOf(d.date()));
++                        ps.setString(5, "");
++                        ps.setDate(6, Date.valueOf(d.dueBy()));
++                        ps.setInt(7, d.terms());
++                        ps.executeUpdate();
++                        try (ResultSet keys = ps.getGeneratedKeys()) {
++                            keys.next();
++                            id = keys.getLong(1);
++                        }
++                    }
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO plan_claim (plan_id, plan_date, claim_id) VALUES (?, ?, ?)")) {
++                        ps.setLong(1, d.planId());
++                        ps.setDate(2, Date.valueOf(d.date()));
++                        ps.setLong(3, id);
++                        ps.executeUpdate();
++                    }
++                    ClaimLog.append(c, sheet, id, user);
++                    audit.add(ClaimController.addedEntry(sheet, user, d.name(), d.amount(), d.date(), null));
++                    boolean late = ClaimController.markLate(c, sheet, id, d.dueBy());
++                    if (late) {
++                        audit.add(ClaimController.auditEntry("LATE_ENTRY", sheet, user, d.name(), d.amount(),
++                                d.date(), null));
++                    }
++                    claims.add(new ClaimController.Claim(id, d.personId(), d.amount().toPlainString(),
++                            d.date().toString(), "", "DRAFT", null, null, null, false, null, null,
++                            d.dueBy().toString(), ClaimLog.of(c, id), null, 0, null).late(late));
++                }
++                audit.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
++                Audit.commitAndRecord(c, audit);
++                ctx.json(new Generated(claims.size(), claims, plans(c, sheet)));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
++    private record PlanRow(long id, long personId, String name, BigDecimal amount, LocalDate start, int every,
++            LocalDate end) {
++    }
++
++    private static List<PlanRow> planRows(Connection c, String sheet) throws SQLException {
++        List<PlanRow> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT pl.id, pl.person_id, p.name, pl.amount, pl.start_date, pl.every_days, pl.end_date "
++                        + "FROM plan pl JOIN person p ON p.id = pl.person_id WHERE pl.sheet_id = ? ORDER BY pl.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new PlanRow(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBigDecimal(4),
++                            rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate()));
++                }
++            }
++        }
++        return out;
++    }
++
++    private static Set<LocalDate> madeDates(Connection c, long planId) throws SQLException {
++        Set<LocalDate> out = new HashSet<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT plan_date FROM plan_claim WHERE plan_id = ?")) {
++            ps.setLong(1, planId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getDate(1).toLocalDate());
++                }
++            }
++        }
++        return out;
++    }
++
++    /** Every plan on the sheet, in the order added, with how many claims each has made. */
++    static List<Plan> plans(Connection c, String sheet) throws SQLException {
++        List<Plan> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT pl.id, pl.person_id, pl.amount, pl.start_date, pl.every_days, pl.end_date, "
++                        + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = pl.id) "
++                        + "FROM plan pl WHERE pl.sheet_id = ? ORDER BY pl.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
++                            rs.getDate(4).toLocalDate().toString(), rs.getInt(5),
++                            rs.getDate(6).toLocalDate().toString(), rs.getInt(7)));
++                }
++            }
++        }
++        return out;
++    }
++
++    private static BigDecimal amount(String text) {
++        String amount = text == null ? "" : text.trim();
++        if (amount.isEmpty()) {
++            throw new BadRequestResponse("A plan needs an amount");
++        }
++        if (!AMOUNT.matcher(amount).matches() || amount.length() > 15) {
++            throw new BadRequestResponse("An amount is 0.00 or more, with at most two decimals");
++        }
++        return new BigDecimal(amount).setScale(2);
++    }
++
++    private static LocalDate date(String text, String what) {
++        if (text == null || text.isBlank()) {
++            throw new BadRequestResponse("A plan needs a " + what + " date");
++        }
++        try {
++            return LocalDate.parse(text.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("A " + what + " date is YYYY-MM-DD");
++        }
++    }
++
++    private static int every(String text) {
++        String every = text == null ? "" : text.trim();
++        if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
++            throw new BadRequestResponse("A plan's interval is a whole number of days, at least 1");
++        }
++        return Integer.parseInt(every);
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 033605c..89fc890 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -351,6 +351,8 @@ public final class TransferController {
+     /** Removes the person and everything of theirs from this sheet. */
+     private static void remove(Connection c, long personId) throws SQLException {
+         for (String sql : List.of(
++                "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
++                "DELETE FROM plan WHERE person_id = ?",
+                 "DELETE FROM claim_comment WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
+                 "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
+                 "DELETE FROM claim WHERE person_id = ?",
+diff --git a/src/main/resources/db/migration/V74__plan.sql b/src/main/resources/db/migration/V74__plan.sql
+new file mode 100644
+index 0000000..687908d
+--- /dev/null
++++ b/src/main/resources/db/migration/V74__plan.sql
+@@ -0,0 +1,24 @@
++-- A person's plans: an amount every N days from a start date to an end date. Generating the
++-- sheet's plans makes a DRAFT claim for each plan date (up to the end and the sheet's today) that
++-- the plan has not made one for yet; plan_claim records the dates each plan has made a claim for.
++CREATE TABLE plan (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id   VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    person_id  BIGINT        NOT NULL REFERENCES person (id),
++    amount     DECIMAL(15, 2) NOT NULL,
++    start_date DATE          NOT NULL,
++    every_days INT           NOT NULL,
++    end_date   DATE          NOT NULL
++);
++CREATE INDEX plan_sheet ON plan (sheet_id, id);
++
++CREATE TABLE plan_claim (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    plan_id   BIGINT NOT NULL REFERENCES plan (id),
++    plan_date DATE   NOT NULL,
++    claim_id  BIGINT NOT NULL,
++    CONSTRAINT plan_claim_date UNIQUE (plan_id, plan_date)
++);
++
++CREATE TRIGGER plan_history AFTER INSERT, UPDATE, DELETE ON plan FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER plan_claim_history AFTER INSERT, UPDATE, DELETE ON plan_claim FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
