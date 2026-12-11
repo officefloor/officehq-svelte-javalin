@@ -275,7 +275,11 @@
 
   function claimSaved(saved: Claim): void {
     const i = claims.findIndex((c) => c.id === saved.id);
-    if (i >= 0) claims[i] = saved;
+    if (i >= 0 && claims[i].personId !== saved.personId) {
+      // moved to another person: listed as their newest claim, whatever its date
+      claims.splice(i, 1);
+      claims.unshift(saved);
+    } else if (i >= 0) claims[i] = saved;
     else claims.unshift(saved);
   }
 
@@ -662,6 +666,7 @@
                 closedOn={(date) => periodOn(periods, date)?.closed === true}
                 retiredFrom={person.retiredFrom}
                 onsaved={claimSaved}
+                others={people.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, name: p.name }))}
                 selected={selectedClaims}
                 onselect={selectClaim}
               />

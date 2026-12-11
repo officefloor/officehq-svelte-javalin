@@ -206,7 +206,7 @@ public final class PersonController {
             }
             List<ClaimController.Claim> claims = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement("SELECT " + ClaimController.CLAIM_COLUMNS
-                    + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC FOR UPDATE")) {
+                    + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq DESC FOR UPDATE")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, id);
                 try (ResultSet rs = ps.executeQuery()) {

@@ -6,6 +6,7 @@
     changeClaimStatus,
     isAmount,
     isCorrection,
+    reassignClaim,
     updateClaim,
     type Claim,
     type ClaimAction,
@@ -25,6 +26,7 @@
     overdue,
     closedOn,
     retiredFrom,
+    others,
     selected,
     onselect,
   }: {
@@ -44,6 +46,8 @@
     closedOn: (date: string) => boolean;
     /** The date the person is retired from; no claim of theirs may be dated after it. */
     retiredFrom: string | null;
+    /** The other people on the sheet, any of whom a claim may be moved to. */
+    others: { id: number; name: string }[];
     /** The claims selected for a bulk action, by claim id. */
     selected: Record<number, boolean>;
     /** Select (true) or unselect (false) a claim for a bulk action. */
@@ -105,6 +109,43 @@
           : e instanceof HttpError && e.status === 400 && action === 'reject'
           ? 'Give a reason (at most 200 characters) to reject this claim.'
           : 'Could not change this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  // The person chosen to move each claim to, by claim id ('' for none).
+  let reassignTo = $state<Record<number, string>>({});
+
+  async function reassign(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const to = Number(reassignTo[claim.id] ?? '');
+    if (!to) {
+      claimErrors[claim.id] = 'Choose the person to move this claim to.';
+      return;
+    }
+    if (claim.status !== 'DRAFT' && claim.status !== 'OPEN' && claim.status !== 'PENDING') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be moved to another person.`;
+      return;
+    }
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    changing = claim.id;
+    try {
+      const moved = await reassignClaim(sheetId, claim.id, to);
+      delete reassignTo[claim.id];
+      if (editingId === claim.id) resetForm();
+      onsaved(moved);
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward can move a claim to another person.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be moved to that person (its status, a closed period or their retirement forbids it).'
+          : 'Could not move this claim.';
     } finally {
       changing = null;
     }
@@ -249,6 +290,19 @@
                 onclick={() => changeStatus(claim, 'reject')}>Reject</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
+              <select data-testid="claim-reassign-to" aria-label="Move to"
+                value={reassignTo[claim.id] ?? ''}
+                onchange={(e) => {
+                  reassignTo[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }}>
+                <option value="">Move to…</option>
+                {#each others as other (other.id)}
+                  <option value={String(other.id)}>{other.name}</option>
+                {/each}
+              </select>
+              <button type="button" data-testid="claim-reassign" disabled={changing === claim.id}
+                onclick={() => reassign(claim)}>Move</button>
               {#if claimErrors[claim.id]}
                 <p role="alert" data-testid="claim-error">{claimErrors[claim.id]}</p>
               {/if}

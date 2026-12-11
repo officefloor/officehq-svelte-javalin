@@ -94,6 +94,16 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
 }
 
+/**
+ * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only): it keeps its
+ * number and date and loses any figure a statement bound it to. The store refuses (403) anyone but a
+ * steward, (409) a settled or voided claim, one dated in a closed period or after the new person's
+ * retirement, and (400) a move to the claim's own person.
+ */
+export function reassignClaim(sheetId: string, id: number, personId: number): Promise<Claim> {
+  return putJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/person`, { personId });
+}
+
 /** What a bulk open did: how many claims it opened and refused, and the claims it opened. */
 export interface BulkOpenResult {
   opened: number;
