@@ -1,0 +1,267 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index 36b8723..f5363e5 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -12,6 +12,9 @@ export interface Period {
+   closed: boolean;
+   /** The due-total fixed when the period was closed (two decimals); null while it is open. */
+   closedTotal: string | null;
++  /** Each person's due-total for the period fixed when it was closed (two decimals), by person id;
++   *  empty while it is open. A person added since has none: 0.00. */
++  personTotals: Record<string, string>;
+ }
+ 
+ /** What the period form sends: a blank `from` takes the sheet's today. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2c44fa8..bbaeac9 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -186,20 +186,30 @@
+   const personById = $derived(new Map(people.map((p) => [p.id, p])));
+ 
+   /**
+-   * A period's due-total: once closed, the total fixed then; otherwise the figures of the claims
+-   * that count (OPEN and SETTLED) dated in it.
++   * A person's due-total for a period: once it is closed, the figure fixed for them then (0.00 for
++   * someone added since); otherwise the dues of their claims that count dated in it.
+    */
+-  function periodDueCents(period: Period): number {
+-    if (period.closed && period.closedTotal !== null) return toCents(period.closedTotal);
++  function personPeriodDueCents(person: Person, period: Period): number {
++    if (period.closed) {
++      const fixed = period.personTotals?.[String(person.id)];
++      return fixed === undefined ? 0 : toCents(fixed);
++    }
+     let sum = 0;
+-    for (const claim of claims) {
+-      const person = personById.get(claim.personId);
+-      if (person === undefined || !countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
++    for (const claim of claimsByPerson.get(person.id) ?? []) {
++      if (!countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
+       sum += claimDueCents(claim, person) ?? 0;
+     }
+     return sum;
+   }
+ 
++  /** A period's due-total: the sum of the people's figures for it. */
++  function periodDueCents(period: Period): number {
++    return people.reduce((sum, person) => sum + personPeriodDueCents(person, period), 0);
++  }
++
++  // The periods in the order they are listed, by from-date.
++  const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
++
+   /** A claim's due-by: fixed when it was created, from the terms of its person's grade then. */
+   function dueBy(claim: Claim): string {
+     return claim.dueBy;
+@@ -661,7 +671,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th></th><th>Claims</th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each listed as person (person.id)}
+@@ -674,6 +684,11 @@
+               <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>
+               excess <span data-testid="person-excess">{formatCents(excessCents(person))}</span>
+             </td>
++            <td>
++              {#each sortedPeriods as period (period.id)}
++                <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDueCents(person, period))}</span></span>
++              {/each}
++            </td>
+             <td>
+               <span data-testid="person-overdue-count">{personOverdue.count}</span>
+               overdue, <span data-testid="person-overdue-total">{formatCents(personOverdue.cents)}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 67b8eca..719631e 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -14,7 +14,10 @@ import java.sql.SQLException;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
+ 
+ /**
+  * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to
+@@ -28,9 +31,11 @@ public final class PeriodController {
+ 
+     /**
+      * A period as the screen shows it. {@code closedTotal} is its due-total fixed when it was closed
+-     * (null while it is open).
++     * (null while it is open), and {@code personTotals} each person's due-total for it fixed then, by
++     * person id (empty while it is open; a person added since has none, so 0.00).
+      */
+-    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal) {
++    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
++                         Map<Long, String> personTotals) {
+     }
+ 
+     /** Body of POST /api/sheets/{id}/periods. */
+@@ -51,6 +56,20 @@ public final class PeriodController {
+                     periods.add(periodOf(rs));
+                 }
+             }
++            Map<Long, Map<Long, String>> fixed = new HashMap<>();
++            try (PreparedStatement totals = c.prepareStatement(
++                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t "
++                            + "JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
++                totals.setString(1, sheet);
++                try (ResultSet rs = totals.executeQuery()) {
++                    while (rs.next()) {
++                        fixed.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
++                                .put(rs.getLong(2), ClaimController.plain(rs.getBigDecimal(3)));
++                    }
++                }
++            }
++            periods.replaceAll(p -> new Period(p.id(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
++                    fixed.getOrDefault(p.id(), Map.of())));
+         }
+         ctx.json(periods);
+     }
+@@ -110,7 +129,7 @@ public final class PeriodController {
+             }
+             Audit.commitAndRecord(c, Audit.entry("PERIOD_ADDED", sheet, user,
+                     "period=" + name, "from=" + from, "to=" + to));
+-            ctx.json(new Period(id, name, from.toString(), to.toString(), false, null));
++            ctx.json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of()));
+         }
+     }
+ 
+@@ -118,7 +137,7 @@ public final class PeriodController {
+ 
+     private static Period periodOf(ResultSet rs) throws SQLException {
+         return new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
+-                rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.plain(rs.getBigDecimal(6)));
++                rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.plain(rs.getBigDecimal(6)), Map.of());
+     }
+ 
+     /**
+@@ -149,7 +168,22 @@ public final class PeriodController {
+                 c.rollback();
+                 throw new ConflictResponse("Period " + period.name() + " is already closed");
+             }
+-            BigDecimal total = Rollup.periodTotal(c, sheet, LocalDate.parse(period.from()), LocalDate.parse(period.to()));
++            Map<Long, BigDecimal> figures = Rollup.periodTotals(c, sheet, LocalDate.parse(period.from()),
++                    LocalDate.parse(period.to()));
++            BigDecimal total = BigDecimal.ZERO.setScale(2);
++            Map<Long, String> personTotals = new LinkedHashMap<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
++                for (Map.Entry<Long, BigDecimal> figure : figures.entrySet()) {
++                    total = total.add(figure.getValue());
++                    personTotals.put(figure.getKey(), figure.getValue().toPlainString());
++                    ps.setLong(1, id);
++                    ps.setLong(2, figure.getKey());
++                    ps.setBigDecimal(3, figure.getValue());
++                    ps.addBatch();
++                }
++                ps.executeBatch();
++            }
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+                 ps.setBigDecimal(1, total);
+@@ -159,7 +193,7 @@ public final class PeriodController {
+             }
+             Audit.commitAndRecord(c, Audit.entry("PERIOD_CLOSED", sheet, user,
+                     "period=" + period.name(), "total=" + total.toPlainString()));
+-            ctx.json(new Period(id, period.name(), period.from(), period.to(), true, total.toPlainString()));
++            ctx.json(new Period(id, period.name(), period.from(), period.to(), true, total.toPlainString(), personTotals));
+         }
+     }
+ 
+@@ -196,6 +230,10 @@ public final class PeriodController {
+                 c.rollback();
+                 throw new ConflictResponse("Period " + period.name() + " is not closed");
+             }
++            try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
++                ps.setLong(1, id);
++                ps.executeUpdate();
++            }
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
+                 ps.setLong(1, id);
+@@ -203,7 +241,7 @@ public final class PeriodController {
+                 ps.executeUpdate();
+             }
+             Audit.commitAndRecord(c, Audit.entry("PERIOD_REOPENED", sheet, user, "period=" + period.name()));
+-            ctx.json(new Period(id, period.name(), period.from(), period.to(), false, null));
++            ctx.json(new Period(id, period.name(), period.from(), period.to(), false, null, Map.of()));
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index c784739..86b61c6 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -141,12 +141,33 @@ final class Rollup {
+      * adds nothing.
+      */
+     static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
++        BigDecimal total = zero();
++        for (BigDecimal figure : periodTotals(c, sheet, from, to).values()) {
++            total = total.add(figure);
++        }
++        return total;
++    }
++
++    /**
++     * Each person's due-total for the period from {@code from} to {@code to}: the due of their
++     * claims that count dated in it, for every person on the sheet (0.00 when none), by person id
++     * in the order they were added.
++     */
++    static Map<Long, BigDecimal> periodTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+         List<RateRow> rates = rates(c, sheet);
+         BigDecimal floor = SettingsController.floor(c, sheet);
+         Late late = Late.of(c, sheet);
+         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
+         Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
+-        BigDecimal total = zero();
++        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    totals.put(rs.getLong(1), zero());
++                }
++            }
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
+                         + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ? "
+@@ -164,12 +185,12 @@ final class Rollup {
+                             LocalDate.parse(claim.date()));
+                     BigDecimal figure = due(claim, grade, rates, floor, late);
+                     if (figure != null) {
+-                        total = total.add(figure);
++                        totals.merge(claim.personId(), figure, BigDecimal::add);
+                     }
+                 }
+             }
+         }
+-        return total;
++        return totals;
+     }
+ 
+     /**
+diff --git a/src/main/resources/db/migration/V34__period_person_total.sql b/src/main/resources/db/migration/V34__period_person_total.sql
+new file mode 100644
+index 0000000..fe6724d
+--- /dev/null
++++ b/src/main/resources/db/migration/V34__period_person_total.sql
+@@ -0,0 +1,9 @@
++-- A closed period's due-total for each person on the sheet when it was closed: the due of their
++-- claims that count dated in the period, fixed then. A person added later has no row (0.00). The
++-- rows go when the period is reopened. The period's closed_total is the sum of these.
++CREATE TABLE period_person_total (
++    period_id BIGINT        NOT NULL REFERENCES period (id),
++    person_id BIGINT        NOT NULL REFERENCES person (id),
++    total     DECIMAL(19, 2) NOT NULL,
++    PRIMARY KEY (period_id, person_id)
++);
