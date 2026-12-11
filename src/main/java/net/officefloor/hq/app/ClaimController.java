@@ -684,20 +684,91 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims-settle — settle each selected claim by the rules of settling one,
-     * in list order (people in list order, newest claim first within a person), by the signed-in
-     * user. A claim a clerk's settle leaves PENDING counts as settled; each that cannot be settled
-     * is left as it is and counted as refused. Each that went through writes its own records.
-     * A bulk settle that settles at least one claim is a batch: it takes the sheet's next batch
-     * number, which each claim it settled keeps. It answers with the sheet's last batch number.
+     * POST /api/sheets/{id}/claims-settle — settle the selected claims, all or nothing, by the
+     * signed-in user. If any selected claim cannot be settled (any refusal a single settle would
+     * give; a clerk's settle leaving it PENDING is not one), none is settled, every one counts as
+     * refused and nothing is written. Otherwise each is settled by the rules of settling one, in list
+     * order (people in list order, newest claim first within a person), each writing its own
+     * records, all in one transaction; the bulk is a batch, taking the sheet's next batch number,
+     * which each claim keeps, and after the claims' lines a BATCH_SETTLED line is written. It answers
+     * with the sheet's last batch number.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
-        Bulk done = bulk(ctx, TRANSITIONS.get("settle"), new Batch());
-        int last;
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        List<Long> selected = selectedIds(ctx);
+        Transition t = TRANSITIONS.get("settle");
+        List<Claim> changed = new ArrayList<>();
+        int refused = 0;
         try (Connection c = Database.dataSource().getConnection()) {
-            last = lastBatch(c, sheetId(ctx));
+            c.setAutoCommit(false);
+            boolean refuseAll = SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.of(ctx) != null;
+            if (!refuseAll && !selected.isEmpty()) {
+                Rollup.lockSheet(c, sheet);
+                List<Long> ordered = inListOrder(c, sheet, selected);
+                Batch batch = new Batch();
+                List<String> lines = new ArrayList<>();
+                try {
+                    if (ordered.size() != selected.size()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    for (long id : ordered) {
+                        changed.add(changeIn(c, sheet, user, id, t, null, null, batch, lines));
+                    }
+                } catch (io.javalin.http.HttpResponseException refusal) {
+                    refuseAll = true;
+                }
+                if (refuseAll) {
+                    c.rollback();
+                    changed.clear();
+                } else {
+                    lines.add(Audit.entry("BATCH_SETTLED", sheet, user, "batch=" + batch.number,
+                            "count=" + batch.count, "total=" + batch.total.setScale(2, RoundingMode.HALF_UP).toPlainString()));
+                    Audit.commitAndRecord(c, lines);
+                }
+            } else {
+                c.rollback();
+            }
+            if (refuseAll) {
+                refused = selected.size();
+            }
+            int last = lastBatch(c, sheet);
+            c.commit();
+            ctx.json(new BulkSettleResult(changed.size(), refused, changed, last));
         }
-        ctx.json(new BulkSettleResult(done.changed().size(), done.refused(), done.changed(), last));
+    }
+
+    /** The distinct claim ids a bulk request selects. */
+    private static List<Long> selectedIds(Context ctx) {
+        BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
+        java.util.Set<Long> selected = new java.util.LinkedHashSet<>();
+        if (body != null && body.ids() != null) {
+            for (Long id : body.ids()) {
+                if (id != null) {
+                    selected.add(id);
+                }
+            }
+        }
+        return new ArrayList<>(selected);
+    }
+
+    /** The given claims that are on the sheet, in list order. */
+    private static List<Long> inListOrder(Connection c, String sheet, java.util.Collection<Long> ids) throws SQLException {
+        java.util.Set<Long> wanted = new java.util.HashSet<>(ids);
+        List<Long> ordered = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (wanted.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        return ordered;
     }
 
     /** The outcome of one bulk status change: the claims changed and how many were refused. */
@@ -776,6 +847,23 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
+            List<String> lines = new ArrayList<>();
+            Claim changed = changeIn(c, sheet, user, id, t, reason, voidReason, batch, lines);
+            Audit.commitAndRecord(c, lines);
+            return changed;
+        }
+    }
+
+    /**
+     * Makes one status change in the caller's transaction (on a sheet it has locked) without
+     * committing it, adding its audit records to {@code lines}; a change that is not allowed is
+     * refused (an HTTP response exception, the transaction rolled back). A settle made as part of a
+     * bulk settle's batch (null: none) is marked with the batch's number, taking the sheet's next
+     * one with the first claim it settles.
+     */
+    private static Claim changeIn(Connection c, String sheet, String user, long id, Transition t, String reason,
+            String voidReason, Batch batch, List<String> lines) throws SQLException {
+        {
             Rollup.Snapshot before = Rollup.take(c, sheet);
             Claim claim;
             try (PreparedStatement ps = c.prepareStatement(
@@ -964,9 +1052,16 @@ public final class ClaimController {
                         personName(c, sheet, claim.personId()), number));
             }
             more.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-            Audit.commitAndRecord(c, entry, more);
+            lines.add(entry);
+            lines.addAll(more);
             if (batchTaken != null) {
-                batch.number = batchTaken; // only once the claim that took it is committed
+                batch.number = batchTaken;
+            }
+            if (batch != null) {
+                batch.count++;
+                if (to.equals("SETTLED") && settledDue != null) {
+                    batch.total = batch.total.add(settledDue);
+                }
             }
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
@@ -977,6 +1072,10 @@ public final class ClaimController {
     /** The batch a bulk settle makes: its number, taken with the first claim it settles (null until then). */
     private static final class Batch {
         Integer number;
+        /** How many claims the batch settled (one left PENDING counts). */
+        int count;
+        /** The frozen figures of the claims the batch left SETTLED, added up. */
+        BigDecimal total = BigDecimal.ZERO;
     }
 
     /** Takes the sheet's next bulk settle batch number (1, 2, ...), in the caller's transaction. */
