@@ -12,6 +12,9 @@
   let loading = $state(false);
   // Bumped on every sheet load, so the sheet's contents are re-read even when the same id loads.
   let loads = $state(0);
+  // The id of the sheet whose contents are on screen: set once the loaded sheet's people and claims
+  // have been read and shown, so the id shown never runs ahead of the sheet's contents.
+  let shownId = $state('');
 
   // Whether retired people are listed: off when the screen is first opened, and left as it is by
   // loading a sheet.
@@ -42,6 +45,7 @@
     session.sheetId = '';
     session.today = '';
     session.asOf = '';
+    shownId = '';
   }
 
   function signOut(): void {
@@ -49,6 +53,7 @@
     session.sheetId = '';
     session.today = '';
     session.asOf = '';
+    shownId = '';
     signinName = '';
   }
 
@@ -183,7 +188,7 @@
     <p data-testid="sheet-none">Load a sheet to begin.</p>
   {:else}
     <section data-testid="sheet">
-      <h2>Sheet <span data-testid="sheet-current-id">{session.sheetId}</span></h2>
+      <h2>Sheet <span data-testid="sheet-current-id">{shownId}</span></h2>
       <form data-testid="sheet-today-form" onsubmit={saveToday}>
         <span>Today <strong data-testid="sheet-today">{session.today}</strong></span>
         <label>
@@ -223,7 +228,9 @@
         Show retired
       </label>
       {#key loads}
-        <People sheetId={session.sheetId} {showRetired} />
+        <People sheetId={session.sheetId} {showRetired} onready={(id) => {
+          if (id === session.sheetId) shownId = id;
+        }} />
         <Settings sheetId={session.sheetId} />
       {/key}
     </section>

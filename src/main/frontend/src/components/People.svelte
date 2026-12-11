@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { HttpError } from '../api/http';
   import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
+  import { listComments } from '../api/comments';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import Holidays from './Holidays.svelte';
@@ -21,7 +22,16 @@
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
-  let { sheetId, showRetired }: { sheetId: string; showRetired: boolean } = $props();
+  let {
+    sheetId,
+    showRetired,
+    onready,
+  }: {
+    sheetId: string;
+    showRetired: boolean;
+    /** The sheet's people, claims and the rest have been read (or failed to be) and are shown. */
+    onready?: (sheetId: string) => void;
+  } = $props();
 
   let people = $state<Person[]>([]);
   let listError = $state('');
@@ -398,6 +408,12 @@
   let usedTags = $state<string[]>([]);
   // The sheet's void reasons, each with how many VOID claims were voided with it.
   let voidReasons = $state<VoidReason[]>([]);
+  // Every claim's comment lines, by claim id, oldest first.
+  let comments = $state<Record<number, string[]>>({});
+
+  function claimCommented(claimId: number, lines: string[]): void {
+    comments[claimId] = lines;
+  }
 
   function claimVoided(reason: string): void {
     const entry = voidReasons.find((r) => r.reason === reason);
@@ -766,7 +782,7 @@
   onMount(async () => {
     try {
       let watchIds: number[];
-      [people, claims, rates, periods, patrons, watchIds, usedTags, voidReasons] = await Promise.all([
+      [people, claims, rates, periods, patrons, watchIds, usedTags, voidReasons, comments] = await Promise.all([
         listPeople(sheetId),
         listClaims(sheetId),
         listRates(sheetId),
@@ -775,11 +791,14 @@
         listWatches(sheetId),
         listTags(sheetId),
         listVoidReasons(sheetId),
+        listComments(sheetId),
       ]);
       watched = Object.fromEntries(watchIds.map((id) => [id, true]));
     } catch {
       listError = 'Could not load the people on this sheet.';
     }
+    await tick();
+    onready?.(sheetId);
   });
 
   // The quick-add bar: a name and an amount make a draft claim, adding the person when new.
@@ -1179,6 +1198,8 @@
                 {refTaken}
                 voidReasons={voidReasons.map((r) => r.reason)}
                 onvoided={claimVoided}
+                {comments}
+                oncommented={claimCommented}
               />
             </td>
           </tr>

@@ -32,7 +32,7 @@ final class History {
     /** The tables restored, parents first; they are emptied children first. */
     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
             "statement", "person_patron", "person_watch", "person_grade", "person_hold", "period_person_total",
-            "claim_log", "holiday", "void_reason");
+            "claim_log", "holiday", "void_reason", "claim_comment");
 
     /** Each table's key columns, where it is not its id. */
     private static final Map<String, List<String>> KEYS = Map.of(
@@ -46,7 +46,8 @@ final class History {
             "person_grade", new String[] {"PERSON_ID", "person"},
             "person_hold", new String[] {"PERSON_ID", "person"},
             "period_person_total", new String[] {"PERIOD_ID", "period"},
-            "claim_log", new String[] {"CLAIM_ID", "claim"});
+            "claim_log", new String[] {"CLAIM_ID", "claim"},
+            "claim_comment", new String[] {"CLAIM_ID", "claim"});
 
     /** Set while a restore rewrites the sheet, so its own writes are not recorded as changes. */
     private static final ThreadLocal<Boolean> RESTORING = ThreadLocal.withInitial(() -> false);
@@ -222,6 +223,7 @@ final class History {
         RESTORING.set(true);
         try {
             for (String sql : List.of(
+                    "DELETE FROM claim_comment WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",
                     "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",
                     "DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?)",
                     "DELETE FROM person_hold WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)",

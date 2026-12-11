@@ -22,6 +22,7 @@
     type Claim,
     type ClaimAction,
   } from '../api/claims';
+  import { addComment } from '../api/comments';
 
   // One person's claims, listed newest first, with the one claim form: it adds a claim, or saves
   // the claim being edited (`editingId`). Every claim the store returns goes to `onsaved`, which
@@ -43,6 +44,8 @@
     refTaken,
     voidReasons,
     onvoided,
+    comments,
+    oncommented,
   }: {
     sheetId: string;
     personId: number;
@@ -72,6 +75,10 @@
     voidReasons: string[];
     /** A claim was voided with this reason. */
     onvoided: (reason: string) => void;
+    /** Every claim's comment lines, by claim id, oldest first. */
+    comments: Record<number, string[]>;
+    /** A comment was added to a claim, which now has these comment lines. */
+    oncommented: (claimId: number, lines: string[]) => void;
   } = $props();
 
   const CLOSED = 'This claim is due by a day in a closed period and cannot be changed.';
@@ -312,6 +319,35 @@
         e instanceof HttpError && e.status === 409
           ? 'This claim cannot take a proof (its status or a closed period forbids it); reload the sheet.'
           : 'Could not add a proof to this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  // The comment typed on each claim, by claim id.
+  let commentTexts = $state<Record<number, string>>({});
+
+  async function comment(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const text = (commentTexts[claim.id] ?? '').trim();
+    if (text === '') {
+      claimErrors[claim.id] = 'Type a comment to add to this claim.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      oncommented(claim.id, await addComment(sheetId, claim.id, text));
+      delete commentTexts[claim.id];
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Your role may not comment on a claim on this sheet.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This sheet cannot be changed now, so this claim cannot be commented.'
+          : e instanceof HttpError && e.status === 400
+          ? 'A comment needs some text (at most 1000 characters).'
+          : 'Could not add this comment.';
     } finally {
       changing = null;
     }
@@ -621,7 +657,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -740,6 +776,21 @@
                   <li data-testid="claim-log-line">{line}</li>
                 {/each}
               </ol>
+            </td>
+            <td>
+              <ol data-testid="claim-comments">
+                {#each comments[claim.id] ?? [] as line, i (i)}
+                  <li data-testid="claim-comments-line">{line}</li>
+                {/each}
+              </ol>
+              <input data-testid="claim-comment-text" aria-label="Comment" placeholder="Comment"
+                value={commentTexts[claim.id] ?? ''}
+                oninput={(e) => {
+                  commentTexts[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-comment-add" disabled={changing === claim.id}
+                onclick={() => comment(claim)}>Comment</button>
             </td>
             <td>
               {#if editingId === claim.id}
