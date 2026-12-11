@@ -1,0 +1,64 @@
+{
+  "checkpoint": 99,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp99_person-contact",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c80a39a00ec0e4df14ec0ffb209eef7a8c27c9d0",
+  "reset_sha": "",
+  "preagent_sha": "fbbc5bb28a5f4fd1051d868f28f0041ce3147b0d",
+  "prev_sha": "fbbc5bb28a5f4fd1051d868f28f0041ce3147b0d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5231942,
+    "input_tokens": 76,
+    "output_tokens": 21792,
+    "cache_read_tokens": 2211131,
+    "cache_creation_tokens": 80603,
+    "num_turns": 39,
+    "duration_ms": 782331,
+    "duration_api_ms": 205602,
+    "model": "claude-opus-5-5",
+    "session_id": "86c718d5-9f1b-47f1-ab16-eb29319139bd",
+    "stop_reason": "success",
+    "result_text": "I added the person contact, and all 4 tests in the spec now pass with `bin/e2e`.\n\n**What it does**\n- **Stored data:** a new migration, `V60__person_contact.sql`, adds a `contact` column to the person table. A unique index on sheet and contact stops two people on the same sheet having the same contact; a blank contact counts as none, so any number of people can have no contact.\n- **Server** (`PersonController`): the contact is trimmed and lower-cased before it's checked or saved. Adding or editing a person whose contact another person on the sheet already has is refused before anything is written. `PERSON_ADDED` ends with `contact=\u2026` only when a contact was given. `PERSON_EDITED` ends with `contact=\u2026` only when the contact changed, and with `contact=` when it was cleared. Quick-add creates people with no contact.\n- **Front end:** a Contact field on the person form (`person-form-contact`) and a Contact column on each row (`person-contact`). The editor fills in the stored contact, including when someone else saved the person first. The duplicate error now reads \"That name or contact is already in use on this sheet.\"\n\n**An existing bug I also fixed:** scenario 1 kept failing at the \"as of\" step, the feature that shows the sheet as it stood on an earlier date. When the database adds a column, it briefly rebuilds the table under a temporary name. Any history trigger set up at that moment keeps the temporary name, so the rows it records are never put back. Earlier migrations do re-create the trigger after adding a column, which is how the codebase handles this already.\n- My new column needed that, so the migration re-creates the person trigger.\n- The claim and sheet triggers were already broken the same way: three earlier migrations (V57, V58 and V59) added columns and never re-created them. Since then, \"as of\" has been losing claims and the sheet's own settings. My migration re-creates both of those triggers too.\n\nI added some debug logging to `History.java` while tracking this down and have taken it all out again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5231942,
+        "num_turns": 39,
+        "duration_ms": 782331,
+        "duration_api_ms": 205602,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp99.agent.jsonl",
+  "agent_diff_file": "cp99.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

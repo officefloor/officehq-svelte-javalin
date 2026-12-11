@@ -1,0 +1,339 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 9a9750a..9f89c81 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -44,6 +44,8 @@ export interface Person {
+   holds: Hold[];
+   /** The person's own terms in days, ahead of their grade's and the sheet's; null when none. */
+   terms: number | null;
++  /** The person's contact, stripped and lower-cased; null when none. */
++  contact: string | null;
+ }
+ 
+ export interface PersonInput {
+@@ -53,6 +55,8 @@ export interface PersonInput {
+   gradeFrom: string;
+   /** The person's own terms in days; blank for none. */
+   terms: string;
++  /** The person's contact; blank for none. */
++  contact: string;
+ }
+ 
+ /** The person's grade in force on `date` (YYYY-MM-DD): the one with the latest from-date on or before it. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 1c7181a..27773cc 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -836,6 +836,8 @@
+   let gradeFrom = $state('');
+   // The person's own terms in days; blank for none.
+   let terms = $state('');
++  // The person's contact; blank for none.
++  let contact = $state('');
+   let formError = $state('');
+   let saving = $state(false);
+ 
+@@ -937,6 +939,7 @@
+     grade = 'A';
+     gradeFrom = '';
+     terms = '';
++    contact = '';
+     formError = '';
+   }
+ 
+@@ -949,6 +952,7 @@
+     grade = gradeOn(person, session.today);
+     gradeFrom = '';
+     terms = person.terms === null ? '' : String(person.terms);
++    contact = person.contact ?? '';
+     formError = '';
+   }
+ 
+@@ -976,7 +980,7 @@
+       refuse('Terms are a whole number of days, 0 or more, or blank for none.');
+       return;
+     }
+-    const input = { name, grade, gradeFrom: from, terms: days };
++    const input = { name, grade, gradeFrom: from, terms: days, contact: contact.trim() };
+     saving = true;
+     try {
+       if (editingId === null) {
+@@ -999,13 +1003,14 @@
+           name = current.name;
+           grade = gradeOn(current, session.today);
+           terms = current.terms === null ? '' : String(current.terms);
++          contact = current.contact ?? '';
+         }
+         formError = 'Someone else has saved this person since you opened it; the form now shows their values.';
+         return;
+       }
+       refuse(
+         e instanceof HttpError && e.status === 409
+-          ? 'That name is already in use on this sheet.'
++          ? 'That name or contact is already in use on this sheet.'
+           : editingId === null ? 'Could not add this person.' : 'Could not save this person.',
+       );
+     } finally {
+@@ -1047,6 +1052,10 @@
+       Terms (days)
+       <input data-testid="person-form-terms" inputmode="numeric" bind:value={terms} oninput={() => (formError = '')} />
+     </label>
++    <label>
++      Contact
++      <input data-testid="person-form-contact" bind:value={contact} oninput={() => (formError = '')} />
++    </label>
+     <button type="submit" data-testid="person-form-submit" disabled={saving}>
+       {editingId === null ? 'Add person' : 'Save person'}
+     </button>
+@@ -1161,7 +1170,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
++        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each listed as person (person.id)}
+@@ -1178,6 +1187,7 @@
+             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
+             <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
+             <td data-testid="person-terms">{person.terms ?? ''}</td>
++            <td data-testid="person-contact">{person.contact ?? ''}</td>
+             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
+             <td>
+               <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 73bb82b..a1667b0 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -37,10 +37,11 @@ public final class PersonController {
+      * were given, the first (from the beginning of time, {@code from} null) first, then by from-date.
+      * {@code holds} are the person's holds by from-date; {@code held} is whether they have any.
+      * {@code terms} are the person's own terms in days; null when they have none.
++     * {@code contact} is the person's contact, stripped and lower-cased; null when they have none.
+      */
+     public record Person(long id, String name, String grade, long version, long statementCount,
+             String statedTotal, String statementDate, String retiredFrom, boolean held,
+-            List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms) {
++            List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact) {
+ 
+         /**
+      * A person with a retirement date set is retired at once, whatever the date; from the day it is
+@@ -55,7 +56,7 @@ public final class PersonController {
+     static final String PERSON_SELECT =
+             "SELECT p.id, p.name, " + Grades.todaySql("p") + ", p.version, "
+                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
+-                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms FROM person p LEFT JOIN statement last ON last.id = "
++                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms, p.contact FROM person p LEFT JOIN statement last ON last.id = "
+                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
+ 
+     static Person personOf(Connection c, ResultSet rs) throws SQLException {
+@@ -68,14 +69,19 @@ public final class PersonController {
+                 count == 0 ? null : total == null ? "n/a" : total.toPlainString(),
+                 on == null ? null : on.toLocalDate().toString(),
+                 retired == null ? null : retired.toLocalDate().toString(), !holds.isEmpty(),
+-                Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class));
++                Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class), rs.getString(12));
+     }
+ 
+     /**
+      * Body of POST /api/sheets/{id}/people and PUT /api/sheets/{id}/people/{personId}; on a PUT,
+      * {@code version} is the version of the person the editor loaded.
+      */
+-    public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms) {
++    public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms, String contact) {
++
++        /** The contact the request gives, stripped and lower-cased; null when blank. */
++        String contactKey() {
++            return contact == null || contact.isBlank() ? null : contact.strip().toLowerCase(java.util.Locale.ROOT);
++        }
+ 
+         /** The person's own terms the request gives; null when blank. */
+         Integer termsDays() {
+@@ -116,13 +122,15 @@ public final class PersonController {
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             SheetController.today(c, sheet); // refuses an unknown sheet
+             refuseNameInUse(c, sheet, body.name(), null);
++            refuseContactInUse(c, sheet, body.contactKey(), null);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
++                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, body.name());
+                 ps.setString(3, body.grade());
+                 ps.setObject(4, body.termsDays(), java.sql.Types.INTEGER);
++                ps.setString(5, body.contactKey());
+                 insertOrUpdate(ps);
+                 long id;
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+@@ -133,10 +141,13 @@ public final class PersonController {
+                 if (body.termsDays() != null) {
+                     fields.add("terms=" + body.termsDays());
+                 }
++                if (body.contactKey() != null) {
++                    fields.add("contact=" + body.contactKey());
++                }
+                 Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user, fields.toArray(String[]::new)),
+                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
+-                        Grades.history(body.grade(), null), List.of(), body.termsDays()));
++                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey()));
+             }
+         }
+     }
+@@ -171,18 +182,20 @@ public final class PersonController {
+             }
+             try {
+                 refuseNameInUse(c, sheet, body.name(), id);
++                refuseContactInUse(c, sheet, body.contactKey(), id);
+             } catch (ConflictResponse e) {
+                 c.rollback();
+                 throw e;
+             }
+             next = current.version() + 1;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE person SET name = ?, version = ?, terms = ? WHERE id = ? AND sheet_id = ?")) {
++                    "UPDATE person SET name = ?, version = ?, terms = ?, contact = ? WHERE id = ? AND sheet_id = ?")) {
+                 ps.setString(1, body.name());
+                 ps.setLong(2, next);
+                 ps.setObject(3, body.termsDays(), java.sql.Types.INTEGER);
+-                ps.setLong(4, id);
+-                ps.setString(5, sheet);
++                ps.setString(4, body.contactKey());
++                ps.setLong(5, id);
++                ps.setString(6, sheet);
+                 insertOrUpdate(ps);
+             }
+             // The form's grade is recorded from its from-date (blank: the sheet's today), unless
+@@ -196,6 +209,9 @@ public final class PersonController {
+             if (!java.util.Objects.equals(body.termsDays(), current.terms())) {
+                 fields.add("terms=" + (body.termsDays() == null ? "" : body.termsDays()));
+             }
++            if (!java.util.Objects.equals(body.contactKey(), current.contact())) {
++                fields.add("contact=" + (body.contactKey() == null ? "" : body.contactKey()));
++            }
+             Audit.commitAndRecord(c, Audit.entry("PERSON_EDITED", sheet, user, fields.toArray(String[]::new)),
+                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+         }
+@@ -226,7 +242,7 @@ public final class PersonController {
+         if (body.grade() == null || !GRADES.contains(body.grade())) {
+             throw new BadRequestResponse("A grade is one of A, B or C");
+         }
+-        LocalDate given = gradeFrom(new PersonRequest("-", body.grade(), null, body.from(), null));
++        LocalDate given = gradeFrom(new PersonRequest("-", body.grade(), null, body.from(), null, null));
+         List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(body.ids())); // list order: by id
+         List<Person> people = new ArrayList<>();
+         List<String> lines = new ArrayList<>();
+@@ -383,7 +399,7 @@ public final class PersonController {
+             Person now = new Person(person.id(), person.name(), person.grade(), person.version(),
+                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
+                     takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
+-                    person.holds(), person.terms());
++                    person.holds(), person.terms(), person.contact());
+             List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
+                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
+                     "claims=" + stated.counted()));
+@@ -569,7 +585,7 @@ public final class PersonController {
+                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
+                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
+-                    person.held(), person.grades(), person.holds(), person.terms()));
++                    person.held(), person.grades(), person.holds(), person.terms(), person.contact()));
+         }
+     }
+ 
+@@ -706,13 +722,32 @@ public final class PersonController {
+         }
+     }
+ 
++    /** Refuses a contact another person on the sheet (other than {@code exceptId}) already has; none is never refused. */
++    static void refuseContactInUse(Connection c, String sheet, String contact, Long exceptId)
++            throws SQLException {
++        if (contact == null) {
++            return;
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, contact);
++            ps.setLong(3, exceptId == null ? -1 : exceptId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    throw new ConflictResponse("That contact is already in use on this sheet");
++                }
++            }
++        }
++    }
++
+     /** Runs the write; a name taken concurrently (the unique constraint) is refused as a conflict. */
+     static int insertOrUpdate(PreparedStatement ps) throws SQLException {
+         try {
+             return ps.executeUpdate();
+         } catch (SQLException e) {
+             if ("23505".equals(e.getSQLState())) {
+-                throw new ConflictResponse("That name is already in use on this sheet");
++                throw new ConflictResponse("That name or contact is already in use on this sheet");
+             }
+             throw e;
+         }
+@@ -723,7 +758,7 @@ public final class PersonController {
+         if (body == null || body.name() == null || body.name().isBlank()) {
+             throw new BadRequestResponse("A name is required");
+         }
+-        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom(), body.terms());
++        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom(), body.terms(), body.contact());
+         if (body.name().length() > 200) {
+             throw new BadRequestResponse("A name is at most 200 characters");
+         }
+@@ -731,6 +766,9 @@ public final class PersonController {
+             throw new BadRequestResponse("A grade is one of A, B or C");
+         }
+         gradeFrom(body);
++        if (body.contactKey() != null && body.contactKey().length() > 320) {
++            throw new BadRequestResponse("A contact is at most 320 characters");
++        }
+         if (body.terms() != null && !body.terms().isBlank() && !TERMS.matcher(body.terms().trim()).matches()) {
+             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 2134b9a..9af7c24 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -43,7 +43,7 @@ public final class QuickAddController {
+             throw new BadRequestResponse("A name and an amount are required");
+         }
+         PersonController.PersonRequest person = PersonController.valid(
+-                new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null, null, null));
++                new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null, null, null, null));
+         ClaimController.Valid claim = ClaimController.valid(
+                 new ClaimController.ClaimRequest(body.amount(), null, "", null, null, null));
+         if (claim.amount().signum() < 0) {
+@@ -79,7 +79,7 @@ public final class QuickAddController {
+                     }
+                     personName = person.name();
+                     added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null, null, false,
+-                            Grades.history(person.grade(), null), java.util.List.of(), null);
++                            Grades.history(person.grade(), null), java.util.List.of(), null, null);
+                     Rollup.Snapshot mid = Rollup.take(c, sheet);
+                     lines.add(Audit.entry("PERSON_ADDED", sheet, user,
+                             "name=" + personName, "grade=" + person.grade()));
+diff --git a/src/main/resources/db/migration/V60__person_contact.sql b/src/main/resources/db/migration/V60__person_contact.sql
+new file mode 100644
+index 0000000..3f55499
+--- /dev/null
++++ b/src/main/resources/db/migration/V60__person_contact.sql
+@@ -0,0 +1,13 @@
++-- A person's contact: stripped and lower-cased; NULL when they have none. No two people on a sheet
++-- share one.
++ALTER TABLE person ADD COLUMN contact VARCHAR(320);
++CREATE UNIQUE INDEX person_contact_unique ON person (sheet_id, contact);
++
++-- Re-create the history triggers of the tables whose columns were changed since their trigger was
++-- created (person here; claim and sheet by V57-V59), so each reads its table as it now is.
++DROP TRIGGER person_history;
++CREATE TRIGGER person_history AFTER INSERT, UPDATE, DELETE ON person FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER claim_history;
++CREATE TRIGGER claim_history AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER sheet_history;
++CREATE TRIGGER sheet_history AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
