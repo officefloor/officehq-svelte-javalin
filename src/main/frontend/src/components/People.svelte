@@ -21,7 +21,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, mergePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -1089,6 +1089,41 @@
     }
   }
 
+  // The people import box: lines of name,grade,terms,contact each add a person, all or none.
+  let importText = $state('');
+  let importError = $state('');
+  let importAdded = $state<number | null>(null);
+  let importing = $state(false);
+
+  async function submitImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return; // a second submit before the first has answered
+    importError = '';
+    importAdded = null;
+    if (importText.trim() === '') {
+      importError = 'Paste at least one line of name,grade,terms,contact.';
+      return;
+    }
+    importing = true;
+    try {
+      const done = await importPeople(sheetId, importText);
+      for (const person of done.people) {
+        if (!people.some((p) => p.id === person.id)) people.push(person);
+      }
+      importAdded = done.added;
+      importText = '';
+    } catch (e) {
+      importError =
+        e instanceof HttpError && e.status === 409
+          ? 'Nothing was imported: a name or contact is already in use, or given twice in the paste.'
+          : e instanceof HttpError && e.status === 400
+            ? 'Nothing was imported: check every line is name,grade,terms,contact (grade A, B or C; terms a whole number of days or blank).'
+            : 'Could not import these people.';
+    } finally {
+      importing = false;
+    }
+  }
+
   function resetForm(): void {
     editingId = null;
     name = '';
@@ -1241,6 +1276,20 @@
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add claim</button>
     {#if quickError}
       <p role="alert" data-testid="quick-error">{quickError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="import-box" onsubmit={submitImport}>
+    <label>
+      Import people (name,grade,terms,contact per line; terms and contact may be left out)
+      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
+    {#if importAdded !== null}
+      <span>Added <strong data-testid="import-added">{importAdded}</strong></span>
+    {/if}
+    {#if importError}
+      <p role="alert" data-testid="import-error">{importError}</p>
     {/if}
   </form>
 

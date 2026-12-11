@@ -154,19 +154,24 @@ public final class PersonController {
                     keys.next();
                     id = keys.getLong(1);
                 }
-                List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + body.grade()));
-                if (body.termsDays() != null) {
-                    fields.add("terms=" + body.termsDays());
-                }
-                if (body.contactKey() != null) {
-                    fields.add("contact=" + body.contactKey());
-                }
-                Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user, fields.toArray(String[]::new)),
+                Audit.commitAndRecord(c, addedEntry(sheet, user, body),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
                         Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false));
             }
         }
+    }
+
+    /** The PERSON_ADDED audit record for a person added from this (checked) request. */
+    static String addedEntry(String sheet, String user, PersonRequest body) {
+        List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + body.grade()));
+        if (body.termsDays() != null) {
+            fields.add("terms=" + body.termsDays());
+        }
+        if (body.contactKey() != null) {
+            fields.add("contact=" + body.contactKey());
+        }
+        return Audit.entry("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
     }
 
     /** PUT /api/sheets/{id}/people/{personId} — change a person's name and grade. */

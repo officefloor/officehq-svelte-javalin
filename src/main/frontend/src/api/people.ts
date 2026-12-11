@@ -86,6 +86,17 @@ export function addPerson(sheetId: string, input: PersonInput): Promise<Person> 
   return postJson<Person>(base(sheetId), input);
 }
 
+/** What an import returns: how many people it added, and those people in the order of the lines. */
+export interface ImportedPeople {
+  added: number;
+  people: Person[];
+}
+
+/** Add a person for every line of name,grade,terms,contact; all or nothing. */
+export function importPeople(sheetId: string, text: string): Promise<ImportedPeople> {
+  return postJson<ImportedPeople>(`/api/sheets/${encodeURIComponent(sheetId)}/import-people`, { text });
+}
+
 /** What a quick-add returns: the person it added (null when already on the sheet) and the new claim. */
 export interface QuickAdded {
   added: Person | null;
