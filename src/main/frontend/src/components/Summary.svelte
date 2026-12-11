@@ -5,7 +5,7 @@
   import type { VoidReason } from '../api/voidReasons';
 
   // The sheet's summary: per grade, the people on it today (retired people excluded) and their
-  // due-totals added up; per period, its due-total; per status, how many claims have it. Every
+  // due-totals added up; per period, its due-total and its change from the period before it; per status, how many claims have it. Every
   // figure comes from the same workings as the list, passed in by the parent.
   let {
     people,
@@ -50,6 +50,11 @@
   const byStatus = $derived(countByStatus(claims));
 
   const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
+
+  // Each period's due-total less the one before it by start date; the earliest has none.
+  const periodChanges = $derived(
+    sortedPeriods.map((p, i) => (i === 0 ? null : periodDue(p) - periodDue(sortedPeriods[i - 1]))),
+  );
 </script>
 
 <section data-testid="summary">
@@ -68,12 +73,15 @@
     </tbody>
   </table>
   <table>
-    <thead><tr><th>Period</th><th>Due</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>
     <tbody>
-      {#each sortedPeriods as p (p.id)}
+      {#each sortedPeriods as p, i (p.id)}
         <tr>
           <td>{p.name}</td>
           <td data-testid="summary-period-{p.name}-due-total">{formatCents(periodDue(p))}</td>
+          <td data-testid="summary-period-{p.name}-change"
+            >{periodChanges[i] === null ? '' : formatCents(periodChanges[i])}</td
+          >
         </tr>
       {/each}
     </tbody>
