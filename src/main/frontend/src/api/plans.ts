@@ -18,6 +18,8 @@ export interface Plan {
   nextDates: string[];
   /** Whether the plan is paused now: its dates from the pause on are skipped until it is resumed. */
   paused: boolean;
+  /** The plan's amount changes, oldest first, each as `<date> amount=<amount>`. */
+  changes: string[];
 }
 
 /** What a plan form submits; blank fields are sent as typed, for the server to refuse. */
@@ -53,6 +55,11 @@ export function addPlan(sheetId: string, personId: number, input: PlanInput): Pr
 /** Pause a running plan, or resume a paused one, from the sheet's today; answers every plan now. */
 export function setPlanPaused(sheetId: string, planId: number, paused: boolean): Promise<Plan[]> {
   return postJson<Plan[]>(`${base(sheetId)}/plans/${planId}/${paused ? 'pause' : 'resume'}`, {});
+}
+
+/** Change a plan's amount for the claims generated from the sheet's today on; answers every plan now. */
+export function setPlanAmount(sheetId: string, planId: number, amount: string): Promise<Plan[]> {
+  return postJson<Plan[]>(`${base(sheetId)}/plans/${planId}/amount`, { amount });
 }
 
 /** Make every plan's claims that are due and not made yet. */
