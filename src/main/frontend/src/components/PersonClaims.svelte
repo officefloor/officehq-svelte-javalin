@@ -34,6 +34,8 @@
   } = $props();
 
   const CLOSED = 'This claim is dated in a closed period and cannot be changed.';
+  const NOT_DRAFT = (status: string): string =>
+    `A ${status} claim cannot be edited; only a draft can. To change an open claim, void it and add a new one.`;
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -84,6 +86,10 @@
       claimErrors[claim.id] = CLOSED;
       return;
     }
+    if (claim.status !== 'DRAFT') {
+      claimErrors[claim.id] = NOT_DRAFT(claim.status);
+      return;
+    }
     editingId = claim.id;
     amount = claim.amount;
     date = claim.date;
@@ -113,8 +119,11 @@
       onsaved(saved);
       resetForm();
     } catch (e) {
+      const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
       formError =
-        e instanceof HttpError && e.status === 409
+        e instanceof HttpError && e.status === 409 && editing && !closedOn(editing.date) && !closedOn(input.date || editing.date)
+          ? 'This claim is no longer a draft and cannot be edited; reload the sheet.'
+          : e instanceof HttpError && e.status === 409
           ? 'That claim is dated in a closed period, so it cannot be added or changed.'
           : editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
     } finally {

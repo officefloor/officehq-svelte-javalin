@@ -139,10 +139,16 @@ public final class ClaimController {
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(was.date()));
             PeriodController.refuseIfClosed(c, sheet, date);
+            // Only a draft may be edited; an opened claim is voided and added anew instead.
+            if (!was.status().equals("DRAFT")) {
+                c.rollback();
+                throw new ConflictResponse("A " + was.status() + " claim cannot be edited; only a DRAFT can");
+            }
             long personId = was.personId();
             Long number = was.number();
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? "
+                            + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, body.amount());
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, body.note());
@@ -208,16 +214,13 @@ public final class ClaimController {
                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
             }
             String openedBy = t.to().equals("OPEN") ? user : claim.openedBy();
-            // Opening takes the sheet's next number; voiding clears it; settling keeps it. The audit
-            // line carries the number the claim has (or, when voided, had).
+            // Opening takes the sheet's next number; settling and voiding keep it (a number is never
+            // reused). The audit line carries the number the claim has.
             Long number = claim.number();
-            Long newNumber = number;
             if (t.to().equals("OPEN")) {
                 number = nextNumber(c, sheet);
-                newNumber = number;
-            } else if (t.to().equals("VOID")) {
-                newNumber = null;
             }
+            Long newNumber = number;
             // Settling fixes the claim's due at its person's grade's rate in force on the claim's
             // date; later rate changes leave it be.
             BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());

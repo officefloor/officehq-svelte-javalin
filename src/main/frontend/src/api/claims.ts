@@ -9,7 +9,7 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** The sheet's number for an opened claim; null for a draft or a voided claim. */
+  /** The sheet's number for an opened claim; null for a draft (a voided claim keeps the number it had). */
   number: number | null;
   /**
    * The due fixed when the claim was settled (two decimals); null when it is not settled, or its
