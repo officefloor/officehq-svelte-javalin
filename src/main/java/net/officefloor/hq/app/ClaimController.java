@@ -361,7 +361,7 @@ public final class ClaimController {
             }
             long personId = was.personId();
             PersonController.refuseIfRetired(c, sheet, personId, date);
-            refuseIfNotCorrecting(c, sheet, personId, body);
+            refuseIfNotCorrecting(c, sheet, personId, body, id);
             refuseIfRefUsed(c, sheet, body.ref(), id);
             String number = was.number();
             try (PreparedStatement ps = c.prepareStatement(
@@ -1108,6 +1108,11 @@ public final class ClaimController {
                 if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
                     c.rollback();
                     throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
+                }
+                // A restored correction may not exceed what remains of the claim it corrects.
+                if (claim.corrects() != null && new BigDecimal(claim.amount()).signum() < 0) {
+                    refuseIfNotCorrecting(c, sheet, claim.personId(), new Valid(new BigDecimal(claim.amount()),
+                            null, claim.note(), claim.corrects(), claim.ref(), List.of()), id);
                 }
             }
             // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
@@ -2036,6 +2041,15 @@ public final class ClaimController {
      * any other claim corrects nothing. A correction that does not is refused (409).
      */
     static void refuseIfNotCorrecting(Connection c, String sheet, long personId, Valid body) throws SQLException {
+        refuseIfNotCorrecting(c, sheet, personId, body, null);
+    }
+
+    /**
+     * As {@link #refuseIfNotCorrecting(Connection, String, long, Valid)}, and a correction may not
+     * exceed what remains of the claim it corrects: its amount less the corrections already made
+     * against it (VOID or DELETED ones left out; the claim being edited, {@code self}, left out too).
+     */
+    static void refuseIfNotCorrecting(Connection c, String sheet, long personId, Valid body, Long self) throws SQLException {
         if (body.amount().signum() >= 0) {
             return;
         }
@@ -2054,6 +2068,36 @@ public final class ClaimController {
                     throw new ConflictResponse("A correction must name a settled claim of the same person");
                 }
             }
+        }
+        BigDecimal remaining = BigDecimal.ZERO;
+        try (PreparedStatement ps = c.prepareStatement("SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND number = ? AND status = 'SETTLED'")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setString(3, body.corrects());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    remaining = rs.getBigDecimal(1);
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? "
+                + "AND person_id = ? AND corrects = ? AND status NOT IN ('VOID', 'DELETED') AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setString(3, body.corrects());
+            ps.setLong(4, self == null ? -1L : self);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    // the corrections are negative: adding them takes them off the target's amount
+                    remaining = remaining.add(rs.getBigDecimal(1));
+                }
+            }
+        }
+        if (body.amount().negate().compareTo(remaining) > 0) {
+            c.rollback();
+            throw new ConflictResponse("A correction may not exceed what remains of " + body.corrects()
+                    + " (" + remaining.max(BigDecimal.ZERO).setScale(2) + ")");
         }
     }
 
