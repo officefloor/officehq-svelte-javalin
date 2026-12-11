@@ -1,0 +1,49 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 1725649..5f6a85c 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1605,8 +1605,42 @@ public final class ClaimController {
+             return "X-" + bump(c, "UPDATE sheet SET last_x_claim_number = last_x_claim_number + 1 WHERE id = ?",
+                     "SELECT last_x_claim_number FROM sheet WHERE id = ?", sheet);
+         }
+-        return Long.toString(bump(c, "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?",
+-                "SELECT last_claim_number FROM sheet WHERE id = ?", sheet));
++        return Long.toString(nextTreeNumber(c, sheet));
++    }
++
++    /**
++     * The next number of the sheet-wide sequence shared by all the sheets of the sheet's tree (see
++     * {@link Parents#tree}): one after the last number given on any of them. The sheet records it as
++     * its last number; numbers given before stay as they are.
++     */
++    private static long nextTreeNumber(Connection c, String sheet) throws SQLException {
++        List<String> sheets = new ArrayList<>(Parents.tree(c, sheet));
++        sheets.add(sheet);
++        java.util.Collections.sort(sheets);
++        long last = -1;
++        boolean found = false;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
++            for (String id : sheets) {
++                ps.setString(1, id);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        last = Math.max(last, rs.getLong(1));
++                        found |= id.equals(sheet);
++                    }
++                }
++            }
++        }
++        if (!found) {
++            throw new NotFoundResponse("No such sheet");
++        }
++        long next = last + 1;
++        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
++            ps.setLong(1, next);
++            ps.setString(2, sheet);
++            ps.executeUpdate();
++        }
++        return next;
+     }
+ 
+     /** Adds one to a counter, by {@code update}, and reads it back, by {@code select}, for the row {@code key}. */
