@@ -616,6 +616,21 @@
     ),
   );
 
+  // The sheet's due by age: everyone's age buckets, each simply added up (not trimmed).
+  const agedTotal = $derived(
+    people.reduce(
+      (sum, p) => {
+        const aged = agedCents(p);
+        return {
+          upTo30: sum.upTo30 + aged.upTo30,
+          upTo60: sum.upTo60 + aged.upTo60,
+          over60: sum.over60 + aged.over60,
+        };
+      },
+      { upTo30: 0, upTo60: 0, over60: 0 },
+    ),
+  );
+
   // Every tag ever used on the sheet's claims, as the store last reported them; a tag a claim
   // carries now is always among the sheet's tags.
   let usedTags = $state<string[]>([]);
@@ -2243,6 +2258,11 @@
     open total <strong data-testid="rollup-open-total">{fig(formatCents(splitTotal.open))}</strong>
   </p>
   <p>Cut total <strong data-testid="rollup-cut-total">{fig(formatCents(cutTotal))}</strong></p>
+  <p>
+    Due by age: 0–30 <strong data-testid="rollup-aged-0-30">{fig(formatCents(agedTotal.upTo30))}</strong>,
+    31–60 <strong data-testid="rollup-aged-31-60">{fig(formatCents(agedTotal.upTo60))}</strong>,
+    61+ <strong data-testid="rollup-aged-61">{fig(formatCents(agedTotal.over60))}</strong>
+  </p>
   <p>
     Overdue <strong data-testid="rollup-overdue-count">{sheetOverdue.count}</strong>
     totalling <strong data-testid="rollup-overdue-total">{fig(formatCents(sheetOverdue.cents))}</strong>
