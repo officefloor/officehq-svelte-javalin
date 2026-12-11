@@ -2,10 +2,12 @@
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
   import { getSettings, isLimit, isPolicyDate, isTerms, isRole, saveSettings, setRole, type Role } from '../api/settings';
+  import { GRADES, type Grade } from '../api/people';
   import { session } from '../session.svelte';
 
   // The sheet's settings: the clerk limit, the floor (the least a claim's live due can be) and the
-  // terms (the days after its date by which a claim is due), the late percent and the policy
+  // terms (the days after its date by which a claim is due; a grade may have its own, else it uses
+  // the sheet's), the late percent and the policy
   // date (how a claim's live figures round; blank for the sheet's today), the period numbering
   // from-date (blank: off; numbers opened claims within their period) — the figures' ones shared through the session so
   // the figures follow them — and the role each user name has (clerk
@@ -24,6 +26,10 @@
   let policyInput = $state('');
   let numberingInput = $state('');
   let numberingFrom = $state('');
+  // The grades' own terms as saved (a grade absent uses the sheet's terms), and as typed.
+  let gradeTerms = $state<Partial<Record<Grade, number>>>({});
+  let gradeTermsInput = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeTermsTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   // The settings typed into since the last save: only those are saved.
   let limitTyped = $state(false);
   let floorTyped = $state(false);
@@ -33,7 +39,7 @@
   let numberingTyped = $state(false);
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering';
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | `terms-${Grade}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -59,6 +65,8 @@
       session.policyDate = s.policyDate;
       numberingInput = s.periodNumberingFrom;
       numberingFrom = s.periodNumberingFrom;
+      gradeTerms = s.gradeTerms;
+      for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
     } catch {
       loadError = 'Could not load the settings.';
     }
@@ -71,7 +79,8 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped;
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped
+      || GRADES.some((g) => gradeTermsTyped[g]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -81,7 +90,9 @@
     const sendPolicy = policyTyped || touched('policy');
     const numbering = numberingInput.trim();
     const sendNumbering = numberingTyped || touched('numbering');
-    const sendLimit = limitTyped || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering);
+    const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
+    const sendLimit = limitTyped
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && sendGrades.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
       return;
@@ -93,6 +104,13 @@
     if (sendTerms && !isTerms(terms)) {
       settingsError = 'Terms are a whole number of days, 0 or more.';
       return;
+    }
+    for (const g of sendGrades) {
+      const t = gradeTermsInput[g].trim();
+      if (t !== '' && !isTerms(t)) {
+        settingsError = `Terms of grade ${g} are a whole number of days, 0 or more, or blank for the sheet's terms.`;
+        return;
+      }
     }
     if (sendLate && !isPct(late)) {
       settingsError = 'A late percent is 0.00 or more with at most two decimals.';
@@ -115,6 +133,9 @@
         ...(sendLate ? { latePct: late } : {}),
         ...(sendPolicy ? { policyDate: policy } : {}),
         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
+        ...(sendGrades.length > 0
+          ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
+          : {}),
       });
       clerkLimit = s.clerkLimit;
       session.floor = s.floor;
@@ -122,7 +143,9 @@
       session.latePct = s.latePct;
       session.policyDate = s.policyDate;
       numberingFrom = s.periodNumberingFrom;
+      gradeTerms = s.gradeTerms;
       roles = s.roles;
+      for (const g of sendGrades) gradeTermsTyped[g] = false;
       if (sendLimit) limitTyped = false;
       if (sendFloor) floorTyped = false;
       if (sendTerms) termsTyped = false;
@@ -216,6 +239,23 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-terms-current">{session.terms}</strong></span>
+    {#each GRADES as g (g)}
+      <label>
+        Terms of grade {g} (days)
+        <input
+          data-testid="setting-terms-{g}"
+          inputmode="numeric"
+          placeholder="the sheet's terms"
+          bind:value={gradeTermsInput[g]}
+          onfocus={() => (lastFocused = `terms-${g}`)}
+          oninput={() => {
+            settingsError = '';
+            gradeTermsTyped[g] = true;
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-terms-{g}-current">{gradeTerms[g] ?? session.terms}</strong></span>
+    {/each}
     <label>
       Late percent
       <input

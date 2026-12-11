@@ -7,16 +7,16 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
 /**
- * The late charge on a sheet: an overdue claim (OPEN or PENDING, with its date plus the sheet's terms before
+ * The late charge on a sheet: an overdue claim (OPEN or PENDING, with its due-by — fixed when it was created — before
  * the sheet's today) gains the sheet's late percent of its figure for every full 30 days it is
  * overdue, rounded to cents as the claim's {@link Rounding} says. The charge is never bound by a statement — it follows the
  * sheet's today — and settling freezes it into the settled due.
  */
-record Late(LocalDate today, int terms, BigDecimal pct, Rounding rounding) {
+record Late(LocalDate today, BigDecimal pct, Rounding rounding) {
 
-    /** The sheet's today, terms and late percent as the store (and this transaction) holds them. */
+    /** The sheet's today and late percent as the store (and this transaction) holds them. */
     static Late of(Connection c, String sheet) throws SQLException {
-        return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
+        return new Late(SheetController.today(c, sheet),
                 SettingsController.latePct(c, sheet), Rounding.of(c, sheet));
     }
 
@@ -30,7 +30,7 @@ record Late(LocalDate today, int terms, BigDecimal pct, Rounding rounding) {
         if (figure == null || !Rollup.isOpen(claim) || claim.correction()) {
             return none;
         }
-        LocalDate dueBy = LocalDate.parse(claim.date()).plusDays(terms);
+        LocalDate dueBy = LocalDate.parse(claim.dueBy());
         if (!dueBy.isBefore(today)) {
             return none;
         }

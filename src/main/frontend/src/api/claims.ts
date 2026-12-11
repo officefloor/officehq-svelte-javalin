@@ -30,6 +30,8 @@ export interface Claim {
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the settled claim it corrects; else null. */
   corrects: string | null;
+  /** The due-by (YYYY-MM-DD): fixed when the claim was created, its date plus the terms of its person's grade then. */
+  dueBy: string;
 }
 
 /**

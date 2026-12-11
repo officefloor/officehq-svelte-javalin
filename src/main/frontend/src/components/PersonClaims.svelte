@@ -38,7 +38,7 @@
     due: (claim: Claim) => string;
     /** The name of the period the claim belongs to; empty when none. */
     period: (claim: Claim) => string;
-    /** The claim's due-by date (YYYY-MM-DD): its date plus the sheet's terms. */
+    /** The claim's due-by date (YYYY-MM-DD), fixed when the claim was created. */
     dueBy: (claim: Claim) => string;
     /** Whether the claim is overdue: OPEN or PENDING, with its due-by before the sheet's today. */
     overdue: (claim: Claim) => boolean;

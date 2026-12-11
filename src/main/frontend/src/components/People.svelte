@@ -177,16 +177,9 @@
     return sum;
   }
 
-  /** `date` (YYYY-MM-DD) plus `days`, as YYYY-MM-DD. */
-  function addDays(date: string, days: number): string {
-    const d = new Date(`${date}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + days);
-    return d.toISOString().slice(0, 10);
-  }
-
-  /** A claim's due-by: its date plus the sheet's terms. */
+  /** A claim's due-by: fixed when it was created, from the terms of its person's grade then. */
   function dueBy(claim: Claim): string {
-    return addDays(claim.date, session.terms);
+    return claim.dueBy;
   }
 
   /** Whether the claim is overdue: OPEN or PENDING, with its due-by before the sheet's today. */

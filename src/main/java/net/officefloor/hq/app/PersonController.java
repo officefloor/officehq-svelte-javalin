@@ -243,7 +243,7 @@ public final class PersonController {
                     ps.addBatch();
                     bound.add(new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
                             claim.note(), claim.status(), claim.number(), claim.settledDue(), claim.openedBy(),
-                            counts, ClaimController.plain(figure), claim.corrects()));
+                            counts, ClaimController.plain(figure), claim.corrects(), claim.dueBy()));
                 }
                 ps.executeBatch();
             }

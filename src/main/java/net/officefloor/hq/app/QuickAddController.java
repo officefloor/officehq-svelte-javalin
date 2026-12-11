@@ -88,14 +88,16 @@ public final class QuickAddController {
                     before = mid;
                 }
                 long claimId;
+                LocalDate dueBy = ClaimController.dueBy(c, sheet, personId, today);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
                     ps.setBigDecimal(3, claim.amount());
                     ps.setDate(4, Date.valueOf(today));
                     ps.setString(5, claim.note());
+                    ps.setDate(6, Date.valueOf(dueBy));
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -108,7 +110,7 @@ public final class QuickAddController {
                 Audit.commitAndRecord(c, lines);
                 ctx.status(201).json(new QuickAdded(added, new ClaimController.Claim(claimId, personId,
                         claim.amount().toPlainString(), today.toString(), claim.note(), "DRAFT", null, null, null,
-                        false, null, null)));
+                        false, null, null, dueBy.toString())));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
