@@ -1,0 +1,64 @@
+{
+  "checkpoint": 134,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp134_sorting",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "02c3c9da3acf74214def225bbcbc57592d06177c",
+  "reset_sha": "",
+  "preagent_sha": "3dd2c444aa6bd66ab466b29187c053c627db54eb",
+  "prev_sha": "3dd2c444aa6bd66ab466b29187c053c627db54eb",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6396652,
+    "input_tokens": 46,
+    "output_tokens": 7395,
+    "cache_read_tokens": 877506,
+    "cache_creation_tokens": 39510,
+    "num_turns": 23,
+    "duration_ms": 429121,
+    "duration_api_ms": 81194,
+    "model": "claude-opus-5-5",
+    "session_id": "7ea9e828-dcb2-4c8f-93e2-a85dff1b9491",
+    "stop_reason": "success",
+    "result_text": "The people list can now be sorted on screen. On the second full `bin/e2e` run, all 4 tests passed. On the first run, \"sorting scenario 1\" failed once, and I didn't find the cause.\n\n**What changed (front end only, no server or stored data):**\n- **The select:** `pages/Home.svelte` has a \"Sort by\" select (`data-testid=\"sort-by\"`) with added, name, grade and due-total. Each user's screen keeps its own choice, and it stays when a sheet is loaded again, the same way the show-retired box does. Another user's screen keeps its own order.\n- **The sorting:** `components/People.svelte` sorts a copy of the listed people, used only to draw the rows.\n  - **name** ignores case and surrounding spaces, the same way names are matched elsewhere in the app.\n  - **grade** uses today's grade, in A, B, C order.\n  - **due-total** uses the figure shown, cap included, and puts n/a last.\n  - People with equal keys keep list order.\n- **What it doesn't touch:** the stored positions, the move up/down buttons, the rollup totals, the bulk actions, the CSV exports and the audit records all still follow list order.\n- **Option list:** the sort options are defined once in `api/people.ts` (`PEOPLE_SORT_KEYS`).\n\n**The one-time failure:** \"sorting scenario 1\" timed out reloading the sheet while an as-of date was set: the screen never switched to the temporary reload sheet the test helper loads. I checked a few things:\n- The server answers that same load correctly when called directly.\n- The test passed when run on its own.\n- It passed again in the next full run.\n\nSo it looks timing-related, and that step only uses name sorting, which can't throw. But I didn't confirm whether it was there before my change, so it may come back.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6396652,
+        "num_turns": 23,
+        "duration_ms": 429121,
+        "duration_api_ms": 81194,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp134.agent.jsonl",
+  "agent_diff_file": "cp134.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
