@@ -25,11 +25,18 @@ public final class PersonController {
     }
 
     /** A person as the screen shows it. */
-    public record Person(long id, String name, String grade) {
+    public record Person(long id, String name, String grade, long version) {
     }
 
-    /** Body of POST /api/sheets/{id}/people and PUT /api/sheets/{id}/people/{personId}. */
-    public record PersonRequest(String name, String grade) {
+    /**
+     * Body of POST /api/sheets/{id}/people and PUT /api/sheets/{id}/people/{personId}; on a PUT,
+     * {@code version} is the version of the person the editor loaded.
+     */
+    public record PersonRequest(String name, String grade, Long version) {
+    }
+
+    /** Body of a refused save of a person someone else saved since the editor loaded it. */
+    public record StaleEdit(String error, Person current) {
     }
 
     /** GET /api/sheets/{id}/people — everyone on the sheet, in the order they were added. */
@@ -39,11 +46,11 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                     "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4)));
                 }
             }
         }
@@ -73,7 +80,7 @@ public final class PersonController {
                 }
                 Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user,
                         "name=" + body.name(), "grade=" + body.grade()));
-                ctx.status(201).json(new Person(id, body.name(), body.grade()));
+                ctx.status(201).json(new Person(id, body.name(), body.grade(), 0));
             }
         }
     }
@@ -84,23 +91,56 @@ public final class PersonController {
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("personId", Long.class).get();
         PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
+        if (body.version() == null) {
+            throw new BadRequestResponse("The version of the person being edited is required");
+        }
+        long next;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            refuseNameInUse(c, sheet, body.name(), id);
+            Person current = lockPerson(c, sheet, id);
+            if (current == null) {
+                c.rollback();
+                throw new NotFoundResponse("No such person");
+            }
+            if (current.version() != body.version()) {
+                // someone else saved this person since the editor loaded it: refuse, store nothing
+                c.rollback();
+                ctx.status(412).json(new StaleEdit(
+                        "Someone else has saved this person since you opened it", current));
+                return;
+            }
+            try {
+                refuseNameInUse(c, sheet, body.name(), id);
+            } catch (ConflictResponse e) {
+                c.rollback();
+                throw e;
+            }
+            next = current.version() + 1;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE person SET name = ?, grade = ?, version = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, body.name());
                 ps.setString(2, body.grade());
-                ps.setLong(3, id);
-                ps.setString(4, sheet);
-                if (insertOrUpdate(ps) == 0) {
-                    throw new NotFoundResponse("No such person");
-                }
+                ps.setLong(3, next);
+                ps.setLong(4, id);
+                ps.setString(5, sheet);
+                insertOrUpdate(ps);
             }
             Audit.commitAndRecord(c, Audit.entry("PERSON_EDITED", sheet, user,
                     "name=" + body.name(), "grade=" + body.grade()));
         }
-        ctx.json(new Person(id, body.name(), body.grade()));
+        ctx.json(new Person(id, body.name(), body.grade(), next));
+    }
+
+    /** The person as stored, locked for update until the transaction ends; null when there is none. */
+    private static Person lockPerson(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade, version FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4)) : null;
+            }
+        }
     }
 
     /** Refuses a name another person on the sheet (other than {@code exceptId}) already has. */
@@ -136,7 +176,7 @@ public final class PersonController {
         if (body == null || body.name() == null || body.name().isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
-        body = new PersonRequest(body.name().strip(), body.grade());
+        body = new PersonRequest(body.name().strip(), body.grade(), body.version());
         if (body.name().length() > 200) {
             throw new BadRequestResponse("A name is at most 200 characters");
         }

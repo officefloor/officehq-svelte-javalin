@@ -61,6 +61,7 @@
 
   async function saveToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (savingToday) return; // a second submit before the first has answered
     const date = todayInput.trim();
     todayError = '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {

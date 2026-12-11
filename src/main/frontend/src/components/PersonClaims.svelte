@@ -39,6 +39,7 @@
   let changing = $state<number | null>(null);
 
   async function changeStatus(claim: Claim, action: ClaimAction): Promise<void> {
+    if (changing === claim.id) return; // a second press before the first has answered
     delete claimErrors[claim.id];
     changing = claim.id;
     try {
@@ -74,6 +75,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     formError = '';
     if (!isAmount(amount)) {
       formError = 'An amount is a number of 0.00 or more with at most two decimals.';

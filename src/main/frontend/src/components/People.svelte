@@ -6,7 +6,7 @@
   import Rates from './Rates.svelte';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
-  import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -91,8 +91,10 @@
     else claims.unshift(saved);
   }
 
-  // The one person form: adds a person, or saves the person being edited (`editingId`).
+  // The one person form: adds a person, or saves the person being edited (`editingId`), as of the
+  // version of that person the editor loaded (`editingVersion`).
   let editingId = $state<number | null>(null);
+  let editingVersion = 0;
   let name = $state('');
   let grade = $state<Grade>('A');
   let formError = $state('');
@@ -115,6 +117,7 @@
 
   function openEditor(person: Person): void {
     editingId = person.id;
+    editingVersion = person.version;
     name = person.name;
     grade = person.grade;
     formError = '';
@@ -122,6 +125,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     formError = '';
     if (name.trim() === '') {
       formError = 'A name is required.';
@@ -134,12 +138,25 @@
         const added = await addPerson(sheetId, input);
         people.push(added);
       } else {
-        const saved = await updatePerson(sheetId, editingId, input);
+        const saved = await updatePerson(sheetId, editingId, input, editingVersion);
         const i = people.findIndex((p) => p.id === saved.id);
         if (i >= 0) people[i] = saved;
       }
       resetForm();
     } catch (e) {
+      if (e instanceof StaleEditError) {
+        // someone else saved this person: show what is stored now, and keep the editor open on it
+        const current = e.current;
+        const i = people.findIndex((p) => p.id === current.id);
+        if (i >= 0) people[i] = current;
+        if (editingId === current.id) {
+          editingVersion = current.version;
+          name = current.name;
+          grade = current.grade;
+        }
+        formError = 'Someone else has saved this person since you opened it; the form now shows their values.';
+        return;
+      }
       formError =
         e instanceof HttpError && e.status === 409
           ? 'That name is already in use on this sheet.'
