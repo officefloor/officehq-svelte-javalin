@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { addPeriod, closePeriod, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, reopenPeriod, type Period } from '../api/periods';
 
   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
   // store returns goes to `onsaved`, which keeps the sheet's periods.
@@ -46,6 +46,28 @@
         e instanceof HttpError && e.status === 409
           ? `Period ${period.name} is already closed.`
           : 'Could not close this period.';
+    } finally {
+      closing = null;
+    }
+  }
+
+  async function reopen(period: Period): Promise<void> {
+    if (closing === period.id) return; // a second press before the first has answered
+    delete periodErrors[period.id];
+    if (!period.closed) {
+      periodErrors[period.id] = `Period ${period.name} is not closed.`;
+      return;
+    }
+    closing = period.id;
+    try {
+      onsaved(await reopenPeriod(sheetId, period.id));
+    } catch (e) {
+      periodErrors[period.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward can reopen a period.'
+          : e instanceof HttpError && e.status === 409
+            ? `Period ${period.name} is not closed.`
+            : 'Could not reopen this period.';
     } finally {
       closing = null;
     }
@@ -137,6 +159,8 @@
             <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span>
             <button type="button" data-testid="period-close" disabled={closing === p.id}
               onclick={() => close(p)}>Close</button>
+            <button type="button" data-testid="period-reopen" disabled={closing === p.id}
+              onclick={() => reopen(p)}>Reopen</button>
             {#if periodErrors[p.id]}
               <p role="alert" data-testid="period-error">{periodErrors[p.id]}</p>
             {/if}

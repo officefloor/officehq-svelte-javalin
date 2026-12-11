@@ -40,6 +40,11 @@ export function closePeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/close`, {});
 }
 
+/** Reopen a closed period, by a steward only (403 otherwise); refused (409) when it is open. */
+export function reopenPeriod(sheetId: string, id: number): Promise<Period> {
+  return postJson<Period>(`${base(sheetId)}/${id}/reopen`, {});
+}
+
 /** The period whose dates contain `date` (YYYY-MM-DD), or undefined when none does. */
 export function periodOn(periods: Period[], date: string): Period | undefined {
   return periods.find((p) => p.from <= date && date <= p.to);
