@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { addPeriod, closePeriod, generatePeriods, reopenPeriod, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, generatePeriods, reopenPeriod, softClosePeriod, type Period } from '../api/periods';
 
   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
   // store returns goes to `onsaved`, which keeps the sheet's periods.
@@ -53,10 +53,32 @@
     }
   }
 
+  async function softClose(period: Period): Promise<void> {
+    if (closing === period.id) return; // a second press before the first has answered
+    delete periodErrors[period.id];
+    if (period.closed || period.soft) {
+      periodErrors[period.id] = `Period ${period.name} is already ${period.closed ? 'closed' : 'soft-closed'}.`;
+      return;
+    }
+    closing = period.id;
+    try {
+      onsaved(await softClosePeriod(sheetId, period.id));
+    } catch (e) {
+      periodErrors[period.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Your role may not close a period on this sheet.'
+          : e instanceof HttpError && e.status === 409
+            ? `Period ${period.name} is already closed or soft-closed.`
+            : 'Could not soft-close this period.';
+    } finally {
+      closing = null;
+    }
+  }
+
   async function reopen(period: Period): Promise<void> {
     if (closing === period.id) return; // a second press before the first has answered
     delete periodErrors[period.id];
-    if (!period.closed) {
+    if (!period.closed && !period.soft) {
       periodErrors[period.id] = `Period ${period.name} is not closed.`;
       return;
     }
@@ -213,9 +235,11 @@
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{dueTotal(p)}</td>
           <td>
-            <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span>
+            <span data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</span>
             <button type="button" data-testid="period-close" disabled={closing === p.id}
               onclick={() => close(p)}>Close</button>
+            <button type="button" data-testid="period-soft-close" disabled={closing === p.id}
+              onclick={() => softClose(p)}>Soft-close</button>
             <button type="button" data-testid="period-reopen" disabled={closing === p.id}
               onclick={() => reopen(p)}>Reopen</button>
             {#if periodErrors[p.id]}

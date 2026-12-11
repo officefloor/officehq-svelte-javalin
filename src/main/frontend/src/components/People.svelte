@@ -249,12 +249,12 @@
   }
 
   /**
-   * A person's due-total for a period: once it is closed, the figure fixed for them then (0.00 for
+   * A person's due-total for a period: once it is closed or soft-closed, the figure fixed for them then (0.00 for
    * someone added since); otherwise the dues (as they are now) of their claims dated in it that
    * count by their status at the period's end.
    */
   function personPeriodDueCents(person: Person, period: Period): number {
-    if (period.closed) {
+    if (period.closed || period.soft) {
       const fixed = period.personTotals?.[String(person.id)];
       return fixed === undefined ? 0 : toCents(fixed);
     }

@@ -491,7 +491,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -506,6 +506,7 @@
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-period">{period(claim)}</td>
+            <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
             <td data-testid="claim-due">{due(claim)}</td>
             <td data-testid="claim-due-by">{dueBy(claim)}</td>
             <td data-testid="claim-overdue">{overdue(claim) ? 'yes' : 'no'}</td>

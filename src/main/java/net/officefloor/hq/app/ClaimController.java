@@ -39,20 +39,35 @@ public final class ClaimController {
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy) {
+            String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+            boolean lateEntry) {
 
-        /** A claim no editor locks. */
+        /** A claim no editor locks, not a late entry. */
         public Claim(long id, long personId, String amount, String date, String note, String status,
                 String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
                 String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom) {
             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects,
-                    dueBy, log, deferredUntil, proofs, splitFrom, null);
+                    dueBy, log, deferredUntil, proofs, splitFrom, null, false);
+        }
+
+        /** A claim with the given editor lock, not a late entry. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy) {
+            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, false);
+        }
+
+        /** This claim, marked a late entry or not. */
+        Claim late(boolean late) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, late);
         }
 
         /** This claim with the given status log (oldest first). */
         Claim withLog(List<String> lines) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy);
+                    statedDue, corrects, dueBy, List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
         }
 
         /** Whether this claim is a correction: its amount is negative. */
@@ -63,7 +78,7 @@ public final class ClaimController {
 
     /** The columns {@link #claimOf} reads, in order. */
     static final String CLAIM_COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry";
 
     /** How many columns {@link #CLAIM_COLUMNS} names: a query may select more after them. */
     static final int CLAIM_COLUMN_COUNT = CLAIM_COLUMNS.split(",").length;
@@ -76,7 +91,7 @@ public final class ClaimController {
                 plain(rs.getBigDecimal(11)), rs.getString(12),
                 rs.getDate(13).toLocalDate().toString(), List.of(),
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
-                rs.getString(16), rs.getString(17));
+                rs.getString(16), rs.getString(17), rs.getBoolean(18));
     }
 
     /**
@@ -166,12 +181,17 @@ public final class ClaimController {
                     id = keys.getLong(1);
                 }
                 ClaimLog.append(c, sheet, id, user);
-                Audit.commitAndRecord(c, auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date,
-                        null),
-                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+                boolean late = markLate(c, sheet, id, date);
+                List<String> lines = new ArrayList<>();
+                lines.add(auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date, null));
+                if (late) {
+                    lines.add(auditEntry("LATE_ENTRY", sheet, user, personName, body.amount(), date, null));
+                }
+                lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+                Audit.commitAndRecord(c, lines);
                 ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
                         date.toString(), body.note(), "DRAFT", null, null, null, false, null, body.corrects(),
-                        dueBy.toString(), ClaimLog.of(c, id), null, 0, null));
+                        dueBy.toString(), ClaimLog.of(c, id), null, 0, null).late(late));
             }
         }
     }
@@ -229,7 +249,7 @@ public final class ClaimController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
                     was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(),
-                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs(), was.splitFrom()));
+                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs(), was.splitFrom()).late(was.lateEntry()));
         }
     }
 
@@ -399,7 +419,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
-                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()));
+                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()));
         }
     }
 
@@ -678,7 +698,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, more);
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
+                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry());
         }
     }
 
@@ -747,7 +767,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, more);
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), plain(settledDue), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()));
         }
     }
 
@@ -832,7 +852,7 @@ public final class ClaimController {
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), date.toString(), claim.note(),
                     claim.status(), number, claim.settledDue(), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
-                    claim.proofs(), claim.splitFrom()));
+                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()));
         }
     }
 
@@ -904,7 +924,7 @@ public final class ClaimController {
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
-                    proofs, claim.splitFrom()));
+                    proofs, claim.splitFrom()).late(claim.lateEntry()));
         }
     }
 
@@ -973,7 +993,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()));
         }
     }
 
@@ -1089,7 +1109,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, lines);
             Claim original = new Claim(claim.id(), claim.personId(), rest.toPlainString(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(),
-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
+                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry());
             Claim split = new Claim(newId, claim.personId(), part.toPlainString(), claim.date(), claim.note(), "OPEN",
                     number, null, user, false, null, null, dueBy.toString(), ClaimLog.of(c, newId), null, 0,
                     claim.number());
@@ -1236,6 +1256,23 @@ public final class ClaimController {
      * The audit record of a claim's change: the person's name, the amount (two decimals), the date
      * and, when the claim has one, its number.
      */
+    /**
+     * Marks a claim just added as a late entry when its date lies in a soft-closed period, within the
+     * caller's transaction; true when it did.
+     */
+    static boolean markLate(Connection c, String sheet, long claimId, LocalDate date) throws SQLException {
+        if (!PeriodController.softClosedOn(c, sheet, date)) {
+            return false;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET late_entry = TRUE WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        return true;
+    }
+
     static String auditEntry(String event, String sheet, String user, String person, BigDecimal amount,
             LocalDate date, String number) {
         if (number == null) {

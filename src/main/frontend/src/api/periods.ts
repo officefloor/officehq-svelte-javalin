@@ -10,7 +10,10 @@ export interface Period {
   to: string;
   /** Whether the period is closed: no claim dated in it can be added, edited, opened, settled or voided. */
   closed: boolean;
-  /** The due-total fixed when the period was closed (two decimals); null while it is open. */
+  /** Whether the period is soft-closed: its figures are fixed as for a close, but claims dated in it
+   *  may still be added and changed (an added one is a late entry). A soft-closed period is not closed. */
+  soft: boolean;
+  /** The due-total fixed when the period was closed or soft-closed (two decimals); null while it is open. */
   closedTotal: string | null;
   /** Each person's due-total for the period fixed when it was closed (two decimals), by person id;
    *  empty while it is open. A person added since has none: 0.00. */
@@ -45,12 +48,18 @@ export function generatePeriods(sheetId: string, input: { from: string; to: stri
   return postJson<Period[]>(`${base(sheetId)}/generate`, input);
 }
 
-/** Close a period, fixing its due-total; refused (409) when it is already closed. */
+/** Close a period (open or soft-closed), fixing its due-total afresh; refused (409) when it is already closed. */
 export function closePeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/close`, {});
 }
 
-/** Reopen a closed period, by the roles the permission matrix allows (steward unless set; 403 otherwise); refused (409) when it is open. */
+/** Soft-close a period, fixing its figures but leaving its claims open to change, by the roles that may
+ *  close a period (403 otherwise); refused (409) when it is closed or soft-closed. */
+export function softClosePeriod(sheetId: string, id: number): Promise<Period> {
+  return postJson<Period>(`${base(sheetId)}/${id}/soft-close`, {});
+}
+
+/** Reopen a closed or soft-closed period, by the roles the permission matrix allows (steward unless set; 403 otherwise); refused (409) when it is open. */
 export function reopenPeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/reopen`, {});
 }

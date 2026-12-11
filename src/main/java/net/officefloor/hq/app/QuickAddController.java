@@ -105,13 +105,18 @@ public final class QuickAddController {
                     }
                 }
                 ClaimLog.append(c, sheet, claimId, user);
+                boolean late = ClaimController.markLate(c, sheet, claimId, today);
                 lines.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, personName, claim.amount(),
                         today, null));
+                if (late) {
+                    lines.add(ClaimController.auditEntry("LATE_ENTRY", sheet, user, personName, claim.amount(),
+                            today, null));
+                }
                 lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 Audit.commitAndRecord(c, lines);
                 ctx.status(201).json(new QuickAdded(added, new ClaimController.Claim(claimId, personId,
                         claim.amount().toPlainString(), today.toString(), claim.note(), "DRAFT", null, null, null,
-                        false, null, null, dueBy.toString(), ClaimLog.of(c, claimId), null, 0, null)));
+                        false, null, null, dueBy.toString(), ClaimLog.of(c, claimId), null, 0, null).late(late)));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;

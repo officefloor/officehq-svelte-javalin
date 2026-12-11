@@ -54,6 +54,8 @@ export interface Claim {
    * the sheet's today changes; null when none does. Only the sheet's load reports it.
    */
   lockedBy?: string | null;
+  /** Whether the claim was added while the period its date lies in was soft-closed. */
+  lateEntry: boolean;
 }
 
 /**

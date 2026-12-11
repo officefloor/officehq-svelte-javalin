@@ -71,6 +71,7 @@ public final class PasteController {
                 List<String> audit = new ArrayList<>();
                 List<Long> claimIds = new ArrayList<>();
                 List<LocalDate> dueBys = new ArrayList<>();
+                List<Boolean> lates = new ArrayList<>();
                 for (int i = 0; i < lines.size(); i++) {
                     ClaimController.Valid claim = lines.get(i).claim();
                     long personId = targets.get(i).personId();
@@ -97,6 +98,12 @@ public final class PasteController {
                     ClaimLog.append(c, sheet, claimIds.get(i), user);
                     audit.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, targets.get(i).name(), claim.amount(),
                             date, null));
+                    boolean late = ClaimController.markLate(c, sheet, claimIds.get(i), date);
+                    lates.add(late);
+                    if (late) {
+                        audit.add(ClaimController.auditEntry("LATE_ENTRY", sheet, user, targets.get(i).name(),
+                                claim.amount(), date, null));
+                    }
                 }
                 audit.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 Audit.commitAndRecord(c, audit);
@@ -106,7 +113,7 @@ public final class PasteController {
                     long id = claimIds.get(i);
                     added.add(new ClaimController.Claim(id, targets.get(i).personId(), claim.amount().toPlainString(),
                             targets.get(i).date().toString(), claim.note(), "DRAFT", null, null, null, false, null,
-                            claim.corrects(), dueBys.get(i).toString(), ClaimLog.of(c, id), null, 0, null));
+                            claim.corrects(), dueBys.get(i).toString(), ClaimLog.of(c, id), null, 0, null).late(lates.get(i)));
                 }
                 ctx.status(201).json(new Pasted(added.size(), added));
             } catch (RuntimeException | SQLException e) {
