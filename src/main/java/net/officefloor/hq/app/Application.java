@@ -97,6 +97,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/preview", RateController::preview);
+            config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);

@@ -101,3 +101,17 @@ export function rateIn(levels: Rate[][], grade: Grade, date: string): Rate | und
   }
   return undefined;
 }
+
+/** What a rate import answers: how many rates were set, and each as set, in order. */
+export interface ImportedRates {
+  set: number;
+  rates: Rate[];
+}
+
+/**
+ * Paste lines of grade,rate,from,to (from and to may be absent or blank): every line is checked by
+ * the rate form's rules first, and if any fails nothing is set; otherwise each is set in order.
+ */
+export function importRates(sheetId: string, text: string): Promise<ImportedRates> {
+  return postJson<ImportedRates>(`${base(sheetId)}/import`, { text });
+}

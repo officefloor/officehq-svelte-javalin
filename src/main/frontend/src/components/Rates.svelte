@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES, type Grade } from '../api/people';
-  import { isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
+  import { importRates, isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
 
   // The sheet's rates — each grade's rate in force on the sheet's today, and every rate set, by
   // grade and from-date — with the form that sets one. Every rate the store returns goes to
@@ -46,6 +46,35 @@
       previewError = 'Could not preview this rate.';
     } finally {
       previewing = false;
+    }
+  }
+
+  // The rate import box: lines of grade,rate,from,to, all checked first, then each set in order.
+  let importText = $state('');
+  let importError = $state('');
+  let importSet = $state<number | null>(null);
+  let importing = $state(false);
+
+  async function submitImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return; // a second submit before the first has answered
+    importError = '';
+    importSet = null; // the old count is gone while the import runs
+    if (importText.trim() === '') {
+      importError = 'Paste at least one line of grade,rate,from,to.';
+      return;
+    }
+    importing = true;
+    try {
+      const done = await importRates(sheetId, importText);
+      done.rates.forEach(onsaved);
+      importSet = done.set;
+      importText = '';
+    } catch {
+      importError =
+        'Nothing was set: check every line is grade,rate,from,to (grade A, B or C; a rate of 0.00 or more with at most two decimals; dates as YYYY-MM-DD, the to-date not before the from-date).';
+    } finally {
+      importing = false;
     }
   }
 
@@ -114,6 +143,20 @@
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}
       <p role="alert" data-testid="rate-form-error">{formError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="import-rates-form" onsubmit={submitImport}>
+    <label>
+      Import rates (one per line: grade,rate,from,to)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit" disabled={importing}>Import rates</button>
+    {#if importSet !== null}
+      <span>Set <strong data-testid="import-rates-set">{importSet}</strong></span>
+    {/if}
+    {#if importError}
+      <p role="alert" data-testid="import-rates-error">{importError}</p>
     {/if}
   </form>
 
