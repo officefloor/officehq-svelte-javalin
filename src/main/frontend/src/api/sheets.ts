@@ -1,10 +1,11 @@
 import { postJson } from './http';
+import type { DatedValues } from './settings';
 
 export interface Sheet {
   id: string;
   /** The sheet's today (YYYY-MM-DD): every date decision and default date uses it. */
   today: string;
-  /** The sheet's floor (two decimals): the least a claim's live due can be. */
+  /** The sheet's floor (two decimals) in force on its today: the least a claim's live due can be. */
   floor: string;
   /** The sheet's terms: the days after its date by which a claim is due. */
   terms: number;
@@ -14,6 +15,8 @@ export interface Sheet {
   policyDate: string;
   /** The sheet's cap (two decimals): the most a person's due-total can be; blank for none. */
   cap: string;
+  /** Every value recorded for the dated settings (floor, late percent, terms, clerk limit, cap), by key. */
+  dated: DatedValues;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

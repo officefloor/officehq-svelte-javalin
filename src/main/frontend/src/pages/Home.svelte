@@ -54,11 +54,8 @@
       const sheet = await loadSheet(id);
       session.sheetId = sheet.id;
       session.today = sheet.today;
-      session.floor = sheet.floor;
-      session.terms = sheet.terms;
-      session.latePct = sheet.latePct;
       session.policyDate = sheet.policyDate;
-      session.cap = sheet.cap;
+      session.dated = sheet.dated;
       loads += 1;
       todayInput = sheet.today;
       todayError = '';

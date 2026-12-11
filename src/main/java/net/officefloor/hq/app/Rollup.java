@@ -62,9 +62,9 @@ final class Rollup {
     static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<RateRow> rates = rates(c, sheet);
-        BigDecimal floor = SettingsController.floor(c, sheet);
-        BigDecimal cap = SettingsController.cap(c, sheet);
         Late late = Late.of(c, sheet);
+        DatedSettings floor = late.settings();
+        BigDecimal cap = floor.capOn(today);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
@@ -155,8 +155,8 @@ final class Rollup {
      */
     static Map<Long, BigDecimal> periodTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<RateRow> rates = rates(c, sheet);
-        BigDecimal floor = SettingsController.floor(c, sheet);
         Late late = Late.of(c, sheet);
+        DatedSettings floor = late.settings();
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
         Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
@@ -287,22 +287,23 @@ final class Rollup {
         if (grade == null) {
             return null;
         }
-        return due(claim, grade, rates(c, sheet), SettingsController.floor(c, sheet), Late.of(c, sheet));
+        Late late = Late.of(c, sheet);
+        return due(claim, grade, rates(c, sheet), late.settings(), late);
     }
 
     /** A counting claim's due: its figure, plus the late charge on it when it is overdue; null for n/a. */
     private static BigDecimal due(ClaimController.Claim claim, String grade, List<RateRow> rates,
-            BigDecimal floor, Late late) {
+            DatedSettings floor, Late late) {
         BigDecimal figure = figure(claim, grade, rates, floor, late.rounding());
         return figure == null ? null : figure.add(late.charge(claim, figure));
     }
 
     /**
      * A counting claim's figure: its settled due, else its stated figure (not while PENDING), else its live due (at
-     * least the sheet's floor).
+     * least the floor in force on the claim's date).
      */
     private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,
-            BigDecimal floor, Rounding rounding) {
+            DatedSettings floor, Rounding rounding) {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
@@ -316,7 +317,7 @@ final class Rollup {
         BigDecimal due = new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
                 .setScale(2, rounding.modeOf(claim));
         // a correction (a negative amount) has no floor
-        return claim.correction() ? due : ClaimController.floored(due, floor);
+        return claim.correction() ? due : ClaimController.floored(due, floor.floorOn(LocalDate.parse(claim.date())));
     }
 
     /**

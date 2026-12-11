@@ -10,6 +10,7 @@
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
+  import { settingOn } from '../api/settings';
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
@@ -62,8 +63,6 @@
     else rates.push(saved);
   }
 
-  const floorCents = $derived(toCents(session.floor));
-
   /** The policy date in force: the one set, else the sheet's today. */
   const policyDate = $derived(session.policyDate || session.today);
 
@@ -81,14 +80,14 @@
   }
 
   /**
-   * `cents` at the rate for `grade` in force on `date`, in cents, and at least the sheet's floor
+   * `cents` at the rate for `grade` in force on `date`, in cents, and at least the floor in force on `date`
    * (a correction, with negative cents, has no floor); null when no rate applies.
    */
   function dueCents(cents: number, grade: Grade, date: string, halfUp: boolean): number | null {
     const rate = rateOn(rates, grade, date);
     if (rate === undefined) return null;
     const due = applyRate(cents, toCents(rate.pct), halfUp);
-    return cents < 0 ? due : Math.max(due, floorCents);
+    return cents < 0 ? due : Math.max(due, toCents(settingOn(session.dated, 'floor', date) ?? '1.00'));
   }
 
   function formatDue(cents: number | null): string {
@@ -112,14 +111,15 @@
   }
 
   /**
-   * The late charge on a claim with this figure: when it is overdue, the sheet's late percent of
+   * The late charge on a claim with this figure: when it is overdue, the late percent in force on its date of
    * the figure for every full 30 days past its due-by, rounded like a due. Never bound by a
    * statement: it follows the sheet's today. A settled claim's charge is in its settled due.
    */
   function lateCents(claim: Claim, figure: number): number {
     if (!overdue(claim) || isCorrection(claim.amount)) return 0; // a correction has no late charge
     const periods = Math.floor(daysBetween(dueBy(claim), session.today) / 30);
-    return periods === 0 ? 0 : applyRate(figure, toCents(session.latePct) * periods, roundsHalfUp(claim));
+    const pct = settingOn(session.dated, 'late-pct', claim.date) ?? '0.00';
+    return periods === 0 ? 0 : applyRate(figure, toCents(pct) * periods, roundsHalfUp(claim));
   }
 
   /** A claim's due: its figure, plus the late charge on it when it is overdue (null when n/a). */
@@ -157,7 +157,11 @@
     return sum;
   }
 
-  const capCents = $derived(session.cap === '' ? null : toCents(session.cap));
+  // the cap in force on the sheet's today
+  const capCents = $derived.by(() => {
+    const cap = settingOn(session.dated, 'cap', session.today);
+    return cap === null ? null : toCents(cap);
+  });
 
   /**
    * A person's due-total as it shows and adds up: the sum of their figures, held to the sheet's cap

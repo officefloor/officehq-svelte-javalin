@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
-  import { getSettings, isLimit, isPolicyDate, isTerms, isRole, saveSettings, setRole, type Role } from '../api/settings';
+  import { getSettings, isLimit, isPolicyDate, isTerms, isRole, saveSettings, setRole, settingOn, type DatedKey, type Role } from '../api/settings';
   import { GRADES, type Grade } from '../api/people';
   import { session } from '../session.svelte';
 
@@ -13,10 +13,25 @@
   // person's due-total can be; blank: none) — the figures' ones shared through the session so
   // the figures follow them — and the role each user name has (clerk
   // unless set).
+  // The settings that carry a figure (the clerk limit, the floor, the terms — the sheet's and each
+  // grade's —, the late percent and the cap) are dated: a save records the value from the from-date
+  // typed beside it (blank: the sheet's today), and each shows the value in force on the sheet's today.
   // The parent re-mounts this for every sheet load, so they are re-read from the store each time.
   let { sheetId }: { sheetId: string } = $props();
 
-  let clerkLimit = $state<string | null>(null);
+  // The values in force on the sheet's today, worked out from every value recorded.
+  const inForce = (key: string): string | null => settingOn(session.dated, key, session.today);
+  const clerkLimit = $derived(inForce('clerk-limit'));
+  const floorNow = $derived(inForce('floor') ?? '');
+  const termsNow = $derived(inForce('terms') ?? '');
+  const latePctNow = $derived(inForce('late-pct') ?? '');
+  const capNow = $derived(inForce('cap') ?? '');
+  const gradeTermsNow = (g: Grade): string => inForce(`terms-${g}`) ?? termsNow;
+
+  // The from-date typed beside each dated setting, by key; blank: the sheet's today.
+  let fromInput = $state<Record<DatedKey, string>>({
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '',
+  });
   let roles = $state<Role[]>([]);
   let loadError = $state('');
 
@@ -27,8 +42,7 @@
   let policyInput = $state('');
   let numberingInput = $state('');
   let numberingFrom = $state('');
-  // The grades' own terms as saved (a grade absent uses the sheet's terms), and as typed.
-  let gradeTerms = $state<Partial<Record<Grade, number>>>({});
+  // The grades' own terms as typed.
   let gradeTermsInput = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   // The settings typed into since the last save: only those are saved.
@@ -55,22 +69,17 @@
   onMount(async () => {
     try {
       const s = await getSettings(sheetId);
-      clerkLimit = s.clerkLimit;
       roles = s.roles;
+      session.dated = s.dated;
       limitInput = s.clerkLimit ?? '';
       floorInput = s.floor;
-      session.floor = s.floor;
       termsInput = String(s.terms);
-      session.terms = s.terms;
       lateInput = s.latePct;
-      session.latePct = s.latePct;
       policyInput = s.policyDate;
       session.policyDate = s.policyDate;
       numberingInput = s.periodNumberingFrom;
       numberingFrom = s.periodNumberingFrom;
       capInput = s.cap;
-      session.cap = s.cap;
-      gradeTerms = s.gradeTerms;
       for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
     } catch {
       loadError = 'Could not load the settings.';
@@ -135,6 +144,23 @@
       settingsError = 'Period numbering from is YYYY-MM-DD, or blank for off.';
       return;
     }
+    const sendKeys: DatedKey[] = [
+      ...(sendLimit ? (['clerk-limit'] as const) : []),
+      ...(sendFloor ? (['floor'] as const) : []),
+      ...(sendTerms ? (['terms'] as const) : []),
+      ...sendGrades.map((g) => `terms-${g}` as const),
+      ...(sendLate ? (['late-pct'] as const) : []),
+      ...(sendCap ? (['cap'] as const) : []),
+    ];
+    for (const key of sendKeys) {
+      if (!isPolicyDate(fromInput[key])) {
+        settingsError = "A from-date is YYYY-MM-DD, or blank for the sheet's today.";
+        return;
+      }
+    }
+    const from = Object.fromEntries(
+      sendKeys.filter((key) => fromInput[key].trim() !== '').map((key) => [key, fromInput[key].trim()]),
+    );
     savingSettings = true;
     try {
       const s = await saveSettings(sheetId, {
@@ -148,16 +174,13 @@
         ...(sendGrades.length > 0
           ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
           : {}),
+        ...(Object.keys(from).length > 0 ? { from } : {}),
       });
-      clerkLimit = s.clerkLimit;
-      session.floor = s.floor;
-      session.terms = s.terms;
-      session.latePct = s.latePct;
+      session.dated = s.dated;
       session.policyDate = s.policyDate;
       numberingFrom = s.periodNumberingFrom;
-      session.cap = s.cap;
-      gradeTerms = s.gradeTerms;
       roles = s.roles;
+      for (const key of sendKeys) fromInput[key] = '';
       for (const g of sendGrades) gradeTermsTyped[g] = false;
       if (sendLimit) limitTyped = false;
       if (sendFloor) floorTyped = false;
@@ -171,6 +194,17 @@
     } finally {
       savingSettings = false;
     }
+  }
+
+  /** A from-date typed beside a setting: the setting is saved from it, with the value typed or shown. */
+  function fromTyped(key: SettingKey): void {
+    settingsError = '';
+    if (key === 'limit') limitTyped = true;
+    else if (key === 'floor') floorTyped = true;
+    else if (key === 'terms') termsTyped = true;
+    else if (key === 'late') lateTyped = true;
+    else if (key === 'cap') capTyped = true;
+    else if (key.startsWith('terms-')) gradeTermsTyped[key.slice(6) as Grade] = true;
   }
 
   async function submitRole(event: SubmitEvent): Promise<void> {
@@ -224,6 +258,16 @@
         }}
       />
     </label>
+    <label>
+      From
+      <input
+        data-testid="setting-clerk-limit-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['clerk-limit']}
+        onfocus={() => (lastFocused = 'limit')}
+        oninput={() => fromTyped('limit')}
+      />
+    </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{clerkLimit ?? ''}</strong></span>
     <label>
       Floor
@@ -238,7 +282,17 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-floor-current">{session.floor}</strong></span>
+    <label>
+      From
+      <input
+        data-testid="setting-floor-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['floor']}
+        onfocus={() => (lastFocused = 'floor')}
+        oninput={() => fromTyped('floor')}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-floor-current">{floorNow}</strong></span>
     <label>
       Terms (days)
       <input
@@ -252,7 +306,17 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-terms-current">{session.terms}</strong></span>
+    <label>
+      From
+      <input
+        data-testid="setting-terms-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['terms']}
+        onfocus={() => (lastFocused = 'terms')}
+        oninput={() => fromTyped('terms')}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-terms-current">{termsNow}</strong></span>
     {#each GRADES as g (g)}
       <label>
         Terms of grade {g} (days)
@@ -268,7 +332,17 @@
           }}
         />
       </label>
-      <span>In force: <strong data-testid="setting-terms-{g}-current">{gradeTerms[g] ?? session.terms}</strong></span>
+      <label>
+        From
+        <input
+          data-testid="setting-terms-{g}-from"
+          placeholder="the sheet's today"
+          bind:value={fromInput[`terms-${g}`]}
+          onfocus={() => (lastFocused = `terms-${g}`)}
+          oninput={() => fromTyped(`terms-${g}`)}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-terms-{g}-current">{gradeTermsNow(g)}</strong></span>
     {/each}
     <label>
       Late percent
@@ -283,7 +357,17 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-late-pct-current">{session.latePct}</strong></span>
+    <label>
+      From
+      <input
+        data-testid="setting-late-pct-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['late-pct']}
+        onfocus={() => (lastFocused = 'late')}
+        oninput={() => fromTyped('late')}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-late-pct-current">{latePctNow}</strong></span>
     <label>
       Policy date
       <input
@@ -326,7 +410,17 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-cap-current">{session.cap}</strong></span>
+    <label>
+      From
+      <input
+        data-testid="setting-cap-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['cap']}
+        onfocus={() => (lastFocused = 'cap')}
+        oninput={() => fromTyped('cap')}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-cap-current">{capNow}</strong></span>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}
       <p role="alert" data-testid="settings-error">{settingsError}</p>

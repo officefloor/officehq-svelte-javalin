@@ -3,7 +3,10 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
+import java.util.List;
+import java.util.Map;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -31,9 +34,23 @@ public final class SheetController {
     /**
      * The sheet as the screen shows it; {@code floor} is the least a claim's live due can be, and
      * {@code terms} the days after its date by which a claim is due, and {@code latePct} the late
-     * percent.
+     * percent, each as in force on the sheet's today; {@code dated} every dated setting value recorded.
      */
-    public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap) {
+    public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
+            Map<String, List<DatedSettings.Value>> dated) {
+    }
+
+    /**
+     * The sheet as the store holds it now: its floor, terms, late percent and cap as in force on its
+     * today, and every dated setting value recorded ({@code dated}, by key).
+     */
+    private static Sheet sheet(Connection c, String id) throws SQLException {
+        LocalDate today = today(c, id);
+        DatedSettings dated = DatedSettings.of(c, id);
+        BigDecimal cap = dated.capOn(today);
+        return new Sheet(id, today.toString(), dated.floorOn(today).toPlainString(), dated.termsOn(today),
+                dated.latePctOn(today).toPlainString(), SettingsController.policyDate(c, id),
+                cap == null ? "" : cap.toPlainString(), dated.history());
     }
 
     /** Body of POST /api/sheets/{id}/today. */
@@ -56,9 +73,7 @@ public final class SheetController {
             } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
                 // Another user started the same sheet at the same moment: it exists now, as wanted.
             }
-            ctx.json(new Sheet(id, today(c, id).toString(), SettingsController.floor(c, id).toPlainString(),
-                    SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString(),
-                    SettingsController.policyDate(c, id), SettingsController.capText(c, id)));
+            ctx.json(sheet(c, id));
         }
     }
 
@@ -86,9 +101,7 @@ public final class SheetController {
             }
             // No record of its own: only the figures it moves, if any.
             Audit.commitAndRecord(c, Rollup.lines(before, Rollup.take(c, id), id, user));
-            ctx.json(new Sheet(id, today.toString(), SettingsController.floor(c, id).toPlainString(),
-                    SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString(),
-                    SettingsController.policyDate(c, id), SettingsController.capText(c, id)));
+            ctx.json(sheet(c, id));
         }
     }
 

@@ -67,7 +67,7 @@ public final class ClaimController {
 
     /**
      * The due-by of a claim created now for the person on {@code date}: the date plus the terms of
-     * the person's grade in force on that date (the sheet's terms when the grade has none of its own).
+     * the person's grade in force on that date (the sheet's terms in force then when the grade has none of its own).
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = null;
@@ -82,7 +82,7 @@ public final class ClaimController {
                 }
             }
         }
-        return date.plusDays(SettingsController.termsOf(c, sheet, grade));
+        return date.plusDays(DatedSettings.of(c, sheet).termsOf(grade, date));
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
@@ -666,7 +666,7 @@ public final class ClaimController {
                 }
                 BigDecimal due = amount.multiply(rs.getBigDecimal(1)).movePointLeft(2)
                         .setScale(2, mode);
-                return amount.signum() < 0 ? due : floored(due, SettingsController.floor(c, sheet));
+                return amount.signum() < 0 ? due : floored(due, DatedSettings.of(c, sheet).floorOn(date));
             }
         }
     }

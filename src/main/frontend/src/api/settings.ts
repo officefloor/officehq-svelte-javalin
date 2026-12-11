@@ -10,6 +10,37 @@ export interface Role {
   role: RoleName;
 }
 
+/** A value of a dated setting, recorded from a from-date; `value` null when recorded blank. */
+export interface DatedValue {
+  from: string;
+  value: string | null;
+}
+
+/**
+ * The values recorded for the dated settings, by key (floor, late-pct, terms, terms-A, terms-B,
+ * terms-C, clerk-limit, cap), each key's from oldest to newest.
+ */
+export type DatedValues = Record<string, DatedValue[]>;
+
+/** The keys of the dated settings. */
+export type DatedKey = 'clerk-limit' | 'floor' | 'terms' | `terms-${Grade}` | 'late-pct' | 'cap';
+
+/** The sheet's starting values: in force before every from-date. The other keys start with none. */
+const STARTING: Partial<Record<string, string>> = { floor: '1.00', 'late-pct': '0.00', terms: '14' };
+
+/**
+ * The value of `key` in force on `date` (YYYY-MM-DD): the one with the latest from-date on or
+ * before it, else the sheet's starting value; null for none (no clerk limit or cap, or a grade
+ * using the sheet's terms).
+ */
+export function settingOn(dated: DatedValues, key: string, date: string): string | null {
+  let found: DatedValue | undefined;
+  for (const v of dated[key] ?? []) {
+    if (v.from <= date && (found === undefined || v.from > found.from)) found = v;
+  }
+  return found === undefined ? (STARTING[key] ?? null) : found.value;
+}
+
 export interface Settings {
   /** The clerk limit with two decimals; null: no limit. */
   clerkLimit: string | null;
@@ -27,6 +58,8 @@ export interface Settings {
   gradeTerms: Partial<Record<Grade, number>>;
   /** The cap with two decimals: the most a person's due-total can be; blank: none. */
   cap: string;
+  /** Every value recorded for the dated settings, by key. */
+  dated: DatedValues;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
 }
@@ -39,8 +72,11 @@ export function getSettings(sheetId: string): Promise<Settings> {
   return getJson<Settings>(`${base(sheetId)}/settings`);
 }
 
-/** Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit. */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> }): Promise<Settings> {
+/**
+ * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
+ * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
+ */
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 

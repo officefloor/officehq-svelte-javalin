@@ -1,0 +1,136 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * A sheet's dated settings as the store holds them: for each key (floor, late-pct, terms, terms-A,
+ * terms-B, terms-C, clerk-limit, cap) the values recorded, each from a from-date. The value in force
+ * on a date is the one with the latest from-date on or before it; before every from-date it is the
+ * sheet's starting value (floor 1.00, late-pct 0.00, terms 14; none for the others). A value
+ * recorded blank (null) is no clerk limit, no cap, or a grade using the sheet's terms.
+ */
+final class DatedSettings {
+
+    static final String FLOOR = "floor";
+    static final String LATE_PCT = "late-pct";
+    static final String TERMS = "terms";
+    static final String CLERK_LIMIT = "clerk-limit";
+    static final String CAP = "cap";
+
+    static final BigDecimal START_FLOOR = BigDecimal.ONE.setScale(2);
+    static final BigDecimal START_LATE_PCT = BigDecimal.ZERO.setScale(2);
+    static final int START_TERMS = 14;
+
+    /** One recorded value: from {@code from} (YYYY-MM-DD); {@code value} null when blank. */
+    public record Value(String from, String value) {
+    }
+
+    private final Map<String, TreeMap<LocalDate, String>> byKey;
+
+    private DatedSettings(Map<String, TreeMap<LocalDate, String>> byKey) {
+        this.byKey = byKey;
+    }
+
+    /** The sheet's dated settings as the store (and this transaction) holds them now. */
+    static DatedSettings of(Connection c, String sheet) throws SQLException {
+        Map<String, TreeMap<LocalDate, String>> byKey = new TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT setting_key, from_date, setting_value FROM setting_value WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    byKey.computeIfAbsent(rs.getString(1), k -> new TreeMap<>())
+                            .put(rs.getDate(2).toLocalDate(), rs.getString(3));
+                }
+            }
+        }
+        return new DatedSettings(byKey);
+    }
+
+    /** Records {@code value} (null: blank) for {@code key} from {@code from}, replacing one already recorded from it. */
+    static void record(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO setting_value (sheet_id, setting_key, from_date, setting_value) "
+                        + "KEY (sheet_id, setting_key, from_date) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            ps.setDate(3, java.sql.Date.valueOf(from));
+            ps.setString(4, value);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The value of {@code key} in force on {@code date}; null when blank or none is recorded on or before it. */
+    private String on(String key, LocalDate date) {
+        TreeMap<LocalDate, String> values = byKey.get(key);
+        if (values == null) {
+            return null;
+        }
+        Map.Entry<LocalDate, String> e = values.floorEntry(date);
+        return e == null ? null : e.getValue();
+    }
+
+    /** The floor in force on {@code date}: the least a claim dated then can be due. */
+    BigDecimal floorOn(LocalDate date) {
+        String v = on(FLOOR, date);
+        return v == null ? START_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
+    /** The late percent in force on {@code date}. */
+    BigDecimal latePctOn(LocalDate date) {
+        String v = on(LATE_PCT, date);
+        return v == null ? START_LATE_PCT : new BigDecimal(v).setScale(2);
+    }
+
+    /** The sheet's terms in force on {@code date}. */
+    int termsOn(LocalDate date) {
+        String v = on(TERMS, date);
+        return v == null ? START_TERMS : Integer.parseInt(v);
+    }
+
+    /** The grade's own terms in force on {@code date}; null when it uses the sheet's terms then. */
+    Integer gradeTermsOn(String grade, LocalDate date) {
+        String v = grade == null ? null : on(TERMS + "-" + grade, date);
+        return v == null ? null : Integer.valueOf(v);
+    }
+
+    /** The terms of {@code grade} in force on {@code date}: its own when it has them then, else the sheet's. */
+    int termsOf(String grade, LocalDate date) {
+        Integer own = gradeTermsOn(grade, date);
+        return own == null ? termsOn(date) : own;
+    }
+
+    /** The clerk limit in force on {@code date}; null for none. */
+    BigDecimal clerkLimitOn(LocalDate date) {
+        String v = on(CLERK_LIMIT, date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The cap in force on {@code date}; null for none. */
+    BigDecimal capOn(LocalDate date) {
+        String v = on(CAP, date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** Every recorded value by key, each key's from oldest to newest. */
+    Map<String, List<Value>> history() {
+        Map<String, List<Value>> out = new TreeMap<>();
+        for (Map.Entry<String, TreeMap<LocalDate, String>> e : byKey.entrySet()) {
+            List<Value> list = new ArrayList<>();
+            for (Map.Entry<LocalDate, String> v : e.getValue().entrySet()) {
+                list.add(new Value(v.getKey().toString(), v.getValue()));
+            }
+            out.put(e.getKey(), list);
+        }
+        return out;
+    }
+}
