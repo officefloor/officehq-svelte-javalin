@@ -1,0 +1,64 @@
+{
+  "checkpoint": 21,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp21_retire",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can be retired from a date (defaults to the sheet's today). A claim dated after a person's\nretirement date is refused with an error; claims dated on or before it are allowed even if added\nlater. Retired people are left out of the list (no row for them on the screen at all) unless \"show\nretired\" is on: a toggle on the screen, off when the screen is first opened and left as it is by\nloading a sheet. Their claims keep counting in every total. Show retired yes/no and retired-from.\nRetiring writes PERSON_RETIRED name=<name> from=<date>. A person with a retirement date set counts\nas retired at once, whatever the date, even one after the sheet's today: the row shows retired yes,\nthe list hides it, and every rule that speaks of a retired person or member applies to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can be retired from a date (defaults to the sheet's today). A claim dated after a person's\nretirement date is refused with an error; claims dated on or before it are allowed even if added\nlater. Retired people are left out of the list (no row for them on the screen at all) unless \"show\nretired\" is on: a toggle on the screen, off when the screen is first opened and left as it is by\nloading a sheet. Their claims keep counting in every total. Show retired yes/no and retired-from.\nRetiring writes PERSON_RETIRED name=<name> from=<date>. A person with a retirement date set counts\nas retired at once, whatever the date, even one after the sheet's today: the row shows retired yes,\nthe list hides it, and every rule that speaks of a retired person or member applies to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7259438817faf74517fd554031fbf89b0265652e",
+  "reset_sha": "",
+  "preagent_sha": "0388680d439abd9b999cb103ce2aec6812528803",
+  "prev_sha": "0388680d439abd9b999cb103ce2aec6812528803",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0752023999999998,
+    "input_tokens": 32,
+    "output_tokens": 9298,
+    "cache_read_tokens": 915692,
+    "cache_creation_tokens": 88247,
+    "num_turns": 17,
+    "duration_ms": 148931,
+    "duration_api_ms": 79683,
+    "model": "claude-opus-5-5",
+    "session_id": "6bf06c86-6d3a-4fcd-b99e-4ec20c517c2a",
+    "stop_reason": "success",
+    "result_text": "People can now be retired from a date, and all 4 Playwright tests in `e2e/specs/acceptance.spec.ts` pass on the first full `bin/e2e` run.\n\n**What it does**\n- **Retiring:** each person's row has a date box and a Retire button. A blank date means the sheet's today. Retiring writes `PERSON_RETIRED sheet=\u2026 by=\u2026 name=<name> from=<date>` to the audit file.\n- **Retired status:** anyone with a retirement date set counts as retired straight away, even if the date is after the sheet's today. The row shows retired yes/no and the retired-from date.\n- **Claims:** a claim dated after the retirement date is refused with an error message and nothing is stored. Claims dated on or before it are still allowed. The check applies when adding a claim, when editing a claim's date, and in quick-add.\n- **The list:** retired people have no row unless the \"Show retired\" checkbox is ticked. It starts off and stays as it is when a sheet is loaded. Their claims still count in the person, period and sheet totals.\n\n**Changes by layer**\n- **Stored data:** a new migration, `V16__person_retired.sql`, adds a `retired_from` date to `person`.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/retire`, in `PersonController`. The \"dated after retirement\" check is shared by `ClaimController` and `QuickAddController`.\n- **Front end:** the checkbox lives in `Home.svelte`, so a sheet reload doesn't reset it. `People.svelte` hides retired rows and has the retire controls, and `PersonClaims.svelte` shows the retirement error.\n\n**Choices the request left open:**\n- Retiring someone who is already retired is allowed and just changes their date.\n- Retiring doesn't bump the person's version, so it doesn't make an open edit form stale.\n- Opening, settling or voiding an existing claim isn't blocked by retirement. The tests open claims after a retirement and expect that to work.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0752023999999998,
+        "num_turns": 17,
+        "duration_ms": 148931,
+        "duration_api_ms": 79683,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp21.agent.jsonl",
+  "agent_diff_file": "cp21.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
