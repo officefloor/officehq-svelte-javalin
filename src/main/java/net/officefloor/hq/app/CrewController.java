@@ -32,8 +32,11 @@ public final class CrewController {
     public record Member(long personId, String name) {
     }
 
-    /** A crew: its name, its lead (id and name) and its members in the order they were added. */
-    public record Crew(long id, String name, long leadId, String lead, List<Member> members) {
+    /**
+     * A crew: its name, its lead (id and name; a null id and a blank name when its lead has left the
+     * sheet) and its members in the order they were added.
+     */
+    public record Crew(long id, String name, Long leadId, String lead, List<Member> members) {
     }
 
     /** Body of POST /api/sheets/{id}/crews. */
@@ -177,13 +180,14 @@ public final class CrewController {
     static List<Crew> crews(Connection c, String sheet) throws SQLException {
         Map<Long, Crew> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT w.id, w.name, w.lead_id, p.name FROM crew w JOIN person p ON p.id = w.lead_id "
+                "SELECT w.id, w.name, w.lead_id, p.name FROM crew w LEFT JOIN person p ON p.id = w.lead_id "
                         + "WHERE w.sheet_id = ? ORDER BY w.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     crews.put(rs.getLong(1),
-                            new Crew(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), new ArrayList<>()));
+                            new Crew(rs.getLong(1), rs.getString(2), rs.getObject(3, Long.class),
+                                    rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>()));
                 }
             }
         }
@@ -237,15 +241,15 @@ public final class CrewController {
     static void copy(Connection c, String sheet, String target, Map<Long, Long> people) throws SQLException {
         Map<Long, Long> ids = new HashMap<>();
         for (Crew crew : crews(c, sheet)) {
-            Long lead = people.get(crew.leadId());
-            if (lead == null) {
+            Long lead = crew.leadId() == null ? null : people.get(crew.leadId());
+            if (lead == null && crew.leadId() != null) {
                 continue;
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, target);
                 ps.setString(2, crew.name());
-                ps.setLong(3, lead);
+                ps.setObject(3, lead);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();

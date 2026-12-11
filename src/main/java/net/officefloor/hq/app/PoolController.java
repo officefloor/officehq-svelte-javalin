@@ -321,21 +321,24 @@ public final class PoolController {
             names.put(id, crew.name());
             List<Long> people = new ArrayList<>();
             List<String> who = new ArrayList<>();
-            people.add(crew.leadId());
-            who.add(crew.lead());
+            if (crew.leadId() != null) {
+                people.add(crew.leadId());
+                who.add(crew.lead());
+            }
             for (CrewController.Member m : crew.members()) {
                 people.add(m.personId());
                 who.add(m.name());
             }
-            int each = 10000 / people.size();
-            int lead = 10000 - each * (people.size() - 1);
+            // a crew whose lead has left: the remainder on its first member; with no one, no shares
+            int each = people.isEmpty() ? 0 : 10000 / people.size();
+            int lead = people.isEmpty() ? 0 : 10000 - each * (people.size() - 1);
             List<Member> list = new ArrayList<>();
             for (int i = 0; i < people.size(); i++) {
                 list.add(new Member(people.get(i), null, who.get(i), format(i == 0 ? lead : each),
                         retiredPeople.getOrDefault(people.get(i), false), "", null, null, true));
             }
             members.put(id, list);
-            totals.put(id, 10000);
+            totals.put(id, people.isEmpty() ? 0 : 10000);
         }
         // Each pool's pot: the sheet's for a pool that is a member of none, else its cut in the pool
         // above; worked out from the top down.

@@ -10,7 +10,8 @@ export interface CrewMember {
 export interface Crew {
   id: number;
   name: string;
-  leadId: number;
+  /** Null when the lead has left the sheet (its name then blank). */
+  leadId: number | null;
   lead: string;
   members: CrewMember[];
 }

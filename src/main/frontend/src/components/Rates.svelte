@@ -18,6 +18,11 @@
     [...rates].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
   );
 
+  // The rate calendar's months: each month (YYYY-MM) of the calendar year of the sheet's today.
+  const months = $derived(
+    Array.from({ length: 12 }, (_, i) => `${today.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`),
+  );
+
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
@@ -197,6 +202,25 @@
         <tr>
           <td>{g}</td>
           <td data-testid="rate-current-{g}">{fig(rateIn([rates, ...inherited], g, today)?.pct ?? 'n/a')}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+
+  <table data-testid="rate-calendar">
+    <thead>
+      <tr>
+        <th>Grade</th>
+        {#each months as m (m)}<th>{m}</th>{/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each GRADES as g (g)}
+        <tr>
+          <td>{g}</td>
+          {#each months as m (m)}
+            <td data-testid="rate-month-{g}-{m}">{fig(rateIn([rates, ...inherited], g, `${m}-01`)?.pct ?? 'n/a')}</td>
+          {/each}
         </tr>
       {/each}
     </tbody>
