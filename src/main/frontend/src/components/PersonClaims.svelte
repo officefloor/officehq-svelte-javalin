@@ -16,6 +16,7 @@
     reassignClaim,
     redateClaim,
     remindClaim,
+    waiveClaim,
     resettleClaim,
     splitClaim,
     formatTags,
@@ -261,6 +262,32 @@
           : e instanceof HttpError && e.status === 409
           ? 'This claim cannot be reminded (it is not open or pending, or was already reminded today); reload the sheet.'
           : 'Could not remind this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  async function waive(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    if (claim.status !== 'OPEN' && claim.status !== 'PENDING') {
+      claimErrors[claim.id] = `A ${claim.status} claim's late charge cannot be waived; only an open or pending one's can.`;
+      return;
+    }
+    if (claim.waived) {
+      claimErrors[claim.id] = "This claim's late charge is already waived.";
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await waiveClaim(sheetId, claim.id));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? "Only a steward can waive a claim's late charge."
+          : e instanceof HttpError && e.status === 409
+          ? "This claim's late charge cannot be waived (it is not open or pending, or is already waived); reload the sheet."
+          : "Could not waive this claim's late charge.";
     } finally {
       changing = null;
     }
@@ -832,7 +859,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Review late</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Proofs</th><th>Review late</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -864,6 +891,11 @@
               <span data-testid="claim-reminded">{claim.reminded ?? ''}</span>
               <button type="button" data-testid="claim-remind" disabled={changing === claim.id}
                 onclick={() => remind(claim)}>Remind</button>
+            </td>
+            <td>
+              <span data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</span>
+              <button type="button" data-testid="claim-waive" disabled={changing === claim.id}
+                onclick={() => waive(claim)}>Waive late charge</button>
             </td>
             <td>
               <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>

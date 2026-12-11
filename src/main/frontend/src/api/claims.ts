@@ -65,6 +65,8 @@ export interface Claim {
   lateEntry: boolean;
   /** The last sheet's today (YYYY-MM-DD) on which the claim was reminded; null when it never was. */
   reminded?: string | null;
+  /** Whether a steward waived the claim's late charge: it then bears none, whatever its overdue state. */
+  waived: boolean;
   /** The claim's external reference (unique on the sheet regardless of case); null when none. */
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
@@ -231,6 +233,14 @@ export function resettleClaim(sheetId: string, id: number): Promise<Claim> {
  */
 export function remindClaim(sheetId: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/remind`, {});
+}
+
+/**
+ * Waive an OPEN or PENDING claim's late charge. The store refuses (403) anyone but a steward and
+ * (409) a claim in any other status or one already waived.
+ */
+export function waiveClaim(sheetId: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/waive`, {});
 }
 
 /**

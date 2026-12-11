@@ -18,7 +18,8 @@ import java.util.NavigableMap;
  * due-by, plus any grace, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it
  * (compounding), each rounded to cents as the claim's {@link Rounding} says, the
  * charges added up. The charge is never bound by a statement — it follows the
- * sheet's today — and settling freezes it into the settled due.
+ * sheet's today — and settling freezes it into the settled due. A claim whose charge a steward
+ * waived bears none.
  */
 record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long, String> firstGrades,
         Map<Long, NavigableMap<LocalDate, String>> datedGrades) {
@@ -85,7 +86,9 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
     BigDecimal charge(ClaimController.Claim claim, BigDecimal figure) {
         BigDecimal none = BigDecimal.ZERO.setScale(2);
         // a correction carries no late charge
-        if (figure == null || !Rollup.isOpen(claim) || claim.correction() || Rollup.deferred(claim, today)) {
+        // nor does a claim whose late charge a steward waived, whatever its overdue state
+        if (figure == null || !Rollup.isOpen(claim) || claim.correction() || claim.waived()
+                || Rollup.deferred(claim, today)) {
             return none;
         }
         // counted from the due-by plus the grace of the claim's grade, when it has one
