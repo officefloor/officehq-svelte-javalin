@@ -10,6 +10,7 @@
     isDeferred,
     isCorrection,
     reassignClaim,
+    redateClaim,
     resettleClaim,
     splitClaim,
     toCents,
@@ -189,6 +190,51 @@
           : e instanceof HttpError && e.status === 400
           ? "A claim is deferred to a date after the sheet's today."
           : 'Could not defer this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  // The new date typed to re-date each claim to, by claim id.
+  let redates = $state<Record<number, string>>({});
+
+  async function redate(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const to = (redates[claim.id] ?? '').trim();
+    if (claim.status !== 'OPEN' && claim.status !== 'PENDING') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be re-dated; only an open or pending one can.`;
+      return;
+    }
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      claimErrors[claim.id] = 'Give the new date (YYYY-MM-DD) to re-date this claim to.';
+      return;
+    }
+    if (closedOn(to)) {
+      claimErrors[claim.id] = 'That date is in a closed period; no claim can be re-dated there.';
+      return;
+    }
+    if (retiredFrom && to > retiredFrom) {
+      claimErrors[claim.id] = `This person is retired from ${retiredFrom}; no claim of theirs may be dated after it.`;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await redateClaim(sheetId, claim.id, to));
+      delete redates[claim.id];
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward can re-date a claim.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be re-dated (its status, a closed period or a retirement forbids it); reload the sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Give the new date (YYYY-MM-DD) to re-date this claim to.'
+          : 'Could not re-date this claim.';
     } finally {
       changing = null;
     }
@@ -454,6 +500,14 @@
                 }} />
               <button type="button" data-testid="claim-defer" disabled={changing === claim.id}
                 onclick={() => defer(claim)}>Defer</button>
+              <input type="date" data-testid="claim-date-new" aria-label="New date"
+                value={redates[claim.id] ?? ''}
+                oninput={(e) => {
+                  redates[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-redate" disabled={changing === claim.id}
+                onclick={() => redate(claim)}>Re-date</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
               <select data-testid="claim-reassign-to" aria-label="Move to"

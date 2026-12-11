@@ -150,6 +150,15 @@ export function deferClaim(sheetId: string, id: number, until: string): Promise<
 }
 
 /**
+ * Re-date an OPEN or PENDING claim to `date` (YYYY-MM-DD). The store refuses (403) anyone but a
+ * steward, (409) another status, a closed period (old or new date) or a date after the person's
+ * retirement, and (400) a missing or malformed date.
+ */
+export function redateClaim(sheetId: string, id: number, date: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/redate`, { date });
+}
+
+/**
  * Raise a claim's proofs count by one. The store refuses (409) a SETTLED or VOID claim and one
  * dated in a closed period.
  */
