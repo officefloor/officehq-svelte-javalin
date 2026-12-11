@@ -22,6 +22,7 @@
     overdueTotal,
     mine,
     myCrewTotal = null,
+    watchedDueTotal = '0.00',
     gradeDue,
   }: {
     sheetId: string;
@@ -35,6 +36,8 @@
     mine: { due: string; overdue: string } | null;
     /** The due-totals of the crews the signed-in user leads, added up, as shown; null when they lead none. */
     myCrewTotal?: string | null;
+    /** The due-totals of the people the signed-in user watches, added up, as shown; 0.00 when watching no one. */
+    watchedDueTotal?: string;
     /** Per grade, the due-totals in cents of the sheet's people on it (retired people left out), as the summary has them. */
     gradeDue: Map<Grade, number>;
   } = $props();
@@ -107,6 +110,7 @@
   <span>Mine: due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong>,
     overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
   <span>My crews: due <strong data-testid="my-crew-due-total">{fig(myCrewTotal ?? '')}</strong></span>
+  <span>Watched: due <strong data-testid="watched-due-total">{fig(watchedDueTotal)}</strong></span>
   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>
 

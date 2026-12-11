@@ -1123,6 +1123,16 @@
   let watched = $state<Record<number, boolean>>({});
   let watching = $state<number | null>(null);
 
+  // The due-totals of the people the signed-in user watches, added up, skipping those with no rate (n/a).
+  const watchedDueTotal = $derived(
+    formatCents(
+      people
+        .filter((p) => watched[p.id])
+        .map((p) => personDueCents(p))
+        .reduce<number>((sum, c) => (c !== null && c !== undefined ? sum + c : sum), 0),
+    ),
+  );
+
   /** Start or stop watching the person as the signed-in user. */
   async function toggleWatch(person: Person): Promise<void> {
     if (watching === person.id) return; // a second press before the first has answered
@@ -2070,7 +2080,7 @@
   }
 </script>
 
-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} gradeDue={gradeDueCents} />
+<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} {watchedDueTotal} gradeDue={gradeDueCents} />
 <Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
