@@ -1,0 +1,64 @@
+{
+  "checkpoint": 27,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp27_patrons-and-backing",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "51448af3e7b8f92c90247d24785d5275bba70c1a",
+  "reset_sha": "",
+  "preagent_sha": "054525c24770ccde9c6cb6ac1c6bac651211fc15",
+  "prev_sha": "054525c24770ccde9c6cb6ac1c6bac651211fc15",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8398206,
+    "input_tokens": 26,
+    "output_tokens": 8093,
+    "cache_read_tokens": 616403,
+    "cache_creation_tokens": 69322,
+    "num_turns": 14,
+    "duration_ms": 146812,
+    "duration_api_ms": 71950,
+    "model": "claude-opus-5-5",
+    "session_id": "f321eff7-fcdb-4ff8-98d2-91dbda22059f",
+    "stop_reason": "success",
+    "result_text": "People can now name other people on the sheet as their patrons from their row, and each row shows their patrons and their backing. `bin/e2e` passes all 4 tests in the spec.\n\n**What changed**\n- **Stored data:** a new migration, `V22__person_patron.sql`, adds a `person_patron` table. A database rule blocks the same patron twice and blocks naming yourself.\n- **Server:** a new `PatronController` with two endpoints, both registered in `Application`:\n  - `GET /api/sheets/{id}/patrons` lists the patrons on a sheet.\n  - `POST /api/sheets/{id}/people/{personId}/patrons` adds one. It refuses the person themselves or someone already named, and a refusal saves nothing and writes no audit line. When it succeeds it writes `PATRON_ADDED \u2026 name=<name> patron=<patron name>`.\n- **Front end:** a new `api/patrons.ts`, and a Patrons column in `People.svelte` with:\n  - the patron names, sorted and comma-and-space separated (`person-patrons`);\n  - the backing (`person-backing`);\n  - a picker and an Add button (`person-patron-select`, `person-patron-add`);\n  - a row error (`person-patron-error`). It clears when you change the picker, press Add again, or take any other action on that row.\n\n**Things to know**\n- **Backing is worked out on screen, not stored.** It adds up the patrons' due-totals as the screen already calculates them, skipping n/a, and is 0.00 with no patrons. So it updates when a patron's figures change, for example when a patron is put on hold. That is also why adding a patron writes no `ROLLUP` line.\n- **The picker lists everyone on the sheet, including the person themselves and people already named.** Picking either of those is refused by the server, which shows the row error. That follows \"a refusal shows an error on the row\" in the request.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8398206,
+        "num_turns": 14,
+        "duration_ms": 146812,
+        "duration_api_ms": 71950,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp27.agent.jsonl",
+  "agent_diff_file": "cp27.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

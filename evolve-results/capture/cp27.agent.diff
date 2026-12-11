@@ -1,0 +1,340 @@
+diff --git a/src/main/frontend/src/api/patrons.ts b/src/main/frontend/src/api/patrons.ts
+new file mode 100644
+index 0000000..4643741
+--- /dev/null
++++ b/src/main/frontend/src/api/patrons.ts
+@@ -0,0 +1,20 @@
++import { getJson, postJson } from './http';
++
++/** One person naming another on the same sheet as their patron. */
++export interface Patron {
++  personId: number;
++  patronId: number;
++}
++
++/** Every patron named on the sheet, in the order named. */
++export function listPatrons(sheetId: string): Promise<Patron[]> {
++  return getJson<Patron[]>(`/api/sheets/${encodeURIComponent(sheetId)}/patrons`);
++}
++
++/** Name `patronId` as a patron of `personId`; refused for the person themselves or a patron twice. */
++export function addPatron(sheetId: string, personId: number, patronId: number): Promise<Patron> {
++  return postJson<Patron>(
++    `/api/sheets/${encodeURIComponent(sheetId)}/people/${personId}/patrons`,
++    { patronId },
++  );
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 49e1ddb..84cf090 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -8,6 +8,7 @@
+   import { listPeriods, periodOn, type Period } from '../api/periods';
+   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
+   import { session } from '../session.svelte';
++  import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { GRADES, StaleEditError, addPerson, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+ 
+   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
+@@ -190,6 +191,67 @@
+   // Everyone's due-total added up, skipping those with no rate.
+   const dueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
+ 
++  // Who names whom as a patron on this sheet.
++  let patrons = $state<Patron[]>([]);
++
++  const nameOf = $derived(new Map(people.map((p) => [p.id, p.name])));
++
++  const patronIdsOf = $derived.by(() => {
++    const by = new Map<number, number[]>();
++    for (const p of patrons) {
++      const list = by.get(p.personId);
++      if (list) list.push(p.patronId);
++      else by.set(p.personId, [p.patronId]);
++    }
++    return by;
++  });
++
++  /** A person's patrons' names, sorted, comma and space separated. */
++  function patronNames(personId: number): string {
++    return (patronIdsOf.get(personId) ?? [])
++      .map((id) => nameOf.get(id) ?? '')
++      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
++      .join(', ');
++  }
++
++  /** A person's backing: their patrons' due-totals added up, skipping n/a; 0 with no patrons. */
++  function backingCents(personId: number): number {
++    let sum = 0;
++    for (const id of patronIdsOf.get(personId) ?? []) {
++      const patron = people.find((p) => p.id === id);
++      sum += (patron && personDueCents(patron)) ?? 0;
++    }
++    return sum;
++  }
++
++  // The patron chosen on each person's row, and the error of the last add refused there.
++  let patronChoice = $state<Record<number, string>>({});
++  let patronErrors = $state<Record<number, string>>({});
++  let addingPatron = $state<number | null>(null);
++
++  async function submitPatron(person: Person): Promise<void> {
++    if (addingPatron === person.id) return; // a second press before the first has answered
++    delete patronErrors[person.id];
++    delete personErrors[person.id];
++    const patronId = Number(patronChoice[person.id] ?? '');
++    if (!patronId) {
++      patronErrors[person.id] = 'Choose a patron.';
++      return;
++    }
++    addingPatron = person.id;
++    try {
++      patrons.push(await addPatron(sheetId, person.id, patronId));
++      delete patronChoice[person.id];
++    } catch (e) {
++      patronErrors[person.id] =
++        e instanceof HttpError && e.status === 409
++          ? 'That person cannot be added: they are this person, or already a patron.'
++          : 'Could not add this patron.';
++    } finally {
++      addingPatron = null;
++    }
++  }
++
+   function claimSaved(saved: Claim): void {
+     const i = claims.findIndex((c) => c.id === saved.id);
+     if (i >= 0) claims[i] = saved;
+@@ -203,6 +265,7 @@
+   async function statement(person: Person): Promise<void> {
+     if (stating === person.id) return; // a second press before the first has answered
+     delete personErrors[person.id];
++    delete patronErrors[person.id];
+     stating = person.id;
+     try {
+       const taken = await takeStatement(sheetId, person.id);
+@@ -222,6 +285,7 @@
+   async function toggleHold(person: Person): Promise<void> {
+     if (holding === person.id) return; // a second press before the first has answered
+     delete personErrors[person.id];
++    delete patronErrors[person.id];
+     holding = person.id;
+     try {
+       const saved = await holdPerson(sheetId, person.id, !person.held);
+@@ -245,6 +309,7 @@
+   async function retire(person: Person): Promise<void> {
+     if (retiring === person.id) return; // a second press before the first has answered
+     delete personErrors[person.id];
++    delete patronErrors[person.id];
+     const from = (retireDates[person.id] ?? '').trim();
+     if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+       personErrors[person.id] = 'Type a retirement date as YYYY-MM-DD.';
+@@ -274,11 +339,12 @@
+ 
+   onMount(async () => {
+     try {
+-      [people, claims, rates, periods] = await Promise.all([
++      [people, claims, rates, periods, patrons] = await Promise.all([
+         listPeople(sheetId),
+         listClaims(sheetId),
+         listRates(sheetId),
+         listPeriods(sheetId),
++        listPatrons(sheetId),
+       ]);
+     } catch {
+       listError = 'Could not load the people on this sheet.';
+@@ -331,6 +397,7 @@
+ 
+   function openEditor(person: Person): void {
+     delete personErrors[person.id];
++    delete patronErrors[person.id];
+     editingId = person.id;
+     editingVersion = person.version;
+     name = person.name;
+@@ -435,7 +502,7 @@
+   {:else}
+     <table data-testid="people-list">
+       <thead>
+-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th></th><th>Claims</th></tr>
++        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th></th><th>Claims</th></tr>
+       </thead>
+       <tbody>
+         {#each listed as person (person.id)}
+@@ -472,6 +539,22 @@
+               <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id}
+                 onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
+             </td>
++            <td>
++              <span data-testid="person-patrons">{patronNames(person.id)}</span>
++              backing <span data-testid="person-backing">{formatCents(backingCents(person.id))}</span>
++              <select data-testid="person-patron-select" bind:value={patronChoice[person.id]}
++                onchange={() => delete patronErrors[person.id]}>
++                <option value="">Choose…</option>
++                {#each people as other (other.id)}
++                  <option value={String(other.id)}>{other.name}</option>
++                {/each}
++              </select>
++              <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id}
++                onclick={() => submitPatron(person)}>Add patron</button>
++              {#if patronErrors[person.id]}
++                <p role="alert" data-testid="person-patron-error">{patronErrors[person.id]}</p>
++              {/if}
++            </td>
+             <td>
+               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
+                 Edit
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c86a325..f89f3b2 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -43,6 +43,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
++            config.routes.get("/api/sheets/{id}/patrons", PatronController::list);
++            config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PatronController::add);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/PatronController.java b/src/main/java/net/officefloor/hq/app/PatronController.java
+new file mode 100644
+index 0000000..5e3f9bf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PatronController.java
+@@ -0,0 +1,120 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * A person's patrons: other people on the same sheet the person names, one at a time, never
++ * themselves and never the same person twice. The screen derives each person's backing from them.
++ */
++public final class PatronController {
++
++    private PatronController() {
++    }
++
++    /** One person naming another as their patron. */
++    public record Patron(long personId, long patronId) {
++    }
++
++    /** Body of POST /api/sheets/{id}/people/{personId}/patrons. */
++    public record PatronRequest(Long patronId) {
++    }
++
++    /** GET /api/sheets/{id}/patrons — every patron named on the sheet, in the order named. */
++    public static void list(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        List<Patron> patrons = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    patrons.add(new Patron(rs.getLong(1), rs.getLong(2)));
++                }
++            }
++        }
++        ctx.json(patrons);
++    }
++
++    /** POST /api/sheets/{id}/people/{personId}/patrons — name another person as the person's patron. */
++    public static void add(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        long id = ctx.pathParamAsClass("personId", Long.class).get();
++        PatronRequest body = ctx.bodyAsClass(PatronRequest.class);
++        if (body == null || body.patronId() == null) {
++            throw new BadRequestResponse("A patron is required");
++        }
++        long patronId = body.patronId();
++        if (patronId == id) {
++            throw new ConflictResponse("A person cannot be their own patron");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup.lockSheet(c, sheet);
++            String name = nameOf(c, sheet, id);
++            String patron = nameOf(c, sheet, patronId);
++            if (name == null || patron == null) {
++                c.rollback();
++                throw new NotFoundResponse("No such person");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT 1 FROM person_patron WHERE person_id = ? AND patron_id = ?")) {
++                ps.setLong(1, id);
++                ps.setLong(2, patronId);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        c.rollback();
++                        throw new ConflictResponse("That person is already a patron");
++                    }
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                ps.setLong(3, patronId);
++                ps.executeUpdate();
++            } catch (SQLException e) {
++                c.rollback();
++                if ("23505".equals(e.getSQLState())) {
++                    throw new ConflictResponse("That person is already a patron");
++                }
++                throw e;
++            }
++            Audit.commitAndRecord(c, Audit.entry("PATRON_ADDED", sheet, user,
++                    "name=" + name, "patron=" + patron));
++            ctx.status(201).json(new Patron(id, patronId));
++        }
++    }
++
++    /** The name of the person on the sheet; null when there is none. */
++    private static String nameOf(Connection c, String sheet, long id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V22__person_patron.sql b/src/main/resources/db/migration/V22__person_patron.sql
+new file mode 100644
+index 0000000..36f3d52
+--- /dev/null
++++ b/src/main/resources/db/migration/V22__person_patron.sql
+@@ -0,0 +1,11 @@
++-- A person's patrons: other people on the same sheet the person has named, each at most once and
++-- never the person themselves. A person's backing is their patrons' due-totals added up.
++CREATE TABLE person_patron (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    patron_id BIGINT       NOT NULL REFERENCES person (id),
++    CONSTRAINT person_patron_once UNIQUE (person_id, patron_id),
++    CONSTRAINT person_patron_not_self CHECK (person_id <> patron_id)
++);
++CREATE INDEX person_patron_sheet ON person_patron (sheet_id, id);
