@@ -1,0 +1,64 @@
+{
+  "checkpoint": 2,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp02_sheet-today",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "837491f625a3afb8308f0dca8b2612c161480e71",
+  "reset_sha": "",
+  "preagent_sha": "dc0c3e328ae822dc5fe20c42da95eb26127e9650",
+  "prev_sha": "dc0c3e328ae822dc5fe20c42da95eb26127e9650",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3223098,
+    "input_tokens": 16,
+    "output_tokens": 5122,
+    "cache_read_tokens": 190989,
+    "cache_creation_tokens": 22701,
+    "num_turns": 8,
+    "duration_ms": 58775,
+    "duration_api_ms": 41019,
+    "model": "claude-opus-5-5",
+    "session_id": "18c8a047-b754-455e-a10a-e8780db99699",
+    "stop_reason": "success",
+    "result_text": "I added a per-sheet \"today\" date that shows on the screen and can be changed there. `bin/e2e` passes.\n\n- **Stored data:** a new migration, `V2__sheet_today.sql`, adds a `today` date to each sheet. It is set to the real date when a sheet is first loaded.\n- **Server:** loading a sheet now returns its today, read fresh from the store. A new endpoint, `POST /api/sheets/{id}/today`, changes it. It refuses anything that isn't a valid date (a request like 2025-02-30 is rejected) and writes nothing in that case. `SheetController.today(...)` returns a sheet's today from the store, for future date-dependent code to use instead of the real clock.\n- **Screen:** under the sheet id there is `sheet-today` showing the date, a date input (`sheet-today-input`) and a save button (`sheet-today-save`). A refused change shows `sheet-error`, which clears when you edit the input or save again.\n\nThe app has no other date-dependent decisions or default dates yet, so nothing else needed switching over. Later features should get the date from `SheetController.today(...)` on the server and from `session.today` on the front end.\n\nThe request doesn't ask for an audit record when today changes, so none is written.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3223098,
+        "num_turns": 8,
+        "duration_ms": 58775,
+        "duration_api_ms": 41019,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp02.agent.jsonl",
+  "agent_diff_file": "cp02.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
