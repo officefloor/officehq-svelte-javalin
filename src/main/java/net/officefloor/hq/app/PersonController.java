@@ -223,9 +223,9 @@ public final class PersonController {
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                 for (ClaimController.Claim claim : claims) {
-                    // as the totals count them: OPEN and SETTLED, but not the OPEN claims of a person on hold
+                    // as the totals count them: OPEN, PENDING and SETTLED, but not the open claims of a person on hold
                     boolean counts = claim.status().equals("SETTLED")
-                            || (claim.status().equals("OPEN") && !person.held());
+                            || (Rollup.isOpen(claim) && !person.held());
                     BigDecimal figure = null;
                     if (counts) {
                         counted++;
@@ -400,7 +400,7 @@ public final class PersonController {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
-        if (claim.stated()) {
+        if (Rollup.boundByStatement(claim)) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         return ClaimController.dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),

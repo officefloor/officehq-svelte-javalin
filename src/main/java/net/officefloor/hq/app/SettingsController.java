@@ -2,7 +2,6 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
-import io.javalin.http.ForbiddenResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -15,8 +14,9 @@ import java.util.regex.Pattern;
 
 /**
  * The sheet's settings: the role each user name has (clerk, the default for any name, or steward)
- * and the clerk limit (an amount with two decimals, or none). A clerk may settle a claim only when
- * its due is at or below the clerk limit; a steward settles anything. The floor (an amount with
+ * and the clerk limit (an amount with two decimals, or none). A clerk settles a claim outright only
+ * when its due is at or below the clerk limit; above it the claim goes PENDING until a steward
+ * approves or rejects it. A steward settles anything. The floor (an amount with
  * two decimals, 1.00 to start with) is the least a claim's live due can be. The terms (a whole
  * number of days, 14 to start with) is how long after its date a claim is due by. The late percent
  * (two decimals, 0.00 to start with) is what an overdue claim's due gains of its figure for every
@@ -242,19 +242,16 @@ public final class SettingsController {
     }
 
     /**
-     * Refuses (403) a clerk settling a claim whose due is above the sheet's clerk limit. A due of
-     * n/a (null) is within any limit; a sheet with no limit refuses nothing.
+     * Whether a clerk settling a claim whose due is {@code due} is above the sheet's clerk limit (the
+     * claim then waits, PENDING, for a steward). A due of n/a (null) is within any limit; a sheet
+     * with no limit, and a steward, are never over it.
      */
-    static void refuseIfOverClerkLimit(Connection c, String sheet, String user, BigDecimal due) throws SQLException {
+    static boolean overClerkLimit(Connection c, String sheet, String user, BigDecimal due) throws SQLException {
         if (due == null || !CLERK.equals(roleOf(c, sheet, user))) {
-            return;
+            return false;
         }
         BigDecimal limit = clerkLimit(c, sheet);
-        if (limit != null && due.compareTo(limit) > 0) {
-            c.rollback();
-            throw new ForbiddenResponse("A clerk can settle a claim only when its due is at or below "
-                    + limit.toPlainString());
-        }
+        return limit != null && due.compareTo(limit) > 0;
     }
 
     private static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { bulkOpenClaims, counts, formatCents, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, counts, formatCents, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -35,11 +35,11 @@
   const heldIds = $derived(new Set(people.filter((p) => p.held).map((p) => p.id)));
 
   /**
-   * Whether the claim counts in the live totals: OPEN and SETTLED claims do, except that the OPEN
-   * claims of a person on hold do not.
+   * Whether the claim counts in the live totals: OPEN, PENDING and SETTLED claims do, except that
+   * the OPEN and PENDING claims of a person on hold do not.
    */
   function countsLive(claim: Claim): boolean {
-    return counts(claim) && !(claim.status === 'OPEN' && heldIds.has(claim.personId));
+    return counts(claim) && !(isOpen(claim) && heldIds.has(claim.personId));
   }
 
   /** A person's claimed: the sum of their counting claims' amounts, in cents. */
@@ -98,7 +98,7 @@
    */
   function claimFigureCents(claim: Claim, person: Person): number | null {
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
-    if (claim.stated) return claim.statedDue === null ? null : toCents(claim.statedDue);
+    if (boundByStatement(claim)) return claim.statedDue === null ? null : toCents(claim.statedDue);
     return dueCents(toCents(claim.amount), gradeOn(person, claim.date), claim.date, roundsHalfUp(claim));
   }
 
@@ -126,7 +126,7 @@
 
   /** Whether the claim keeps a figure whatever the rates do: a settled or a stated one. */
   function keepsFigure(claim: Claim): boolean {
-    return (claim.status === 'SETTLED' && claim.settledDue !== null) || (claim.stated && claim.statedDue !== null);
+    return (claim.status === 'SETTLED' && claim.settledDue !== null) || (boundByStatement(claim) && claim.statedDue !== null);
   }
 
   /**
@@ -189,9 +189,9 @@
     return addDays(claim.date, session.terms);
   }
 
-  /** Whether the claim is overdue: OPEN, with its due-by before the sheet's today. */
+  /** Whether the claim is overdue: OPEN or PENDING, with its due-by before the sheet's today. */
   function overdue(claim: Claim): boolean {
-    return claim.status === 'OPEN' && dueBy(claim) < session.today;
+    return isOpen(claim) && dueBy(claim) < session.today;
   }
 
   /** The overdue claims that count (not those of a person on hold), with the sum of their dues. */

@@ -38,7 +38,7 @@
     period: (claim: Claim) => string;
     /** The claim's due-by date (YYYY-MM-DD): its date plus the sheet's terms. */
     dueBy: (claim: Claim) => string;
-    /** Whether the claim is overdue: OPEN, with its due-by before the sheet's today. */
+    /** Whether the claim is overdue: OPEN or PENDING, with its due-by before the sheet's today. */
     overdue: (claim: Claim) => boolean;
     /** Whether `date` (YYYY-MM-DD) lies in a closed period, where no claim may change. */
     closedOn: (date: string) => boolean;
@@ -65,6 +65,16 @@
   // The error of the last status change refused on each claim, by claim id.
   let claimErrors = $state<Record<number, string>>({});
   let changing = $state<number | null>(null);
+  // The reason typed for rejecting each pending claim, by claim id.
+  let rejectReasons = $state<Record<number, string>>({});
+
+  const DONE: Record<ClaimAction, string> = {
+    open: 'opened',
+    settle: 'settled',
+    approve: 'approved',
+    reject: 'rejected',
+    void: 'voided',
+  };
 
   async function changeStatus(claim: Claim, action: ClaimAction): Promise<void> {
     if (changing === claim.id) return; // a second press before the first has answered
@@ -73,19 +83,27 @@
       claimErrors[claim.id] = CLOSED;
       return;
     }
+    const reason = action === 'reject' ? (rejectReasons[claim.id] ?? '').trim() : undefined;
+    if (action === 'reject' && claim.status === 'PENDING' && reason === '') {
+      claimErrors[claim.id] = 'Give a reason to reject this claim.';
+      return;
+    }
     changing = claim.id;
     try {
-      onsaved(await changeClaimStatus(sheetId, claim.id, action));
+      onsaved(await changeClaimStatus(sheetId, claim.id, action, reason));
+      if (action === 'reject') delete rejectReasons[claim.id];
     } catch (e) {
       claimErrors[claim.id] =
-        e instanceof HttpError && e.status === 403 && action === 'settle' && claim.openedBy === session.user
-          ? 'Whoever opened a claim cannot settle it; another user must.'
-          : e instanceof HttpError && e.status === 403 && action === 'settle'
-          ? "This claim's due is above the clerk limit; only a steward can settle it."
+        e instanceof HttpError && e.status === 403 && (action === 'settle' || action === 'approve') && claim.openedBy === session.user
+          ? `Whoever opened a claim cannot ${action} it; another user must.`
+          : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
+          ? 'Only a steward can approve or reject a pending claim.'
           : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
           ? CLOSED
           : e instanceof HttpError && e.status === 409
-          ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
+          ? `A ${claim.status} claim cannot be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 400 && action === 'reject'
+          ? 'Give a reason (at most 200 characters) to reject this claim.'
           : 'Could not change this claim.';
     } finally {
       changing = null;
@@ -219,6 +237,16 @@
                 onclick={() => changeStatus(claim, 'open')}>Open</button>
               <button type="button" data-testid="claim-settle" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+              <button type="button" data-testid="claim-approve" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'approve')}>Approve</button>
+              <input data-testid="claim-reject-reason" aria-label="Reason to reject"
+                placeholder="Reason to reject" value={rejectReasons[claim.id] ?? ''}
+                oninput={(e) => {
+                  rejectReasons[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-reject" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'reject')}>Reject</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
               {#if claimErrors[claim.id]}

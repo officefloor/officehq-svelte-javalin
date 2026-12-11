@@ -32,14 +32,31 @@ export interface Claim {
   corrects: string | null;
 }
 
-/** DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. SETTLED and VOID are final. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/**
+ * DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. A clerk settling above the clerk limit leaves
+ * the claim PENDING: a steward approves it (SETTLED) or rejects it (back to OPEN); it may be voided.
+ * SETTLED and VOID are final.
+ */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
-/** Whether a claim counts toward claimed, due and the totals: only OPEN and SETTLED do. */
+/** Whether a claim is open: OPEN, or PENDING a steward's approval (handled as open everywhere). */
+export function isOpen(claim: Claim): boolean {
+  return claim.status === 'OPEN' || claim.status === 'PENDING';
+}
+
+/** Whether a claim counts toward claimed, due and the totals: only OPEN, PENDING and SETTLED do. */
 export function counts(claim: Claim): boolean {
-  return claim.status === 'OPEN' || claim.status === 'SETTLED';
+  return isOpen(claim) || claim.status === 'SETTLED';
+}
+
+/**
+ * Whether a claim shows and totals the figure its last statement bound it to: a stated claim,
+ * except while PENDING (it then shows its live figure; rejected, it is bound again).
+ */
+export function boundByStatement(claim: Claim): boolean {
+  return claim.stated && claim.status !== 'PENDING';
 }
 
 export interface ClaimInput {
@@ -69,11 +86,12 @@ export function updateClaim(sheetId: string, id: number, input: ClaimInput): Pro
 }
 
 /**
- * Open, settle or void a claim; the store refuses (409) a change its status does not allow, and
- * (403) settling by the user who opened the claim.
+ * Open, settle, approve, reject or void a claim; the store refuses (409) a change its status does
+ * not allow, (403) settling or approving by the user who opened the claim, and (403) approving or
+ * rejecting by anyone but a steward. A reject carries its reason.
  */
-export function changeClaimStatus(sheetId: string, id: number, action: ClaimAction): Promise<Claim> {
-  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, {});
+export function changeClaimStatus(sheetId: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
 }
 
 /** What a bulk open did: how many claims it opened and refused, and the claims it opened. */

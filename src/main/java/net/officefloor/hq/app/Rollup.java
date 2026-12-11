@@ -102,7 +102,7 @@ final class Rollup {
                         // a settled or stated figure, or one worked at a grade other than today's,
                         // is kept whatever today's grade's rate does
                         if ((claim.status().equals("SETTLED") && claim.settledDue() != null)
-                                || (claim.stated() && claim.statedDue() != null)
+                                || (boundByStatement(claim) && claim.statedDue() != null)
                                 || !grade.equals(Grades.on(first, dated, today))) {
                             keepsFigure = true;
                         }
@@ -136,7 +136,7 @@ final class Rollup {
                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id), "
                         + "(SELECT p.held FROM person p WHERE p.id = person_id) "
                         + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ? "
-                        + "AND status IN ('OPEN', 'SETTLED')")) {
+                        + "AND status IN ('OPEN', 'PENDING', 'SETTLED')")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, Date.valueOf(to));
@@ -159,11 +159,27 @@ final class Rollup {
     }
 
     /**
-     * Whether the claim counts in the live totals: OPEN and SETTLED claims do, except that the OPEN
-     * claims of a person on hold do not.
+     * Whether the claim counts in the live totals: OPEN, PENDING and SETTLED claims do, except that
+     * the OPEN and PENDING claims of a person on hold do not.
      */
     private static boolean countsLive(ClaimController.Claim claim, boolean personHeld) {
-        return claim.status().equals("SETTLED") || (claim.status().equals("OPEN") && !personHeld);
+        return claim.status().equals("SETTLED") || (isOpen(claim) && !personHeld);
+    }
+
+    /**
+     * Whether the claim is open: OPEN, or PENDING a steward's approval (handled as open in every
+     * total, overdue and late charge, and by a hold).
+     */
+    static boolean isOpen(ClaimController.Claim claim) {
+        return claim.status().equals("OPEN") || claim.status().equals("PENDING");
+    }
+
+    /**
+     * Whether the claim shows and totals the figure its last statement bound it to: a stated claim,
+     * except while PENDING (then it shows its live figure; rejected, it is bound again).
+     */
+    static boolean boundByStatement(ClaimController.Claim claim) {
+        return claim.stated() && !claim.status().equals("PENDING");
     }
 
     private static List<RateRow> rates(Connection c, String sheet) throws SQLException {
@@ -209,7 +225,7 @@ final class Rollup {
     }
 
     /**
-     * A counting claim's figure: its settled due, else its stated figure, else its live due (at
+     * A counting claim's figure: its settled due, else its stated figure (not while PENDING), else its live due (at
      * least the sheet's floor).
      */
     private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,
@@ -217,7 +233,7 @@ final class Rollup {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
-        if (claim.stated()) {
+        if (boundByStatement(claim)) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         RateRow rate = rateOn(rates, grade, LocalDate.parse(claim.date()));

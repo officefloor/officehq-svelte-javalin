@@ -31,6 +31,10 @@
   let lateTyped = $state(false);
   let policyTyped = $state(false);
   let numberingTyped = $state(false);
+  // The setting field last focused: saved when none was typed into (clearing an already blank
+  // field types nothing, yet is meant to save it).
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering';
+  let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -67,14 +71,16 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const sendFloor = floorTyped;
-    const sendTerms = termsTyped;
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped;
+    const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
+    const sendFloor = floorTyped || touched('floor');
+    const sendTerms = termsTyped || touched('terms');
     const late = lateInput.trim();
-    const sendLate = lateTyped;
+    const sendLate = lateTyped || touched('late');
     const policy = policyInput.trim();
-    const sendPolicy = policyTyped;
+    const sendPolicy = policyTyped || touched('policy');
     const numbering = numberingInput.trim();
-    const sendNumbering = numberingTyped;
+    const sendNumbering = numberingTyped || touched('numbering');
     const sendLimit = limitTyped || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -174,6 +180,7 @@
         inputmode="decimal"
         placeholder="no limit"
         bind:value={limitInput}
+        onfocus={() => (lastFocused = 'limit')}
         oninput={() => {
           settingsError = '';
           limitTyped = true;
@@ -187,6 +194,7 @@
         data-testid="setting-floor"
         inputmode="decimal"
         bind:value={floorInput}
+        onfocus={() => (lastFocused = 'floor')}
         oninput={() => {
           settingsError = '';
           floorTyped = true;
@@ -200,6 +208,7 @@
         data-testid="setting-terms"
         inputmode="numeric"
         bind:value={termsInput}
+        onfocus={() => (lastFocused = 'terms')}
         oninput={() => {
           settingsError = '';
           termsTyped = true;
@@ -213,6 +222,7 @@
         data-testid="setting-late-pct"
         inputmode="decimal"
         bind:value={lateInput}
+        onfocus={() => (lastFocused = 'late')}
         oninput={() => {
           settingsError = '';
           lateTyped = true;
@@ -226,6 +236,7 @@
         data-testid="setting-policy-date"
         placeholder="the sheet's today"
         bind:value={policyInput}
+        onfocus={() => (lastFocused = 'policy')}
         oninput={() => {
           settingsError = '';
           policyTyped = true;
@@ -239,6 +250,7 @@
         data-testid="setting-period-numbering-from"
         placeholder="off"
         bind:value={numberingInput}
+        onfocus={() => (lastFocused = 'numbering')}
         oninput={() => {
           settingsError = '';
           numberingTyped = true;
