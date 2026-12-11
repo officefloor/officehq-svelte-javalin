@@ -36,7 +36,9 @@ import java.util.regex.Pattern;
  * clerk limit and the cap those in force on the sheet's today. The proof threshold (an amount with two
  * decimals, or blank for none) is dated too: a claim whose due is above the one in force on its date
  * cannot be settled or approved while its proofs count is 0. The policy date and the period
- * numbering from-date are not dated.
+ * numbering from-date are not dated. The grace days (a whole number of days, or blank for off; not
+ * dated) close a period automatically once the sheet's today passes its to-date plus them: see
+ * {@code PeriodController.autoClose}.
  */
 public final class SettingsController {
 
@@ -72,7 +74,8 @@ public final class SettingsController {
      */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate,
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
-            Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions) {
+            Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
+            String graceDays) {
     }
 
     /**
@@ -86,7 +89,7 @@ public final class SettingsController {
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions) {
+            String proofThreshold, Map<String, String> permissions, String graceDays) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -204,6 +207,17 @@ public final class SettingsController {
                 }
             }
         }
+        boolean setGrace = body != null && body.graceDays() != null;
+        Integer graceDays = null;
+        if (setGrace) {
+            String text = body.graceDays().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("Grace days are a whole number of days, 0 or more, or blank for off");
+                }
+                graceDays = Integer.parseInt(text);
+            }
+        }
         // Each dated value's from-date: the one given, else (blank) the sheet's today.
         Map<String, java.time.LocalDate> given = new LinkedHashMap<>();
         for (String key : dated.keySet()) {
@@ -284,6 +298,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=perm-" + e.getKey(),
                         "value=" + (e.getValue() == null ? "" : e.getValue())));
+            }
+            if (setGrace) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                    ps.setObject(1, graceDays, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=grace-days",
+                        "value=" + (graceDays == null ? "" : graceDays.toString())));
             }
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
@@ -417,6 +440,20 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's grace days; null when blank (off). */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int days = rs.getInt(1);
+                return rs.wasNull() ? null : days;
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -445,7 +482,8 @@ public final class SettingsController {
                 dated.termsOn(today), dated.latePctOn(today).toPlainString(), policyDate(c, sheet), roles,
                 periodNumberingFrom == null ? "" : periodNumberingFrom.toString(), gradeTerms,
                 cap == null ? "" : cap.toPlainString(), dated.history(),
-                proofThreshold == null ? "" : proofThreshold.toPlainString(), permissions(c, sheet));
+                proofThreshold == null ? "" : proofThreshold.toPlainString(), permissions(c, sheet),
+                graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)));
     }
 
     private static String sheetId(Context ctx) {

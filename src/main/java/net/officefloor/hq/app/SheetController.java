@@ -99,8 +99,10 @@ public final class SheetController {
                     throw new NotFoundResponse("No such sheet");
                 }
             }
-            // No record of its own: only the figures it moves, if any.
-            Audit.commitAndRecord(c, Rollup.lines(before, Rollup.take(c, id), id, user));
+            // No record of its own: the periods it closes automatically, then the figures it moves.
+            List<String> lines = new java.util.ArrayList<>(PeriodController.autoClose(c, id, user, today));
+            lines.addAll(Rollup.lines(before, Rollup.take(c, id), id, user));
+            Audit.commitAndRecord(c, lines);
             ctx.json(sheet(c, id));
         }
     }
