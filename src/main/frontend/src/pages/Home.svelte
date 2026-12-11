@@ -146,6 +146,7 @@
     session.lastBatch = sheet.lastBatch;
     session.parent = sheet.parent;
     session.fiscalStartMonth = sheet.fiscalStartMonth;
+    session.reviewSla = sheet.reviewSla;
     loads += 1;
     shownAsOf = session.asOf;
     todayInput = sheet.today;

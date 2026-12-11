@@ -25,6 +25,8 @@ export interface Sheet {
   parent: string;
   /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
   fiscalStartMonth: number;
+  /** The review SLA in days: a REVIEW claim whose review day plus it is before the sheet's today is review-late; blank for none. */
+  reviewSla: string;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

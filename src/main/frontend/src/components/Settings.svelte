@@ -84,6 +84,9 @@
   let escalateInput = $state('');
   let escalateNow = $state('');
   let escalateTyped = $state(false);
+  // The review SLA in days (blank: none), as typed; the one in force is session.reviewSla. Not dated.
+  let reviewSlaInput = $state('');
+  let reviewSlaTyped = $state(false);
   // The entry date (blank: off), as typed and as in force; not dated.
   let entryInput = $state('');
   let entryNow = $state('');
@@ -127,7 +130,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -162,6 +165,8 @@
       graceNow = s.graceDays;
       escalateInput = s.escalateAfter;
       escalateNow = s.escalateAfter;
+      reviewSlaInput = s.reviewSla;
+      session.reviewSla = s.reviewSla;
       entryInput = s.entryDate;
       entryNow = s.entryDate;
       potInput = s.pot;
@@ -194,7 +199,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -209,6 +214,8 @@
     const sendGrace = graceTyped || touched('grace');
     const escalate = escalateInput.trim();
     const sendEscalate = escalateTyped || touched('escalate');
+    const reviewSla = reviewSlaInput.trim();
+    const sendReviewSla = reviewSlaTyped || touched('review-sla');
     const entry = entryInput.trim();
     const sendEntry = entryTyped || touched('entry');
     const pot = potInput.trim();
@@ -234,7 +241,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -315,6 +322,10 @@
       settingsError = 'The escalation gap is a whole number of days, 0 or more, or blank for off.';
       return;
     }
+    if (sendReviewSla && reviewSla !== '' && !isTerms(reviewSla)) {
+      settingsError = 'The review SLA is a whole number of days, 0 or more, or blank for none.';
+      return;
+    }
     if (sendEntry && !isPolicyDate(entry)) {
       settingsError = 'An entry date is YYYY-MM-DD, or blank for off.';
       return;
@@ -365,6 +376,7 @@
         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
         ...(sendGrace ? { graceDays: grace } : {}),
         ...(sendEscalate ? { escalateAfter: escalate } : {}),
+        ...(sendReviewSla ? { reviewSla } : {}),
         ...(sendEntry ? { entryDate: entry } : {}),
         ...(sendPot ? { pot } : {}),
         ...(sendAlert ? { alertThreshold } : {}),
@@ -394,6 +406,7 @@
       numberingFrom = s.periodNumberingFrom;
       graceNow = s.graceDays;
       escalateNow = s.escalateAfter;
+      session.reviewSla = s.reviewSla;
       entryNow = s.entryDate;
       potNow = s.pot;
       alertNow = s.alertThreshold;
@@ -414,6 +427,7 @@
       if (sendNumbering) numberingTyped = false;
       if (sendGrace) graceTyped = false;
       if (sendEscalate) escalateTyped = false;
+      if (sendReviewSla) reviewSlaTyped = false;
       if (sendEntry) entryTyped = false;
       if (sendPot) potTyped = false;
       if (sendAlert) alertTyped = false;
@@ -727,6 +741,21 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-escalate-after-current">{escalateNow}</strong></span>
+    <label>
+      Review SLA (days)
+      <input
+        data-testid="setting-review-sla"
+        inputmode="numeric"
+        placeholder="none"
+        bind:value={reviewSlaInput}
+        onfocus={() => (lastFocused = 'review-sla')}
+        oninput={() => {
+          settingsError = '';
+          reviewSlaTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-review-sla-current">{session.reviewSla}</strong></span>
     <label>
       Entry date
       <input

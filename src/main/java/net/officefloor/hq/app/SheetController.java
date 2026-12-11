@@ -36,10 +36,11 @@ public final class SheetController {
      * {@code terms} the days after its date by which a claim is due, and {@code latePct} the late
      * percent, each as in force on the sheet's today; {@code dated} every dated setting value recorded;
      * {@code lastBatch} the number of the sheet's last bulk settle batch (0: none); {@code parent}
-     * the parent sheet's id, blank for none.
+     * the parent sheet's id, blank for none; {@code reviewSla} the review SLA in days, blank for none.
      */
     public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
-            Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent, int fiscalStartMonth) {
+            Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent, int fiscalStartMonth,
+            String reviewSla) {
     }
 
     /**
@@ -54,7 +55,8 @@ public final class SheetController {
                 dated.latePctOn(today).toPlainString(), SettingsController.policyDate(c, id),
                 cap == null ? "" : cap.toPlainString(), dated.history(), isArchived(c, id),
                 ClaimController.lastBatch(c, id), java.util.Objects.requireNonNullElse(Parents.parentOf(c, id), ""),
-                SettingsController.fiscalStartMonth(c, id));
+                SettingsController.fiscalStartMonth(c, id),
+                SettingsController.reviewSla(c, id) == null ? "" : String.valueOf(SettingsController.reviewSla(c, id)));
     }
 
     /** Body of POST /api/sheets/{id}/today. */

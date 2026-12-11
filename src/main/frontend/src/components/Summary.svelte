@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { CLAIM_STATUSES, countByStatus, formatCents, type Claim } from '../api/claims';
+  import { CLAIM_STATUSES, countByStatus, formatCents, isReviewLate, type Claim } from '../api/claims';
+  import { session } from '../session.svelte';
   import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
   import type { VoidReason } from '../api/voidReasons';
@@ -56,6 +57,9 @@
   // Every status is counted; one no claim has shows 0.
   const byStatus = $derived(countByStatus(claims));
 
+  // How many REVIEW claims are review-late (see isReviewLate).
+  const reviewLateCount = $derived(claims.filter((c) => isReviewLate(c, today, session.reviewSla)).length);
+
   const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
 
   // Each period's due-total less the one before it by start date; the earliest has none.
@@ -102,6 +106,10 @@
           <td data-testid="summary-status-{s}-count">{byStatus.get(s) ?? 0}</td>
         </tr>
       {/each}
+      <tr>
+        <td>Review late</td>
+        <td data-testid="summary-review-late-count">{reviewLateCount}</td>
+      </tr>
     </tbody>
   </table>
   <h4>Classic summary</h4>

@@ -88,7 +88,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
     }
 
     /**
@@ -107,7 +107,7 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
-            String reviewThreshold, String escalateAfter) {
+            String reviewThreshold, String escalateAfter, String reviewSla) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -296,6 +296,17 @@ public final class SettingsController {
                 escalateAfter = Integer.parseInt(text);
             }
         }
+        boolean setReviewSla = body != null && body.reviewSla() != null;
+        Integer reviewSla = null;
+        if (setReviewSla) {
+            String text = body.reviewSla().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The review SLA is a whole number of days, 0 or more, or blank for none");
+                }
+                reviewSla = Integer.parseInt(text);
+            }
+        }
         boolean setEntry = body != null && body.entryDate() != null;
         java.time.LocalDate entryDate = null;
         if (setEntry) {
@@ -450,6 +461,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=escalate-after",
                         "value=" + (escalateAfter == null ? "" : escalateAfter.toString())));
+            }
+            if (setReviewSla) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                    ps.setObject(1, reviewSla, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=review-sla",
+                        "value=" + (reviewSla == null ? "" : reviewSla.toString())));
             }
             if (setEntry) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
@@ -654,6 +674,20 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's review SLA in days; null when blank (none). */
+    static Integer reviewSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int days = rs.getInt(1);
+                return rs.wasNull() ? null : days;
+            }
+        }
+    }
+
     /** The sheet's grace days; null when blank (off). */
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
@@ -758,7 +792,8 @@ public final class SettingsController {
                 alertThreshold(c, sheet) == null ? "" : alertThreshold(c, sheet).setScale(2).toPlainString(),
                 Objects.requireNonNullElse(roundingText(dated, today), ""),
                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
-                escalateAfter(c, sheet) == null ? "" : String.valueOf(escalateAfter(c, sheet)));
+                escalateAfter(c, sheet) == null ? "" : String.valueOf(escalateAfter(c, sheet)),
+                reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)));
     }
 
     /** The rounding mode in force on {@code date} as its setting text; null for none. */

@@ -98,6 +98,32 @@ export function countByStatus(claims: Claim[]): Map<ClaimStatus, number> {
   return by;
 }
 
+/**
+ * The claim's review day (YYYY-MM-DD): the sheet's today when it last went to REVIEW, read from its
+ * status log; null when it never did.
+ */
+export function reviewDay(claim: Claim): string | null {
+  const log = claim.log ?? [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const m = /^REVIEW by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(log[i]);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Whether a claim is review-late: it is in REVIEW and its review day plus the sheet's review SLA
+ * (days; blank: none, never late) is before the sheet's today.
+ */
+export function isReviewLate(claim: Claim, today: string, reviewSla: string): boolean {
+  if (claim.status !== 'REVIEW' || reviewSla.trim() === '' || today === '') return false;
+  const day = reviewDay(claim);
+  if (day === null) return false;
+  const until = new Date(`${day}T00:00:00Z`);
+  until.setUTCDate(until.getUTCDate() + Number(reviewSla));
+  return until.toISOString().slice(0, 10) < today;
+}
+
 export type ClaimAction = 'open' | 'review' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
 
 /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled as open everywhere). */
