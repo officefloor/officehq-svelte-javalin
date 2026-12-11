@@ -22,7 +22,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -976,6 +976,7 @@
     if (on) selectedPeople[id] = true;
     else delete selectedPeople[id];
     bulkGradeError = '';
+    bulkRetireError = '';
     delete personErrors[id]; // the next action on the row clears its error
   }
 
@@ -1015,6 +1016,44 @@
       bulkGradeError = 'Could not grade the selected people.';
     } finally {
       bulkGrading = false;
+    }
+  }
+
+  // The bulk retire bar: a from-date (blank: the sheet's today), and the last result.
+  let bulkRetireFrom = $state('');
+  let bulkRetired = $state<number | null>(null);
+  let bulkRetireError = $state('');
+  let bulkRetiring = $state(false);
+
+  /** Retire every selected person from the chosen date, in list order, as each row's retire does. */
+  async function bulkRetire(): Promise<void> {
+    if (bulkRetiring) return; // a second press before the first has answered
+    bulkRetired = null;
+    bulkRetireError = '';
+    const ids = people.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkRetireError = 'Select at least one person.';
+      return;
+    }
+    const from = bulkRetireFrom.trim();
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      bulkRetireError = 'Type a retirement date as YYYY-MM-DD.';
+      return;
+    }
+    bulkRetiring = true;
+    try {
+      const done = await bulkRetirePeople(sheetId, ids, from);
+      for (const saved of done.people) {
+        const i = people.findIndex((p) => p.id === saved.id);
+        if (i >= 0) people[i] = saved;
+      }
+      selectedPeople = {};
+      bulkRetireFrom = '';
+      bulkRetired = done.retired;
+    } catch {
+      bulkRetireError = 'Could not retire the selected people.';
+    } finally {
+      bulkRetiring = false;
     }
   }
 
@@ -1413,6 +1452,20 @@
     {/if}
     {#if bulkGradeError}
       <p role="alert" data-testid="person-error">{bulkGradeError}</p>
+    {/if}
+  </div>
+
+  <div data-testid="bulk-retire-bar">
+    <label>
+      Retire selected people from
+      <input type="date" data-testid="bulk-retire-date" bind:value={bulkRetireFrom} oninput={() => (bulkRetireError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-retire" disabled={bulkRetiring} onclick={bulkRetire}>Retire selected</button>
+    {#if bulkRetired !== null}
+      <span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>
+    {/if}
+    {#if bulkRetireError}
+      <p role="alert" data-testid="person-error">{bulkRetireError}</p>
     {/if}
   </div>
 

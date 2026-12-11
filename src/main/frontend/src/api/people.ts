@@ -184,6 +184,17 @@ export function bulkGradePeople(sheetId: string, ids: number[], grade: Grade, fr
   return postJson<BulkGraded>(`${base(sheetId)}/grade`, { ids, grade, from });
 }
 
+/** What a bulk retire returns: how many people were retired, and each as they now show. */
+export interface BulkRetired {
+  retired: number;
+  people: Person[];
+}
+
+/** Retire each of the people from `from` (YYYY-MM-DD; blank for the sheet's today), in list order. */
+export function bulkRetirePeople(sheetId: string, ids: number[], from: string): Promise<BulkRetired> {
+  return postJson<BulkRetired>(`${base(sheetId)}/retire`, { ids, from });
+}
+
 /** Give the person an alias: another name they go by, unique among the sheet's names and aliases. */
 export function addAlias(sheetId: string, id: number, alias: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/aliases`, { alias });

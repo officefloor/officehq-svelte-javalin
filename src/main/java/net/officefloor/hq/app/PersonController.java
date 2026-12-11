@@ -620,6 +620,72 @@ public final class PersonController {
         }
     }
 
+    /** Body of POST /api/sheets/{id}/people/retire: the people to retire and the from-date (blank: today). */
+    public record BulkRetireRequest(List<Long> ids, String from) {
+    }
+
+    /** What a bulk retire returns: how many people were retired, and each as they now show, in list order. */
+    public record BulkRetired(int retired, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/retire — retire each selected person, in list order, from the
+     * from-date (blank: the sheet's today), exactly as the row's retire does: each is a PERSON_RETIRED
+     * record followed by its rollup lines. All or nothing: an unknown person or a bad date refuses
+     * the lot. A viewer, anyone on an archived sheet, or a screen shown as of a date retires no one.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkRetireRequest body = ctx.bodyAsClass(BulkRetireRequest.class);
+        if (body == null || body.ids() == null || body.ids().isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        LocalDate given = null;
+        if (body.from() != null && !body.from().isBlank()) {
+            try {
+                given = LocalDate.parse(body.from().trim());
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse("A date is YYYY-MM-DD");
+            }
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.of(ctx) != null) {
+                ctx.json(new BulkRetired(0, List.of()));
+                return;
+            }
+        }
+        List<Person> people = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            LocalDate from = given == null ? SheetController.today(c, sheet) : given;
+            List<Long> ids = inListOrder(c, sheet, new ArrayList<>(new java.util.TreeSet<>(body.ids())));
+            for (long id : ids) {
+                Rollup.Snapshot before = Rollup.take(c, sheet);
+                Person person = lockPerson(c, sheet, id);
+                if (person == null) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such person");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setDate(1, Date.valueOf(from));
+                    ps.setLong(2, id);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                people.add(lockPerson(c, sheet, id));
+                lines.add(Audit.entry("PERSON_RETIRED", sheet, user, "name=" + person.name(), "from=" + from));
+                lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            }
+            Audit.commitAndRecord(c, lines);
+        }
+        ctx.json(new BulkRetired(people.size(), people));
+    }
+
     /** Body of POST /api/sheets/{id}/people/{personId}/move: {@code up} or {@code down}. */
     public record MoveRequest(String direction) {
     }
