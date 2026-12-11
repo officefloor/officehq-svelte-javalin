@@ -1,0 +1,64 @@
+{
+  "checkpoint": 159,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp159_carried-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ae87b1cefe871a05fc22f3b985e47368fdb52fc8",
+  "reset_sha": "",
+  "preagent_sha": "405780f632db0c7579049e9157c3445265e7e5d6",
+  "prev_sha": "405780f632db0c7579049e9157c3445265e7e5d6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.37965560000000004,
+    "input_tokens": 22,
+    "output_tokens": 3035,
+    "cache_read_tokens": 349418,
+    "cache_creation_tokens": 31123,
+    "num_turns": 12,
+    "duration_ms": 218644,
+    "duration_api_ms": 32702,
+    "model": "claude-opus-5-5",
+    "session_id": "fda55760-79fe-4e29-be81-54bc75796ebc",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows a carried figure for every period, and `bin/e2e` passes all 4 tests in the spec.\n\n**What I changed:** one file, `src/main/frontend/src/components/People.svelte`.\n- A new function, `personPeriodCarriedCents`, adds up the person's claims that meet three conditions:\n  - The claim belongs to a period that ends before this period starts.\n  - The status log says the claim was still OPEN or PENDING at the end of this period.\n  - The claim counts under the same rules the period due figures already use, so deferred claims and held-out open claims are left out the same way.\n- Each claim adds its current due, so a settled claim adds the due fixed when it was settled. A period with nothing carried shows 0.00.\n- In the person's period cell, each period's due figure is now followed by `carried <value>`, in an element with `data-testid=\"person-period-<name>-carried\"`.\n\n**What I didn't change:** the server and the database. The page already loads each claim's status log, its period and its due, so the figure is worked out in the browser. Nothing is written to the audit file, and the spec doesn't expect any new audit records.\n\n**One choice to check:** the carried figure is always worked out from the claims as they are now, even for a period that has been closed or soft-closed. For those periods the due figure stays fixed at what it was when they closed, but the carried figure doesn't. The tests don't cover a closed period with something carried; if you want carried figures fixed at close too, that would need a server and storage change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.37965560000000004,
+        "num_turns": 12,
+        "duration_ms": 218644,
+        "duration_api_ms": 32702,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp159.agent.jsonl",
+  "agent_diff_file": "cp159.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
