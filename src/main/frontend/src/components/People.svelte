@@ -116,10 +116,11 @@
 
   /**
    * Whether an open claim (OPEN or PENDING, not bound by a statement) is left out of the live totals,
-   * as a hold leaves it out: it is dated within one of its person's holds, or its person's retirement
-   * date has been reached (the sheet's today on or after it).
+   * as a hold leaves it out: it is held itself, it is dated within one of its person's holds, or its
+   * person's retirement date has been reached (the sheet's today on or after it).
    */
   function heldOut(claim: Claim): boolean {
+    if (claim.held) return true;
     const retiredFrom = retiredFromById.get(claim.personId) ?? null;
     if (retiredFrom !== null && retiredFrom <= session.today) return true;
     return (holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));

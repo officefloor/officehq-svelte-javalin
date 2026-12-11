@@ -348,12 +348,13 @@ final class Rollup {
     }
 
     /**
-     * Whether an open claim is left out of the live totals: it is dated within one of its person's
-     * holds, or its person's retirement date has been reached (the sheet's today on or after it).
+     * Whether an open claim is left out of the live totals: it is held itself, it is dated within one
+     * of its person's holds, or its person's retirement date has been reached (the sheet's today on or
+     * after it).
      */
     static boolean heldOut(ClaimController.Claim claim, List<Holds.Hold> personHolds, LocalDate retiredFrom,
             LocalDate today) {
-        return (retiredFrom != null && !today.isBefore(retiredFrom))
+        return claim.held() || (retiredFrom != null && !today.isBefore(retiredFrom))
                 || Holds.covers(personHolds, LocalDate.parse(claim.date()));
     }
 

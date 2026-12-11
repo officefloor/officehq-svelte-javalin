@@ -21,6 +21,7 @@
     redateClaim,
     remindClaim,
     waiveClaim,
+    holdClaim,
     resettleClaim,
     splitClaim,
     formatTags,
@@ -266,6 +267,28 @@
           : e instanceof HttpError && e.status === 409
           ? 'This claim cannot be reminded (it is not open or pending, or was already reminded today); reload the sheet.'
           : 'Could not remind this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  /** Hold the claim, or release it when it is held. */
+  async function toggleHold(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const verb = claim.held ? 'released' : 'held';
+    if (claim.status !== 'OPEN' && claim.status !== 'PENDING') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be ${verb}; only an open or pending one can.`;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await holdClaim(sheetId, claim.id, !claim.held));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 409
+          ? `This claim cannot be ${verb} (it is not open or pending, or was changed meanwhile); reload the sheet.`
+          : `Could not ${claim.held ? 'release' : 'hold'} this claim.`;
     } finally {
       changing = null;
     }
@@ -870,7 +893,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Proofs</th><th>Review late</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Proofs</th><th>Review late</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -907,6 +930,11 @@
               <span data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</span>
               <button type="button" data-testid="claim-waive" disabled={changing === claim.id}
                 onclick={() => waive(claim)}>Waive late charge</button>
+            </td>
+            <td>
+              <span data-testid="claim-held">{claim.held ? 'yes' : 'no'}</span>
+              <button type="button" data-testid="claim-hold" disabled={changing === claim.id}
+                onclick={() => toggleHold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>
             </td>
             <td>
               <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>

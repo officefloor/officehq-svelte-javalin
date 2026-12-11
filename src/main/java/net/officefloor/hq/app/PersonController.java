@@ -522,7 +522,7 @@ public final class PersonController {
                             claim.note(), claim.status(), claim.number(), claim.settledDue(), claim.openedBy(),
                             counts, ClaimController.plain(figure), claim.corrects(), claim.dueBy(),
                             ClaimLog.of(c, claim.id()), claim.deferredUntil(), claim.proofs(), claim.splitFrom())
-                            .withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()));
+                            .withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()).withWaived(claim.waived()).withPhotoProofs(claim.photoProofs()).withHeld(claim.held()));
                 }
                 ps.executeBatch();
             }

@@ -72,6 +72,11 @@ export interface Claim {
   reminded?: string | null;
   /** Whether a steward waived the claim's late charge: it then bears none, whatever its overdue state. */
   waived: boolean;
+  /**
+   * Whether the claim is held: an OPEN or PENDING claim can be held and released. A held claim leaves
+   * every live total exactly as a held person's claims do (a figure a statement binds stays in).
+   */
+  held: boolean;
   /** The claim's external reference (unique on the sheet regardless of case); null when none. */
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
@@ -238,6 +243,14 @@ export function resettleClaim(sheetId: string, id: number): Promise<Claim> {
  */
 export function remindClaim(sheetId: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/remind`, {});
+}
+
+/**
+ * Hold (`held` true) or release an OPEN or PENDING claim. The store refuses (409) a claim in any other
+ * status, or one already in that state.
+ */
+export function holdClaim(sheetId: string, id: number, held: boolean): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/hold`, { held });
 }
 
 /**
