@@ -544,8 +544,13 @@ public final class ClaimController {
             if (reason != null) {
                 entry += " reason=" + reason;
             }
-            Audit.commitAndRecord(c, entry,
-                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            List<String> more = new ArrayList<>();
+            if (to.equals("SETTLED")) {
+                more.addAll(WatchController.notifyLines(c, sheet, user, claim.personId(),
+                        personName(c, sheet, claim.personId()), number));
+            }
+            more.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            Audit.commitAndRecord(c, entry, more);
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
                     claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
@@ -611,7 +616,10 @@ public final class ClaimController {
                     new BigDecimal(claim.amount()), date, claim.number())
                     + " old=" + (claim.settledDue() == null ? "n/a" : claim.settledDue())
                     + " new=" + (settledDue == null ? "n/a" : settledDue.toPlainString());
-            Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            List<String> more = new ArrayList<>(WatchController.notifyLines(c, sheet, user, claim.personId(),
+                    personName(c, sheet, claim.personId()), claim.number()));
+            more.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            Audit.commitAndRecord(c, entry, more);
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), plain(settledDue), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()));

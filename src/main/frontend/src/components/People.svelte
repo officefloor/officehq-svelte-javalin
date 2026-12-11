@@ -13,6 +13,7 @@
   import { settingOn } from '../api/settings';
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+  import { listWatches, setWatch } from '../api/watches';
   import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
@@ -430,6 +431,26 @@
     }
   }
 
+  // The people the signed-in user watches, by id, and the person whose watch toggle is being saved.
+  let watched = $state<Record<number, boolean>>({});
+  let watching = $state<number | null>(null);
+
+  /** Start or stop watching the person as the signed-in user. */
+  async function toggleWatch(person: Person): Promise<void> {
+    if (watching === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    watching = person.id;
+    try {
+      const saved = await setWatch(sheetId, person.id, !watched[person.id]);
+      watched[person.id] = saved.watched;
+    } catch {
+      personErrors[person.id] = 'Could not change watching this person.';
+    } finally {
+      watching = null;
+    }
+  }
+
   let holding = $state<number | null>(null);
 
   // The hold form's dates, by person: from (blank: the sheet's today) and to (blank: no end).
@@ -515,13 +536,16 @@
 
   onMount(async () => {
     try {
-      [people, claims, rates, periods, patrons] = await Promise.all([
+      let watchIds: number[];
+      [people, claims, rates, periods, patrons, watchIds] = await Promise.all([
         listPeople(sheetId),
         listClaims(sheetId),
         listRates(sheetId),
         listPeriods(sheetId),
         listPatrons(sheetId),
+        listWatches(sheetId),
       ]);
+      watched = Object.fromEntries(watchIds.map((id) => [id, true]));
     } catch {
       listError = 'Could not load the people on this sheet.';
     }
@@ -762,7 +786,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -831,6 +855,11 @@
               {#if patronErrors[person.id]}
                 <p role="alert" data-testid="person-patron-error">{patronErrors[person.id]}</p>
               {/if}
+            </td>
+            <td>
+              <span data-testid="person-watched">{watched[person.id] ? 'yes' : 'no'}</span>
+              <button type="button" data-testid="person-watch" disabled={watching === person.id}
+                onclick={() => toggleWatch(person)}>{watched[person.id] ? 'Unwatch' : 'Watch'}</button>
             </td>
             <td>
               <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>
