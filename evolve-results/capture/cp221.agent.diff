@@ -1,0 +1,59 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index f742a59..305ed2c 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -22,6 +22,7 @@
+     overdueTotal,
+     mine,
+     myCrewTotal = null,
++    watchedDueTotal = '0.00',
+     gradeDue,
+   }: {
+     sheetId: string;
+@@ -35,6 +36,8 @@
+     mine: { due: string; overdue: string } | null;
+     /** The due-totals of the crews the signed-in user leads, added up, as shown; null when they lead none. */
+     myCrewTotal?: string | null;
++    /** The due-totals of the people the signed-in user watches, added up, as shown; 0.00 when watching no one. */
++    watchedDueTotal?: string;
+     /** Per grade, the due-totals in cents of the sheet's people on it (retired people left out), as the summary has them. */
+     gradeDue: Map<Grade, number>;
+   } = $props();
+@@ -107,6 +110,7 @@
+   <span>Mine: due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong>,
+     overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
+   <span>My crews: due <strong data-testid="my-crew-due-total">{fig(myCrewTotal ?? '')}</strong></span>
++  <span>Watched: due <strong data-testid="watched-due-total">{fig(watchedDueTotal)}</strong></span>
+   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+ </header>
+ 
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3f31c9c..745a1a1 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1123,6 +1123,16 @@
+   let watched = $state<Record<number, boolean>>({});
+   let watching = $state<number | null>(null);
+ 
++  // The due-totals of the people the signed-in user watches, added up, skipping those with no rate (n/a).
++  const watchedDueTotal = $derived(
++    formatCents(
++      people
++        .filter((p) => watched[p.id])
++        .map((p) => personDueCents(p))
++        .reduce<number>((sum, c) => (c !== null && c !== undefined ? sum + c : sum), 0),
++    ),
++  );
++
+   /** Start or stop watching the person as the signed-in user. */
+   async function toggleWatch(person: Person): Promise<void> {
+     if (watching === person.id) return; // a second press before the first has answered
+@@ -2070,7 +2080,7 @@
+   }
+ </script>
+ 
+-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} gradeDue={gradeDueCents} />
++<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} {watchedDueTotal} gradeDue={gradeDueCents} />
+ <Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
+ 
+ <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
