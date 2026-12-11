@@ -69,6 +69,11 @@ export interface Claim {
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
   tags: string[];
+  /**
+   * A draft claim's lines, oldest first, each as "<label> <qty> x <unit>"; empty when none. With
+   * lines, the claim's amount is the quantities times the unit amounts added up.
+   */
+  lines?: string[];
 }
 
 /**
@@ -222,6 +227,15 @@ export function redateClaim(sheetId: string, id: number, date: string): Promise<
  */
 export function addClaimProof(sheetId: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/proof`, {});
+}
+
+/**
+ * Add a line (a label, a whole quantity of at least 1, a unit amount with two decimals) to a DRAFT
+ * claim; its amount becomes the lines' total. The store refuses (400) a bad line, (409) a claim that
+ * is not a draft or is due by a day in a closed period, and (423) one another user's editor locks.
+ */
+export function addClaimLine(sheetId: string, id: number, line: { label: string; qty: string; unit: string }): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/lines`, line);
 }
 
 /** What a split did: the original as it is left, and the new claim split off it. */

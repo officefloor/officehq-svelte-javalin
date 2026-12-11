@@ -43,7 +43,18 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-            boolean lateEntry, String reminded, String ref, List<String> tags, String editedBy, Integer batch) {
+            boolean lateEntry, String reminded, String ref, List<String> tags, String editedBy, Integer batch,
+            List<String> lines) {
+
+        /** A claim without lines. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                boolean lateEntry, String reminded, String ref, List<String> tags, String editedBy, Integer batch) {
+            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch,
+                    List.of());
+        }
 
         /** A claim no bulk settle settled. */
         public Claim(long id, long personId, String amount, String date, String note, String status,
@@ -109,46 +120,53 @@ public final class ClaimController {
         /** This claim, marked a late entry or not. */
         Claim late(boolean late) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, late, reminded, ref, tags, editedBy, batch);
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, late, reminded, ref, tags, editedBy, batch, lines);
         }
 
         /** This claim with the given status log (oldest first). */
-        Claim withLog(List<String> lines) {
+        Claim withLog(List<String> logLines) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch);
+                    statedDue, corrects, dueBy, List.copyOf(logLines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, editedBy, batch, lines);
         }
 
         /** This claim with the given reminded date (null: never reminded). */
         Claim withReminded(String day) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, day, ref, tags, editedBy, batch);
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, day, ref, tags, editedBy, batch, lines);
         }
 
         /** This claim with the given external reference (null: none). */
         Claim withRef(String reference) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, reference, tags, editedBy);
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, reference, tags, editedBy, batch, lines);
         }
 
         /** This claim with the given tags (sorted; empty: none). */
         Claim withTags(List<String> labels) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    labels == null ? List.of() : List.copyOf(labels), editedBy, batch);
+                    labels == null ? List.of() : List.copyOf(labels), editedBy, batch, lines);
         }
 
         /** This claim as last edited by the given user (null: never edited). */
         Claim withEditedBy(String user) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, user, batch);
+                    tags, user, batch, lines);
         }
 
         /** This claim as settled by the given bulk settle batch (null: none). */
         Claim withBatch(Integer batchNumber) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                    tags, editedBy, batchNumber);
+                    tags, editedBy, batchNumber, lines);
+        }
+
+        /** This claim with the given lines, each as {@code <label> <qty> x <unit>} (empty: none). */
+        Claim withLines(List<String> shown) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+                    tags, editedBy, batch, shown == null ? List.of() : List.copyOf(shown));
         }
 
         /** Whether this claim is a correction: its amount is negative. */
@@ -159,7 +177,7 @@ public final class ClaimController {
 
     /** The columns {@link #claimOf} reads, in order. */
     static final String CLAIM_COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, edited_by, batch";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, edited_by, batch, lines";
 
     /** How many columns {@link #CLAIM_COLUMNS} names: a query may select more after them. */
     static final int CLAIM_COLUMN_COUNT = CLAIM_COLUMNS.split(",").length;
@@ -174,7 +192,7 @@ public final class ClaimController {
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
                 rs.getString(16), rs.getString(17), rs.getBoolean(18),
                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), tagList(rs.getString(21)), rs.getString(22),
-                rs.getObject(23, Integer.class));
+                rs.getObject(23, Integer.class), ClaimLines.shown(rs.getString(24)));
     }
 
     /**
@@ -336,6 +354,11 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + was.status() + " claim cannot be edited; only a DRAFT can");
             }
             refuseIfLockedByOther(c, sheet, id, user);
+            // With lines, the amount is theirs: an edit that types another amount is refused.
+            if (!was.lines().isEmpty() && new BigDecimal(was.amount()).compareTo(body.amount()) != 0) {
+                c.rollback();
+                throw new ConflictResponse("A claim with lines takes its amount from them");
+            }
             long personId = was.personId();
             PersonController.refuseIfRetired(c, sheet, personId, date);
             refuseIfNotCorrecting(c, sheet, personId, body);
@@ -363,7 +386,89 @@ public final class ClaimController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
                     was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(),
-                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs(), was.splitFrom()).late(was.lateEntry()).withReminded(was.reminded()).withRef(body.ref()).withTags(body.tags()).withEditedBy(user).withBatch(was.batch()));
+                    body.corrects(), was.dueBy(), ClaimLog.of(c, id), was.deferredUntil(), was.proofs(), was.splitFrom()).late(was.lateEntry()).withReminded(was.reminded()).withRef(body.ref()).withTags(body.tags()).withEditedBy(user).withBatch(was.batch()).withLines(was.lines()));
+        }
+    }
+
+    /** Body of POST .../claims/{claimId}/lines. */
+    public record LineRequest(String label, String qty, String unit) {
+    }
+
+    private static final Pattern QTY = Pattern.compile("\\d{1,6}");
+    private static final Pattern UNIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+    private static final int LABEL_MAX = 200;
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/lines — add a line to a DRAFT claim: a label, a quantity
+     * (a whole number, at least 1) and a unit amount (two decimals). The claim's amount becomes the
+     * quantities times the unit amounts added up. Adding a line counts as editing the claim; a claim
+     * that is not a DRAFT, dated in a closed period or locked by another user is refused.
+     */
+    public static void addLine(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        LineRequest body = ctx.bodyAsClass(LineRequest.class);
+        String label = body == null || body.label() == null ? "" : body.label().strip();
+        if (label.isEmpty()) {
+            throw new BadRequestResponse("A line needs a label");
+        }
+        if (label.length() > LABEL_MAX || label.chars().anyMatch(Character::isISOControl)) {
+            throw new BadRequestResponse("A label is at most " + LABEL_MAX + " characters on one line");
+        }
+        String qtyText = body.qty() == null ? "" : body.qty().trim();
+        if (!QTY.matcher(qtyText).matches() || Integer.parseInt(qtyText) < 1) {
+            throw new BadRequestResponse("A quantity is a whole number, at least 1");
+        }
+        String unitText = body.unit() == null ? "" : body.unit().trim();
+        if (!UNIT.matcher(unitText).matches()) {
+            throw new BadRequestResponse("A unit amount is a number with at most two decimals");
+        }
+        ClaimLines.Line line = new ClaimLines.Line(label, Integer.parseInt(qtyText), new BigDecimal(unitText).setScale(2));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            Claim was = claimById(c, sheet, id);
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(was.dueBy()));
+            if (!was.status().equals("DRAFT")) {
+                c.rollback();
+                throw new ConflictResponse("A " + was.status() + " claim cannot be edited; only a DRAFT can");
+            }
+            refuseIfLockedByOther(c, sheet, id, user);
+            String stored;
+            try (PreparedStatement ps = c.prepareStatement("SELECT lines FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    stored = rs.getString(1);
+                }
+            }
+            List<ClaimLines.Line> lines = ClaimLines.parse(stored);
+            lines.add(line);
+            BigDecimal amount = ClaimLines.total(lines);
+            if (amount.precision() - amount.scale() > 13) {
+                c.rollback();
+                throw new BadRequestResponse("The claim's amount would be too large");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET amount = ?, lines = ?, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                ps.setBigDecimal(1, amount);
+                ps.setString(2, ClaimLines.stored(lines));
+                ps.setString(3, user);
+                ps.setLong(4, id);
+                ps.setString(5, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such claim");
+                }
+            }
+            Audit.commitAndRecord(c, auditEntry("CLAIM_LINE_ADDED", sheet, user,
+                    personName(c, sheet, was.personId()), amount, LocalDate.parse(was.date()), was.number())
+                    + " label=" + line.label() + " qty=" + line.qty() + " unit=" + line.unit().toPlainString(),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(claimById(c, sheet, id));
         }
     }
 
@@ -548,7 +653,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             return new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
                     number, claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
-                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch());
+                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines());
         }
     }
 
@@ -1094,7 +1199,7 @@ public final class ClaimController {
             }
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(newBatch);
+                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(newBatch).withLines(claim.lines());
         }
     }
 
@@ -1191,7 +1296,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, more);
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), plain(settledDue), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()));
         }
     }
 
@@ -1271,7 +1376,7 @@ public final class ClaimController {
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), date.toString(), claim.note(),
                     claim.status(), number, claim.settledDue(), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
-                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()));
+                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()));
         }
     }
 
@@ -1324,7 +1429,7 @@ public final class ClaimController {
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
-                    proofs, claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()));
+                    proofs, claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()));
         }
     }
 
@@ -1393,7 +1498,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), claim.stated(),
-                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()));
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), until.toString(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()));
         }
     }
 
@@ -1563,7 +1668,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, lines);
             Claim original = new Claim(claim.id(), claim.personId(), rest.toPlainString(), claim.date(), claim.note(),
                     claim.status(), claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(),
-                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch());
+                    claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines());
             Claim split = new Claim(newId, claim.personId(), part.toPlainString(), claim.date(), claim.note(), "OPEN",
                     number, null, user, false, null, null, dueBy.toString(), ClaimLog.of(c, newId), null, 0,
                     claim.number()).late(claim.lateEntry()).withTags(claim.tags());

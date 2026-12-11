@@ -3,6 +3,7 @@
   import { session } from '../session.svelte';
   import {
     addClaim,
+    addClaimLine,
     addClaimProof,
     changeClaimStatus,
     deferClaim,
@@ -348,6 +349,78 @@
     }
   }
 
+  // The line being typed on each claim (label, quantity, unit amount), by claim id.
+  let lineInputs = $state<Record<number, { label: string; qty: string; unit: string }>>({});
+
+  function lineInput(id: number): { label: string; qty: string; unit: string } {
+    return lineInputs[id] ?? { label: '', qty: '', unit: '' };
+  }
+
+  function typeLine(id: number, key: 'label' | 'qty' | 'unit', value: string): void {
+    lineInputs[id] = { ...lineInput(id), [key]: value };
+    delete claimErrors[id];
+  }
+
+  /** Whether the claim has lines: its amount is then theirs, and no edit may type another. */
+  function hasLines(claim: Claim | undefined): boolean {
+    return (claim?.lines ?? []).length > 0;
+  }
+
+  /** Whether `typed` is another amount than the claim's own. */
+  function otherAmount(claim: Claim, typed: string): boolean {
+    return toCents(typed.trim()) !== toCents(claim.amount);
+  }
+
+  const LINED = 'This claim has lines: its amount is the lines added up and cannot be typed.';
+
+  /** Add a line to a draft claim; its amount becomes the lines added up. */
+  async function addLine(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const typed = lineInput(claim.id);
+    const label = typed.label.trim();
+    const qty = typed.qty.trim();
+    const unit = typed.unit.trim();
+    if (claim.status !== 'DRAFT') {
+      claimErrors[claim.id] = NOT_DRAFT(claim.status);
+      return;
+    }
+    if (closedOn(claim.dueBy)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    if (label === '') {
+      claimErrors[claim.id] = 'A line needs a label.';
+      return;
+    }
+    if (!/^\d{1,6}$/.test(qty) || Number(qty) < 1) {
+      claimErrors[claim.id] = 'A quantity is a whole number, at least 1.';
+      return;
+    }
+    if (!/^\d{1,10}(\.\d{1,2})?$/.test(unit)) {
+      claimErrors[claim.id] = 'A unit amount is a number with at most two decimals.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await addClaimLine(sheetId, claim.id, { label, qty, unit }));
+      delete lineInputs[claim.id];
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 423
+          ? 'Another user is editing this claim; try again once they have saved or cancelled.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not edit a claim on this sheet.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot take a line (it is no longer a draft, or is due by a day in a closed period); reload the sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? 'A line needs a label, a whole quantity of at least 1 and a unit amount with at most two decimals.'
+          : 'Could not add this line.';
+    } finally {
+      changing = null;
+    }
+  }
+
   // The comment typed on each claim, by claim id.
   let commentTexts = $state<Record<number, string>>({});
 
@@ -475,6 +548,10 @@
     }
     if (!isAmount(typed)) {
       claimErrors[claim.id] = 'An amount is a number with at most two decimals.';
+      return;
+    }
+    if (hasLines(claim) && otherAmount(claim, typed)) {
+      claimErrors[claim.id] = LINED;
       return;
     }
     const correction = isCorrection(typed);
@@ -643,6 +720,10 @@
       formError = CLOSED;
       return;
     }
+    if (edited && hasLines(edited) && otherAmount(edited, input.amount)) {
+      formError = LINED;
+      return;
+    }
     saving = true;
     try {
       const saved =
@@ -727,7 +808,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -867,6 +948,24 @@
                 }} />
               <button type="button" data-testid="claim-comment-add" disabled={changing === claim.id}
                 onclick={() => comment(claim)}>Comment</button>
+            </td>
+            <td>
+              <ol data-testid="claim-lines">
+                {#each claim.lines ?? [] as line, i (i)}
+                  <li data-testid="claim-lines-line">{line}</li>
+                {/each}
+              </ol>
+              <input data-testid="claim-line-label" aria-label="Line label" placeholder="Label"
+                value={lineInput(claim.id).label}
+                oninput={(e) => typeLine(claim.id, 'label', e.currentTarget.value)} />
+              <input data-testid="claim-line-qty" inputmode="numeric" aria-label="Line quantity" placeholder="Qty"
+                value={lineInput(claim.id).qty}
+                oninput={(e) => typeLine(claim.id, 'qty', e.currentTarget.value)} />
+              <input data-testid="claim-line-unit" inputmode="decimal" aria-label="Line unit amount" placeholder="Unit"
+                value={lineInput(claim.id).unit}
+                oninput={(e) => typeLine(claim.id, 'unit', e.currentTarget.value)} />
+              <button type="button" data-testid="claim-line-add" disabled={changing === claim.id}
+                onclick={() => addLine(claim)}>Add line</button>
             </td>
             <td>
               {#if editingId === claim.id}
