@@ -836,6 +836,8 @@
   let gradeFrom = $state('');
   // The person's own terms in days; blank for none.
   let terms = $state('');
+  // The person's contact; blank for none.
+  let contact = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -937,6 +939,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    contact = '';
     formError = '';
   }
 
@@ -949,6 +952,7 @@
     grade = gradeOn(person, session.today);
     gradeFrom = '';
     terms = person.terms === null ? '' : String(person.terms);
+    contact = person.contact ?? '';
     formError = '';
   }
 
@@ -976,7 +980,7 @@
       refuse('Terms are a whole number of days, 0 or more, or blank for none.');
       return;
     }
-    const input = { name, grade, gradeFrom: from, terms: days };
+    const input = { name, grade, gradeFrom: from, terms: days, contact: contact.trim() };
     saving = true;
     try {
       if (editingId === null) {
@@ -999,13 +1003,14 @@
           name = current.name;
           grade = gradeOn(current, session.today);
           terms = current.terms === null ? '' : String(current.terms);
+          contact = current.contact ?? '';
         }
         formError = 'Someone else has saved this person since you opened it; the form now shows their values.';
         return;
       }
       refuse(
         e instanceof HttpError && e.status === 409
-          ? 'That name is already in use on this sheet.'
+          ? 'That name or contact is already in use on this sheet.'
           : editingId === null ? 'Could not add this person.' : 'Could not save this person.',
       );
     } finally {
@@ -1046,6 +1051,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" bind:value={terms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Contact
+      <input data-testid="person-form-contact" bind:value={contact} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save person'}
@@ -1161,7 +1170,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+        <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -1178,6 +1187,7 @@
             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
             <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
             <td data-testid="person-terms">{person.terms ?? ''}</td>
+            <td data-testid="person-contact">{person.contact ?? ''}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td>
               <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>

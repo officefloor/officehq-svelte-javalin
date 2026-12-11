@@ -44,6 +44,8 @@ export interface Person {
   holds: Hold[];
   /** The person's own terms in days, ahead of their grade's and the sheet's; null when none. */
   terms: number | null;
+  /** The person's contact, stripped and lower-cased; null when none. */
+  contact: string | null;
 }
 
 export interface PersonInput {
@@ -53,6 +55,8 @@ export interface PersonInput {
   gradeFrom: string;
   /** The person's own terms in days; blank for none. */
   terms: string;
+  /** The person's contact; blank for none. */
+  contact: string;
 }
 
 /** The person's grade in force on `date` (YYYY-MM-DD): the one with the latest from-date on or before it. */

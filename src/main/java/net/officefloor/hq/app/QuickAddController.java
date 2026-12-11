@@ -43,7 +43,7 @@ public final class QuickAddController {
             throw new BadRequestResponse("A name and an amount are required");
         }
         PersonController.PersonRequest person = PersonController.valid(
-                new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null, null, null));
+                new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null, null, null, null));
         ClaimController.Valid claim = ClaimController.valid(
                 new ClaimController.ClaimRequest(body.amount(), null, "", null, null, null));
         if (claim.amount().signum() < 0) {
@@ -79,7 +79,7 @@ public final class QuickAddController {
                     }
                     personName = person.name();
                     added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null, null, false,
-                            Grades.history(person.grade(), null), java.util.List.of(), null);
+                            Grades.history(person.grade(), null), java.util.List.of(), null, null);
                     Rollup.Snapshot mid = Rollup.take(c, sheet);
                     lines.add(Audit.entry("PERSON_ADDED", sheet, user,
                             "name=" + personName, "grade=" + person.grade()));
