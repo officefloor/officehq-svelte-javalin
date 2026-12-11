@@ -27,6 +27,8 @@ export interface Period {
   /** The most OPEN or PENDING claims a person may have in the period (a whole number of at least 1);
    *  null for none. */
   cap: number | null;
+  /** Whether a steward has locked the period: a locked period cannot be reopened. */
+  locked: boolean;
 }
 
 /** What the period form sends: a blank `from` takes the sheet's today. */
@@ -77,9 +79,19 @@ export function softClosePeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/soft-close`, {});
 }
 
-/** Reopen a closed or soft-closed period, by the roles the permission matrix allows (steward unless set; 403 otherwise); refused (409) when it is open. */
+/** Reopen a closed or soft-closed period, by the roles the permission matrix allows (steward unless set; 403 otherwise); refused (409) when it is open or locked. */
 export function reopenPeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/reopen`, {});
+}
+
+/** Lock a period, by a steward only (403 otherwise); refused (409) when it is already locked. */
+export function lockPeriod(sheetId: string, id: number): Promise<Period> {
+  return postJson<Period>(`${base(sheetId)}/${id}/lock`, {});
+}
+
+/** Unlock a locked period, by a steward only (403 otherwise); refused (409) when it is not locked. */
+export function unlockPeriod(sheetId: string, id: number): Promise<Period> {
+  return postJson<Period>(`${base(sheetId)}/${id}/unlock`, {});
 }
 
 /** The period whose dates contain `date` (YYYY-MM-DD), or undefined when none does. */

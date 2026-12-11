@@ -38,11 +38,25 @@ public final class PeriodController {
      * still change. {@code personCarried} is each person's carried figure for it fixed at the same
      * time, by person id (empty while it is open; a person added since has none, so 0.00).
      * {@code personOpenings} is each person's opening balance pasted for it, by person id (none: 0.00),
-     * which an open period's carried figure includes.
+     * which an open period's carried figure includes. A {@code locked} period, locked by a steward,
+     * cannot be reopened until it is unlocked.
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
                          Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
-                         Map<Long, String> personOpenings) {
+                         Map<Long, String> personOpenings, boolean locked) {
+
+        /** A period that is not locked. */
+        public Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+                      Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
+                      Map<Long, String> personOpenings) {
+            this(id, name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, personOpenings, false);
+        }
+
+        /** This period, locked or unlocked. */
+        Period withLocked(boolean lock) {
+            return new Period(id, name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried,
+                    personOpenings, lock);
+        }
 
         /** A period with no opening balances. */
         public Period(long id, String name, String from, String to, boolean closed, String closedTotal,
@@ -113,7 +127,7 @@ public final class PeriodController {
             }
             periods.replaceAll(p -> new Period(p.id(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
                     fixed.getOrDefault(p.id(), Map.of()), p.soft(), p.cap(),
-                    carried.getOrDefault(p.id(), Map.of()), openings.getOrDefault(p.id(), Map.of())));
+                    carried.getOrDefault(p.id(), Map.of()), openings.getOrDefault(p.id(), Map.of()), p.locked()));
         }
         ctx.json(periods);
     }
@@ -297,12 +311,12 @@ public final class PeriodController {
         }
     }
 
-    private static final String PERIOD_COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft, claim_cap";
+    private static final String PERIOD_COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked";
 
     private static Period periodOf(ResultSet rs) throws SQLException {
         return new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.plain(rs.getBigDecimal(6)), Map.of(),
-                rs.getBoolean(7), rs.getObject(8, Integer.class));
+                rs.getBoolean(7), rs.getObject(8, Integer.class)).withLocked(rs.getBoolean(9));
     }
 
     /**
@@ -350,7 +364,7 @@ public final class PeriodController {
             Audit.commitAndRecord(c, Audit.entry(soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED", sheet, user,
                     "period=" + period.name(), "total=" + total.toPlainString()));
             ctx.json(new Period(id, period.name(), period.from(), period.to(), !soft, total.toPlainString(),
-                    personTotals, soft, period.cap(), personCarried));
+                    personTotals, soft, period.cap(), personCarried).withLocked(period.locked()));
         }
     }
 
@@ -477,6 +491,10 @@ public final class PeriodController {
                 c.rollback();
                 throw new ConflictResponse("Period " + period.name() + " is not closed");
             }
+            if (period.locked()) {
+                c.rollback();
+                throw new ConflictResponse("Period " + period.name() + " is locked");
+            }
             try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
                 ps.setLong(1, id);
                 ps.executeUpdate();
@@ -489,6 +507,51 @@ public final class PeriodController {
             }
             Audit.commitAndRecord(c, Audit.entry("PERIOD_REOPENED", sheet, user, "period=" + period.name()));
             ctx.json(new Period(id, period.name(), period.from(), period.to(), false, null, Map.of(), period.cap()));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/lock — lock a period, by a steward only (anyone else
+     * is refused, 403); a locked period cannot be reopened. Locking a locked period is refused (409).
+     */
+    public static void lock(Context ctx) throws SQLException {
+        lockOrUnlock(ctx, true);
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/unlock — unlock a locked period, by a steward only
+     * (anyone else is refused, 403). Unlocking a period that is not locked is refused (409).
+     */
+    public static void unlock(Context ctx) throws SQLException {
+        lockOrUnlock(ctx, false);
+    }
+
+    private static void lockOrUnlock(Context ctx, boolean lock) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("periodId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Period period = find(c, sheet, id);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                c.rollback();
+                throw new ForbiddenResponse("Only a steward may " + (lock ? "lock" : "unlock") + " a period");
+            }
+            if (period.locked() == lock) {
+                c.rollback();
+                throw new ConflictResponse("Period " + period.name() + (lock ? " is already locked" : " is not locked"));
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE period SET locked = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBoolean(1, lock);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.commitAndRecord(c, Audit.entry(lock ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED", sheet, user,
+                    "period=" + period.name()));
+            ctx.json(period.withLocked(lock));
         }
     }
 

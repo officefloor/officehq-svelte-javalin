@@ -3,7 +3,7 @@
   import { HttpError } from '../api/http';
   import { fiscalYear } from '../api/settings';
   import { session } from '../session.svelte';
-  import { addPeriod, closePeriod, generateFiscalYear, generatePeriods, reopenPeriod, softClosePeriod, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, generateFiscalYear, generatePeriods, lockPeriod, reopenPeriod, softClosePeriod, unlockPeriod, type Period } from '../api/periods';
 
   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
   // store returns goes to `onsaved`, which keeps the sheet's periods.
@@ -86,6 +86,10 @@
       periodErrors[period.id] = `Period ${period.name} is not closed.`;
       return;
     }
+    if (period.locked) {
+      periodErrors[period.id] = `Period ${period.name} is locked; unlock it to reopen it.`;
+      return;
+    }
     closing = period.id;
     try {
       onsaved(await reopenPeriod(sheetId, period.id));
@@ -94,8 +98,31 @@
         e instanceof HttpError && e.status === 403
           ? 'Your role may not reopen a period on this sheet.'
           : e instanceof HttpError && e.status === 409
-            ? `Period ${period.name} is not closed.`
+            ? `Period ${period.name} is not closed, or is locked.`
             : 'Could not reopen this period.';
+    } finally {
+      closing = null;
+    }
+  }
+
+  /** Lock (`lock` true) or unlock a period: a steward's action; a locked period cannot be reopened. */
+  async function setLocked(period: Period, lock: boolean): Promise<void> {
+    if (closing === period.id) return; // a second press before the first has answered
+    delete periodErrors[period.id];
+    if (period.locked === lock) {
+      periodErrors[period.id] = `Period ${period.name} is ${lock ? 'already locked' : 'not locked'}.`;
+      return;
+    }
+    closing = period.id;
+    try {
+      onsaved(await (lock ? lockPeriod : unlockPeriod)(sheetId, period.id));
+    } catch (e) {
+      periodErrors[period.id] =
+        e instanceof HttpError && e.status === 403
+          ? `Only a steward may ${lock ? 'lock' : 'unlock'} a period.`
+          : e instanceof HttpError && e.status === 409
+            ? `Period ${period.name} is ${lock ? 'already locked' : 'not locked'}.`
+            : `Could not ${lock ? 'lock' : 'unlock'} this period.`;
     } finally {
       closing = null;
     }
@@ -277,7 +304,7 @@
 
   <table data-testid="period-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Cap</th><th>Closed</th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Cap</th><th>Closed</th><th>Locked</th></tr>
     </thead>
     <tbody>
       {#each sorted as p (p.id)}
@@ -299,6 +326,13 @@
             {#if periodErrors[p.id]}
               <p role="alert" data-testid="period-error">{periodErrors[p.id]}</p>
             {/if}
+          </td>
+          <td>
+            <span data-testid="period-locked">{p.locked ? 'yes' : 'no'}</span>
+            <button type="button" data-testid="period-lock" disabled={closing === p.id}
+              onclick={() => setLocked(p, true)}>Lock</button>
+            <button type="button" data-testid="period-unlock" disabled={closing === p.id}
+              onclick={() => setLocked(p, false)}>Unlock</button>
           </td>
         </tr>
       {/each}
