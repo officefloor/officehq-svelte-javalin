@@ -1089,6 +1089,41 @@
     }
   }
 
+  // Snapshot comparison: per person, in list order, the due-total snapshotted for the from-date and
+  // the one for the to-date (or their due-total now when the to-date is blank).
+  let snapshotFrom = $state('');
+  let snapshotTo = $state('');
+  let snapshotLines = $state<string[] | null>(null);
+
+  /** The due-total of the person's latest snapshot taken for `day`, or '' when there is none. */
+  function snapshotFor(person: Person, day: string): string {
+    let found = '';
+    for (const line of person.snapshots) {
+      const sp = line.indexOf(' ');
+      if (line.slice(0, sp) === day) found = line.slice(sp + 1);
+    }
+    return found;
+  }
+
+  async function compareSnapshots(): Promise<void> {
+    const from = snapshotFrom.trim();
+    const to = snapshotTo.trim();
+    snapshotLines = null;
+    // the snapshots are re-read from the store: a today change takes them for everyone
+    let stored: Person[];
+    try {
+      stored = await listPeople(sheetId);
+    } catch {
+      stored = people;
+    }
+    const current = new Map(people.map((p) => [p.id, p]));
+    snapshotLines = stored.map((person) => {
+      const then = from === '' ? '' : snapshotFor(person, from);
+      const now = to === '' ? formatDue(personDueCents(current.get(person.id) ?? person)) : snapshotFor(person, to);
+      return [person.name, then, now].join(' ').trim();
+    });
+  }
+
   // The people listed: retired people (anyone with a retirement date) only when asked for. Their
   // claims count in every total whether or not they are listed.
   const listed = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
@@ -2091,6 +2126,17 @@
     {/if}
     {#if planGenerateError}
       <p role="alert" data-testid="plan-generate-error">{planGenerateError}</p>
+    {/if}
+  </div>
+
+  <div data-testid="snapshot-bar">
+    <input type="date" data-testid="snapshot-from" bind:value={snapshotFrom} aria-label="Snapshot from" />
+    <input type="date" data-testid="snapshot-to" bind:value={snapshotTo} aria-label="Snapshot to" />
+    <button type="button" data-testid="snapshot-compare" onclick={compareSnapshots}>Compare snapshots</button>
+    {#if snapshotLines !== null}
+      {#each snapshotLines as line, i (i)}
+        <div data-testid="snapshot-line">{line}</div>
+      {/each}
     {/if}
   </div>
 
