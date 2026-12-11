@@ -87,6 +87,8 @@ public final class PersonController {
         PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             SheetController.today(c, sheet); // refuses an unknown sheet
             refuseNameInUse(c, sheet, body.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
@@ -102,7 +104,8 @@ public final class PersonController {
                     id = keys.getLong(1);
                 }
                 Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user,
-                        "name=" + body.name(), "grade=" + body.grade()));
+                        "name=" + body.name(), "grade=" + body.grade()),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null));
             }
         }
@@ -121,6 +124,8 @@ public final class PersonController {
         Person current;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             current = lockPerson(c, sheet, id);
             if (current == null) {
                 c.rollback();
@@ -150,7 +155,8 @@ public final class PersonController {
                 insertOrUpdate(ps);
             }
             Audit.commitAndRecord(c, Audit.entry("PERSON_EDITED", sheet, user,
-                    "name=" + body.name(), "grade=" + body.grade()));
+                    "name=" + body.name(), "grade=" + body.grade()),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
         }
         ctx.json(new Person(id, body.name(), body.grade(), next, current.statementCount(),
                 current.statedTotal(), current.statementDate()));
@@ -171,6 +177,8 @@ public final class PersonController {
         long id = ctx.pathParamAsClass("personId", Long.class).get();
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
             Person person = lockPerson(c, sheet, id);
             if (person == null) {
@@ -234,7 +242,8 @@ public final class PersonController {
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
                     today.toString());
             Audit.commitAndRecord(c, Audit.entry("STATEMENT", sheet, user, "name=" + person.name(),
-                    "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted));
+                    "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new StatementTaken(now, bound));
         }
     }

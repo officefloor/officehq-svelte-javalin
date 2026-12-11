@@ -62,6 +62,25 @@ public final class Audit {
         record(entry);
     }
 
+    /**
+     * Commits the connection's transaction and appends its record followed by {@code more}, all
+     * together, so no other change's records come between them.
+     */
+    public static synchronized void commitAndRecord(Connection c, String entry, java.util.List<String> more)
+            throws SQLException {
+        c.commit();
+        record(entry);
+        for (String line : more) {
+            record(line);
+        }
+    }
+
+    /** Commits the connection's transaction and appends {@code lines} (possibly none), together. */
+    public static synchronized void commitAndRecord(Connection c, java.util.List<String> lines) throws SQLException {
+        c.commit();
+        lines.forEach(Audit::record);
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {

@@ -81,6 +81,8 @@ public final class RateController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             SheetController.today(c, sheet); // refuses an unknown sheet
             // Replace the grade's rate with this from-date, or add it when there is none.
             int updated;
@@ -113,7 +115,8 @@ public final class RateController {
             if (from != null) {
                 entry += " from=" + from;
             }
-            Audit.commitAndRecord(c, entry);
+            Audit.commitAndRecord(c, entry,
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
         }
         ctx.json(new Rate(body.grade(), pct.toPlainString(), from == null ? null : from.toString()));
     }

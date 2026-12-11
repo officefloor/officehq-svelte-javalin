@@ -86,6 +86,8 @@ public final class ClaimController {
         Valid body = valid(ctx.bodyAsClass(ClaimRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
             String personName = personName(c, sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
@@ -103,7 +105,8 @@ public final class ClaimController {
                     id = keys.getLong(1);
                 }
                 Audit.commitAndRecord(c, auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date,
-                        null));
+                        null),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
                         date.toString(), body.note(), "DRAFT", null, null, null, false, null));
             }
@@ -118,6 +121,8 @@ public final class ClaimController {
         Valid body = valid(ctx.bodyAsClass(ClaimRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
             Claim was;
             try (PreparedStatement ps = c.prepareStatement(
@@ -145,7 +150,8 @@ public final class ClaimController {
                 }
             }
             Audit.commitAndRecord(c, auditEntry("CLAIM_EDITED", sheet, user,
-                    personName(c, sheet, personId), body.amount(), date, number));
+                    personName(c, sheet, personId), body.amount(), date, number),
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
                     was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue()));
         }
@@ -174,6 +180,8 @@ public final class ClaimController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             Claim claim;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
@@ -233,7 +241,8 @@ public final class ClaimController {
             if (t.to().equals("SETTLED")) {
                 entry += " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString());
             }
-            Audit.commitAndRecord(c, entry);
+            Audit.commitAndRecord(c, entry,
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(),
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue()));
         }
