@@ -348,3 +348,19 @@ export interface PasteResult {
 export function pasteClaims(sheetId: string, text: string): Promise<PasteResult> {
   return postJson<PasteResult>(`${sheetBase(sheetId)}/paste-claims`, { text });
 }
+
+/** What a bulk re-date did: how many claims it re-dated and refused, and the claims it re-dated. */
+export interface BulkRedateResult {
+  redated: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/**
+ * Re-date the selected claims together, each by the rules of re-dating one, in list order (people
+ * in list order, newest claim first within a person); each that cannot be re-dated is left as it is.
+ * A blank date is the sheet's today.
+ */
+export function bulkRedateClaims(sheetId: string, ids: number[], date: string): Promise<BulkRedateResult> {
+  return postJson<BulkRedateResult>(`${sheetBase(sheetId)}/claims-redate`, { ids, date });
+}

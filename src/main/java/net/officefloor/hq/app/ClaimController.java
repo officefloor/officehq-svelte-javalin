@@ -1328,6 +1328,14 @@ public final class ClaimController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("A date is YYYY-MM-DD");
         }
+        ctx.json(redate(sheet, user, id, date));
+    }
+
+    /**
+     * Re-date one claim by the rules of {@link #redate(Context)}, in its own transaction with its own
+     * records; a refusal is thrown as the HTTP response it answers with and writes nothing.
+     */
+    private static Claim redate(String sheet, String user, long id, LocalDate date) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
@@ -1373,11 +1381,84 @@ public final class ClaimController {
             String entry = auditEntry("CLAIM_REDATED", sheet, user, personName(c, sheet, claim.personId()),
                     new BigDecimal(claim.amount()), date, number) + " old=" + old + " new=" + date;
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-            ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), date.toString(), claim.note(),
+            return new Claim(claim.id(), claim.personId(), claim.amount(), date.toString(), claim.note(),
                     claim.status(), number, claim.settledDue(), claim.openedBy(), claim.stated(),
                     claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id), claim.deferredUntil(),
-                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines()));
+                    claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch()).withLines(claim.lines());
         }
+    }
+
+    /** Body of POST /api/sheets/{id}/claims-redate: the ids of the claims selected and their new date. */
+    public record BulkRedateRequest(List<Long> ids, String date) {
+    }
+
+    /** What a bulk re-date did: how many it re-dated and refused, and every claim it re-dated, as it now is. */
+    public record BulkRedateResult(int redated, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims-redate — re-date each selected claim by the rules of re-dating
+     * one, in list order (people in list order, newest claim first within a person), each in its
+     * own transaction with its own records; each that cannot be re-dated is left as it is and
+     * counted as refused.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkRedateRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkRedateRequest.class);
+        if (body == null) {
+            throw new BadRequestResponse("The claims to re-date are required");
+        }
+        LocalDate date = null;
+        if (body.date() != null && !body.date().isBlank()) {
+            try {
+                date = LocalDate.parse(body.date().trim());
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("A date is YYYY-MM-DD");
+            }
+        }
+        java.util.Set<Long> selected = new java.util.HashSet<>();
+        if (body.ids() != null) {
+            for (Long id : body.ids()) {
+                if (id != null) {
+                    selected.add(id);
+                }
+            }
+        }
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (date == null) {
+                date = SheetController.today(c, sheet); // a blank date is the sheet's today
+            }
+            // A viewer, anyone on an archived sheet, or a screen shown as of a date re-dates nothing.
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.of(ctx) != null) {
+                ctx.json(new BulkRedateResult(0, selected.size(), List.of()));
+                return;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT k.id FROM claim k JOIN person p ON p.id = k.person_id WHERE k.sheet_id = ? "
+                    + "ORDER BY p.list_pos, p.id, k.list_seq DESC")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (selected.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+        }
+        List<Claim> redated = new ArrayList<>();
+        LocalDate to = date;
+        for (long id : ordered) {
+            try {
+                redated.add(redate(sheet, user, id, to));
+            } catch (io.javalin.http.HttpResponseException refused) {
+                // left as it is
+            }
+        }
+        ctx.json(new BulkRedateResult(redated.size(), selected.size() - redated.size(), redated));
     }
 
     /**
