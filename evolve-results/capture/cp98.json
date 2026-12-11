@@ -1,0 +1,64 @@
+{
+  "checkpoint": 98,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp98_settle-batches",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c9f35a679aaf719f9ca7528a11dc4e7f18d7d35c",
+  "reset_sha": "",
+  "preagent_sha": "65ddfd745c8cafb328a73f571c2a40f62e2fafe2",
+  "prev_sha": "65ddfd745c8cafb328a73f571c2a40f62e2fafe2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5200528000000002,
+    "input_tokens": 72,
+    "output_tokens": 18832,
+    "cache_read_tokens": 2270384,
+    "cache_creation_tokens": 86131,
+    "num_turns": 36,
+    "duration_ms": 402765,
+    "duration_api_ms": 170558,
+    "model": "claude-opus-5-5",
+    "session_id": "aea08cf0-99e0-4edb-8b57-050871fa74e9",
+    "stop_reason": "success",
+    "result_text": "Settle batches are working and `bin/e2e` passes all 4 tests.\n\n**How it behaves**\n- A bulk settle that settles at least one claim becomes a batch. A claim that goes to PENDING counts. Batches are numbered 1, 2, \u2026 on each sheet in the order they happen, and each claim the batch settled keeps its number.\n- The number is taken when the first claim in the bulk settle succeeds. If every claim is refused, no number is used, so there are no gaps.\n- Settling a claim on its own clears any batch number it had, and so does rejecting a pending one. Approving a pending claim keeps its batch.\n- Each claim row has a new Batch column (`claim-batch`), empty when no batch settled it. Beside the bulk settle button, `bulk-settle-batch` shows the sheet's last batch number, or nothing when there has been none.\n\n**What changed**\n- **Stored data:** a new migration, `V59__settle_batch.sql`, adds `sheet.last_batch` (0 means none yet) and `claim.batch`.\n- **Server (`ClaimController.java`):** each claim now carries its batch number, and the bulk settle stamps the claims it settles and also returns the sheet's last batch number. Every other response that returns a claim keeps its batch number, so editing, deferring or moving a claim doesn't blank it on screen. The sheet load (`SheetController.java`) also returns the last batch number.\n- **Front end:** the new column in `PersonClaims.svelte`, the last batch number kept in the shared session state, and the display beside the button in `People.svelte`.\n\n**One change outside the request:** scenario 2 failed on an audit line that has nothing to do with batches. When a user acting under a steward's delegation changes the sheet's today, the test expects the `SNAPSHOT` lines to end with `for=vic`. The existing code deliberately left `for=` off them by listing `SNAPSHOT` among the figures-only events in `Audit.java`. I removed it from that list. A today change writes no record of its own, so its `SNAPSHOT` lines effectively are its record. This is the only change that alters existing audit output. Check it if you meant `SNAPSHOT` to stay figures-only.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5200528000000002,
+        "num_turns": 36,
+        "duration_ms": 402765,
+        "duration_api_ms": 170558,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp98.agent.jsonl",
+  "agent_diff_file": "cp98.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
