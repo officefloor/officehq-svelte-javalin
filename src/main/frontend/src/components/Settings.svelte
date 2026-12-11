@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
-  import { getSettings, isLimit, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
+  import { getSettings, isLimit, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
   import { GRADES, type Grade } from '../api/people';
   import { session } from '../session.svelte';
 
@@ -88,10 +88,18 @@
   let roleError = $state('');
   let savingRole = $state(false);
 
+  let delegations = $state<Delegation[]>([]);
+  let delegateUser = $state('');
+  let delegateFrom = $state('');
+  let delegateTo = $state('');
+  let delegateError = $state('');
+  let savingDelegate = $state(false);
+
   onMount(async () => {
     try {
       const s = await getSettings(sheetId);
       roles = s.roles;
+      delegations = s.delegations;
       session.dated = s.dated;
       limitInput = s.clerkLimit ?? '';
       floorInput = s.floor;
@@ -292,6 +300,39 @@
       roleError = `Could not set the role of ${user}.`;
     } finally {
       savingRole = false;
+    }
+  }
+
+  async function submitDelegate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingDelegate) return;
+    delegateError = '';
+    const user = delegateUser.trim();
+    const from = delegateFrom.trim();
+    const to = delegateTo.trim();
+    if (user === '' || /\s/.test(user)) {
+      delegateError = 'Type a user name, without spaces.';
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to) || (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from))) {
+      delegateError = 'Dates are YYYY-MM-DD; the to-date is required.';
+      return;
+    }
+    if (from !== '' && to < from) {
+      delegateError = 'The to-date is before the from-date.';
+      return;
+    }
+    savingDelegate = true;
+    try {
+      const saved = await delegate(sheetId, { user, from, to });
+      delegations = [...delegations, saved];
+      delegateUser = '';
+      delegateFrom = '';
+      delegateTo = '';
+    } catch {
+      delegateError = `Could not delegate the steward role to ${user}.`;
+    } finally {
+      savingDelegate = false;
     }
   }
 </script>
@@ -578,4 +619,31 @@
       {/each}
     </tbody>
   </table>
+
+  <h4>Delegations</h4>
+  <p>A steward hands the steward role to a user from a from-date to a to-date, inclusive.</p>
+  <form data-testid="delegate-form" onsubmit={submitDelegate}>
+    <label>
+      User
+      <input data-testid="delegate-user" bind:value={delegateUser} oninput={() => (delegateError = '')} />
+    </label>
+    <label>
+      From
+      <input data-testid="delegate-from" placeholder="YYYY-MM-DD" bind:value={delegateFrom} oninput={() => (delegateError = '')} />
+    </label>
+    <label>
+      To
+      <input data-testid="delegate-to" placeholder="YYYY-MM-DD" bind:value={delegateTo} oninput={() => (delegateError = '')} />
+    </label>
+    <button type="submit" data-testid="delegate-submit" disabled={savingDelegate}>Delegate</button>
+    {#if delegateError}
+      <p role="alert" data-testid="delegate-error">{delegateError}</p>
+    {/if}
+  </form>
+
+  <ul data-testid="delegate-list">
+    {#each delegations as d, i (i)}
+      <li data-testid="delegate-line">{d.by} → {d.user}, {d.from} to {d.to}</li>
+    {/each}
+  </ul>
 </section>

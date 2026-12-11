@@ -70,6 +70,8 @@ export interface Settings {
   dated: DatedValues;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
+  /** The delegations of the steward role, in the order they were made. */
+  delegations: Delegation[];
 }
 
 /** The actions of the permission matrix, in its order. */
@@ -101,6 +103,22 @@ export function saveSettings(sheetId: string, input: { clerkLimit?: string; floo
 /** Assign a role to a user name; refused unless the role is clerk, steward or viewer. */
 export function setRole(sheetId: string, input: { user: string; role: string }): Promise<Role> {
   return postJson<Role>(`${base(sheetId)}/roles`, input);
+}
+
+/** A steward's delegation of the steward role to a user, from a from-date to a to-date inclusive. */
+export interface Delegation {
+  user: string;
+  from: string;
+  to: string;
+  by: string;
+}
+
+/**
+ * Delegate the steward role to a user from a from-date (blank: the sheet's today) to a to-date.
+ * The store refuses anyone but a steward (403) and a to-date before the from-date (400).
+ */
+export function delegate(sheetId: string, input: { user: string; from: string; to: string }): Promise<Delegation> {
+  return postJson<Delegation>(`${base(sheetId)}/delegations`, input);
 }
 
 export function isRole(text: string): text is RoleName {

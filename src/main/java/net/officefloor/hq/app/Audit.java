@@ -27,8 +27,16 @@ public final class Audit {
     private Audit() {
     }
 
-    /** Append one audit record. Tests assert the exact line(s) in the file. */
+    /** The events that only report figures: they never say whom a delegated user acted for. */
+    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    /**
+     * Append one audit record. Tests assert the exact line(s) in the file. A line of a change made
+     * by a user acting under a steward's delegation ends with {@code for=<that steward>}, unless it
+     * only reports figures.
+     */
     public static synchronized void record(String entry) {
+        entry = withActingFor(entry);
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {
@@ -39,6 +47,15 @@ public final class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static String withActingFor(String entry) {
+        String[] parts = entry.split(" ", 3);
+        if (parts.length < 2 || FIGURES.contains(parts[0]) || !parts[1].startsWith("sheet=")) {
+            return entry;
+        }
+        String steward = Delegations.actingFor(parts[1].substring("sheet=".length()));
+        return steward == null ? entry : entry + " for=" + steward;
     }
 
     /**

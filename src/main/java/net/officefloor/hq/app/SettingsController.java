@@ -75,7 +75,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate,
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
-            String graceDays) {
+            String graceDays, List<Delegations.Delegation> delegations) {
     }
 
     /**
@@ -395,8 +395,20 @@ public final class SettingsController {
         return VIEWER.equals(roleOf(c, sheet, user));
     }
 
-    /** The user name's role on the sheet: clerk unless set otherwise. */
+    /**
+     * The role the user name acts in on the sheet: a steward while a steward's delegation to them
+     * is in force on the sheet's today, else their own role.
+     */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+        String own = ownRoleOf(c, sheet, user);
+        if (!STEWARD.equals(own) && Delegations.delegatorOf(c, sheet, user) != null) {
+            return STEWARD;
+        }
+        return own;
+    }
+
+    /** The user name's own role on the sheet: clerk unless set otherwise. */
+    static String ownRoleOf(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
             ps.setString(1, sheet);
@@ -483,7 +495,8 @@ public final class SettingsController {
                 periodNumberingFrom == null ? "" : periodNumberingFrom.toString(), gradeTerms,
                 cap == null ? "" : cap.toPlainString(), dated.history(),
                 proofThreshold == null ? "" : proofThreshold.toPlainString(), permissions(c, sheet),
-                graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)));
+                graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)),
+                Delegations.list(c, sheet));
     }
 
     private static String sheetId(Context ctx) {
