@@ -203,10 +203,11 @@
 
   /**
    * `cents` at the rate for `grade` in force on `date`, in cents: the rate figure, before any late
-   * charge or floor; null when no rate applies.
+   * charge or floor; null when no rate applies. Only the rates that apply to the claim `claimId`
+   * are looked at (a forward-only rate applies only to claims added after it was saved).
    */
-  function dueCents(cents: number, grade: Grade, date: string, halfUp: boolean): number | null {
-    const rate = rateIn(rateLevels, grade, date);
+  function dueCents(cents: number, grade: Grade, date: string, halfUp: boolean, claimId: number): number | null {
+    const rate = rateIn(rateLevels, grade, date, claimId);
     if (rate === undefined) return null;
     return applyRate(cents, toCents(rate.pct), halfUp);
   }
@@ -223,7 +224,7 @@
   function claimFigureCents(claim: Claim, person: Person): number | null {
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
     if (boundByStatement(claim)) return claim.statedDue === null ? null : toCents(claim.statedDue);
-    return dueCents(toCents(claim.amount), gradeOn(person, claim.date), claim.date, roundsHalfUp(claim));
+    return dueCents(toCents(claim.amount), gradeOn(person, claim.date), claim.date, roundsHalfUp(claim), claim.id);
   }
 
   /** Whole days from `from` to `to` (both YYYY-MM-DD). */
@@ -422,7 +423,8 @@
   /**
    * A period's classic due-total: once it is closed or soft-closed, the figure fixed then; otherwise
    * the dues (as they are now) of the claims due by a day in it whose status now is OPEN, PENDING or
-   * SETTLED.
+   * SETTLED, leaving out an open one held out (dated within a hold of its person's, or of a person
+   * whose retirement date has been reached) unless a statement binds it, as the live totals do.
    */
   function classicPeriodDueCents(period: Period): number {
     if (period.closed || period.soft) return period.closedTotal === null ? 0 : toCents(period.closedTotal);
@@ -430,6 +432,7 @@
     for (const claim of claims) {
       if (claim.dueBy < period.from || claim.dueBy > period.to) continue;
       if (claim.status !== 'OPEN' && claim.status !== 'PENDING' && claim.status !== 'SETTLED') continue;
+      if (isOpen(claim) && !boundByStatement(claim) && heldOut(claim)) continue;
       const person = personById.get(claim.personId);
       if (person === undefined) continue;
       sum += claimDueCents(claim, person) ?? 0;

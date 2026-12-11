@@ -548,7 +548,7 @@ public final class PersonController {
         }
         // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
         BigDecimal dueTotal = anyFigure
-                || ClaimController.dueNow(c, sheet, person.id(), BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
+                || ClaimController.dueNow(c, sheet, person.id(), null, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
         return new Stated(figures, counted, Rollup.capped(dueTotal, late.settings().capOn(today)));
     }
 
@@ -964,7 +964,7 @@ public final class PersonController {
         if (Rollup.boundByStatement(claim)) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        return ClaimController.dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
+        return ClaimController.dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()),
                 LocalDate.parse(claim.date()), rounding.modeOf(claim));
     }
 

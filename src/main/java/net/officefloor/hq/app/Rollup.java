@@ -44,8 +44,35 @@ final class Rollup {
             BigDecimal overdueTotal, BigDecimal alertThreshold) {
     }
 
-    /** A rate of the sheet ({@code level} 0) or of an ancestor ({@code level} levels up). */
-    private record RateRow(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level) {
+    /**
+     * A rate of the sheet ({@code level} 0) or of an ancestor ({@code level} levels up);
+     * {@code forwardAfter} is set for a forward-only rate: it applies only to claims whose added_seq is
+     * above it (see {@link #appliesTo}).
+     */
+    private record RateRow(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level, Long forwardAfter) {
+    }
+
+    /**
+     * Whether the rate applies to a claim added at {@code addedSeq} (null: to no claim in particular,
+     * as the rate in force is shown): a rate that is not forward-only applies to every claim; a
+     * forward-only one only to the claims added after it was saved.
+     */
+    private static boolean appliesTo(RateRow rate, Long addedSeq) {
+        return rate.forwardAfter() == null || addedSeq == null || addedSeq > rate.forwardAfter();
+    }
+
+    /** The added_seq of each of the sheet's claims, by claim id. */
+    static Map<Long, Long> addedSeqs(Connection c, String sheet) throws SQLException {
+        Map<Long, Long> seqs = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq FROM claim WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    seqs.put(rs.getLong(1), rs.getLong(2));
+                }
+            }
+        }
+        return seqs;
     }
 
     /**
@@ -67,6 +94,7 @@ final class Rollup {
     static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<RateRow> rates = rates(c, sheet);
+        Map<Long, Long> seqs = addedSeqs(c, sheet);
         Late late = Late.of(c, sheet);
         DatedSettings floor = late.settings();
         BigDecimal cap = floor.capOn(today);
@@ -110,7 +138,7 @@ final class Rollup {
                             claimed = claimed.add(new BigDecimal(claim.amount()));
                         }
                         String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
-                        BigDecimal figure = due(claim, grade, rates, floor, late);
+                        BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
                         if (figure == null) {
                             continue;
                         }
@@ -128,7 +156,7 @@ final class Rollup {
                             keepsFigure = true;
                         }
                     }
-                    if (rateOn(rates, Grades.on(first, dated, today), today) == null && !keepsFigure) {
+                    if (rateOn(rates, Grades.on(first, dated, today), today, null) == null && !keepsFigure) {
                         due = null;
                     }
                     due = capped(due, cap);
@@ -182,6 +210,7 @@ final class Rollup {
      */
     static Map<Long, BigDecimal> periodTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<RateRow> rates = rates(c, sheet);
+        Map<Long, Long> seqs = addedSeqs(c, sheet);
         Late late = Late.of(c, sheet);
         DatedSettings floor = late.settings();
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
@@ -217,7 +246,7 @@ final class Rollup {
                     }
                     String grade = Grades.on(rs.getString(ClaimController.CLAIM_COLUMN_COUNT + 1), grades.get(claim.personId()),
                             LocalDate.parse(claim.date()));
-                    BigDecimal figure = due(claim, grade, rates, floor, late);
+                    BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
                     if (figure != null) {
                         totals.merge(claim.personId(), figure, BigDecimal::add);
                     }
@@ -331,14 +360,15 @@ final class Rollup {
         chain.addAll(Parents.ancestors(c, sheet));
         for (int level = 0; level < chain.size(); level++) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+                    "SELECT grade, pct, from_date, to_date, forward_after FROM rate WHERE sheet_id = ?")) {
                 ps.setString(1, chain.get(level));
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         Date from = rs.getDate(3);
                         Date to = rs.getDate(4);
                         rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
-                                from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(), level));
+                                from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(), level,
+                                rs.getObject(5, Long.class)));
                     }
                 }
             }
@@ -391,15 +421,20 @@ final class Rollup {
         return lines;
     }
 
-    /** Stores one snapshot per person, in list order, as {@link #snapshotLines} writes them: the day being left and their due-total. */
-    static void keepSnapshots(Connection c, Snapshot at, String sheet, LocalDate day) throws SQLException {
+    /**
+     * Stores one snapshot per person, in list order, as {@link #snapshotLines} writes them: the day being
+     * left and their due-total, with the day the sheet's today moved onto ({@code movedTo}).
+     */
+    static void keepSnapshots(Connection c, Snapshot at, String sheet, LocalDate day, LocalDate movedTo)
+            throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person_snapshot (sheet_id, person_id, taken_for, due_total) VALUES (?, ?, ?, ?)")) {
+                "INSERT INTO person_snapshot (sheet_id, person_id, taken_for, due_total, taken_on) VALUES (?, ?, ?, ?, ?)")) {
             for (Map.Entry<Long, Figures> e : at.people().entrySet()) {
                 ps.setString(1, sheet);
                 ps.setLong(2, e.getKey());
                 ps.setDate(3, Date.valueOf(day));
                 ps.setBigDecimal(4, e.getValue().dueTotal());
+                ps.setDate(5, Date.valueOf(movedTo));
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -427,7 +462,8 @@ final class Rollup {
             return null;
         }
         Late late = Late.of(c, sheet);
-        return due(claim, grade, rates(c, sheet), late.settings(), late);
+        Long seq = addedSeqs(c, sheet).get(claim.id());
+        return due(claim, grade, rates(c, sheet), late.settings(), late, seq);
     }
 
     /**
@@ -435,11 +471,11 @@ final class Rollup {
      * on its date and its figure plus the late charge on it (a correction: its figure alone); null for n/a.
      */
     private static BigDecimal due(ClaimController.Claim claim, String grade, List<RateRow> rates,
-            DatedSettings floor, Late late) {
+            DatedSettings floor, Late late, Long addedSeq) {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
-        return late.liveDue(claim, figure(claim, grade, rates, floor, late.rounding()));
+        return late.liveDue(claim, figure(claim, grade, rates, floor, late.rounding(), addedSeq));
     }
 
     /**
@@ -447,14 +483,14 @@ final class Rollup {
      * amount at its rate (before any late charge or floor).
      */
     private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,
-            DatedSettings floor, Rounding rounding) {
+            DatedSettings floor, Rounding rounding, Long addedSeq) {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
         if (boundByStatement(claim)) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        RateRow rate = rateOn(rates, grade, LocalDate.parse(claim.date()));
+        RateRow rate = rateOn(rates, grade, LocalDate.parse(claim.date()), addedSeq);
         if (rate == null) {
             return null;
         }
@@ -464,11 +500,12 @@ final class Rollup {
 
     /**
      * The grade's rate in force on {@code date}: the sheet's own when it has one in force then, else
-     * the nearest ancestor's; null when none.
+     * the nearest ancestor's; null when none. Only the rates that apply to a claim added at
+     * {@code addedSeq} are looked at (null: every rate, as the rate in force is shown).
      */
-    private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date) {
+    private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date, Long addedSeq) {
         for (int level = 0; level <= Parents.LEVELS; level++) {
-            RateRow rate = rateOn(rates, grade, date, level);
+            RateRow rate = rateOn(rates, grade, date, level, addedSeq);
             if (rate != null) {
                 return rate;
             }
@@ -480,10 +517,11 @@ final class Rollup {
      * The grade's rate at {@code level} in force on {@code date}: the latest from-date on or before
      * it, unless that rate's to-date is before {@code date}; null when none.
      */
-    private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date, int level) {
+    private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date, int level, Long addedSeq) {
         RateRow best = null;
         for (RateRow r : rates) {
-            if (r.level() != level || !r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) {
+            if (r.level() != level || !r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))
+                    || !appliesTo(r, addedSeq)) {
                 continue;
             }
             if (best == null || (best.from() != null && r.from() != null && r.from().isAfter(best.from()))
@@ -515,7 +553,8 @@ final class Rollup {
                 candidate.add(r);
             }
         }
-        candidate.add(new RateRow(grade, pct, null, null, 0));
+        candidate.add(new RateRow(grade, pct, null, null, 0, null));
+        Map<Long, Long> seqs = addedSeqs(c, sheet);
         Late late = Late.of(c, sheet);
         DatedSettings floor = late.settings();
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
@@ -536,8 +575,9 @@ final class Rollup {
                     if (!grade.equals(on)) {
                         continue;
                     }
-                    BigDecimal now = due(claim, on, rates, floor, late);
-                    BigDecimal then = due(claim, on, candidate, floor, late);
+                    Long seq = seqs.get(claim.id());
+                    BigDecimal now = due(claim, on, rates, floor, late, seq);
+                    BigDecimal then = due(claim, on, candidate, floor, late, seq);
                     if (same(now, then)) {
                         continue;
                     }

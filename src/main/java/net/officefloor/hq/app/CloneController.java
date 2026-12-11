@@ -112,8 +112,8 @@ public final class CloneController {
                         + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 "INSERT INTO sheet_permission (sheet_id, action, roles) "
                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ? ORDER BY action",
-                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
-                        + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_key",
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, forward_after) "
+                        + "SELECT ?, grade, pct, from_date, to_date, version, forward_after FROM rate WHERE sheet_id = ? ORDER BY grade, from_key",
                 "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date) "
                         + "SELECT ?, grade, from_key, version, pct, from_date, to_date FROM rate_version WHERE sheet_id = ? "
                         + "ORDER BY grade, from_key, version",
@@ -300,10 +300,10 @@ public final class CloneController {
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due, "
                             + "opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, "
-                            + "locked_by, late_entry, reminded, ref, tags, void_reason, edited_by, batch, terms, lines) "
+                            + "locked_by, late_entry, reminded, ref, tags, void_reason, edited_by, batch, terms, lines, added_seq) "
                             + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, FALSE, NULL, "
                             + "corrects, due_by, deferred_until, proofs, split_from, NULL, late_entry, reminded, "
-                            + "ref, tags, void_reason, edited_by, NULL, terms, lines FROM claim WHERE id = ?",
+                            + "ref, tags, void_reason, edited_by, NULL, terms, lines, added_seq FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, target);
                 ps.setLong(2, people.get(personId));

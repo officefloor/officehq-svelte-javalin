@@ -817,7 +817,7 @@ public final class ClaimController {
         }
         BigDecimal figure = Rollup.boundByStatement(claim) && claim.statedDue() != null
                 ? new BigDecimal(claim.statedDue())
-                : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
+                : dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()), date,
                         Rounding.of(c, sheet).modeOf(claim));
         BigDecimal due = Late.of(c, sheet).liveDue(claim, figure);
         return due != null && due.compareTo(threshold) > 0;
@@ -1189,7 +1189,7 @@ public final class ClaimController {
                 if (threshold != null) {
                     BigDecimal figure = Rollup.boundByStatement(claim) && claim.statedDue() != null
                             ? new BigDecimal(claim.statedDue())
-                            : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
+                            : dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()), date,
                                     Rounding.of(c, sheet).modeOf(claim));
                     BigDecimal due = Late.of(c, sheet).liveDue(claim, figure);
                     if (due != null && due.compareTo(threshold) > 0) {
@@ -1223,7 +1223,7 @@ public final class ClaimController {
             if (to.equals("SETTLED")) {
                 BigDecimal figure = Rollup.boundByStatement(claim) && claim.statedDue() != null
                         ? new BigDecimal(claim.statedDue())
-                        : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
+                        : dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()),
                                 LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
                 settledDue = Late.of(c, sheet).liveDue(claim, figure);
                 // A claim whose due is above the proof threshold in force on its date (its person's grade's
@@ -1383,7 +1383,7 @@ public final class ClaimController {
             // The claim as if it were open and bound by no statement.
             Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                     claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of(), null, claim.proofs(), claim.splitFrom());
-            BigDecimal figure = dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
+            BigDecimal figure = dueNow(c, sheet, claim.personId(), claim.id(), new BigDecimal(claim.amount()), date,
                     Rounding.of(c, sheet).modeOf(asOpen));
             BigDecimal settledDue = Late.of(c, sheet).liveDue(asOpen, figure);
             try (PreparedStatement ps = c.prepareStatement(
@@ -1980,9 +1980,11 @@ public final class ClaimController {
      * latest from-date on or before it; a rate with no from-date applies from the beginning of
      * time, and through its to-date when it has one), rounded to cents by {@code mode} — the rate
      * figure, before any late charge or floor; null when no rate of
-     * the grade applies on that date.
+     * the grade applies on that date. Only the rates that apply to the claim {@code claimId} are looked
+     * at: a forward-only rate applies only to claims added after it was saved (a claim not yet stored
+     * is one of those); with no claim (null), every rate is.
      */
-    static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
+    static BigDecimal dueNow(Connection c, String sheet, long personId, Long claimId, BigDecimal amount,
             LocalDate date, RoundingMode mode) throws SQLException {
         String grade;
         try (PreparedStatement ps = c.prepareStatement(
@@ -2005,10 +2007,14 @@ public final class ClaimController {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? "
                             + "AND (from_date IS NULL OR from_date <= ?) "
+                            + "AND (forward_after IS NULL OR CAST(? AS BIGINT) IS NULL "
+                            + "OR forward_after < COALESCE((SELECT k.added_seq FROM claim k WHERE k.id = ?), forward_after + 1)) "
                             + "ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
                 ps.setString(1, at);
                 ps.setString(2, grade);
                 ps.setDate(3, Date.valueOf(date));
+                ps.setObject(4, claimId, java.sql.Types.BIGINT);
+                ps.setObject(5, claimId, java.sql.Types.BIGINT);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         continue;

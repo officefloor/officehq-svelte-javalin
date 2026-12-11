@@ -24,6 +24,13 @@ import java.util.regex.Pattern;
  * for a grade and from-date that already have one keeps the value it replaces as an older version
  * (in {@code rate_version}) and makes the new value the next version, the one in force. Rates travel
  * as strings with two decimals, each with its version count.
+ *
+ * <p>A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to
+ * claims added after it was saved (by any path); the claims already on the sheet keep the rates that
+ * applied to them. It keeps the value {@code claim_added_seq} stood at when it was saved
+ * ({@code forward_after}), and applies to the claims whose {@code added_seq} is above it. A rate with no
+ * from-date, or one before the sheet's today when it is saved, applies to every claim. The rate in
+ * force (the rates panel, the preview, the calendar) is shown without regard to this.
  */
 public final class RateController {
 
@@ -35,9 +42,11 @@ public final class RateController {
 
     /**
      * A grade's rate as the screen shows it: its newest version, and how many versions it has;
-     * {@code from} is null for a rate with no from-date.
+     * {@code from} is null for a rate with no from-date. {@code exempt} is, for a forward-only rate, the
+     * ids of the claims on the sheet shown that were there when it was saved (it does not apply to
+     * them); empty for a rate that applies to every claim.
      */
-    public record Rate(String grade, String pct, String from, String to, int version) {
+    public record Rate(String grade, String pct, String from, String to, int version, List<Long> exempt) {
     }
 
     /** Body of POST /api/sheets/{id}/rates; a blank or absent {@code from} means no from-date. */
@@ -49,7 +58,7 @@ public final class RateController {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         try (Connection c = AsOf.connection(ctx, sheet)) {
-            ctx.json(rates(c, sheet));
+            ctx.json(rates(c, sheet, sheet));
         }
     }
 
@@ -64,17 +73,21 @@ public final class RateController {
         List<List<Rate>> levels = new ArrayList<>();
         try (Connection c = AsOf.connection(ctx, sheet)) {
             for (String ancestor : Parents.ancestors(c, sheet)) {
-                levels.add(rates(c, ancestor));
+                levels.add(rates(c, ancestor, sheet));
             }
         }
         ctx.json(levels);
     }
 
-    /** The rates set on {@code sheet}, by grade, then from-date. */
-    private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+    /**
+     * The rates set on {@code sheet}, by grade, then from-date, each with the claims of
+     * {@code shown} (the sheet on screen) it does not apply to.
+     */
+    private static List<Rate> rates(Connection c, String sheet, String shown) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+                "SELECT grade, pct, from_date, to_date, version, forward_after FROM rate WHERE sheet_id = ? "
+                        + "ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -82,11 +95,34 @@ public final class RateController {
                     Date to = rs.getDate(4);
                     rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2).toPlainString(),
                             from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
+                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5),
+                            exempt(c, shown, rs.getObject(6, Long.class))));
                 }
             }
         }
         return rates;
+    }
+
+    /**
+     * The ids of the claims of {@code sheet} a rate saved when {@code claim_added_seq} stood at
+     * {@code forwardAfter} does not apply to: those added by then. Empty when it is not forward-only.
+     */
+    private static List<Long> exempt(Connection c, String sheet, Long forwardAfter) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        if (forwardAfter == null) {
+            return ids;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM claim WHERE sheet_id = ? AND added_seq <= ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, forwardAfter);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        return ids;
     }
 
     /** A rate checked by the rate form's rules, ready to be set. */
@@ -198,7 +234,17 @@ public final class RateController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             Rollup.Snapshot before = Rollup.take(c, sheet);
-            SheetController.today(c, sheet); // refuses an unknown sheet
+            LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+            // A from-date on or after today makes the rate forward-only: it applies to the claims
+            // added from now on, each of which takes a later value of claim_added_seq than this.
+            Long forwardAfter = null;
+            if (from != null && !from.isBefore(today)) {
+                try (PreparedStatement ps = c.prepareStatement("SELECT NEXT VALUE FOR claim_added_seq");
+                        ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    forwardAfter = rs.getLong(1);
+                }
+            }
             // Keep the grade's rate with this from-date as an older version and make this the next
             // one, or add it as the first version when there is none.
             int version = 0;
@@ -231,24 +277,27 @@ public final class RateController {
                     ps.executeUpdate();
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE rate SET pct = ?, to_date = ?, version = ? "
+                        "UPDATE rate SET pct = ?, to_date = ?, version = ?, forward_after = ? "
                                 + "WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
                     ps.setBigDecimal(1, pct);
                     ps.setDate(2, to == null ? null : Date.valueOf(to));
                     ps.setInt(3, version + 1);
-                    ps.setString(4, sheet);
-                    ps.setString(5, grade);
-                    ps.setDate(6, from == null ? null : Date.valueOf(from));
+                    ps.setObject(4, forwardAfter, java.sql.Types.BIGINT);
+                    ps.setString(5, sheet);
+                    ps.setString(6, grade);
+                    ps.setDate(7, from == null ? null : Date.valueOf(from));
                     ps.executeUpdate();
                 }
             } else {
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, 1)")) {
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, forward_after) "
+                                + "VALUES (?, ?, ?, ?, ?, 1, ?)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, grade);
                     ps.setBigDecimal(3, pct);
                     ps.setDate(4, from == null ? null : Date.valueOf(from));
                     ps.setDate(5, to == null ? null : Date.valueOf(to));
+                    ps.setObject(6, forwardAfter, java.sql.Types.BIGINT);
                     ps.executeUpdate();
                 } catch (SQLException e) {
                     if ("23505".equals(e.getSQLState())) {
@@ -266,10 +315,11 @@ public final class RateController {
             if (to != null) {
                 entry += " to=" + to;
             }
+            List<Long> exempt = exempt(c, sheet, forwardAfter);
             Audit.commitAndRecord(c, entry,
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             return new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
-                    to == null ? null : to.toString(), version + 1);
+                    to == null ? null : to.toString(), version + 1, exempt);
         }
     }
 

@@ -11,6 +11,12 @@ export interface Rate {
   to: string | null;
   /** How many versions the rate has; `pct` and `to` are the newest one's, the one in force. */
   version: number;
+  /**
+   * The ids of the sheet's claims the rate does not apply to: a rate saved with a from-date on or
+   * after the sheet's today is forward-only, applying only to claims added after it was saved.
+   * Empty for a rate that applies to every claim.
+   */
+  exempt: number[];
 }
 
 /** What the rate form sends: a blank `from` means no from-date, a blank `to` no to-date. */
@@ -79,12 +85,15 @@ export function applyRate(cents: number, pctHundredths: number, halfUp = false):
  * The rate of `grade` in force on `date` (YYYY-MM-DD): the one with the latest from-date on or
  * before it, a rate with no from-date applying from the beginning of time. Undefined when none
  * applies, or when that rate's to-date is before `date` (it has ended and no later one is in force).
+ * With a `claimId`, only the rates that apply to that claim are looked at (a forward-only rate does
+ * not apply to the claims it exempts); without one, every rate is, as the rate in force is shown.
  */
-export function rateOn(rates: Rate[], grade: Grade, date: string): Rate | undefined {
+export function rateOn(rates: Rate[], grade: Grade, date: string, claimId?: number): Rate | undefined {
   // see rateIn for the rate a sheet takes from its ancestors
   let best: Rate | undefined;
   for (const r of rates) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+    if (claimId !== undefined && r.exempt.includes(claimId)) continue;
     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
   }
   if (best !== undefined && best.to !== null && best.to < date) return undefined;
@@ -94,11 +103,11 @@ export function rateOn(rates: Rate[], grade: Grade, date: string): Rate | undefi
 /**
  * The rate of `grade` in force on `date` for a sheet whose own rates are `levels[0]` and whose
  * ancestors' are the rest, nearest first: the sheet's own when one is in force then, else the
- * nearest ancestor's. Undefined when none is.
+ * nearest ancestor's. Undefined when none is. `claimId` as for rateOn.
  */
-export function rateIn(levels: Rate[][], grade: Grade, date: string): Rate | undefined {
+export function rateIn(levels: Rate[][], grade: Grade, date: string, claimId?: number): Rate | undefined {
   for (const rates of levels) {
-    const rate = rateOn(rates, grade, date);
+    const rate = rateOn(rates, grade, date, claimId);
     if (rate !== undefined) return rate;
   }
   return undefined;

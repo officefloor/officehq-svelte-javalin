@@ -60,12 +60,14 @@ final class AsOf {
             for (String ancestor : Parents.ancestors(c, sheet)) {
                 History.restore(c, ancestor, asOf);
             }
-            // a snapshot is taken as the sheet's today moves off its day: one for the as-of date or
-            // later had not been taken by the end of it (the view is rolled back, so nothing is lost)
+            // a snapshot is taken as the sheet's today moves off its day onto another: one for the
+            // as-of date or later, or one taken by a move onto a later day, had not been taken by the
+            // end of it (the view is rolled back, so nothing is lost)
             try (java.sql.PreparedStatement ps = c.prepareStatement(
-                    "DELETE FROM person_snapshot WHERE sheet_id = ? AND taken_for >= ?")) {
+                    "DELETE FROM person_snapshot WHERE sheet_id = ? AND (taken_for >= ? OR taken_on > ?)")) {
                 ps.setString(1, sheet);
                 ps.setDate(2, java.sql.Date.valueOf(asOf));
+                ps.setDate(3, java.sql.Date.valueOf(asOf));
                 ps.executeUpdate();
             }
         } catch (SQLException | RuntimeException e) {
