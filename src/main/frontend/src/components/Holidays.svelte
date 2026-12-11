@@ -3,7 +3,9 @@
 
   // The sheet's holidays, with the entry that adds one. A claim's due-by, fixed when it is created,
   // counts its terms in business days, skipping weekends and the holidays on the sheet then. The list is read when the sheet is shown.
-  let { sheetId }: { sheetId: string } = $props();
+  // Adding a holiday re-fixes the due-by of each claim still running whose due-by is on or after it,
+  // so `onadded` is told to re-read the claims.
+  let { sheetId, onadded }: { sheetId: string; onadded?: () => void } = $props();
 
   let holidays = $state<string[]>([]);
   let date = $state('');
@@ -40,6 +42,7 @@
       const added = await addHoliday(sheetId, d);
       holidays = [...holidays, added];
       date = '';
+      onadded?.();
     } catch {
       error = `Could not add ${d} as a holiday.`;
     } finally {

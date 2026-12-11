@@ -87,10 +87,11 @@ public final class QuickAddController {
                     before = mid;
                 }
                 long claimId;
-                LocalDate dueBy = ClaimController.dueBy(c, sheet, personId, date);
+                int terms = ClaimController.terms(c, sheet, personId, date);
+                LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, terms) VALUES (?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
@@ -98,6 +99,7 @@ public final class QuickAddController {
                     ps.setDate(4, Date.valueOf(date));
                     ps.setString(5, claim.note());
                     ps.setDate(6, Date.valueOf(dueBy));
+                    ps.setInt(7, terms);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();

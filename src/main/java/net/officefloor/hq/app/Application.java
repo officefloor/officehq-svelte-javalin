@@ -22,7 +22,7 @@ public class Application {
         Flyway.configure()
                 .dataSource(Database.dataSource())
                 .locations("classpath:db/migration")
-                .javaMigrations(new V52__Claim_due_by_business_days())
+                .javaMigrations(new V52__Claim_due_by_business_days(), new V58__Claim_terms())
                 .load()
                 .migrate();
 

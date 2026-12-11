@@ -167,6 +167,15 @@ public final class ClaimController {
      * sheet's terms in force then when the grade has none of its own).
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return HolidayController.businessDaysAfter(c, sheet, date, terms(c, sheet, personId, date));
+    }
+
+    /**
+     * The terms a claim created now for the person on {@code date} is fixed with: the person's own
+     * terms when they have them, else the terms of the person's grade in force on that date (the
+     * sheet's terms in force then when the grade has none of its own).
+     */
+    static int terms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = null;
         Integer own = null;
         try (PreparedStatement ps = c.prepareStatement(
@@ -181,8 +190,7 @@ public final class ClaimController {
                 }
             }
         }
-        return HolidayController.businessDaysAfter(c, sheet, date,
-                own != null ? own : DatedSettings.of(c, sheet).termsOf(grade, date));
+        return own != null ? own : DatedSettings.of(c, sheet).termsOf(grade, date);
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
@@ -229,14 +237,15 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.take(c, sheet);
             LocalDate date = body.date() != null ? body.date() : SheetController.entryDefault(c, sheet);
             String personName = personName(c, sheet, personId);
-            LocalDate dueBy = dueBy(c, sheet, personId, date);
+            int terms = terms(c, sheet, personId, date);
+            LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
             PeriodController.refuseIfClosed(c, sheet, dueBy);
             PersonController.refuseIfRetired(c, sheet, personId, date);
             refuseIfNotCorrecting(c, sheet, personId, body);
             refuseIfRefUsed(c, sheet, body.ref(), null);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, tags) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, tags, terms) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -247,6 +256,7 @@ public final class ClaimController {
                 ps.setDate(7, Date.valueOf(dueBy));
                 ps.setString(8, body.ref());
                 ps.setString(9, tagText(body.tags()));
+                ps.setInt(10, terms);
                 ps.executeUpdate();
                 long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -1311,12 +1321,13 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim's status changed meanwhile");
                 }
             }
-            LocalDate dueBy = dueBy(c, sheet, claim.personId(), date);
+            int terms = terms(c, sheet, claim.personId(), date);
+            LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
             String number = nextNumber(c, sheet, dueBy);
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, opened_by, "
-                            + "due_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
+                            + "due_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, claim.personId());
@@ -1331,6 +1342,7 @@ public final class ClaimController {
                 ps.setBoolean(10, claim.lateEntry());
                 // The part split off carries the original's tags.
                 ps.setString(11, tagText(claim.tags()));
+                ps.setInt(12, terms);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();

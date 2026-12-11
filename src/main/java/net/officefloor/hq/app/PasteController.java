@@ -84,10 +84,11 @@ public final class PasteController {
                     ClaimController.Valid claim = lines.get(i).claim();
                     long personId = targets.get(i).personId();
                     LocalDate date = targets.get(i).date();
-                    LocalDate dueBy = ClaimController.dueBy(c, sheet, personId, date);
+                    int terms = ClaimController.terms(c, sheet, personId, date);
+                    LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref) "
-                                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, terms) "
+                                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
@@ -97,6 +98,7 @@ public final class PasteController {
                         ps.setString(6, claim.corrects());
                         ps.setDate(7, Date.valueOf(dueBy));
                         ps.setString(8, claim.ref());
+                        ps.setInt(9, terms);
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();

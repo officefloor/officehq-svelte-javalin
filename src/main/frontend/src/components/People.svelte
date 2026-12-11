@@ -275,6 +275,15 @@
   // The sheet's periods; a claim belongs to the one whose dates contain its due-by, or to none.
   let periods = $state<Period[]>([]);
 
+  /** A holiday added may have moved claims' due-bys: re-read them. */
+  async function holidayAdded(): Promise<void> {
+    try {
+      claims = await listClaims(sheetId);
+    } catch {
+      // The claims shown stay as they were; re-loading the sheet reads them again.
+    }
+  }
+
   function periodSaved(saved: Period): void {
     const i = periods.findIndex((p) => p.id === saved.id);
     if (i >= 0) periods[i] = saved;
@@ -995,7 +1004,7 @@
 
 <Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
 
-<Holidays {sheetId} />
+<Holidays {sheetId} onadded={holidayAdded} />
 <VoidReasons {sheetId} reasons={voidReasons} onadded={(r) => voidReasons.push(r)} />
 
 <section data-testid="people">
