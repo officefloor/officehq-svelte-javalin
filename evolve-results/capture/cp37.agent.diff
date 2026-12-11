@@ -1,0 +1,282 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index c29a963..b4768e4 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -94,6 +94,16 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
+   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+ }
+ 
++/**
++ * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only): it keeps its
++ * number and date and loses any figure a statement bound it to. The store refuses (403) anyone but a
++ * steward, (409) a settled or voided claim, one dated in a closed period or after the new person's
++ * retirement, and (400) a move to the claim's own person.
++ */
++export function reassignClaim(sheetId: string, id: number, personId: number): Promise<Claim> {
++  return putJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/person`, { personId });
++}
++
+ /** What a bulk open did: how many claims it opened and refused, and the claims it opened. */
+ export interface BulkOpenResult {
+   opened: number;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f4ac437..25e8187 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -275,7 +275,11 @@
+ 
+   function claimSaved(saved: Claim): void {
+     const i = claims.findIndex((c) => c.id === saved.id);
+-    if (i >= 0) claims[i] = saved;
++    if (i >= 0 && claims[i].personId !== saved.personId) {
++      // moved to another person: listed as their newest claim, whatever its date
++      claims.splice(i, 1);
++      claims.unshift(saved);
++    } else if (i >= 0) claims[i] = saved;
+     else claims.unshift(saved);
+   }
+ 
+@@ -662,6 +666,7 @@
+                 closedOn={(date) => periodOn(periods, date)?.closed === true}
+                 retiredFrom={person.retiredFrom}
+                 onsaved={claimSaved}
++                others={people.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, name: p.name }))}
+                 selected={selectedClaims}
+                 onselect={selectClaim}
+               />
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 4d10bb8..d7de2dc 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -6,6 +6,7 @@
+     changeClaimStatus,
+     isAmount,
+     isCorrection,
++    reassignClaim,
+     updateClaim,
+     type Claim,
+     type ClaimAction,
+@@ -25,6 +26,7 @@
+     overdue,
+     closedOn,
+     retiredFrom,
++    others,
+     selected,
+     onselect,
+   }: {
+@@ -44,6 +46,8 @@
+     closedOn: (date: string) => boolean;
+     /** The date the person is retired from; no claim of theirs may be dated after it. */
+     retiredFrom: string | null;
++    /** The other people on the sheet, any of whom a claim may be moved to. */
++    others: { id: number; name: string }[];
+     /** The claims selected for a bulk action, by claim id. */
+     selected: Record<number, boolean>;
+     /** Select (true) or unselect (false) a claim for a bulk action. */
+@@ -110,6 +114,43 @@
+     }
+   }
+ 
++  // The person chosen to move each claim to, by claim id ('' for none).
++  let reassignTo = $state<Record<number, string>>({});
++
++  async function reassign(claim: Claim): Promise<void> {
++    if (changing === claim.id) return;
++    delete claimErrors[claim.id];
++    const to = Number(reassignTo[claim.id] ?? '');
++    if (!to) {
++      claimErrors[claim.id] = 'Choose the person to move this claim to.';
++      return;
++    }
++    if (claim.status !== 'DRAFT' && claim.status !== 'OPEN' && claim.status !== 'PENDING') {
++      claimErrors[claim.id] = `A ${claim.status} claim cannot be moved to another person.`;
++      return;
++    }
++    if (closedOn(claim.date)) {
++      claimErrors[claim.id] = CLOSED;
++      return;
++    }
++    changing = claim.id;
++    try {
++      const moved = await reassignClaim(sheetId, claim.id, to);
++      delete reassignTo[claim.id];
++      if (editingId === claim.id) resetForm();
++      onsaved(moved);
++    } catch (e) {
++      claimErrors[claim.id] =
++        e instanceof HttpError && e.status === 403
++          ? 'Only a steward can move a claim to another person.'
++          : e instanceof HttpError && e.status === 409
++          ? 'This claim cannot be moved to that person (its status, a closed period or their retirement forbids it).'
++          : 'Could not move this claim.';
++    } finally {
++      changing = null;
++    }
++  }
++
+   function resetForm(): void {
+     editingId = null;
+     amount = '';
+@@ -249,6 +290,19 @@
+                 onclick={() => changeStatus(claim, 'reject')}>Reject</button>
+               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
+                 onclick={() => changeStatus(claim, 'void')}>Void</button>
++              <select data-testid="claim-reassign-to" aria-label="Move to"
++                value={reassignTo[claim.id] ?? ''}
++                onchange={(e) => {
++                  reassignTo[claim.id] = e.currentTarget.value;
++                  delete claimErrors[claim.id];
++                }}>
++                <option value="">Move to…</option>
++                {#each others as other (other.id)}
++                  <option value={String(other.id)}>{other.name}</option>
++                {/each}
++              </select>
++              <button type="button" data-testid="claim-reassign" disabled={changing === claim.id}
++                onclick={() => reassign(claim)}>Move</button>
+               {#if claimErrors[claim.id]}
+                 <p role="alert" data-testid="claim-error">{claimErrors[claim.id]}</p>
+               {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2f43e90..0010f1a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -49,6 +49,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
++            config.routes.put("/api/sheets/{id}/claims/{claimId}/person", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e5bf50e..1822e6a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -75,7 +75,7 @@ public final class ClaimController {
+         List<Claim> claims = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+              PreparedStatement ps = c.prepareStatement(
+-                     "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                     "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -182,6 +182,84 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** Body of PUT .../claims/{claimId}/person: the person the claim moves to. */
++    public record ReassignRequest(Long personId) {
++    }
++
++    /** The statuses a claim may be moved to another person from. */
++    private static final List<String> MOVABLE = List.of("DRAFT", "OPEN", "PENDING");
++
++    /**
++     * PUT /api/sheets/{id}/claims/{claimId}/person — a steward moves a DRAFT, OPEN or PENDING claim to
++     * another person on the sheet. It keeps its number and date, loses any figure a statement bound
++     * it to (it is live again until its new person's next statement) and is listed as its new
++     * person's newest claim. A settled or voided claim, a non-steward, the same person, a claim dated
++     * in a closed period or after the new person's retirement is refused and writes nothing.
++     */
++    public static void reassign(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        long id = ctx.pathParamAsClass("claimId", Long.class).get();
++        ReassignRequest body = ctx.bodyAsClass(ReassignRequest.class);
++        if (body == null || body.personId() == null) {
++            throw new BadRequestResponse("A person to move the claim to is required");
++        }
++        long to = body.personId();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup.lockSheet(c, sheet);
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                c.rollback();
++                throw new ForbiddenResponse("Only a steward can move a claim to another person");
++            }
++            Claim claim;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, id);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        c.rollback();
++                        throw new NotFoundResponse("No such claim");
++                    }
++                    claim = claimOf(rs);
++                }
++            }
++            if (!MOVABLE.contains(claim.status())) {
++                c.rollback();
++                throw new ConflictResponse("A " + claim.status() + " claim cannot be moved to another person");
++            }
++            if (claim.personId() == to) {
++                c.rollback();
++                throw new BadRequestResponse("The claim is already this person's");
++            }
++            String fromName = personName(c, sheet, claim.personId());
++            String toName = personName(c, sheet, to);
++            LocalDate date = LocalDate.parse(claim.date());
++            PeriodController.refuseIfClosed(c, sheet, date);
++            PersonController.refuseIfRetired(c, sheet, to, date);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
++                            + "list_seq = NEXT VALUE FOR claim_list_seq "
++                            + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
++                ps.setLong(1, to);
++                ps.setLong(2, id);
++                ps.setString(3, sheet);
++                ps.setString(4, claim.status());
++                if (ps.executeUpdate() == 0) {
++                    c.rollback();
++                    throw new ConflictResponse("The claim's status changed meanwhile");
++                }
++            }
++            String entry = auditEntry("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()),
++                    date, claim.number()) + " from=" + fromName + " to=" + toName;
++            Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
++            ctx.json(new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
++                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects()));
++        }
++    }
++
+     /** A status change: the action's name, the statuses it may start from, the status it ends in. */
+     private record Transition(String event, List<String> from, String to) {
+     }
+@@ -257,7 +335,7 @@ public final class ClaimController {
+         List<Long> ordered = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+              PreparedStatement ps = c.prepareStatement(
+-                     "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
++                     "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 7372c26..dc7923f 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -206,7 +206,7 @@ public final class PersonController {
+             }
+             List<ClaimController.Claim> claims = new ArrayList<>();
+             try (PreparedStatement ps = c.prepareStatement("SELECT " + ClaimController.CLAIM_COLUMNS
+-                    + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC FOR UPDATE")) {
++                    + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq DESC FOR UPDATE")) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, id);
+                 try (ResultSet rs = ps.executeQuery()) {
+diff --git a/src/main/resources/db/migration/V28__claim_list_seq.sql b/src/main/resources/db/migration/V28__claim_list_seq.sql
+new file mode 100644
+index 0000000..5f36446
+--- /dev/null
++++ b/src/main/resources/db/migration/V28__claim_list_seq.sql
+@@ -0,0 +1,5 @@
++-- A person's claims are listed newest first by list_seq: a claim takes the next value when it is
++-- added, and again when it is moved to another person, so a moved claim is listed as its new
++-- person's newest whatever its date or id. (The schema is built from empty, so no claim exists yet.)
++CREATE SEQUENCE claim_list_seq START WITH 1;
++ALTER TABLE claim ADD COLUMN list_seq BIGINT DEFAULT NEXT VALUE FOR claim_list_seq NOT NULL;
