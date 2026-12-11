@@ -8,7 +8,7 @@
   import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
-  import { GRADES, StaleEditError, addPerson, listPeople, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, listPeople, quickAdd, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -168,6 +168,43 @@
     }
   });
 
+  // The quick-add bar: a name and an amount make a draft claim, adding the person when new.
+  let quickName = $state('');
+  let quickAmount = $state('');
+  let quickError = $state('');
+  let quickSaving = $state(false);
+
+  async function submitQuick(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (quickSaving) return; // a second submit before the first has answered
+    quickError = '';
+    if (quickName.trim() === '') {
+      quickError = 'A name is required.';
+      return;
+    }
+    if (quickAmount.trim() === '') {
+      quickError = 'An amount is required.';
+      return;
+    }
+    quickSaving = true;
+    try {
+      const done = await quickAdd(sheetId, { name: quickName, amount: quickAmount });
+      if (done.added && !people.some((p) => p.id === done.added!.id)) people.push(done.added);
+      claimSaved(done.claim);
+      quickName = '';
+      quickAmount = '';
+    } catch (e) {
+      quickError =
+        e instanceof HttpError && e.status === 409
+          ? 'That claim cannot be added: its date is in a closed period, or the name is taken.'
+          : e instanceof HttpError && e.status === 400
+            ? 'Check the name and the amount (0.00 or more, at most two decimals).'
+            : 'Could not add this claim.';
+    } finally {
+      quickSaving = false;
+    }
+  }
+
   function resetForm(): void {
     editingId = null;
     name = '';
@@ -256,6 +293,21 @@
     {/if}
     {#if formError}
       <p role="alert" data-testid="person-form-error">{formError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="quick-add" onsubmit={submitQuick}>
+    <label>
+      Name
+      <input data-testid="quick-name" bind:value={quickName} oninput={() => (quickError = '')} />
+    </label>
+    <label>
+      Amount
+      <input data-testid="quick-amount" inputmode="decimal" bind:value={quickAmount} oninput={() => (quickError = '')} />
+    </label>
+    <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add claim</button>
+    {#if quickError}
+      <p role="alert" data-testid="quick-error">{quickError}</p>
     {/if}
   </form>
 

@@ -36,6 +36,20 @@ export function addPerson(sheetId: string, input: PersonInput): Promise<Person> 
   return postJson<Person>(base(sheetId), input);
 }
 
+/** What a quick-add returns: the person it added (null when already on the sheet) and the new claim. */
+export interface QuickAdded {
+  added: Person | null;
+  claim: Claim;
+}
+
+/**
+ * Add a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`, adding them
+ * with grade A when the name is not on the sheet; all or nothing.
+ */
+export function quickAdd(sheetId: string, input: { name: string; amount: string }): Promise<QuickAdded> {
+  return postJson<QuickAdded>(`/api/sheets/${encodeURIComponent(sheetId)}/quick-add`, input);
+}
+
 /** A save refused because someone else saved the person since the editor loaded `version`. */
 export class StaleEditError extends Error {
   constructor(readonly current: Person) {

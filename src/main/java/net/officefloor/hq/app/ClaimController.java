@@ -57,7 +57,7 @@ public final class ClaimController {
     }
 
     /** A checked request: the amount, the date (null for the sheet's today) and the note. */
-    private record Valid(BigDecimal amount, LocalDate date, String note) {
+    record Valid(BigDecimal amount, LocalDate date, String note) {
     }
 
     /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
@@ -319,7 +319,7 @@ public final class ClaimController {
      * The audit record of a claim's change: the person's name, the amount (two decimals), the date
      * and, when the claim has one, its number.
      */
-    private static String auditEntry(String event, String sheet, String user, String person, BigDecimal amount,
+    static String auditEntry(String event, String sheet, String user, String person, BigDecimal amount,
             LocalDate date, Long number) {
         if (number == null) {
             return Audit.entry(event, sheet, user, "person=" + person, "amount=" + amount.toPlainString(),
@@ -329,7 +329,7 @@ public final class ClaimController {
                 "date=" + date, "number=" + number);
     }
 
-    private static Valid valid(ClaimRequest body) {
+    static Valid valid(ClaimRequest body) {
         if (body == null || body.amount() == null || body.amount().isBlank()) {
             throw new BadRequestResponse("An amount is required");
         }

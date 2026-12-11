@@ -1,0 +1,133 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The quick-add bar: a name and an amount make a DRAFT claim with that amount, dated the sheet's
+ * today, with an empty note, for the person of that name (matched as the person form matches names:
+ * without surrounding spaces, regardless of case). A name not on the sheet adds the person first,
+ * with grade A. The person form's and the claim form's rules apply, and the whole quick-add is one
+ * change: a refusal stores nothing and writes no audit record.
+ */
+public final class QuickAddController {
+
+    private static final String NEW_PERSON_GRADE = "A";
+
+    private QuickAddController() {
+    }
+
+    /** Body of POST /api/sheets/{id}/quick-add. */
+    public record QuickAddRequest(String name, String amount) {
+    }
+
+    /** A quick-add done: the person the claim is for (null when they were already on the sheet), and the claim. */
+    public record QuickAdded(PersonController.Person added, ClaimController.Claim claim) {
+    }
+
+    /** POST /api/sheets/{id}/quick-add — add a draft claim by the person's name, adding them if new. */
+    public static void add(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        QuickAddRequest body = ctx.bodyAsClass(QuickAddRequest.class);
+        if (body == null) {
+            throw new BadRequestResponse("A name and an amount are required");
+        }
+        PersonController.PersonRequest person = PersonController.valid(
+                new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null));
+        ClaimController.Valid claim = ClaimController.valid(
+                new ClaimController.ClaimRequest(body.amount(), null, ""));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.lockSheet(c, sheet);
+                Rollup.Snapshot before = Rollup.take(c, sheet);
+                LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+                PeriodController.refuseIfClosed(c, sheet, today);
+                List<String> lines = new ArrayList<>();
+                PersonController.Person found = find(c, sheet, person.name());
+                PersonController.Person added = null;
+                long personId;
+                String personName;
+                if (found != null) {
+                    personId = found.id();
+                    personName = found.name();
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, person.name());
+                        ps.setString(3, person.grade());
+                        PersonController.insertOrUpdate(ps);
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            personId = keys.getLong(1);
+                        }
+                    }
+                    personName = person.name();
+                    added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null);
+                    Rollup.Snapshot mid = Rollup.take(c, sheet);
+                    lines.add(Audit.entry("PERSON_ADDED", sheet, user,
+                            "name=" + personName, "grade=" + person.grade()));
+                    lines.addAll(Rollup.lines(before, mid, sheet, user));
+                    before = mid;
+                }
+                long claimId;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                        Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setBigDecimal(3, claim.amount());
+                    ps.setDate(4, Date.valueOf(today));
+                    ps.setString(5, claim.note());
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        claimId = keys.getLong(1);
+                    }
+                }
+                lines.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, personName, claim.amount(),
+                        today, null));
+                lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+                Audit.commitAndRecord(c, lines);
+                ctx.status(201).json(new QuickAdded(added, new ClaimController.Claim(claimId, personId,
+                        claim.amount().toPlainString(), today.toString(), claim.note(), "DRAFT", null, null, null,
+                        false, null)));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** The person on the sheet with this name (regardless of case); null when none. */
+    private static PersonController.Person find(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                PersonController.PERSON_SELECT + "WHERE p.sheet_id = ? AND p.name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? PersonController.personOf(rs) : null;
+            }
+        }
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        return id;
+    }
+}

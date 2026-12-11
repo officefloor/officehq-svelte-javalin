@@ -36,13 +36,13 @@ public final class PersonController {
     }
 
     /** Selects a person's columns as {@link #personOf} reads them; the caller adds the WHERE clause. */
-    private static final String PERSON_SELECT =
+    static final String PERSON_SELECT =
             "SELECT p.id, p.name, p.grade, p.version, "
                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
                     + "last.due_total, last.taken_on FROM person p LEFT JOIN statement last ON last.id = "
                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
 
-    private static Person personOf(ResultSet rs) throws SQLException {
+    static Person personOf(ResultSet rs) throws SQLException {
         long count = rs.getLong(5);
         BigDecimal total = rs.getBigDecimal(6);
         java.sql.Date on = rs.getDate(7);
@@ -286,7 +286,7 @@ public final class PersonController {
     }
 
     /** Refuses a name another person on the sheet (other than {@code exceptId}) already has. */
-    private static void refuseNameInUse(Connection c, String sheet, String name, Long exceptId)
+    static void refuseNameInUse(Connection c, String sheet, String name, Long exceptId)
             throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
@@ -302,7 +302,7 @@ public final class PersonController {
     }
 
     /** Runs the write; a name taken concurrently (the unique constraint) is refused as a conflict. */
-    private static int insertOrUpdate(PreparedStatement ps) throws SQLException {
+    static int insertOrUpdate(PreparedStatement ps) throws SQLException {
         try {
             return ps.executeUpdate();
         } catch (SQLException e) {
@@ -314,7 +314,7 @@ public final class PersonController {
     }
 
     /** Checks the request, returning it with the name's surrounding spaces removed. */
-    private static PersonRequest valid(PersonRequest body) {
+    static PersonRequest valid(PersonRequest body) {
         if (body == null || body.name() == null || body.name().isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
