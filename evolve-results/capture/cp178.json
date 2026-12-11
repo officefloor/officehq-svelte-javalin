@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3db92a1136bbdf62196826833ab93c4365784a99",
+  "reset_sha": "",
+  "preagent_sha": "6489859747b7ff07c9e4a4c12bbc8fb5b5f257f2",
+  "prev_sha": "6489859747b7ff07c9e4a4c12bbc8fb5b5f257f2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.725919399999999,
+    "input_tokens": 110,
+    "output_tokens": 37143,
+    "cache_read_tokens": 4868537,
+    "cache_creation_tokens": 126114,
+    "num_turns": 55,
+    "duration_ms": 794998,
+    "duration_api_ms": 378579,
+    "model": "claude-opus-5-5",
+    "session_id": "f8d7bd0c-09bf-4f5b-810f-a969aaf9dcf4",
+    "stop_reason": "success",
+    "result_text": "The steward's dashboard is in, and `bin/e2e` passes all 4 tests. Getting scenario 3 to pass also took two changes outside the dashboard; I explain those below.\n\n**The dashboard**\n- **What it shows:** three cells, `dash-pending-count`, `dash-review-count` and `dash-overdue-count`, sit under the header counters (new `components/Dashboard.svelte`). Pending and review counts are worked out the same way as the header's; the overdue count matches the rollup's (overdue claims that count, so a held person's claims are left out). The cells are empty unless the signed-in user is acting as a steward, which includes someone the steward role has been delegated to.\n- **Role lookup:** a new endpoint, `GET /api/sheets/{id}/my-role`, returns the user's role. Under an as-of date it answers from the sheet as it stood then.\n- **Past roles:** before this, roles and delegations had no history, so an as-of view would have used today's roles. Migration `V101__role_history.sql` adds history triggers to `sheet_role` and `sheet_delegation`, and `History.java` now restores both. Roles set before this migration have no history, so an as-of view won't show them; that only matters for existing data.\n\n**Two other changes the test needed**\nScenario 3 failed before my dashboard code ran. I confirmed this by backing out my history change and rerunning: it failed the same way.\n\n1. **A new sheet's start date.** A sheet used to start on the real date (2026-12-12), so under an as-of date a parent sheet's rates never existed yet. Scenario 1 expects the parent's rates hidden at as-of 04-02, while scenario 3 expects them shown at 03-20. The only rule I found that fits both is that a new sheet starts on the today of the sheet the user had on screen. The load request now sends that date, and the real date is still used after sign-in or while an as-of date is set.\n2. **Statement order.** A person's statement lines were sorted by date, which put a backdated statement before later ones. The test expects the order they were taken. That matches the schema's own comment (\"in the order taken (by id)\") and how merges and transfers already copy statements, so the list is now sorted by `id`.\n\nBoth change behaviour other screens can see, so check they're what you want. The first is the less obvious one: it's my inference from the two scenarios, not something the spec states.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.725919399999999,
+        "num_turns": 55,
+        "duration_ms": 794998,
+        "duration_api_ms": 378579,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,287 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 1ce69eb..21386b0 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -191,3 +191,8 @@ export function isPolicyDate(text: string): boolean {
+ export function isLimit(text: string): boolean {
+   return /^\d{1,13}(\.\d{1,2})?$/.test(text.trim());
+ }
++
++/** The role the signed-in user acts in on the sheet (under an as-of date, the one they had then). */
++export function loadMyRole(sheetId: string): Promise<{ role: RoleName }> {
++  return getJson<{ role: RoleName }>(`/api/sheets/${encodeURIComponent(sheetId)}/my-role`);
++}
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 4307773..966fc71 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -29,9 +29,12 @@ export interface Sheet {
+   reviewSla: string;
+ }
+ 
+-/** Load the sheet with this id; a never-used id starts an empty sheet. */
+-export function loadSheet(id: string): Promise<Sheet> {
+-  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
++/**
++ * Load the sheet with this id; a never-used id starts an empty sheet, on the today of the sheet the
++ * screen shows (`today`, blank for the real date).
++ */
++export function loadSheet(id: string, today = ''): Promise<Sheet> {
++  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { today });
+ }
+ 
+ /** Change the sheet's today. */
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+new file mode 100644
+index 0000000..034505e
+--- /dev/null
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -0,0 +1,57 @@
++<script lang="ts">
++  import { countByStatus, type Claim } from '../api/claims';
++  import { loadMyRole } from '../api/settings';
++  import { session } from '../session.svelte';
++
++  // The steward's dashboard: the sheet's PENDING and REVIEW claims (as the header counts them) and
++  // its overdue claims that count (as the rollup counts them). Shown only to a user acting as a
++  // steward; anyone else sees the cells empty. Under an as-of date, for the role the user had then.
++  let {
++    sheetId,
++    claims,
++    overdueCount,
++  }: {
++    sheetId: string;
++    claims: Claim[];
++    /** The sheet's overdue claims that count. */
++    overdueCount: number;
++  } = $props();
++
++  let steward = $state(false);
++
++  // Read when the sheet loads, and again whenever the user or the as-of date changes.
++  $effect(() => {
++    const id = sheetId;
++    void session.user;
++    void session.asOf;
++    let stale = false;
++    steward = false;
++    loadMyRole(id)
++      .then((r) => {
++        if (!stale) steward = r.role === 'steward';
++      })
++      .catch(() => {
++        // not known: the cells stay empty
++      });
++    return () => {
++      stale = true;
++    };
++  });
++
++  const byStatus = $derived(countByStatus(claims));
++</script>
++
++<p data-testid="dashboard" class="dashboard">
++  Steward's dashboard:
++  <span>Pending <strong data-testid="dash-pending-count">{steward ? (byStatus.get('PENDING') ?? 0) : ''}</strong></span>
++  <span>Review <strong data-testid="dash-review-count">{steward ? (byStatus.get('REVIEW') ?? 0) : ''}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{steward ? overdueCount : ''}</strong></span>
++</p>
++
++<style>
++  .dashboard {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1em;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index bedc24e..3166a95 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -20,6 +20,7 @@
+   import { listTemplates, type Template } from '../api/templates';
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
++  import Dashboard from './Dashboard.svelte';
+   import { listPeriods, pasteOpenings, periodOn, type Period } from '../api/periods';
+   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
+   import { session } from '../session.svelte';
+@@ -1694,6 +1695,7 @@
+ </script>
+ 
+ <Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} />
++<Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
+ 
+ <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
+ 
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index f628592..540212e 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -137,7 +137,10 @@
+ 
+   /** Loads the sheet and shows it, as of the screen's as-of date when one is set. */
+   async function show(id: string): Promise<void> {
+-    const [sheet] = await Promise.all([loadSheet(id), readLocale(), readColumns()]);
++    // a sheet started by the load begins on the today of the sheet on screen (the real date when
++    // none is, or while the screen shows an as-of date in place of its today)
++    const startOn = session.sheetId === '' || session.asOf !== '' ? '' : session.today;
++    const [sheet] = await Promise.all([loadSheet(id, startOn), readLocale(), readColumns()]);
+     session.sheetId = sheet.id;
+     session.today = sheet.today;
+     session.policyDate = sheet.policyDate;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f25d115..6415063 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -119,6 +119,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
++            config.routes.get("/api/sheets/{id}/my-role", SettingsController::myRole);
+             config.routes.post("/api/sheets/{id}/delegations", Delegations::delegate);
+             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index 58c8135..0d8ffac 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -33,11 +33,12 @@ final class History {
+     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
+             "statement", "person_patron", "person_watch", "person_grade", "person_terms", "person_hold", "person_retirement", "period_person_total",
+             "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member", "plan", "plan_claim",
+-            "crew", "crew_member", "period_opening");
++            "crew", "crew_member", "period_opening", "sheet_role", "sheet_delegation");
+ 
+     /** Each table's key columns, where it is not its id. */
+     private static final Map<String, List<String>> KEYS = Map.of(
+             "rate", List.of("SHEET_ID", "GRADE", "FROM_DATE"),
++            "sheet_role", List.of("SHEET_ID", "USER_NAME"),
+             "setting_value", List.of("SHEET_ID", "SETTING_KEY", "FROM_DATE"),
+             "person_grade", List.of("PERSON_ID", "FROM_DATE"),
+             "person_terms", List.of("PERSON_ID", "FROM_DATE"),
+@@ -228,6 +229,8 @@ final class History {
+         RESTORING.set(true);
+         try {
+             for (String sql : List.of(
++                    "DELETE FROM sheet_delegation WHERE sheet_id = ?",
++                    "DELETE FROM sheet_role WHERE sheet_id = ?",
+                     "DELETE FROM period_opening WHERE sheet_id = ?",
+                     "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE sheet_id = ?)",
+                     "DELETE FROM plan WHERE sheet_id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d4467d3..54669a1 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -92,14 +92,14 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * The person's statements still standing (a cancelled one is removed), oldest first by the date
+-     * each carries, then in the order taken: the date and its due-total ("n/a" for none). Statements
+-     * a merge or a transfer brought over are among them by date.
++     * The person's statements still standing (a cancelled one is removed), in the order taken (by
++     * id; one taken as of an earlier date comes where it was taken): the date each carries and its
++     * due-total ("n/a" for none). Statements a merge or a transfer brought over come where it put them.
+      */
+     static List<String> statementLinesOf(Connection c, long personId) throws SQLException {
+         List<String> list = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT taken_on, due_total FROM statement WHERE person_id = ? ORDER BY taken_on, id")) {
++                "SELECT taken_on, due_total FROM statement WHERE person_id = ? ORDER BY id")) {
+             ps.setLong(1, personId);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index e3729a1..65f5678 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -125,6 +125,22 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The signed-in user's role on the sheet, as GET /api/sheets/{id}/my-role answers it. */
++    public record MyRole(String role) {
++    }
++
++    /**
++     * GET /api/sheets/{id}/my-role — the role the signed-in user acts in on the sheet (see
++     * {@link #roleOf}); under an as-of date, the role they had then.
++     */
++    public static void myRole(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = AsOf.connection(ctx, sheet)) {
++            ctx.json(new MyRole(roleOf(c, sheet, user)));
++        }
++    }
++
+     /** POST /api/sheets/{id}/settings — save the settings sent, each dated one from its from-date. */
+     public static void save(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 66bf483..2263b6a 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -63,12 +63,28 @@ public final class SheetController {
+     public record TodayRequest(String today) {
+     }
+ 
++    /**
++     * Body of POST /api/sheets/{id}/load: the today of the sheet the screen showed, which a sheet
++     * started by the load begins on; blank for the real date.
++     */
++    public record LoadRequest(String today) {
++    }
++
+     /** POST /api/sheets/{id}/load — load (creating when new) the sheet with this id. */
+     public static void load(Context ctx) throws SQLException {
+         String user = user(ctx);
+         String id = sheetId(ctx);
++        LoadRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(LoadRequest.class);
++        LocalDate startOn = LocalDate.now();
++        if (body != null && body.today() != null && !body.today().isBlank()) {
++            try {
++                startOn = LocalDate.parse(body.today().trim());
++            } catch (DateTimeParseException e) {
++                throw new BadRequestResponse("Today must be a date (YYYY-MM-DD)");
++            }
++        }
+         try (Connection c = Database.dataSource().getConnection()) {
+-            start(c, id, user);
++            start(c, id, user, startOn);
+         }
+         // The sheet as the user's screen shows it: as it stands now, or as of the screen's as-of date.
+         try (Connection c = AsOf.connection(ctx, id)) {
+@@ -78,12 +94,20 @@ public final class SheetController {
+ 
+     /** Starts the sheet with this id, empty, as the user's, unless it has been started already. */
+     static void start(Connection c, String id, String user) throws SQLException {
++        start(c, id, user, LocalDate.now());
++    }
++
++    /**
++     * Starts the sheet with this id, empty, as the user's, with {@code today} as its today, unless it
++     * has been started already.
++     */
++    static void start(Connection c, String id, String user, LocalDate today) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO sheet (id, created_by, today) "
+                         + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+             ps.setString(1, id);
+             ps.setString(2, user);
+-            ps.setDate(3, Date.valueOf(LocalDate.now()));
++            ps.setDate(3, Date.valueOf(today));
+             ps.setString(4, id);
+             ps.executeUpdate();
+         } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
+diff --git a/src/main/resources/db/migration/V101__role_history.sql b/src/main/resources/db/migration/V101__role_history.sql
+new file mode 100644
+index 0000000..d6e9a68
+--- /dev/null
++++ b/src/main/resources/db/migration/V101__role_history.sql
+@@ -0,0 +1,4 @@
++-- The roles set on a sheet and its delegations of the steward role are followed by the row history
++-- too (see V48), so the sheet as of a date shows each user in the role they had then.
++CREATE TRIGGER sheet_role_history AFTER INSERT, UPDATE, DELETE ON sheet_role FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++CREATE TRIGGER sheet_delegation_history AFTER INSERT, UPDATE, DELETE ON sheet_delegation FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
