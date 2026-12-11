@@ -1,0 +1,73 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 287401c..f442eee 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -203,6 +203,22 @@
+     return sum;
+   }
+ 
++  /**
++   * A person's due-total split by status, before the cap: the dues of their SETTLED claims that count
++   * (at their frozen figures) and of their OPEN and PENDING ones that count, in cents; a claim with no
++   * figure adds nothing. The two add up to their uncapped due-total.
++   */
++  function splitCents(person: Person): { settled: number; open: number } {
++    const split = { settled: 0, open: 0 };
++    for (const claim of claimsByPerson.get(person.id) ?? []) {
++      if (!countsLive(claim)) continue;
++      const due = claimDueCents(claim, person) ?? 0;
++      if (claim.status === 'SETTLED') split.settled += due;
++      else if (isOpen(claim)) split.open += due;
++    }
++    return split;
++  }
++
+   /**
+    * A person's due split by age: the dues of their OPEN and PENDING claims that count, by the days
+    * from the claim's date to the sheet's today — 0 to 30 (a claim dated after today too), 31 to 60,
+@@ -351,6 +367,17 @@
+     trimmedSum(people.map((p) => personDueCents(p)).filter((c): c is number => c !== null && c !== undefined)),
+   );
+ 
++  // Everyone's settled-total and open-total, each simply added up (not trimmed).
++  const splitTotal = $derived(
++    people.reduce(
++      (sum, p) => {
++        const split = splitCents(p);
++        return { settled: sum.settled + split.settled, open: sum.open + split.open };
++      },
++      { settled: 0, open: 0 },
++    ),
++  );
++
+   // Who names whom as a patron on this sheet.
+   let patrons = $state<Patron[]>([]);
+ 
+@@ -989,6 +1016,7 @@
+         {#each listed as person (person.id)}
+           {@const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? [])}
+           {@const aged = agedCents(person)}
++          {@const split = splitCents(person)}
+           <tr data-testid="person-row-{person.id}">
+             <td>
+               <input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+@@ -1003,6 +1031,8 @@
+             <td>
+               <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>
+               excess <span data-testid="person-excess">{formatCents(excessCents(person))}</span>
++              settled <span data-testid="person-settled-total">{formatCents(split.settled)}</span>
++              open <span data-testid="person-open-total">{formatCents(split.open)}</span>
+             </td>
+             <td>
+               {#each sortedPeriods as period (period.id)}
+@@ -1105,6 +1135,10 @@
+ 
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
++  <p>
++    Settled total <strong data-testid="rollup-settled-total">{formatCents(splitTotal.settled)}</strong>,
++    open total <strong data-testid="rollup-open-total">{formatCents(splitTotal.open)}</strong>
++  </p>
+   <p>
+     Overdue <strong data-testid="rollup-overdue-count">{sheetOverdue.count}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{formatCents(sheetOverdue.cents)}</strong>

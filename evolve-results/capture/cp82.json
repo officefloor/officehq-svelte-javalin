@@ -1,0 +1,64 @@
+{
+  "checkpoint": 82,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp82_settled-and-open-totals",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their settled-total (the due of their SETTLED claims that count, at\ntheir frozen figures, corrections included) and their open-total (the due of their OPEN and\nPENDING claims that count: a held, deferred or retired-and-excluded claim is left out as it is\nfrom the due-total). Show the sheet's settled-total and open-total too, each simply everyone's\nfigure added up (not trimmed). The two must add up to the person's untrimmed due-total before the\ncap.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their settled-total (the due of their SETTLED claims that count, at\ntheir frozen figures, corrections included) and their open-total (the due of their OPEN and\nPENDING claims that count: a held, deferred or retired-and-excluded claim is left out as it is\nfrom the due-total). Show the sheet's settled-total and open-total too, each simply everyone's\nfigure added up (not trimmed). The two must add up to the person's untrimmed due-total before the\ncap.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "36c74fb14b605f5ef3ca515422517bfbdf90c0b2",
+  "reset_sha": "",
+  "preagent_sha": "bca64aa6f41f6f5a8d6fe20d8b6159b343574568",
+  "prev_sha": "bca64aa6f41f6f5a8d6fe20d8b6159b343574568",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.47539060000000005,
+    "input_tokens": 24,
+    "output_tokens": 3648,
+    "cache_read_tokens": 394033,
+    "cache_creation_tokens": 40441,
+    "num_turns": 13,
+    "duration_ms": 196634,
+    "duration_api_ms": 39766,
+    "model": "claude-opus-5-5",
+    "session_id": "a732d599-17cc-4dd2-802d-f2720b7e2923",
+    "stop_reason": "success",
+    "result_text": "I added the settled and open totals for each person and for the whole sheet. `bin/e2e` now passes all 4 acceptance tests.\n\nThe change is only in `src/main/frontend/src/components/People.svelte`, because that's where the screen already works out the due-totals:\n\n- **Each person's split:** a new function goes through the person's claims that already count towards the due-total, so held, deferred and retired-and-excluded claims are left out. Settled claims go into the settled-total at their frozen figures, and open and pending claims go into the open-total. Corrections count as they already do in the due-total. The cap is not applied, so the two add up to the person's due-total before the cap.\n- **On each person's row:** `person-settled-total` and `person-open-total` sit next to the due-total and excess.\n- **Sheet totals:** `rollup-settled-total` and `rollup-open-total` are everyone's figures simply added up, without dropping the highest and lowest the way the due-total does.\n\nWhen a person's due-total shows n/a, their settled and open totals show 0.00, which is what the test expects.\n\nI didn't touch the server, the database or the audit records: the test expects no new audit lines, and the totals are worked out on the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.47539060000000005,
+        "num_turns": 13,
+        "duration_ms": 196634,
+        "duration_api_ms": 39766,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp82.agent.jsonl",
+  "agent_diff_file": "cp82.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
