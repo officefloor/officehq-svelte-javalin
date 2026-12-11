@@ -228,7 +228,7 @@ public final class PersonController {
                 for (ClaimController.Claim claim : claims) {
                     // as the totals count them: OPEN, PENDING and SETTLED, but not the unbound open
                     // claims dated within one of the person's holds
-                    boolean counts = Rollup.countsLive(claim, holds);
+                    boolean counts = Rollup.countsLive(claim, holds, today);
                     BigDecimal figure = null;
                     if (counts) {
                         counted++;
@@ -247,7 +247,7 @@ public final class PersonController {
                     bound.add(new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
                             claim.note(), claim.status(), claim.number(), claim.settledDue(), claim.openedBy(),
                             counts, ClaimController.plain(figure), claim.corrects(), claim.dueBy(),
-                            ClaimLog.of(c, claim.id())));
+                            ClaimLog.of(c, claim.id()), claim.deferredUntil()));
                 }
                 ps.executeBatch();
             }

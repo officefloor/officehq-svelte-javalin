@@ -37,6 +37,11 @@ export interface Claim {
    * "<STATUS> by <user> on <date> due=<due>" (the sheet's today and the claim's due at that moment).
    */
   log: string[];
+  /**
+   * The date (YYYY-MM-DD) an OPEN claim was deferred until; null when it never was. While the
+   * sheet's today is before it the claim is deferred (see `isDeferred`).
+   */
+  deferredUntil: string | null;
 }
 
 /**
@@ -74,6 +79,15 @@ export function counts(claim: Claim): boolean {
  */
 export function boundByStatement(claim: Claim): boolean {
   return claim.stated && claim.status !== 'PENDING';
+}
+
+/**
+ * Whether a claim is deferred on `today`: OPEN, with a deferred-until date `today` has not reached.
+ * Until then it counts in no total, is not overdue, cannot be settled and is left unbound by a
+ * statement; from that day on it is an OPEN claim like any other.
+ */
+export function isDeferred(claim: Claim, today: string): boolean {
+  return claim.status === 'OPEN' && claim.deferredUntil !== null && today < claim.deferredUntil;
 }
 
 export interface ClaimInput {
@@ -118,6 +132,14 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
  */
 export function resettleClaim(sheetId: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/resettle`, {});
+}
+
+/**
+ * Defer an OPEN claim until `until` (YYYY-MM-DD), a date after the sheet's today. The store refuses
+ * (409) a claim that is not OPEN or is dated in a closed period, and (400) a date not after today.
+ */
+export function deferClaim(sheetId: string, id: number, until: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/defer`, { until });
 }
 
 /**

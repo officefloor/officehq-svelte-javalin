@@ -106,7 +106,7 @@ public final class PasteController {
                     long id = claimIds.get(i);
                     added.add(new ClaimController.Claim(id, targets.get(i).personId(), claim.amount().toPlainString(),
                             targets.get(i).date().toString(), claim.note(), "DRAFT", null, null, null, false, null,
-                            claim.corrects(), dueBys.get(i).toString(), ClaimLog.of(c, id)));
+                            claim.corrects(), dueBys.get(i).toString(), ClaimLog.of(c, id), null));
                 }
                 ctx.status(201).json(new Pasted(added.size(), added));
             } catch (RuntimeException | SQLException e) {

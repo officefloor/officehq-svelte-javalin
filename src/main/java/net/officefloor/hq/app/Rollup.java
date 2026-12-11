@@ -96,7 +96,7 @@ final class Rollup {
                     BigDecimal overdue = zero();
                     boolean keepsFigure = false;
                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
-                        if (!countsLive(claim, held)) {
+                        if (!countsLive(claim, held, today)) {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
@@ -178,10 +178,10 @@ final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimController.Claim claim = ClaimController.claimOf(rs);
-                    if (!countsLive(claim, holds.get(claim.personId()))) {
+                    if (!countsLive(claim, holds.get(claim.personId()), late.today())) {
                         continue;
                     }
-                    String grade = Grades.on(rs.getString(14), grades.get(claim.personId()),
+                    String grade = Grades.on(rs.getString(15), grades.get(claim.personId()),
                             LocalDate.parse(claim.date()));
                     BigDecimal figure = due(claim, grade, rates, floor, late);
                     if (figure != null) {
@@ -194,11 +194,14 @@ final class Rollup {
     }
 
     /**
-     * Whether the claim counts in the live totals, given its person's holds (may be null): OPEN,
-     * PENDING and SETTLED claims do, except that an OPEN or PENDING claim dated within one of its
+     * Whether the claim counts in the live totals, given its person's holds (may be null) and the
+     * sheet's today: a {@link #deferred} claim does not; otherwise OPEN, PENDING and SETTLED claims do, except that an OPEN or PENDING claim dated within one of its
      * person's holds does not, unless a statement binds it (then it counts whatever its date).
      */
-    static boolean countsLive(ClaimController.Claim claim, List<Holds.Hold> personHolds) {
+    static boolean countsLive(ClaimController.Claim claim, List<Holds.Hold> personHolds, LocalDate today) {
+        if (deferred(claim, today)) {
+            return false;
+        }
         if (claim.status().equals("SETTLED")) {
             return true;
         }
@@ -208,7 +211,17 @@ final class Rollup {
 
     /** Whether the claim is overdue: open, with its due-by before the sheet's today (as the screen has it). */
     static boolean overdue(ClaimController.Claim claim, LocalDate today) {
-        return isOpen(claim) && LocalDate.parse(claim.dueBy()).isBefore(today);
+        return isOpen(claim) && !deferred(claim, today) && LocalDate.parse(claim.dueBy()).isBefore(today);
+    }
+
+    /**
+     * Whether the claim is deferred now: OPEN, with a deferred-until date the sheet's today has not
+     * reached. Until then it counts in no total, is not overdue, cannot be settled and is left
+     * unbound by a statement; from that day on it is an OPEN claim like any other.
+     */
+    static boolean deferred(ClaimController.Claim claim, LocalDate today) {
+        return claim.status().equals("OPEN") && claim.deferredUntil() != null
+                && today.isBefore(LocalDate.parse(claim.deferredUntil()));
     }
 
     /**

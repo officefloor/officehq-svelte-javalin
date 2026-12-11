@@ -26,7 +26,7 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding) {
     BigDecimal charge(ClaimController.Claim claim, BigDecimal figure) {
         BigDecimal none = BigDecimal.ZERO.setScale(2);
         // a correction carries no late charge
-        if (figure == null || !Rollup.isOpen(claim) || claim.correction()) {
+        if (figure == null || !Rollup.isOpen(claim) || claim.correction() || Rollup.deferred(claim, today)) {
             return none;
         }
         LocalDate dueBy = LocalDate.parse(claim.dueBy());

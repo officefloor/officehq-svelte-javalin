@@ -4,7 +4,9 @@
   import {
     addClaim,
     changeClaimStatus,
+    deferClaim,
     isAmount,
+    isDeferred,
     isCorrection,
     reassignClaim,
     resettleClaim,
@@ -105,6 +107,8 @@
           ? 'Only a steward can approve or reject a pending claim.'
           : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
           ? CLOSED
+          : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)
+          ? `This claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
           : e instanceof HttpError && e.status === 409
           ? `A ${claim.status} claim cannot be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 400 && action === 'reject'
@@ -136,6 +140,43 @@
           : e instanceof HttpError && e.status === 409
           ? 'This claim cannot be re-settled (its status or a closed period forbids it).'
           : 'Could not re-settle this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  // The date typed to defer each claim until, by claim id.
+  let deferDates = $state<Record<number, string>>({});
+
+  async function defer(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const until = (deferDates[claim.id] ?? '').trim();
+    if (claim.status !== 'OPEN') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be deferred; only an open one can.`;
+      return;
+    }
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || until <= session.today) {
+      claimErrors[claim.id] = `Give a date after the sheet's today (${session.today}) to defer this claim until.`;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await deferClaim(sheetId, claim.id, until));
+      delete deferDates[claim.id];
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 409 && closedOn(claim.date)
+          ? CLOSED
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim is no longer open and cannot be deferred; reload the sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? "A claim is deferred to a date after the sheet's today."
+          : 'Could not defer this claim.';
     } finally {
       changing = null;
     }
@@ -279,7 +320,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th>Corrects</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Status</th><th>Corrects</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -300,6 +341,10 @@
             <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
             <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
             <td>
+              <span data-testid="claim-deferred">{isDeferred(claim, session.today) ? 'yes' : 'no'}</span>
+              <span data-testid="claim-deferred-until">{isDeferred(claim, session.today) ? claim.deferredUntil : ''}</span>
+            </td>
+            <td>
               <span data-testid="claim-status">{claim.status}</span>
               <button type="button" data-testid="claim-open" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'open')}>Open</button>
@@ -317,6 +362,14 @@
                 onclick={() => changeStatus(claim, 'reject')}>Reject</button>
               <button type="button" data-testid="claim-resettle" disabled={changing === claim.id}
                 onclick={() => resettle(claim)}>Re-settle</button>
+              <input type="date" data-testid="claim-defer-date" aria-label="Defer until"
+                value={deferDates[claim.id] ?? ''}
+                oninput={(e) => {
+                  deferDates[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-defer" disabled={changing === claim.id}
+                onclick={() => defer(claim)}>Defer</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
               <select data-testid="claim-reassign-to" aria-label="Move to"

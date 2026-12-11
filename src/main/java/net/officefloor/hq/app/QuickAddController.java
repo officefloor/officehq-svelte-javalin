@@ -111,7 +111,7 @@ public final class QuickAddController {
                 Audit.commitAndRecord(c, lines);
                 ctx.status(201).json(new QuickAdded(added, new ClaimController.Claim(claimId, personId,
                         claim.amount().toPlainString(), today.toString(), claim.note(), "DRAFT", null, null, null,
-                        false, null, null, dueBy.toString(), ClaimLog.of(c, claimId))));
+                        false, null, null, dueBy.toString(), ClaimLog.of(c, claimId), null)));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;

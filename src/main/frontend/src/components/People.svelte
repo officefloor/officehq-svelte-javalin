@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -37,12 +37,13 @@
   const holdsById = $derived(new Map(people.map((p) => [p.id, p.holds ?? []])));
 
   /**
-   * Whether the claim counts in the live totals: OPEN, PENDING and SETTLED claims do, except that
+   * Whether the claim counts in the live totals: a deferred claim does not; otherwise OPEN, PENDING
+   * and SETTLED claims do, except that
    * an OPEN or PENDING claim dated within one of its person's holds does not, unless a statement
    * binds it (then it counts whatever its date).
    */
   function countsLive(claim: Claim): boolean {
-    if (!counts(claim)) return false;
+    if (!counts(claim) || isDeferred(claim, session.today)) return false;
     if (!isOpen(claim) || boundByStatement(claim)) return true;
     return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
   }
@@ -219,9 +220,9 @@
     return claim.dueBy;
   }
 
-  /** Whether the claim is overdue: OPEN or PENDING, with its due-by before the sheet's today. */
+  /** Whether the claim is overdue: OPEN or PENDING and not deferred, with its due-by before the sheet's today. */
   function overdue(claim: Claim): boolean {
-    return isOpen(claim) && dueBy(claim) < session.today;
+    return isOpen(claim) && !isDeferred(claim, session.today) && dueBy(claim) < session.today;
   }
 
   /** The overdue claims that count (not unbound ones dated within a hold of their person), with the sum of their dues. */
