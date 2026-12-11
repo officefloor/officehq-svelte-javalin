@@ -150,9 +150,21 @@
     });
   }
 
-  /** Whether a claim adds to claimed: it counts and does not correct another claim. */
+  /** Whether an open claim's person has reached their retirement date (the sheet's today on or after it). */
+  function retiredOut(claim: Claim): boolean {
+    const retiredFrom = retiredFromById.get(claim.personId) ?? null;
+    return retiredFrom !== null && retiredFrom <= session.today;
+  }
+
+  /**
+   * Whether a claim adds to claimed: it does not correct another claim and it counts as it does in the
+   * live totals, except that a hold (the person's or the claim's own) does not take it out of claimed;
+   * only the due figures leave the totals while held.
+   */
   function countsClaimed(c: Claim): boolean {
-    return countsLive(c) && !c.corrects;
+    if (c.corrects || !counts(c) || isDeferred(c, session.today)) return false;
+    if (!isOpen(c) || boundByStatement(c)) return true;
+    return !retiredOut(c);
   }
 
   /** A person's claimed: the sum of their counting claims' amounts, leaving out corrections, in cents. */

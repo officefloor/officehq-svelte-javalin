@@ -130,12 +130,13 @@ final class Rollup {
                     BigDecimal overdue = zero();
                     boolean keepsFigure = false;
                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
+                        // a correction counts toward due but not toward claimed; a hold leaves the
+                        // claim in claimed and takes only its due out
+                        if (claim.corrects() == null && countsClaimed(claim, retiredFrom, today)) {
+                            claimed = claimed.add(new BigDecimal(claim.amount()));
+                        }
                         if (!countsLive(claim, held, retiredFrom, today)) {
                             continue;
-                        }
-                        // a correction counts toward due but not toward claimed
-                        if (claim.corrects() == null) {
-                            claimed = claimed.add(new BigDecimal(claim.amount()));
                         }
                         String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
                         BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
@@ -345,6 +346,20 @@ final class Rollup {
             return true;
         }
         return isOpen(claim) && (boundByStatement(claim) || !heldOut(claim, personHolds, retiredFrom, today));
+    }
+
+    /**
+     * Whether the claim adds to claimed (corrections aside): as {@link #countsLive}, except that a hold
+     * (the person's or the claim's own) does not take it out; a reached retirement date still does.
+     */
+    static boolean countsClaimed(ClaimController.Claim claim, LocalDate retiredFrom, LocalDate today) {
+        if (deferred(claim, today)) {
+            return false;
+        }
+        if (claim.status().equals("SETTLED")) {
+            return true;
+        }
+        return isOpen(claim) && (boundByStatement(claim) || retiredFrom == null || today.isBefore(retiredFrom));
     }
 
     /**
