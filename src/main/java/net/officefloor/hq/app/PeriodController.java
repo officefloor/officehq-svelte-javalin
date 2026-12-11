@@ -275,40 +275,79 @@ public final class PeriodController {
     private static void makeMonths(Connection c, String sheet, String user, YearMonth from, YearMonth last,
                                    List<Period> made, List<String> lines) throws SQLException {
         for (YearMonth month = from; !month.isAfter(last); month = month.plusMonths(1)) {
-            String name = month.toString();
-            LocalDate first = month.atDay(1);
-            LocalDate end = month.atEndOfMonth();
-            boolean taken;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = ? OR (from_date <= ? AND to_date >= ?))")) {
-                ps.setString(1, sheet);
-                ps.setString(2, name.toLowerCase());
-                ps.setDate(3, Date.valueOf(end));
-                ps.setDate(4, Date.valueOf(first));
-                try (ResultSet rs = ps.executeQuery()) {
-                    taken = rs.next();
-                }
-            }
-            if (taken) {
-                continue;
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
-                    new String[] {"id"})) {
-                ps.setString(1, sheet);
-                ps.setString(2, name);
-                ps.setDate(3, Date.valueOf(first));
-                ps.setDate(4, Date.valueOf(end));
-                ps.executeUpdate();
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    made.add(new Period(keys.getLong(1), name, first.toString(), end.toString(), false, null,
-                            Map.of(), null));
-                }
-            }
-            lines.add(Audit.entry("PERIOD_ADDED", sheet, user,
-                    "period=" + name, "from=" + first, "to=" + end));
+            makeIfFree(c, sheet, user, month.toString(), month.atDay(1), month.atEndOfMonth(), made, lines);
         }
+    }
+
+    /** Body of POST /api/sheets/{id}/periods/generate-quarters. */
+    public record GenerateQuartersRequest(String year) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-quarters — the four calendar quarters of the year typed,
+     * named yyyy-Q1 to yyyy-Q4, each as the period form would add it: a quarter whose name is taken or
+     * whose days overlap a period is left out. A year that is not a whole number of four digits is
+     * refused (400). Answers the periods made, in quarter order.
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        GenerateQuartersRequest body = ctx.bodyAsClass(GenerateQuartersRequest.class);
+        String text = body == null || body.year() == null ? "" : body.year().trim();
+        if (!text.matches("\\d{4}")) {
+            throw new BadRequestResponse("A year is a year as YYYY");
+        }
+        int year = Integer.parseInt(text);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            SheetController.today(c, sheet); // refuses an unknown sheet
+            List<Period> made = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            for (int q = 1; q <= 4; q++) {
+                YearMonth first = YearMonth.of(year, q * 3 - 2);
+                makeIfFree(c, sheet, user, year + "-Q" + q, first.atDay(1), first.plusMonths(2).atEndOfMonth(),
+                        made, lines);
+            }
+            Audit.commitAndRecord(c, lines);
+            ctx.json(made);
+        }
+    }
+
+    /**
+     * Makes the period {@code name} from {@code first} to {@code end} unless its name is taken or its
+     * days overlap a period; adds it to {@code made} and its PERIOD_ADDED line to {@code lines}. Within
+     * the caller's transaction.
+     */
+    private static void makeIfFree(Connection c, String sheet, String user, String name, LocalDate first,
+                                   LocalDate end, List<Period> made, List<String> lines) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = ? OR (from_date <= ? AND to_date >= ?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.toLowerCase());
+            ps.setDate(3, Date.valueOf(end));
+            ps.setDate(4, Date.valueOf(first));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return;
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                new String[] {"id"})) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setDate(3, Date.valueOf(first));
+            ps.setDate(4, Date.valueOf(end));
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                made.add(new Period(keys.getLong(1), name, first.toString(), end.toString(), false, null,
+                        Map.of(), null));
+            }
+        }
+        lines.add(Audit.entry("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + end));
     }
 
     private static final String PERIOD_COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked";

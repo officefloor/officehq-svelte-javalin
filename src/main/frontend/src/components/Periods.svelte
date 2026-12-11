@@ -3,7 +3,7 @@
   import { HttpError } from '../api/http';
   import { fiscalYear } from '../api/settings';
   import { session } from '../session.svelte';
-  import { addPeriod, closePeriod, generateFiscalYear, generatePeriods, lockPeriod, reopenPeriod, softClosePeriod, unlockPeriod, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, generateFiscalYear, generatePeriods, generateQuarters, lockPeriod, reopenPeriod, softClosePeriod, unlockPeriod, type Period } from '../api/periods';
 
   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
   // store returns goes to `onsaved`, which keeps the sheet's periods.
@@ -192,6 +192,31 @@
     }
   }
 
+  let quarterYear = $state('');
+
+  /** Generate the four calendar quarters of the year typed, each as the period form would add it. */
+  async function generateQuartersOfYear(): Promise<void> {
+    if (generating) return; // a second press before the first has answered
+    genError = '';
+    generated = '';
+    const y = quarterYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Type the year as YYYY.';
+      return;
+    }
+    generating = true;
+    try {
+      const made = await generateQuarters(sheetId, y);
+      made.forEach(onsaved);
+      generated = String(made.length);
+    } catch (e) {
+      genError =
+        e instanceof HttpError && e.status === 400 ? 'Type the year as YYYY.' : 'Could not generate the quarters.';
+    } finally {
+      generating = false;
+    }
+  }
+
   function overlapping(f: string, t: string): Period | undefined {
     return periods.find((p) => p.from <= t && f <= p.to);
   }
@@ -293,6 +318,14 @@
     </label>
     <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>
       Generate fiscal year
+    </button>
+    <label>
+      Quarters of year
+      <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="YYYY"
+        bind:value={quarterYear} oninput={() => (genError = '')} />
+    </label>
+    <button type="button" data-testid="period-generate-quarters" disabled={generating} onclick={generateQuartersOfYear}>
+      Generate quarters
     </button>
     {#if generated !== ''}
       <span>Made <span data-testid="period-generated">{generated}</span></span>

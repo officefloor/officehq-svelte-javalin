@@ -105,3 +105,9 @@ export function periodOn(periods: Period[], date: string): Period | undefined {
 export function pasteOpenings(sheetId: string, text: string): Promise<{ added: number }> {
   return postJson<{ added: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/openings`, { text });
 }
+
+/** Generate the four calendar quarters of `year`, named yyyy-Q1 to yyyy-Q4; quarters already named or
+ *  overlapping a period are left out. Answers the periods made; refused (400) when the year is not YYYY. */
+export function generateQuarters(sheetId: string, year: string): Promise<Period[]> {
+  return postJson<Period[]>(`${base(sheetId)}/generate-quarters`, { year });
+}
