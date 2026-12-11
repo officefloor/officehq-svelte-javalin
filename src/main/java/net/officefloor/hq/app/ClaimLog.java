@@ -89,6 +89,18 @@ final class ClaimLog {
         return with;
     }
 
+    /** The date of the claim's latest log line with the given status, or null if it has none. */
+    static java.time.LocalDate lastOn(Connection c, long claimId, String status) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT on_date FROM claim_log WHERE claim_id = ? AND status = ? ORDER BY id DESC LIMIT 1")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, status);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
+
     private static String line(ResultSet rs) throws SQLException {
         return rs.getString(2) + " by " + rs.getString(3) + " on " + rs.getDate(4).toLocalDate() + " due="
                 + rs.getString(5);

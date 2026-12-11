@@ -108,6 +108,8 @@
           ? `Whoever opened a claim cannot ${action} it; another user must.`
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
           ? 'Only a steward can approve or reject a pending claim.'
+          : e instanceof HttpError && e.status === 403 && action === 'void' && claim.status === 'SETTLED'
+          ? 'Only a steward can void a settled claim.'
           : e instanceof HttpError && e.status === 403
           ? `Your role may not ${action} a claim on this sheet.`
           : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
@@ -117,6 +119,8 @@
           ? `This claim is due above the proof threshold; add a proof before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)
           ? `This claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
+          : e instanceof HttpError && e.status === 409 && action === 'void' && claim.status === 'SETTLED'
+          ? 'A settled claim can be voided only within 7 days of its settlement.'
           : e instanceof HttpError && e.status === 409
           ? `A ${claim.status} claim cannot be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 400 && action === 'reject'

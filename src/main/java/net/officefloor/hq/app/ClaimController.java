@@ -311,7 +311,10 @@ public final class ClaimController {
             "settle", new Transition("CLAIM_SETTLED", List.of("OPEN"), "SETTLED"),
             "approve", new Transition("CLAIM_APPROVED", List.of("PENDING"), "SETTLED"),
             "reject", new Transition("CLAIM_REJECTED", List.of("PENDING"), "OPEN"),
-            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING"), "VOID"));
+            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID"));
+
+    /** How many days after its settlement (the status log's SETTLED date) a steward may still void a settled claim. */
+    static final int VOID_SETTLED_DAYS = 7;
 
     /** The event of a settle that a clerk makes above the clerk limit: the claim goes PENDING instead. */
     private static final String CLAIM_PENDING = "CLAIM_PENDING";
@@ -472,6 +475,21 @@ public final class ClaimController {
                 c.rollback();
                 throw new ForbiddenResponse("Your role may not " + action + " a claim");
             }
+            // Only a steward voids a SETTLED claim, and only within VOID_SETTLED_DAYS of its settlement.
+            boolean voidingSettled = claim.status().equals("SETTLED") && t.to().equals("VOID");
+            if (voidingSettled) {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    c.rollback();
+                    throw new ForbiddenResponse("Only a steward can void a settled claim");
+                }
+                LocalDate settledOn = ClaimLog.lastOn(c, id, "SETTLED");
+                LocalDate today = SheetController.today(c, sheet);
+                if (settledOn == null || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+                    c.rollback();
+                    throw new ConflictResponse("A settled claim can be voided only within " + VOID_SETTLED_DAYS
+                            + " days of its settlement");
+                }
+            }
             boolean approving = t.event().equals("CLAIM_APPROVED");
             // Four eyes: whoever opened a claim may not settle or approve it.
             if (t.to().equals("SETTLED") && user.equals(claim.openedBy())) {
@@ -546,6 +564,9 @@ public final class ClaimController {
             }
             if (reason != null) {
                 entry += " reason=" + reason;
+            }
+            if (voidingSettled) {
+                entry += " reversed=" + (settledDue == null ? "n/a" : settledDue.toPlainString());
             }
             List<String> more = new ArrayList<>();
             if (to.equals("SETTLED")) {

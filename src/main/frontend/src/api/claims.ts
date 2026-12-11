@@ -54,7 +54,7 @@ export interface Claim {
 /**
  * DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. A clerk settling above the clerk limit leaves
  * the claim PENDING: a steward approves it (SETTLED) or rejects it (back to OPEN); it may be voided.
- * SETTLED and VOID are final.
+ * VOID is final; a steward may void a SETTLED claim within 7 days of its settlement.
  */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
