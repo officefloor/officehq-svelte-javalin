@@ -60,6 +60,7 @@ final class Rollup {
         LocalDate today = SheetController.today(c, sheet);
         List<RateRow> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
+        BigDecimal cap = SettingsController.cap(c, sheet);
         Late late = Late.of(c, sheet);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -113,6 +114,7 @@ final class Rollup {
                     if (rateOn(rates, Grades.on(first, dated, today), today) == null && !keepsFigure) {
                         due = null;
                     }
+                    due = capped(due, cap);
                     people.put(id, new Figures(rs.getString(2), claimed, due));
                     claimedTotal = claimedTotal.add(claimed);
                     if (due != null) {
@@ -297,6 +299,11 @@ final class Rollup {
             return null;
         }
         return best;
+    }
+
+    /** A due-total held to the sheet's cap (null: no cap); n/a (null) is not capped. */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+        return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap;
     }
 
     private static boolean same(BigDecimal a, BigDecimal b) {

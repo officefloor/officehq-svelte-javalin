@@ -25,6 +25,8 @@ export interface Settings {
   periodNumberingFrom: string;
   /** The terms of the grades that have their own, by grade; any other grade uses `terms`. */
   gradeTerms: Partial<Record<Grade, number>>;
+  /** The cap with two decimals: the most a person's due-total can be; blank: none. */
+  cap: string;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
 }
@@ -38,7 +40,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
 }
 
 /** Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit. */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>> }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 

@@ -140,7 +140,7 @@
    * today it is null (n/a), unless a settled or stated claim, or one dated on or before today, keeps
    * a figure: then it is the sum of the figures there are.
    */
-  function personDueCents(person: Person): number | null {
+  function sumDueCents(person: Person): number | null {
     let sum = 0;
     let settledFigure = false;
     for (const claim of claimsByPerson.get(person.id) ?? []) {
@@ -155,6 +155,23 @@
     }
     if (rateOn(rates, gradeOn(person, session.today), session.today) === undefined && !settledFigure) return null;
     return sum;
+  }
+
+  const capCents = $derived(session.cap === '' ? null : toCents(session.cap));
+
+  /**
+   * A person's due-total as it shows and adds up: the sum of their figures, held to the sheet's cap
+   * when there is one; n/a is not capped.
+   */
+  function personDueCents(person: Person): number | null {
+    const sum = sumDueCents(person);
+    return sum === null || capCents === null || sum <= capCents ? sum : capCents;
+  }
+
+  /** What the person's figures add up to above the sheet's cap; 0 when within it, or n/a. */
+  function excessCents(person: Person): number {
+    const sum = sumDueCents(person);
+    return sum === null || capCents === null || sum <= capCents ? 0 : sum - capCents;
   }
 
   // The sheet's periods; a claim belongs to the one whose dates contain its date, or to none.
@@ -618,7 +635,10 @@
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
-            <td data-testid="person-due-total">{formatDue(personDueCents(person))}</td>
+            <td>
+              <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>
+              excess <span data-testid="person-excess">{formatCents(excessCents(person))}</span>
+            </td>
             <td>
               <span data-testid="person-overdue-count">{personOverdue.count}</span>
               overdue, <span data-testid="person-overdue-total">{formatCents(personOverdue.cents)}</span>

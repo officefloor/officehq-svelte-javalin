@@ -58,6 +58,7 @@
       session.terms = sheet.terms;
       session.latePct = sheet.latePct;
       session.policyDate = sheet.policyDate;
+      session.cap = sheet.cap;
       loads += 1;
       todayInput = sheet.today;
       todayError = '';

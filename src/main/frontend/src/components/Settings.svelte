@@ -9,7 +9,8 @@
   // terms (the days after its date by which a claim is due; a grade may have its own, else it uses
   // the sheet's), the late percent and the policy
   // date (how a claim's live figures round; blank for the sheet's today), the period numbering
-  // from-date (blank: off; numbers opened claims within their period) — the figures' ones shared through the session so
+  // from-date (blank: off; numbers opened claims within their period), the cap (the most a
+  // person's due-total can be; blank: none) — the figures' ones shared through the session so
   // the figures follow them — and the role each user name has (clerk
   // unless set).
   // The parent re-mounts this for every sheet load, so they are re-read from the store each time.
@@ -37,9 +38,11 @@
   let lateTyped = $state(false);
   let policyTyped = $state(false);
   let numberingTyped = $state(false);
+  let capInput = $state('');
+  let capTyped = $state(false);
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | `terms-${Grade}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'cap' | `terms-${Grade}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -65,6 +68,8 @@
       session.policyDate = s.policyDate;
       numberingInput = s.periodNumberingFrom;
       numberingFrom = s.periodNumberingFrom;
+      capInput = s.cap;
+      session.cap = s.cap;
       gradeTerms = s.gradeTerms;
       for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
     } catch {
@@ -79,7 +84,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || capTyped
       || GRADES.some((g) => gradeTermsTyped[g]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -90,11 +95,17 @@
     const sendPolicy = policyTyped || touched('policy');
     const numbering = numberingInput.trim();
     const sendNumbering = numberingTyped || touched('numbering');
+    const cap = capInput.trim();
+    const sendCap = capTyped || touched('cap');
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && sendGrades.length === 0);
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendCap && sendGrades.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
+      return;
+    }
+    if (sendCap && cap !== '' && !isLimit(cap)) {
+      settingsError = 'A cap is an amount of 0.00 or more with at most two decimals, or blank for none.';
       return;
     }
     if (sendFloor && !isLimit(floor)) {
@@ -133,6 +144,7 @@
         ...(sendLate ? { latePct: late } : {}),
         ...(sendPolicy ? { policyDate: policy } : {}),
         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
+        ...(sendCap ? { cap } : {}),
         ...(sendGrades.length > 0
           ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
           : {}),
@@ -143,6 +155,7 @@
       session.latePct = s.latePct;
       session.policyDate = s.policyDate;
       numberingFrom = s.periodNumberingFrom;
+      session.cap = s.cap;
       gradeTerms = s.gradeTerms;
       roles = s.roles;
       for (const g of sendGrades) gradeTermsTyped[g] = false;
@@ -152,6 +165,7 @@
       if (sendLate) lateTyped = false;
       if (sendPolicy) policyTyped = false;
       if (sendNumbering) numberingTyped = false;
+      if (sendCap) capTyped = false;
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -298,6 +312,21 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-period-numbering-from-current">{numberingFrom}</strong></span>
+    <label>
+      Cap
+      <input
+        data-testid="setting-cap"
+        inputmode="decimal"
+        placeholder="none"
+        bind:value={capInput}
+        onfocus={() => (lastFocused = 'cap')}
+        oninput={() => {
+          settingsError = '';
+          capTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-cap-current">{session.cap}</strong></span>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}
       <p role="alert" data-testid="settings-error">{settingsError}</p>

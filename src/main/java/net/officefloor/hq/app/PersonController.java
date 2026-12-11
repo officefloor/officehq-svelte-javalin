@@ -254,6 +254,7 @@ public final class PersonController {
             // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
             BigDecimal dueTotal = anyFigure
                     || ClaimController.dueNow(c, sheet, id, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
+            dueTotal = Rollup.capped(dueTotal, SettingsController.cap(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by) "
                             + "VALUES (?, ?, ?, ?, ?, ?)")) {

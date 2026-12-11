@@ -12,6 +12,8 @@ export interface Sheet {
   latePct: string;
   /** The sheet's policy date (YYYY-MM-DD); blank for the sheet's today. */
   policyDate: string;
+  /** The sheet's cap (two decimals): the most a person's due-total can be; blank for none. */
+  cap: string;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

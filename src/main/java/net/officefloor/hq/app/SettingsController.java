@@ -49,7 +49,7 @@ public final class SettingsController {
 
     /** The settings as the screen shows them; {@code clerkLimit} is null for no limit. */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate,
-            List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms) {
+            List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap) {
     }
 
     /**
@@ -58,7 +58,7 @@ public final class SettingsController {
      * {@code gradeTerms} are the terms of grades by grade; a blank one makes the grade use the sheet's terms.
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-            String periodNumberingFrom, Map<String, String> gradeTerms) {
+            String periodNumberingFrom, Map<String, String> gradeTerms, String cap) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -85,6 +85,17 @@ public final class SettingsController {
         boolean setLate = body != null && body.latePct() != null;
         boolean setPolicy = body != null && body.policyDate() != null;
         boolean setNumbering = body != null && body.periodNumberingFrom() != null;
+        boolean setCap = body != null && body.cap() != null;
+        BigDecimal cap = null;
+        if (setCap) {
+            String text = body.cap().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("A cap is an amount of 0.00 or more with at most two decimals");
+                }
+                cap = new BigDecimal(text).setScale(2);
+            }
+        }
         BigDecimal limit = null;
         if (setLimit) {
             String text = body.clerkLimit().trim();
@@ -237,6 +248,15 @@ public final class SettingsController {
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=period-numbering-from",
                         "value=" + (numberingFrom == null ? "" : numberingFrom.toString())));
             }
+            if (setCap) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET due_cap = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, cap);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=cap",
+                        "value=" + (cap == null ? "" : cap.toPlainString())));
+            }
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
             ctx.json(settings(c, sheet));
@@ -304,6 +324,22 @@ public final class SettingsController {
                 return rs.next() ? rs.getBigDecimal(1) : null;
             }
         }
+    }
+
+    /** The sheet's cap: the most a person's due-total can be; null for none. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT due_cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
+    /** The sheet's cap as the screen shows it: two decimals, or blank for none. */
+    static String capText(Connection c, String sheet) throws SQLException {
+        BigDecimal cap = cap(c, sheet);
+        return cap == null ? "" : cap.toPlainString();
     }
 
     /** The sheet's floor: the least a claim's live due can be. */
@@ -403,7 +439,8 @@ public final class SettingsController {
         java.time.LocalDate periodNumberingFrom = periodNumberingFrom(c, sheet);
         return new Settings(limit == null ? null : limit.toPlainString(), floor(c, sheet).toPlainString(),
                 terms(c, sheet), latePct(c, sheet).toPlainString(), policyDate(c, sheet), roles,
-                periodNumberingFrom == null ? "" : periodNumberingFrom.toString(), gradeTerms(c, sheet));
+                periodNumberingFrom == null ? "" : periodNumberingFrom.toString(), gradeTerms(c, sheet),
+                capText(c, sheet));
     }
 
     private static String sheetId(Context ctx) {

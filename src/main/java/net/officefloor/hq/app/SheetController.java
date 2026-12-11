@@ -33,7 +33,7 @@ public final class SheetController {
      * {@code terms} the days after its date by which a claim is due, and {@code latePct} the late
      * percent.
      */
-    public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate) {
+    public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap) {
     }
 
     /** Body of POST /api/sheets/{id}/today. */
@@ -58,7 +58,7 @@ public final class SheetController {
             }
             ctx.json(new Sheet(id, today(c, id).toString(), SettingsController.floor(c, id).toPlainString(),
                     SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString(),
-                    SettingsController.policyDate(c, id)));
+                    SettingsController.policyDate(c, id), SettingsController.capText(c, id)));
         }
     }
 
@@ -88,7 +88,7 @@ public final class SheetController {
             Audit.commitAndRecord(c, Rollup.lines(before, Rollup.take(c, id), id, user));
             ctx.json(new Sheet(id, today.toString(), SettingsController.floor(c, id).toPlainString(),
                     SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString(),
-                    SettingsController.policyDate(c, id)));
+                    SettingsController.policyDate(c, id), SettingsController.capText(c, id)));
         }
     }
 

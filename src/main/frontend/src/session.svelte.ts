@@ -10,5 +10,6 @@
 //                     // gains of its figure for every full 30 days it is overdue
 //   session.policyDate // the loaded sheet's policy date (YYYY-MM-DD), '' for the sheet's today: a
 //                     // claim dated before it rounds half up, on or after it half to even
+//   session.cap       // the loaded sheet's cap (two decimals), '' for none: the most a person's due-total can be
 
-export const session = $state({ user: '', sheetId: '', today: '', floor: '1.00', terms: 14, latePct: '0.00', policyDate: '' });
+export const session = $state({ user: '', sheetId: '', today: '', floor: '1.00', terms: 14, latePct: '0.00', policyDate: '', cap: '' });
