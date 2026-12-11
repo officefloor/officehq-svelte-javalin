@@ -794,7 +794,8 @@ public final class ClaimController {
             "settle", new Transition("CLAIM_SETTLED", List.of("OPEN"), "SETTLED"),
             "approve", new Transition("CLAIM_APPROVED", List.of("PENDING"), "SETTLED"),
             "reject", new Transition("CLAIM_REJECTED", List.of("PENDING"), "OPEN"),
-            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID"),
+            "review", new Transition("CLAIM_REVIEWED", List.of("REVIEW"), "OPEN"),
+            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "VOID"),
             "delete", new Transition("CLAIM_DELETED", List.of("DRAFT"), "DELETED"),
             "restore", new Transition("CLAIM_RESTORED", List.of("DELETED"), "DRAFT"));
 
@@ -804,6 +805,24 @@ public final class ClaimController {
     /** The event of a settle that a clerk makes above the clerk limit: the claim goes PENDING instead. */
     private static final String CLAIM_PENDING = "CLAIM_PENDING";
 
+    /** The event of an open that leaves the claim in REVIEW (above the review threshold). */
+    private static final String CLAIM_REVIEW = "CLAIM_REVIEW";
+
+    /** Whether the claim's live due is above the review threshold in force on its date (none: never). */
+    private static boolean overReviewThreshold(Connection c, String sheet, Claim claim) throws SQLException {
+        LocalDate date = LocalDate.parse(claim.date());
+        BigDecimal threshold = DatedSettings.of(c, sheet).reviewThresholdOn(date);
+        if (threshold == null) {
+            return false;
+        }
+        BigDecimal figure = Rollup.boundByStatement(claim) && claim.statedDue() != null
+                ? new BigDecimal(claim.statedDue())
+                : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
+                        Rounding.of(c, sheet).modeOf(claim));
+        BigDecimal due = Late.of(c, sheet).liveDue(claim, figure);
+        return due != null && due.compareTo(threshold) > 0;
+    }
+
     private static final int REASON_MAX = 200;
 
     /** Body of POST .../claims/{claimId}/reject: why the steward rejects the pending claim. */
@@ -811,8 +830,10 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, approve, reject, void, delete
-     * or restore a claim. Only a DRAFT is deleted (DELETED counts nowhere); a DELETED claim is
+     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, review, settle, approve, reject, void,
+     * delete or restore a claim. An open of a claim due above the review threshold in force on its date
+     * leaves it in REVIEW (no number); only a steward reviews it, which opens it (CLAIM_REVIEWED, then
+     * CLAIM_OPENED with its number). Only a DRAFT is deleted (DELETED counts nowhere); a DELETED claim is
      * restored to a DRAFT only on the sheet-today it was deleted. A change the claim's current status does not allow is refused (409) and writes nothing.
      */
     public static void changeStatus(Context ctx) throws SQLException {
@@ -1150,21 +1171,16 @@ public final class ClaimController {
                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
             }
             boolean opening = t.event().equals("CLAIM_OPENED");
+            // Only a steward reviews a REVIEW claim, which opens it.
+            boolean reviewing = t.event().equals("CLAIM_REVIEWED");
+            if (reviewing && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                c.rollback();
+                throw new ForbiddenResponse("Only a steward can review a claim");
+            }
             // A period with a cap takes no more than that many OPEN or PENDING claims of a person.
-            if (opening) {
+            if (opening || reviewing) {
                 PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
             }
-            String openedBy = opening ? user : claim.openedBy();
-            // Opening takes the next number (see nextNumber); settling and voiding keep it (a number is
-            // never reused). The audit line carries the number the claim has.
-            String number = claim.number();
-            if (opening) {
-                number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
-            }
-            String newNumber = number;
-            // A settle (or a reject) sets the claim's batch afresh: the bulk settle's batch it is made in
-            // (which takes the sheet's next batch number with the first claim it settles), else none.
-            boolean rebatch = t.event().equals("CLAIM_SETTLED") || t.event().equals("CLAIM_REJECTED");
             // A claim whose due is above the note threshold in force on its date cannot be opened
             // while its note is empty.
             if (opening && (claim.note() == null || claim.note().isBlank())) {
@@ -1183,12 +1199,26 @@ public final class ClaimController {
                     }
                 }
             }
+            // A claim whose due is above the review threshold in force on its date goes to REVIEW
+            // when opened, without a number, until a steward reviews it.
+            boolean toReview = opening && overReviewThreshold(c, sheet, claim);
+            String openedBy = opening ? user : claim.openedBy();
+            // Opening takes the next number (see nextNumber); settling and voiding keep it (a number is
+            // never reused). The audit line carries the number the claim has.
+            String number = claim.number();
+            if ((opening && !toReview) || reviewing) {
+                number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
+            }
+            String newNumber = number;
+            // A settle (or a reject) sets the claim's batch afresh: the bulk settle's batch it is made in
+            // (which takes the sheet's next batch number with the first claim it settles), else none.
+            boolean rebatch = t.event().equals("CLAIM_SETTLED") || t.event().equals("CLAIM_REJECTED");
             // Settling (or approving) fixes the claim's due: the figure as it shows now — the one its
             // statement bound it to, else (and always while PENDING) its amount at its person's grade's
             // rate in force on the claim's date — plus the late charge on it now. Later rate, late
             // percent and today changes leave it be.
-            String event = t.event();
-            String to = t.to();
+            String event = toReview ? CLAIM_REVIEW : reviewing ? "CLAIM_OPENED" : t.event();
+            String to = toReview ? "REVIEW" : t.to();
             BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
             if (to.equals("SETTLED")) {
                 BigDecimal figure = Rollup.boundByStatement(claim) && claim.statedDue() != null
@@ -1243,6 +1273,10 @@ public final class ClaimController {
                 }
             }
             ClaimLog.append(c, sheet, id, user);
+            if (reviewing) {
+                lines.add(auditEntry(t.event(), sheet, user, personName(c, sheet, claim.personId()),
+                        new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), null));
+            }
             String entry = auditEntry(event, sheet, user, personName(c, sheet, claim.personId()),
                     new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number);
             if (to.equals("SETTLED")) {

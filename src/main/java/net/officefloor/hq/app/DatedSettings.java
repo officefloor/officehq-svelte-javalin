@@ -14,10 +14,10 @@ import java.util.TreeMap;
 /**
  * A sheet's dated settings as the store holds them: for each key (floor, late-pct, terms, terms-A,
  * terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, proof-threshold-A, proof-threshold-B,
- * proof-threshold-C, note-threshold, rounding) the values recorded, each from a from-date. The value in force
+ * proof-threshold-C, note-threshold, review-threshold, rounding) the values recorded, each from a from-date. The value in force
  * on a date is the one with the latest from-date on or before it; before every from-date it is the
  * sheet's starting value (floor 1.00, late-pct 0.00, terms 14; none for the others). A value
- * recorded blank (null) is no clerk limit, no cap, no proof threshold, a grade using the sheet's proof threshold, no note threshold, no rounding mode, a grade using the sheet's terms, or a grade with no grace days.
+ * recorded blank (null) is no clerk limit, no cap, no proof threshold, a grade using the sheet's proof threshold, no note threshold, no review threshold, no rounding mode, a grade using the sheet's terms, or a grade with no grace days.
  */
 final class DatedSettings {
 
@@ -30,6 +30,7 @@ final class DatedSettings {
     static final String CAP = "cap";
     static final String PROOF_THRESHOLD = "proof-threshold";
     static final String NOTE_THRESHOLD = "note-threshold";
+    static final String REVIEW_THRESHOLD = "review-threshold";
     static final String ROUNDING = "rounding";
     static final String HALF_UP = "half-up";
     static final String HALF_EVEN = "half-even";
@@ -159,6 +160,12 @@ final class DatedSettings {
     /** The note threshold in force on {@code date}; null for none. */
     BigDecimal noteThresholdOn(LocalDate date) {
         String v = on(NOTE_THRESHOLD, date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The review threshold in force on {@code date}; null for none. */
+    BigDecimal reviewThresholdOn(LocalDate date) {
+        String v = on(REVIEW_THRESHOLD, date);
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 

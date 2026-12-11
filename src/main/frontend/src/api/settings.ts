@@ -26,7 +26,7 @@ export interface DatedValue {
 export type DatedValues = Record<string, DatedValue[]>;
 
 /** The keys of the dated settings. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'terms' | `terms-${Grade}` | `grace-${Grade}` | 'late-pct' | 'cap' | 'proof-threshold' | `proof-threshold-${Grade}` | 'note-threshold' | 'rounding';
+export type DatedKey = 'clerk-limit' | 'floor' | 'terms' | `terms-${Grade}` | `grace-${Grade}` | 'late-pct' | 'cap' | 'proof-threshold' | `proof-threshold-${Grade}` | 'note-threshold' | 'review-threshold' | 'rounding';
 
 /** The sheet's starting values: in force before every from-date. The other keys start with none. */
 const STARTING: Partial<Record<string, string>> = { floor: '1.00', 'late-pct': '0.00', terms: '14' };
@@ -69,6 +69,8 @@ export interface Settings {
   proofThreshold: string;
   /** The note threshold with two decimals in force on the sheet's today; blank: none. */
   noteThreshold: string;
+  /** The review threshold with two decimals in force on the sheet's today: a claim due above it goes to REVIEW when opened; blank: none. */
+  reviewThreshold: string;
   /** The grace days: a whole number of days after a period's to-date before a change of today closes it; blank: off. */
   graceDays: string;
   /** The entry date (YYYY-MM-DD): while set, a new claim's default date in place of the sheet's today; blank: off. */
@@ -122,7 +124,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
  */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; rounding?: string; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; rounding?: string; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 

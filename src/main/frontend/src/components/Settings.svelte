@@ -36,6 +36,7 @@
   const capNow = $derived(inForce('cap') ?? '');
   const proofThresholdNow = $derived(inForce('proof-threshold') ?? '');
   const noteThresholdNow = $derived(inForce('note-threshold') ?? '');
+  const reviewThresholdNow = $derived(inForce('review-threshold') ?? '');
   // The rounding mode (half-up or half-even) in force on the sheet's today; blank: none (the policy date decides).
   const roundingNow = $derived(inForce('rounding') ?? '');
   const gradeTermsNow = (g: Grade): string => inForce(`terms-${g}`) ?? termsNow;
@@ -46,7 +47,7 @@
 
   // The from-date typed beside each dated setting, by key; blank: the sheet's today.
   let fromInput = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', rounding: '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '',
   });
   let roles = $state<Role[]>([]);
   let loadError = $state('');
@@ -102,6 +103,8 @@
   let proofThresholdTyped = $state(false);
   let noteThresholdInput = $state('');
   let noteThresholdTyped = $state(false);
+  let reviewThresholdInput = $state('');
+  let reviewThresholdTyped = $state(false);
   let roundingInput = $state('');
   let roundingTyped = $state(false);
   // The permission matrix: the entries in force (blank: the standing rule) and as typed, by action.
@@ -119,7 +122,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -165,6 +168,7 @@
       capInput = s.cap;
       proofThresholdInput = s.proofThreshold;
       noteThresholdInput = s.noteThreshold;
+      reviewThresholdInput = s.reviewThreshold;
       roundingInput = s.rounding;
       showPerms(s.permissions);
       for (const a of PERM_ACTIONS) permInput[a] = s.permissions[a] ?? '';
@@ -184,7 +188,7 @@
     const floor = floorInput.trim();
     const terms = termsInput.trim();
     const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
-      || proofThresholdTyped || noteThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+      || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -212,6 +216,8 @@
     const sendProofThreshold = proofThresholdTyped || touched('proof-threshold');
     const noteThreshold = noteThresholdInput.trim();
     const sendNoteThreshold = noteThresholdTyped || touched('note-threshold');
+    const reviewThreshold = reviewThresholdInput.trim();
+    const sendReviewThreshold = reviewThresholdTyped || touched('review-threshold');
     const rounding = roundingInput.trim();
     const sendRounding = roundingTyped || touched('rounding');
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
@@ -219,7 +225,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendRounding && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -242,6 +248,10 @@
     }
     if (sendNoteThreshold && noteThreshold !== '' && !isLimit(noteThreshold)) {
       settingsError = 'A note threshold is an amount of 0.00 or more with at most two decimals, or blank for none.';
+      return;
+    }
+    if (sendReviewThreshold && reviewThreshold !== '' && !isLimit(reviewThreshold)) {
+      settingsError = 'A review threshold is an amount of 0.00 or more with at most two decimals, or blank for none.';
       return;
     }
     if (sendRounding && !isRounding(rounding)) {
@@ -319,6 +329,7 @@
       ...(sendProofThreshold ? (['proof-threshold'] as const) : []),
       ...sendGradeProofs.map((g) => `proof-threshold-${g}` as const),
       ...(sendNoteThreshold ? (['note-threshold'] as const) : []),
+      ...(sendReviewThreshold ? (['review-threshold'] as const) : []),
       ...(sendRounding ? (['rounding'] as const) : []),
     ];
     for (const key of sendKeys) {
@@ -348,6 +359,7 @@
         ...(sendCap ? { cap } : {}),
         ...(sendProofThreshold ? { proofThreshold } : {}),
         ...(sendNoteThreshold ? { noteThreshold } : {}),
+        ...(sendReviewThreshold ? { reviewThreshold } : {}),
         ...(sendRounding ? { rounding } : {}),
         ...(sendGrades.length > 0
           ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
@@ -394,6 +406,7 @@
       if (sendCap) capTyped = false;
       if (sendProofThreshold) proofThresholdTyped = false;
       if (sendNoteThreshold) noteThresholdTyped = false;
+      if (sendReviewThreshold) reviewThresholdTyped = false;
       if (sendRounding) roundingTyped = false;
     } catch {
       settingsError = 'Could not save the settings.';
@@ -412,6 +425,7 @@
     else if (key === 'cap') capTyped = true;
     else if (key === 'proof-threshold') proofThresholdTyped = true;
     else if (key === 'note-threshold') noteThresholdTyped = true;
+    else if (key === 'review-threshold') reviewThresholdTyped = true;
     else if (key === 'rounding') roundingTyped = true;
     else if (key.startsWith('proof-threshold-')) gradeProofTyped[key.slice(16) as Grade] = true;
     else if (key.startsWith('terms-')) gradeTermsTyped[key.slice(6) as Grade] = true;
@@ -857,6 +871,31 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-note-threshold-current">{noteThresholdNow}</strong></span>
+    <label>
+      Review threshold
+      <input
+        data-testid="setting-review-threshold"
+        inputmode="decimal"
+        placeholder="none"
+        bind:value={reviewThresholdInput}
+        onfocus={() => (lastFocused = 'review-threshold')}
+        oninput={() => {
+          settingsError = '';
+          reviewThresholdTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      From
+      <input
+        data-testid="setting-review-threshold-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['review-threshold']}
+        onfocus={() => (lastFocused = 'review-threshold')}
+        oninput={() => fromTyped('review-threshold')}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-review-threshold-current">{reviewThresholdNow}</strong></span>
     <label>
       Rounding mode
       <input

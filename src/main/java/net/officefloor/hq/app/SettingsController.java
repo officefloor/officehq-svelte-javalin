@@ -88,7 +88,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
     }
 
     /**
@@ -98,7 +98,7 @@ public final class SettingsController {
      * {@code gradeGrace} are the grace days of grades by grade; a blank one is none.
      * {@code gradeProofThreshold} are the proof thresholds of grades by grade; a blank one is none.
      * {@code from} is the from-date of each dated setting sent, by key (floor, late-pct, terms,
-     * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold, rounding); an absent or blank one is the sheet's today.
+     * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold, review-threshold, rounding); an absent or blank one is the sheet's today.
      * {@code permissions} are the roles that may take an action (comma separated), by action (see
      * {@link #PERM_ACTIONS}); a blank one keeps the standing rule. They are not dated.
      */
@@ -106,7 +106,8 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
-            String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding) {
+            String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
+            String reviewThreshold) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -244,6 +245,14 @@ public final class SettingsController {
             dated.put(DatedSettings.NOTE_THRESHOLD,
                     text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
         }
+        if (body != null && body.reviewThreshold() != null) {
+            String text = body.reviewThreshold().trim();
+            if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("A review threshold is an amount of 0.00 or more with at most two decimals");
+            }
+            dated.put(DatedSettings.REVIEW_THRESHOLD,
+                    text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
+        }
         if (body != null && body.rounding() != null) {
             String text = body.rounding().trim();
             if (!text.isEmpty() && !text.equals(DatedSettings.HALF_UP) && !text.equals(DatedSettings.HALF_EVEN)) {
@@ -361,12 +370,12 @@ public final class SettingsController {
                 datedLines.add(Audit.entry("SETTING_CHANGED", sheet, user, fields.toArray(String[]::new)));
             }
             // The audit lines in the order the settings have always gone: clerk limit, floor, terms,
-            // the grades' terms, the grades' grace days, late percent, policy date, period numbering, cap, proof threshold, the grades' proof thresholds, note threshold.
+            // the grades' terms, the grades' grace days, late percent, policy date, period numbering, cap, proof threshold, the grades' proof thresholds, note threshold, review threshold.
             Map<String, String> trailing = new LinkedHashMap<>();
             int i = 0;
             for (String key : dated.keySet()) {
                 if (key.equals(DatedSettings.CAP) || key.startsWith(DatedSettings.PROOF_THRESHOLD)
-                        || key.equals(DatedSettings.NOTE_THRESHOLD)) {
+                        || key.equals(DatedSettings.NOTE_THRESHOLD) || key.equals(DatedSettings.REVIEW_THRESHOLD)) {
                     trailing.put(key, datedLines.get(i));
                 } else {
                     lines.add(datedLines.get(i));
@@ -686,6 +695,7 @@ public final class SettingsController {
         BigDecimal cap = dated.capOn(today);
         BigDecimal proofThreshold = dated.proofThresholdOn(today);
         BigDecimal noteThreshold = dated.noteThresholdOn(today);
+        BigDecimal reviewThreshold = dated.reviewThresholdOn(today);
         Map<String, Integer> gradeTerms = new TreeMap<>();
         for (String g : GRADES) {
             Integer own = dated.gradeTermsOn(g, today);
@@ -712,7 +722,8 @@ public final class SettingsController {
                 pot(c, sheet) == null ? "" : pot(c, sheet).setScale(2).toPlainString(),
                 Objects.requireNonNullElse(Parents.parentOf(c, sheet), ""), fiscalStartMonth(c, sheet),
                 alertThreshold(c, sheet) == null ? "" : alertThreshold(c, sheet).setScale(2).toPlainString(),
-                Objects.requireNonNullElse(roundingText(dated, today), ""));
+                Objects.requireNonNullElse(roundingText(dated, today), ""),
+                reviewThreshold == null ? "" : reviewThreshold.toPlainString());
     }
 
     /** The rounding mode in force on {@code date} as its setting text; null for none. */

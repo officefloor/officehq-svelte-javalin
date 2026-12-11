@@ -123,6 +123,7 @@
 
   const DONE: Record<ClaimAction, string> = {
     open: 'opened',
+    review: 'reviewed',
     settle: 'settled',
     approve: 'approved',
     reject: 'rejected',
@@ -165,6 +166,8 @@
           ? `Whoever last edited a claim cannot ${action} it; another user must.`
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
           ? 'Only a steward can approve or reject a pending claim.'
+          : e instanceof HttpError && e.status === 403 && action === 'review'
+          ? 'Only a steward can review a claim.'
           : e instanceof HttpError && e.status === 403 && action === 'void' && claim.status === 'SETTLED'
           ? 'Only a steward can void a settled claim.'
           : e instanceof HttpError && e.status === 403
@@ -857,6 +860,8 @@
               <span data-testid="claim-status">{claim.status}</span>
               <button type="button" data-testid="claim-open" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'open')}>Open</button>
+              <button type="button" data-testid="claim-review" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'review')}>Review</button>
               <button type="button" data-testid="claim-settle" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'settle')}>Settle</button>
               <button type="button" data-testid="claim-approve" disabled={changing === claim.id}
