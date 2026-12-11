@@ -1,0 +1,64 @@
+{
+  "checkpoint": 34,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp34_bulk-open",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Claims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6be83db68d42cacbdbb71743f38a150cd767aeab",
+  "reset_sha": "",
+  "preagent_sha": "efb7ac400fab098a6f8af7007c454f0a7b0029a7",
+  "prev_sha": "efb7ac400fab098a6f8af7007c454f0a7b0029a7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.641109,
+    "input_tokens": 22,
+    "output_tokens": 6641,
+    "cache_read_tokens": 367005,
+    "cache_creation_tokens": 54350,
+    "num_turns": 12,
+    "duration_ms": 118385,
+    "duration_api_ms": 59289,
+    "model": "claude-opus-5-5",
+    "session_id": "78b338ae-678e-4a48-a8f6-7cce47e2c166",
+    "stop_reason": "success",
+    "result_text": "I added bulk open. Each claim row now has a checkbox, and an \"Open selected claims\" button opens the ticked claims together and then shows how many were opened and how many were refused. `bin/e2e` passes all 4 tests.\n\n**How it works:**\n- **Server:** I added a new endpoint, `POST /api/sheets/{id}/claims-open`, in `ClaimController.bulkOpen`. It takes the selected claims in list order: people in the order they're listed, newest claim first within each person.\n- **Same rules as the single Open button:** I moved the existing open/settle/void logic into one shared method, and bulk open calls it for each claim. So each claim gets the next sheet number in turn, is committed on its own, and writes the same audit lines as opening it by hand (`CLAIM_OPENED`, then `ROLLUP` and `TOTALS`).\n- **Refused claims:** a claim that can't be opened (not a draft, dated in a closed period, or not on this sheet) is left unchanged, writes nothing to the audit file, and adds one to the refused count.\n- **Front end:**\n  - The checkbox (`claim-select`) is in `PersonClaims.svelte`. The button (`bulk-open`) and the two counts (`bulk-opened`, `bulk-refused`) are in `People.svelte`.\n  - The counts disappear when the button is pressed and come back once the action is done.\n  - The ticks are cleared after a bulk open, and the opened claims update on screen straight away.\n  - If the whole request fails, a `bulk-open-error` message is shown.\n\nThere were no data changes, so no new migration.\n\nOne thing to be aware of: each claim is opened in its own transaction, which is what makes the audit file match single opens. A bulk open is therefore not all-or-nothing. If another user acts on the same sheet halfway through, some claims may already be opened before the rest are checked.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.641109,
+        "num_turns": 12,
+        "duration_ms": 118385,
+        "duration_api_ms": 59289,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp34.agent.jsonl",
+  "agent_diff_file": "cp34.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
