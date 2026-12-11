@@ -1,0 +1,64 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0474c3c..df11bff 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -539,6 +539,19 @@
+     return isOpen(claim) && !isDeferred(claim, session.today) && overdueFrom(claim) < session.today;
+   }
+ 
++  /**
++   * A person's score: their settled figures (the dues of their SETTLED claims that count) divided
++   * by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even.
++   */
++  function scoreOf(settledCents: number, overdueCount: number): number {
++    // work in hundredths of a point: settled cents over 100 points, so 10000 cents per point
++    const units = settledCents - 50000 * overdueCount;
++    const quotient = Math.floor(units / 10000);
++    const rest = units - quotient * 10000;
++    if (rest > 5000 || (rest === 5000 && quotient % 2 !== 0)) return quotient + 1;
++    return quotient;
++  }
++
+   /** The overdue claims that count (not unbound ones dated within a hold of their person), with the sum of their dues. */
+   function overdueOf(list: Claim[]): { count: number; cents: number } {
+     let count = 0;
+@@ -1157,10 +1170,14 @@
+ 
+   // The ids of the people a restricted user is shown (see above); null when every row is shown. An
+   // empty set while the role is not yet known.
++  // The people this screen added since the sheet was loaded: a restricted user sees what they just
++  // added until the sheet is next loaded, when only their own and their crews' people are listed.
++  let addedHere = $state<Record<number, true>>({});
++
+   const visibleIds = $derived.by((): Set<number> | null => {
+     if (myRole === null) return new Set<number>();
+     if (myRole !== 'restricted') return null;
+-    const ids = new Set<number>();
++    const ids = new Set<number>(Object.keys(addedHere).map(Number));
+     if (!me) return ids;
+     ids.add(me.id);
+     for (const crew of crews) {
+@@ -1699,6 +1716,7 @@
+     try {
+       const done = await quickAdd(sheetId, { name: quickName, amount: quickAmount });
+       if (done.added && !people.some((p) => p.id === done.added!.id)) people.push(done.added);
++      if (done.added) addedHere[done.added.id] = true;
+       claimSaved(done.claim);
+       quickName = '';
+       quickAmount = '';
+@@ -1926,6 +1944,7 @@
+       if (editingId === null) {
+         const added = await addPerson(sheetId, input);
+         people.push(added);
++        addedHere[added.id] = true;
+       } else {
+         const saved = await updatePerson(sheetId, editingId, input, editingVersion);
+         const i = people.findIndex((p) => p.id === saved.id);
+@@ -2298,6 +2317,7 @@
+               settled <span data-testid="person-settled-total">{fig(formatCents(split.settled))}</span>
+               open <span data-testid="person-open-total">{fig(formatCents(split.open))}</span>
+               cut <span data-testid="person-cut-total">{fig(formatCents(cutCentsById.get(person.id) ?? 0))}</span>
++              score <span data-testid="person-score">{String(scoreOf(split.settled, personOverdue.count) || 0)}</span>
+             </td>
+             <td>
+               {#each sortedPeriods as period (period.id)}
