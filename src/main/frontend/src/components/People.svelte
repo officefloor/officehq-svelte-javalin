@@ -221,8 +221,8 @@
   }
 
   /**
-   * A claim's figure: the due fixed when it was settled, when it has one; otherwise the figure its
-   * person's last statement bound it to, when it is bound; otherwise its amount at its person's
+   * A claim's figure: the due fixed when it was settled, when it has one; otherwise the due its
+   * person's last statement bound it to (late charge included), when it is bound; otherwise its amount at its person's
    * grade in force on the claim's date's rate in force on that date (null when none applies).
    */
   function claimFigureCents(claim: Claim, person: Person): number | null {
@@ -244,8 +244,9 @@
   /**
    * The late charge on a claim with this figure: when it is overdue, for every full 30 days past its
    * due-by plus any grace, the late percent in force on that boundary date (that plus 30, 60, 90 ... days) of
-   * the figure plus the charges of the boundaries before it (compounding), each rounded like a due, the charges added up. Never bound by a statement: it
-   * follows the sheet's today. A settled claim's charge is in its settled due.
+   * the figure plus the charges of the boundaries before it (compounding), each rounded like a due, the charges added up. It
+   * follows the sheet's today until a statement binds the claim: then it is in the bound due, as a
+   * settled claim's charge is in its settled due.
    */
   function lateCents(claim: Claim, figure: number): number {
     if (!overdue(claim) || isCorrection(claim.amount)) return 0; // a correction has no late charge
@@ -261,14 +262,16 @@
   }
 
   /**
-   * A claim's due (null when n/a): a settled claim's frozen due; a correction's figure alone (no
-   * floor, no charge); otherwise the greater of the floor in force on its date and its figure (its
-   * rate figure, or the one a statement bound) plus the late charge on it.
+   * A claim's due (null when n/a): a settled claim's frozen due; a stated claim's bound due (late
+   * charge included, as shown when the statement was taken); a correction's figure alone (no
+   * floor, no charge); otherwise the greater of the floor in force on its date and its rate figure
+   * plus the late charge on it.
    */
   function claimDueCents(claim: Claim, person: Person): number | null {
     const figure = claimFigureCents(claim, person);
     if (figure === null) return null;
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return figure;
+    if (boundByStatement(claim)) return figure;
     if (isCorrection(claim.amount)) return figure;
     const floor = toCents(settingOn(session.dated, 'floor', claim.date) ?? '1.00');
     return Math.max(floor, figure + lateCents(claim, figure));

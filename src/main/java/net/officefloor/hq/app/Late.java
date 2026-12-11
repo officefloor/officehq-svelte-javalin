@@ -17,9 +17,9 @@ import java.util.NavigableMap;
  * them) gains, for every full 30 days it is overdue, the late percent in force on that boundary date (its
  * due-by, plus any grace, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it
  * (compounding), each rounded to cents as the claim's {@link Rounding} says, the
- * charges added up. The charge is never bound by a statement — it follows the
- * sheet's today — and settling freezes it into the settled due. A claim whose charge a steward
- * waived bears none.
+ * charges added up. The charge follows the sheet's today until a statement binds the claim's due
+ * as shown, charge included (then the bound due stands until the statement is cancelled), and
+ * settling freezes it into the settled due. A claim whose charge a steward waived bears none.
  */
 record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long, String> firstGrades,
         Map<Long, NavigableMap<LocalDate, String>> datedGrades) {
@@ -64,11 +64,15 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
     }
 
     /**
-     * A live (unsettled) claim's due from its figure (its rate figure, or the one a statement bound):
-     * the greater of the floor in force on the claim's date and the figure plus its late charge; a
-     * correction is its figure alone (no floor, no charge). Null when it has no figure.
+     * A live (unsettled) claim's due from its figure: a claim bound by a statement, the due the
+     * statement bound (late charge and floor included); otherwise the greater of the floor in force
+     * on the claim's date and its rate figure plus its late charge; a correction is its figure alone
+     * (no floor, no charge). Null when it has no figure.
      */
     BigDecimal liveDue(ClaimController.Claim claim, BigDecimal figure) {
+        if (Rollup.boundByStatement(claim)) {
+            return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+        }
         if (figure == null) {
             return null;
         }
@@ -87,8 +91,9 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
         BigDecimal none = BigDecimal.ZERO.setScale(2);
         // a correction carries no late charge
         // nor does a claim whose late charge a steward waived, whatever its overdue state
+        // nor does a claim a statement binds: its bound due already holds the charge as it was then
         if (figure == null || !Rollup.isOpen(claim) || claim.correction() || claim.waived()
-                || Rollup.deferred(claim, today)) {
+                || Rollup.boundByStatement(claim) || Rollup.deferred(claim, today)) {
             return none;
         }
         // counted from the due-by plus the grace of the claim's grade, when it has one

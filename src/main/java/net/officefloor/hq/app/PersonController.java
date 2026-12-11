@@ -434,8 +434,8 @@ public final class PersonController {
     }
 
     /**
-     * What a statement works out: the claims that count (by id) with the figure each is bound to
-     * (null: none), how many counted, and the due-total (null: n/a).
+     * What a statement works out: the claims that count (by id) with the due each is bound to, as
+     * shown then, late charge included (null: none), how many counted, and the due-total (null: n/a).
      */
     private record Stated(Map<Long, BigDecimal> figures, int counted, BigDecimal dueTotal) {
     }
@@ -443,8 +443,8 @@ public final class PersonController {
     /**
      * POST /api/sheets/{id}/people/{personId}/statement — take a statement for the person: record
      * their due-total now, bind each of their claims that counts (SETTLED, or OPEN unless dated within
-     * one of their holds and not bound by a statement) to the figure it
-     * has now, and unbind the rest.
+     * one of their holds and not bound by a statement) to the due it shows now, late charge
+     * included (a claim already bound keeps its bound due), and unbind the rest.
      *
      * <p>Given {@code asOf} (on or before the sheet's today; a later date is refused), the statement
      * is taken as the sheet stood at the end of that date ({@link History}): every change made while
@@ -591,12 +591,13 @@ public final class PersonController {
             }
             counted++;
             BigDecimal figure = figureOf(c, sheet, claim, late.rounding());
-            figures.put(claim.id(), figure);
-            if (figure != null) {
-                // the statement binds the rate figure; the late charge keeps following
-                // today and the floor is applied last
-                sum = sum.add(claim.status().equals("SETTLED") && claim.settledDue() != null
-                        ? figure : late.liveDue(claim, figure));
+            // the statement binds the due as shown: a settled claim's frozen due, else its figure
+            // (or the due an earlier statement bound) with the late charge on it now and the floor
+            BigDecimal due = claim.status().equals("SETTLED") && claim.settledDue() != null
+                    ? figure : late.liveDue(claim, figure);
+            figures.put(claim.id(), due);
+            if (due != null) {
+                sum = sum.add(due);
                 anyFigure = true;
             }
         }
