@@ -1,0 +1,93 @@
+{
+  "checkpoint": 56,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp56_late-per-boundary",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    26,
+    27,
+    32,
+    40,
+    43,
+    46,
+    48,
+    50,
+    51,
+    52,
+    53,
+    55
+  ],
+  "replaced_tests": [
+    "cp26_late-charge.spec.ts::late charge",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 1",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1",
+    "cp40_hold-interval.spec.ts::hold interval scenario 3",
+    "cp43_cap.spec.ts::cap scenario 2",
+    "cp46_re-settle.spec.ts::re settle",
+    "cp48_dated-settings.spec.ts::dated settings",
+    "cp50_deferred-claims.spec.ts::deferred claims scenario 3",
+    "cp51_proofs.spec.ts::proofs scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 3",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 2",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 3",
+    "cp55_auto-close.spec.ts::auto close scenario 1"
+  ],
+  "request": {
+    "spec": "The late charge is now worked out per 30-day boundary: for each full 30 days a claim is overdue,\nthe late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the\nclaim's figure, rounded like the claim, and the charges added up; a boundary whose percent is 0.00\nadds nothing. A claim settled with its charge keeps the frozen figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe late charge is now worked out per 30-day boundary: for each full 30 days a claim is overdue,\nthe late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the\nclaim's figure, rounded like the claim, and the charges added up; a boundary whose percent is 0.00\nadds nothing. A claim settled with its charge keeps the frozen figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "32198e739fcd8a0435ca236fc1a35664b57e41c8",
+  "reset_sha": "",
+  "preagent_sha": "95832bec99484ad1f7c1e669db861b87bdd2f0c4",
+  "prev_sha": "95832bec99484ad1f7c1e669db861b87bdd2f0c4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8070888000000002,
+    "input_tokens": 54,
+    "output_tokens": 9810,
+    "cache_read_tokens": 1137404,
+    "cache_creation_tokens": 47899,
+    "num_turns": 28,
+    "duration_ms": 261557,
+    "duration_api_ms": 98429,
+    "model": "claude-opus-5-5",
+    "session_id": "c2962ac6-4cf2-4387-a3f4-0b31106eaec6",
+    "stop_reason": "success",
+    "result_text": "I made the late-charge change, and all 4 Playwright tests in `bin/e2e` now pass.\n\nThe late charge now works per 30-day boundary. For each full 30 days a claim is overdue, the app takes the late percent in force on that boundary date (the due-by plus 30, 60, 90 \u2026 days) and applies it to the claim's figure. Each of those charges is rounded the way the claim rounds, and they are added up. A boundary where the percent is 0.00 adds nothing. Before, it took the percent in force on the claim's own date and multiplied it by the number of periods.\n\nThe calculation lives in two places, and I changed both:\n\n- **Server:** `Late.charge` in `src/main/java/net/officefloor/hq/app/Late.java`. Everything on the server goes through it: rollups, person totals, the audit's ROLLUP/TOTALS lines, and the due frozen at settle time.\n- **Front end:** `lateCents` in `src/main/frontend/src/components/People.svelte`. The screen works out claim dues and totals itself. My first run failed because only the server had changed, and the screen still showed the old figures.\n\nA claim settled with its charge keeps its frozen figure without any extra code. Settling already stores the due (figure plus charge) at that moment, and a settled claim's stored due is never recalculated. The test checks this by settling after the late percent drops to 0.00, and the settled claim still shows 2.20.\n\nThere were no changes to the database or the audit format.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8070888000000002,
+        "num_turns": 28,
+        "duration_ms": 261557,
+        "duration_api_ms": 98429,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp56.agent.jsonl",
+  "agent_diff_file": "cp56.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
