@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { onMount, tick } from 'svelte';
   import { HttpError } from '../api/http';
-  import { boundByStatement, bulkOpenClaims, bulkReassignClaims, bulkRedateClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, bulkVoidClaims, bulkReassignClaims, bulkRedateClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import { generatePlans, listPlans, type Plan } from '../api/plans';
@@ -795,6 +795,7 @@
     bulkSettleError = '';
     bulkReassignError = '';
     bulkRedateError = '';
+    bulkVoidError = '';
   }
 
   // The last bulk open's result: how many it opened and refused; null while none is shown.
@@ -899,6 +900,34 @@
       bulkRedateError = 'Could not re-date the selected claims.';
     } finally {
       bulkRedating = false;
+    }
+  }
+
+  // The reason the selected claims are voided with ('' for none), and the last bulk void's result.
+  let bulkVoidReason = $state('');
+  let bulkVoidResult = $state<{ voided: number; refused: number } | null>(null);
+  let bulkVoidError = $state('');
+  let bulkVoiding = $state(false);
+
+  async function bulkVoid(): Promise<void> {
+    if (bulkVoiding) return; // a second press before the first has answered
+    bulkVoidResult = null;
+    bulkVoidError = '';
+    const ids = Object.keys(selectedClaims).map(Number);
+    const reason = voidReasons.length > 0 ? bulkVoidReason : '';
+    bulkVoiding = true;
+    try {
+      const done = await bulkVoidClaims(sheetId, ids, reason);
+      for (const claim of done.claims) {
+        claimSaved(claim);
+        if (reason) claimVoided(reason);
+      }
+      selectedClaims = {};
+      bulkVoidResult = { voided: done.voided, refused: done.refused };
+    } catch {
+      bulkVoidError = 'Could not void the selected claims.';
+    } finally {
+      bulkVoiding = false;
     }
   }
 
@@ -1925,6 +1954,28 @@
     {/if}
     {#if bulkRedateError}
       <p role="alert" data-testid="bulk-redate-error">{bulkRedateError}</p>
+    {/if}
+  </div>
+
+  <div data-testid="bulk-void-bar">
+    {#if voidReasons.length > 0}
+      <label>
+        Void reason
+        <select data-testid="bulk-void-reason" bind:value={bulkVoidReason} onchange={() => (bulkVoidError = '')}>
+          <option value="">Choose a reason…</option>
+          {#each voidReasons as r (r.reason)}
+            <option value={r.reason}>{r.reason}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+    <button type="button" data-testid="bulk-void" disabled={bulkVoiding} onclick={bulkVoid}>Void selected claims</button>
+    {#if bulkVoidResult}
+      <span>Voided <strong data-testid="bulk-voided">{bulkVoidResult.voided}</strong>,
+        refused <strong data-testid="bulk-void-refused">{bulkVoidResult.refused}</strong></span>
+    {/if}
+    {#if bulkVoidError}
+      <p role="alert" data-testid="bulk-void-error">{bulkVoidError}</p>
     {/if}
   </div>
 

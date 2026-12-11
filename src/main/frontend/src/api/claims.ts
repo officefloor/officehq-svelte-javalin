@@ -454,3 +454,19 @@ export interface BulkRedateResult {
 export function bulkRedateClaims(sheetId: string, ids: number[], date: string): Promise<BulkRedateResult> {
   return postJson<BulkRedateResult>(`${sheetBase(sheetId)}/claims-redate`, { ids, date });
 }
+
+/** What a bulk void did: how many claims it voided and refused, and the claims it voided. */
+export interface BulkVoidResult {
+  voided: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/**
+ * Void the selected claims together, each exactly as the row's void does, in list order (people in
+ * list order, newest claim first within a person), with the given void reason ('' for none); each
+ * that cannot be voided is left as it is.
+ */
+export function bulkVoidClaims(sheetId: string, ids: number[], reason: string): Promise<BulkVoidResult> {
+  return postJson<BulkVoidResult>(`${sheetBase(sheetId)}/claims-void`, { ids, reason });
+}

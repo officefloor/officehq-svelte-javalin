@@ -1009,6 +1009,26 @@ public final class ClaimController {
         }
     }
 
+    /** Body of POST /api/sheets/{id}/claims-void: the ids of the claims selected and the void reason (blank: none). */
+    public record BulkVoidRequest(List<Long> ids, String reason) {
+    }
+
+    /** What a bulk void did: how many it voided and refused, and every claim it voided. */
+    public record BulkVoidResult(int voided, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims-void — void each selected claim in list order (people in list
+     * order, newest claim first within a person) exactly as the row's void does, each in its own
+     * transaction with its own CLAIM_VOIDED and rollup records; each refused is left as it is.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        BulkVoidRequest body = ctx.bodyAsClass(BulkVoidRequest.class);
+        String reason = body == null || body.reason() == null || body.reason().isBlank() ? null : body.reason().strip();
+        Bulk done = bulk(ctx, TRANSITIONS.get("void"), null, body == null ? null : body.ids(), reason);
+        ctx.json(new BulkVoidResult(done.changed().size(), done.refused(), done.changed()));
+    }
+
     /** The distinct claim ids a bulk request selects. */
     private static List<Long> selectedIds(Context ctx) {
         BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
@@ -1056,12 +1076,17 @@ public final class ClaimController {
 
     /** As {@link #bulk(Context, Transition)}, each change made as part of the given batch (null: none). */
     private static Bulk bulk(Context ctx, Transition t, Batch batch) throws SQLException {
+        BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
+        return bulk(ctx, t, batch, body == null ? null : body.ids(), null);
+    }
+
+    /** As {@link #bulk(Context, Transition, Batch)} for the given ids, each void made with {@code voidReason}. */
+    private static Bulk bulk(Context ctx, Transition t, Batch batch, List<Long> ids, String voidReason) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
-        BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
         java.util.Set<Long> selected = new java.util.HashSet<>();
-        if (body != null && body.ids() != null) {
-            for (Long id : body.ids()) {
+        if (ids != null) {
+            for (Long id : ids) {
                 if (id != null) {
                     selected.add(id);
                 }
@@ -1092,7 +1117,7 @@ public final class ClaimController {
         }
         for (long id : ordered) {
             try {
-                changed.add(change(sheet, user, id, t, null, null, batch));
+                changed.add(change(sheet, user, id, t, null, voidReason, batch));
             } catch (io.javalin.http.HttpResponseException refused) {
                 // left as it is
             }
