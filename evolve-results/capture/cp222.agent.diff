@@ -1,0 +1,155 @@
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 47de359..9e4dcfb 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -72,6 +72,8 @@ export interface DescendantFigures {
+   gradeDueTotals: Record<string, string>;
+   /** Per status, how many of the descendants' claims are in it. */
+   statusCounts: Record<string, number>;
++  /** How many of the descendants' claims that count are overdue, as each sheet's rollup counts them. */
++  overdueCount: number;
+   /** Over the whole tree (the sheet and its descendants): the people, each counted once (people whose
+    *  names or aliases match, as names are compared, are one), and the due-total and overdue-total
+    *  trimmed once over every person of the tree (two decimals). */
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+index 034505e..774e099 100644
+--- a/src/main/frontend/src/components/Dashboard.svelte
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -1,10 +1,12 @@
+ <script lang="ts">
+   import { countByStatus, type Claim } from '../api/claims';
+   import { loadMyRole } from '../api/settings';
++  import { loadDescendantFigures } from '../api/sheets';
+   import { session } from '../session.svelte';
+ 
+-  // The steward's dashboard: the sheet's PENDING and REVIEW claims (as the header counts them) and
+-  // its overdue claims that count (as the rollup counts them). Shown only to a user acting as a
++  // The steward's dashboard, over the sheet and all its descendants: their PENDING and REVIEW claims
++  // (as the header counts them) and their overdue claims that count (as each sheet's rollup counts
++  // them). The sheet's own part is worked out here; the descendants' is read from the server. Shown only to a user acting as a
+   // steward; anyone else sees the cells empty. Under an as-of date, for the role the user had then.
+   let {
+     sheetId,
+@@ -39,13 +41,46 @@
+   });
+ 
+   const byStatus = $derived(countByStatus(claims));
++
++  // The descendants' part; nothing until read (or when it can not be).
++  let below = $state<{ sheetId: string; asOf: string | null; pending: number; review: number; overdue: number } | null>(null);
++  const extra = $derived(
++    below && below.sheetId === sheetId && below.asOf === (session.asOf ?? null) ? below : { pending: 0, review: 0, overdue: 0 },
++  );
++
++  // Read when the sheet loads, again whenever the as-of date changes, and whenever the sheet's own
++  // claims move (a change here can be one of a tree's).
++  $effect(() => {
++    const id = sheetId;
++    const asOf = session.asOf ?? null;
++    void claims;
++    void overdueCount;
++    let stale = false;
++    loadDescendantFigures(id)
++      .then((f) => {
++        if (stale) return;
++        below = {
++          sheetId: id,
++          asOf,
++          pending: f.statusCounts?.PENDING ?? 0,
++          review: f.statusCounts?.REVIEW ?? 0,
++          overdue: f.overdueCount ?? 0,
++        };
++      })
++      .catch(() => {
++        // the sheet's own counts stand alone
++      });
++    return () => {
++      stale = true;
++    };
++  });
+ </script>
+ 
+ <p data-testid="dashboard" class="dashboard">
+   Steward's dashboard:
+-  <span>Pending <strong data-testid="dash-pending-count">{steward ? (byStatus.get('PENDING') ?? 0) : ''}</strong></span>
+-  <span>Review <strong data-testid="dash-review-count">{steward ? (byStatus.get('REVIEW') ?? 0) : ''}</strong></span>
+-  <span>Overdue <strong data-testid="dash-overdue-count">{steward ? overdueCount : ''}</strong></span>
++  <span>Pending <strong data-testid="dash-pending-count">{steward ? (byStatus.get('PENDING') ?? 0) + extra.pending : ''}</strong></span>
++  <span>Review <strong data-testid="dash-review-count">{steward ? (byStatus.get('REVIEW') ?? 0) + extra.review : ''}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{steward ? overdueCount + extra.overdue : ''}</strong></span>
+ </p>
+ 
+ <style>
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 51585b2..1832bb4 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -37,11 +37,12 @@ final class ConsolidatedController {
+     }
+ 
+     /**
+-     * The descendants' figures; the totals two decimals. {@code own} is the sheet's own figures, taken
++     * The descendants' figures; the totals two decimals. {@code overdueCount} is how many of the
++     * descendants' claims that count are overdue, as each sheet's rollup counts them. {@code own} is the sheet's own figures, taken
+      * the same way.
+      */
+     record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own,
+-            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, Tree tree) {
++            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, Tree tree, int overdueCount) {
+     }
+ 
+     /**
+@@ -68,6 +69,7 @@ final class ConsolidatedController {
+         }
+         try (Connection c = AsOf.treeConnection(ctx, sheet)) {
+             int people = 0;
++            int overdueCount = 0;
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+@@ -86,6 +88,9 @@ final class ConsolidatedController {
+                 Rollup.Snapshot at = Rollup.take(c, id);
+                 addTreeFigures(c, id, at, treeDues, treeOverdues, treeKeys);
+                 people += at.people().size();
++                for (Rollup.Figures f : at.people().values()) {
++                    overdueCount += f.overdueCount();
++                }
+                 due = due.add(at.dueTotal());
+                 overdue = overdue.add(at.overdueTotal());
+                 addGradeDues(c, id, at, gradeDue);
+@@ -100,7 +105,7 @@ final class ConsolidatedController {
+             Tree tree = new Tree(distinctPeople(treeKeys), Rollup.trimmedSum(treeDues).toPlainString(),
+                     Rollup.trimmedSum(treeOverdues).toPlainString());
+             ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own,
+-                    gradeDueTotals, statusCounts, tree));
++                    gradeDueTotals, statusCounts, tree, overdueCount));
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index b691845..5c9157e 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -35,9 +35,11 @@ final class Rollup {
+     /**
+      * A person's figures; {@code dueTotal} is null for n/a. {@code score} is their score as the screen
+      * shows it: the dues of their SETTLED claims that count, over 100, minus 5 for every overdue claim
+-     * of theirs that counts, rounded half to even.
++     * of theirs that counts, rounded half to even. {@code overdueCount} is how many of their claims
++     * that count are overdue.
+      */
+-    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, int score) {
++    record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, int score,
++            int overdueCount) {
+     }
+ 
+     /**
+@@ -215,7 +217,7 @@ final class Rollup {
+             }
+             due = capped(due, cap);
+             people.put(id, new Figures(row.name(), claimed, due, overdue,
+-                    score(settled, overdueCount)));
++                    score(settled, overdueCount), overdueCount));
+             claimedTotal = claimedTotal.add(claimed);
+             overdues.add(overdue);
+             if (due != null) {
