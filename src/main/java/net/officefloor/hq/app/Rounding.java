@@ -11,11 +11,13 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * How a claim's live figures (the rate step and the late charge) round to cents: a claim dated
- * before the sheet's policy date rounds half up; one dated on or after it rounds half to even. A
- * blank policy date is the sheet's today. A correction rounds by the date of the claim it corrects.
+ * How a claim's live figures (the rate step and the late charge) round to cents: by the sheet's
+ * rounding mode (half-up or half-even) in force on the claim's date when one is; with none in force
+ * then, a claim dated before the sheet's policy date rounds half up and one dated on or after it
+ * rounds half to even. A blank policy date is the sheet's today. A correction rounds by the date of
+ * the claim it corrects.
  */
-record Rounding(LocalDate policy, Map<String, LocalDate> numbered) {
+record Rounding(LocalDate policy, Map<String, LocalDate> numbered, DatedSettings settings) {
 
     /** The sheet's policy date and its numbered claims' dates, as the store (and this transaction) holds them. */
     static Rounding of(Connection c, String sheet) throws SQLException {
@@ -29,7 +31,7 @@ record Rounding(LocalDate policy, Map<String, LocalDate> numbered) {
                 }
             }
         }
-        return new Rounding(policyDate(c, sheet), numbered);
+        return new Rounding(policyDate(c, sheet), numbered, DatedSettings.of(c, sheet));
     }
 
     /** The sheet's policy date in force: the one set, else the sheet's today. */
@@ -70,6 +72,10 @@ record Rounding(LocalDate policy, Map<String, LocalDate> numbered) {
 
     /** The rounding mode of a claim rounding by {@code date}. */
     RoundingMode modeOn(LocalDate date) {
+        RoundingMode set = settings.roundingOn(date);
+        if (set != null) {
+            return set;
+        }
         return date.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
 

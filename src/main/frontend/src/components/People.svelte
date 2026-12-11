@@ -185,8 +185,9 @@
   const policyDate = $derived(session.policyDate || session.today);
 
   /**
-   * Whether the claim's live figures round half up: it (or, for a correction, the claim it
-   * corrects) is dated before the policy date. Otherwise they round half to even.
+   * Whether the claim's live figures round half up: by the sheet's rounding mode in force on its
+   * date (or, for a correction, that of the claim it corrects) when one is; with none, when that
+   * date is before the policy date. Otherwise they round half to even.
    */
   function roundsHalfUp(claim: Claim): boolean {
     let date = claim.date;
@@ -194,6 +195,9 @@
       const corrected = (claimsByPerson.get(claim.personId) ?? []).find((c) => c.number === claim.corrects);
       if (corrected) date = corrected.date;
     }
+    const mode = settingOn(session.dated, 'rounding', date);
+    if (mode === 'half-up') return true;
+    if (mode === 'half-even') return false;
     return date < policyDate;
   }
 

@@ -21,12 +21,12 @@ export interface DatedValue {
 /**
  * The values recorded for the dated settings, by key (floor, late-pct, terms, terms-A, terms-B,
  * terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold,
- * proof-threshold-A, proof-threshold-B, proof-threshold-C, note-threshold), each key's from oldest to newest.
+ * proof-threshold-A, proof-threshold-B, proof-threshold-C, note-threshold, rounding), each key's from oldest to newest.
  */
 export type DatedValues = Record<string, DatedValue[]>;
 
 /** The keys of the dated settings. */
-export type DatedKey = 'clerk-limit' | 'floor' | 'terms' | `terms-${Grade}` | `grace-${Grade}` | 'late-pct' | 'cap' | 'proof-threshold' | `proof-threshold-${Grade}` | 'note-threshold';
+export type DatedKey = 'clerk-limit' | 'floor' | 'terms' | `terms-${Grade}` | `grace-${Grade}` | 'late-pct' | 'cap' | 'proof-threshold' | `proof-threshold-${Grade}` | 'note-threshold' | 'rounding';
 
 /** The sheet's starting values: in force before every from-date. The other keys start with none. */
 const STARTING: Partial<Record<string, string>> = { floor: '1.00', 'late-pct': '0.00', terms: '14' };
@@ -61,6 +61,8 @@ export interface Settings {
   gradeTerms: Partial<Record<Grade, number>>;
   /** The grace days of the grades that have them in force on the sheet's today, by grade. */
   gradeGrace: Partial<Record<Grade, number>>;
+  /** The rounding mode in force on the sheet's today (half-up or half-even); blank: none. */
+  rounding: string;
   /** The cap with two decimals: the most a person's due-total can be; blank: none. */
   cap: string;
   /** The proof threshold with two decimals in force on the sheet's today; blank: none. */
@@ -103,6 +105,15 @@ function base(sheetId: string): string {
   return `/api/sheets/${encodeURIComponent(sheetId)}`;
 }
 
+/** The rounding modes a sheet may have in force; blank is none. */
+export const ROUNDING_MODES = ['half-up', 'half-even'] as const;
+
+/** Whether `text` is a rounding mode, or blank for none. */
+export function isRounding(text: string): boolean {
+  const t = text.trim();
+  return t === '' || (ROUNDING_MODES as readonly string[]).includes(t);
+}
+
 export function getSettings(sheetId: string): Promise<Settings> {
   return getJson<Settings>(`${base(sheetId)}/settings`);
 }
@@ -111,7 +122,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
  */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; rounding?: string; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 

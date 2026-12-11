@@ -88,7 +88,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding) {
     }
 
     /**
@@ -98,7 +98,7 @@ public final class SettingsController {
      * {@code gradeGrace} are the grace days of grades by grade; a blank one is none.
      * {@code gradeProofThreshold} are the proof thresholds of grades by grade; a blank one is none.
      * {@code from} is the from-date of each dated setting sent, by key (floor, late-pct, terms,
-     * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold); an absent or blank one is the sheet's today.
+     * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold, rounding); an absent or blank one is the sheet's today.
      * {@code permissions} are the roles that may take an action (comma separated), by action (see
      * {@link #PERM_ACTIONS}); a blank one keeps the standing rule. They are not dated.
      */
@@ -106,7 +106,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
-            String pot, String parent, String fiscalStartMonth, String alertThreshold) {
+            String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -243,6 +243,13 @@ public final class SettingsController {
             }
             dated.put(DatedSettings.NOTE_THRESHOLD,
                     text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
+        }
+        if (body != null && body.rounding() != null) {
+            String text = body.rounding().trim();
+            if (!text.isEmpty() && !text.equals(DatedSettings.HALF_UP) && !text.equals(DatedSettings.HALF_EVEN)) {
+                throw new BadRequestResponse("A rounding mode is half-up or half-even, or blank for none");
+            }
+            dated.put(DatedSettings.ROUNDING, text.isEmpty() ? null : text);
         }
         // The permission entries to record, in the matrix's order: action -> roles (null: blank).
         Map<String, String> perms = new LinkedHashMap<>();
@@ -704,7 +711,14 @@ public final class SettingsController {
                 entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString(), gradeGrace,
                 pot(c, sheet) == null ? "" : pot(c, sheet).setScale(2).toPlainString(),
                 Objects.requireNonNullElse(Parents.parentOf(c, sheet), ""), fiscalStartMonth(c, sheet),
-                alertThreshold(c, sheet) == null ? "" : alertThreshold(c, sheet).setScale(2).toPlainString());
+                alertThreshold(c, sheet) == null ? "" : alertThreshold(c, sheet).setScale(2).toPlainString(),
+                Objects.requireNonNullElse(roundingText(dated, today), ""));
+    }
+
+    /** The rounding mode in force on {@code date} as its setting text; null for none. */
+    private static String roundingText(DatedSettings dated, java.time.LocalDate date) {
+        java.math.RoundingMode mode = dated.roundingOn(date);
+        return mode == null ? null : mode == java.math.RoundingMode.HALF_UP ? DatedSettings.HALF_UP : DatedSettings.HALF_EVEN;
     }
 
     private static String sheetId(Context ctx) {

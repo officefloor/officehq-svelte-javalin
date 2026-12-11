@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
-  import { getSettings, isLimit, isMonth, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
+  import { getSettings, isLimit, isRounding, isMonth, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
   import { GRADES, type Grade } from '../api/people';
   import { session } from '../session.svelte';
 
@@ -13,7 +13,8 @@
   // person's due-total can be; blank: none), the proof threshold (a claim due above the one in
   // force on its date needs a proof before it is settled or approved; blank: none; a grade may have
   // its own, which a claim whose person has that grade on its date uses in place of the sheet's), the note threshold (a claim due above
-  // the one in force on its date cannot be opened with an empty note; blank: none) — the figures' ones shared through the session so
+  // the one in force on its date cannot be opened with an empty note; blank: none), the rounding mode
+  // (half-up or half-even; blank: none, the policy date decides; a claim's live figures round by the one in force on its date) — the figures' ones shared through the session so
   // the figures follow them —, the grace days (blank: off; a change of today closes a period once
   // it is past its to-date plus them), the entry date (blank: off; while set, a new claim's default
   // date in place of the sheet's today), the pot (blank: none; not dated; shared out over each
@@ -35,6 +36,8 @@
   const capNow = $derived(inForce('cap') ?? '');
   const proofThresholdNow = $derived(inForce('proof-threshold') ?? '');
   const noteThresholdNow = $derived(inForce('note-threshold') ?? '');
+  // The rounding mode (half-up or half-even) in force on the sheet's today; blank: none (the policy date decides).
+  const roundingNow = $derived(inForce('rounding') ?? '');
   const gradeTermsNow = (g: Grade): string => inForce(`terms-${g}`) ?? termsNow;
   // A grade's grace days in force on the sheet's today; blank: none.
   const gradeGraceNow = (g: Grade): string => inForce(`grace-${g}`) ?? '';
@@ -43,7 +46,7 @@
 
   // The from-date typed beside each dated setting, by key; blank: the sheet's today.
   let fromInput = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', rounding: '',
   });
   let roles = $state<Role[]>([]);
   let loadError = $state('');
@@ -99,6 +102,8 @@
   let proofThresholdTyped = $state(false);
   let noteThresholdInput = $state('');
   let noteThresholdTyped = $state(false);
+  let roundingInput = $state('');
+  let roundingTyped = $state(false);
   // The permission matrix: the entries in force (blank: the standing rule) and as typed, by action.
   const emptyPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
   const noneTyped = (): Record<PermAction, boolean> => ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
@@ -114,7 +119,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -160,6 +165,7 @@
       capInput = s.cap;
       proofThresholdInput = s.proofThreshold;
       noteThresholdInput = s.noteThreshold;
+      roundingInput = s.rounding;
       showPerms(s.permissions);
       for (const a of PERM_ACTIONS) permInput[a] = s.permissions[a] ?? '';
       for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
@@ -178,7 +184,7 @@
     const floor = floorInput.trim();
     const terms = termsInput.trim();
     const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
-      || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+      || proofThresholdTyped || noteThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -206,12 +212,14 @@
     const sendProofThreshold = proofThresholdTyped || touched('proof-threshold');
     const noteThreshold = noteThresholdInput.trim();
     const sendNoteThreshold = noteThresholdTyped || touched('note-threshold');
+    const rounding = roundingInput.trim();
+    const sendRounding = roundingTyped || touched('rounding');
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
     const sendGraces = GRADES.filter((g) => gradeGraceTyped[g] || touched(`grace-${g}`));
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -234,6 +242,10 @@
     }
     if (sendNoteThreshold && noteThreshold !== '' && !isLimit(noteThreshold)) {
       settingsError = 'A note threshold is an amount of 0.00 or more with at most two decimals, or blank for none.';
+      return;
+    }
+    if (sendRounding && !isRounding(rounding)) {
+      settingsError = 'A rounding mode is half-up or half-even, or blank for none.';
       return;
     }
     if (sendFloor && !isLimit(floor)) {
@@ -307,6 +319,7 @@
       ...(sendProofThreshold ? (['proof-threshold'] as const) : []),
       ...sendGradeProofs.map((g) => `proof-threshold-${g}` as const),
       ...(sendNoteThreshold ? (['note-threshold'] as const) : []),
+      ...(sendRounding ? (['rounding'] as const) : []),
     ];
     for (const key of sendKeys) {
       if (!isPolicyDate(fromInput[key])) {
@@ -335,6 +348,7 @@
         ...(sendCap ? { cap } : {}),
         ...(sendProofThreshold ? { proofThreshold } : {}),
         ...(sendNoteThreshold ? { noteThreshold } : {}),
+        ...(sendRounding ? { rounding } : {}),
         ...(sendGrades.length > 0
           ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
           : {}),
@@ -380,6 +394,7 @@
       if (sendCap) capTyped = false;
       if (sendProofThreshold) proofThresholdTyped = false;
       if (sendNoteThreshold) noteThresholdTyped = false;
+      if (sendRounding) roundingTyped = false;
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -397,6 +412,7 @@
     else if (key === 'cap') capTyped = true;
     else if (key === 'proof-threshold') proofThresholdTyped = true;
     else if (key === 'note-threshold') noteThresholdTyped = true;
+    else if (key === 'rounding') roundingTyped = true;
     else if (key.startsWith('proof-threshold-')) gradeProofTyped[key.slice(16) as Grade] = true;
     else if (key.startsWith('terms-')) gradeTermsTyped[key.slice(6) as Grade] = true;
     else if (key.startsWith('grace-')) gradeGraceTyped[key.slice(6) as Grade] = true;
@@ -841,6 +857,30 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-note-threshold-current">{noteThresholdNow}</strong></span>
+    <label>
+      Rounding mode
+      <input
+        data-testid="setting-rounding"
+        placeholder="none (by the policy date)"
+        bind:value={roundingInput}
+        onfocus={() => (lastFocused = 'rounding')}
+        oninput={() => {
+          settingsError = '';
+          roundingTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      From
+      <input
+        data-testid="setting-rounding-from"
+        placeholder="the sheet's today"
+        bind:value={fromInput['rounding']}
+        onfocus={() => (lastFocused = 'rounding')}
+        oninput={() => fromTyped('rounding')}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-rounding-current">{roundingNow}</strong></span>
     <h4>Permissions</h4>
     <p>Who may take each action: a comma separated list of roles; blank keeps the standing rule.</p>
     {#each PERM_ACTIONS as a (a)}
