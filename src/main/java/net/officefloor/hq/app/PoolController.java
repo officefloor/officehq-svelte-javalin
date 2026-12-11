@@ -25,11 +25,12 @@ import java.util.regex.Pattern;
  * The sheet's pools: each a unique name and its members, a person at most once per pool, each with a
  * share percent (two decimals, more than 0.00 and at most 100.00). A person can be in several pools.
  * A pool's total share counts a retired member's share (retirement date set, whatever the date) as
- * 0.00; the pool is balanced when the total is exactly 100.00.
+ * given; the pool is balanced when the total is exactly 100.00.
  *
  * <p>Each member of a balanced pool has a cut of the sheet's pot (see {@link SettingsController}): the
- * pot times their share divided by 100, rounded half to even to two decimals; a retired member's cut
- * is 0.00. The remainder (the pot minus the cuts added up) goes to the member, not retired, with the
+ * pot times their share divided by 100, rounded half to even to two decimals. A retired member is
+ * left out of the cuts (0.00) and the pot is spread over the other members as for a held one (below);
+ * a pool whose every current member is retired has no cuts (blank). The remainder (the pot minus the cuts added up) goes to the member, not retired, with the
  * largest share (the earliest added on a tie), so the cuts total exactly the pot. A person with a hold
  * in force on the sheet's today has no cut (0.00) either, and the pot is spread over the members with
  * a cut: each one's cut is the pot times their share divided by the shares of the members with a cut
@@ -291,7 +292,7 @@ public final class PoolController {
                     boolean current = (from == null || !today.isBefore(from)) && (to == null || !today.isAfter(to));
                     members.get(pool).add(new Member(personId, memberPool, rs.getString(4), format(share), retired, "",
                             from == null ? null : from.toString(), to == null ? null : to.toString(), current));
-                    if (!retired && current) {
+                    if (current) {
                         totals.merge(pool, share, Integer::sum);
                     }
                 }
@@ -373,7 +374,8 @@ public final class PoolController {
     /**
      * The members of a balanced pool with their cuts of the pot, the remainder to the largest share.
      * A retired member, or a person with a hold in force on the sheet's today ({@code held}), has no
-     * cut (0.00); the pot is spread over the other members in proportion to their shares.
+     * cut (0.00); the pot is spread over the other members in proportion to their shares. A pool
+     * whose every current member is retired has no cuts (blank).
      */
     private static List<Member> withCuts(List<Member> members, BigDecimal pot, Set<Long> held) {
         List<BigDecimal> cuts = new ArrayList<>();
@@ -381,10 +383,17 @@ public final class PoolController {
         int largest = -1;
         int largestShare = -1;
         int cutShares = 0;
+        boolean allRetired = true;
         for (Member m : members) {
             if (m.current() && hasCut(m, held)) {
                 cutShares += parse(m.share());
             }
+            if (m.current() && !m.retired()) {
+                allRetired = false;
+            }
+        }
+        if (allRetired) {
+            return members;
         }
         for (int i = 0; i < members.size(); i++) {
             Member m = members.get(i);

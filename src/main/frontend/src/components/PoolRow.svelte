@@ -3,7 +3,7 @@
   import { addPoolMember, formatShare, parseShare, type MemberRef, type Pool } from '../api/pools';
   import type { Person } from '../api/people';
 
-  // One pool: its total share (a retired member's share counts as 0.00, and a member whose dates do
+  // One pool: its total share (a retired member's share counts as given, and a member whose dates do
   // not include the sheet's today is left out), whether it is balanced
   // (total exactly 100.00), its members with their shares and their cuts of the pot (as the store
   // worked them out; blank while the pool is unbalanced or there is no pot), and the entry that adds a member:
@@ -25,15 +25,8 @@
   let error = $state('');
   let saving = $state(false);
 
-  /** Whether a member is retired: as the screen's people show it, else as the store sent it. */
-  function retired(id: number | null, fallback: boolean): boolean {
-    if (id === null) return false;
-    const p = people.find((x) => x.id === id);
-    return p ? p.retiredFrom !== null : fallback;
-  }
-
   const total = $derived(
-    pool.members.reduce((sum, m) => sum + (!m.current || retired(m.personId, m.retired) ? 0 : (parseShare(m.share) ?? 0)), 0),
+    pool.members.reduce((sum, m) => sum + (!m.current ? 0 : (parseShare(m.share) ?? 0)), 0),
   );
 
   async function add(): Promise<void> {

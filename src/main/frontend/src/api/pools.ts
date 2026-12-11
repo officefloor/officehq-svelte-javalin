@@ -18,7 +18,7 @@ export interface PoolMember {
 }
 
 /** A pool on the sheet, its members in the order they were added, and its total as the store
- *  worked it out (a retired member's share counts as 0.00). */
+ *  worked it out (a retired member's share counts as given). */
 export interface Pool {
   id: number;
   name: string;
