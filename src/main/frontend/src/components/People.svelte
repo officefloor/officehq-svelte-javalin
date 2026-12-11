@@ -341,12 +341,20 @@
       .join(', ');
   }
 
-  /** A person's backing: their patrons' due-totals added up, skipping n/a; 0 with no patrons. */
+  /**
+   * A person's backing: the sum of their patrons' settled figures over their SETTLED claims dated
+   * within the 90 days up to and including the sheet's today, each at its frozen figure; 0 with none.
+   */
   function backingCents(personId: number): number {
+    const from = addDays(session.today, -89);
     let sum = 0;
     for (const id of patronIdsOf.get(personId) ?? []) {
-      const patron = people.find((p) => p.id === id);
-      sum += (patron && personDueCents(patron)) ?? 0;
+      const patron = personById.get(id);
+      if (patron === undefined) continue;
+      for (const claim of claimsByPerson.get(id) ?? []) {
+        if (claim.status !== 'SETTLED' || claim.date < from || claim.date > session.today) continue;
+        sum += claimDueCents(claim, patron) ?? 0;
+      }
     }
     return sum;
   }
