@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Build, start the whole app, run the Playwright specs present in e2e/specs, then stop.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export PORT="${PORT:-3000}"
+export BASE_URL="http://localhost:${PORT}"
+# Known audit file, shared by the app (bin/start) and the specs (support/audit.ts). Absolute.
+export AUDIT_FILE="${AUDIT_FILE:-$PWD/.run/audit.log}"
+
+bin/build
+bin/start
+cleanup() { bin/stop || true; }
+trap cleanup EXIT
+
+# Wait for readiness (the health endpoint), then run the Playwright specs against BASE_URL.
+for i in $(seq 1 60); do
+  if curl -fsS "${BASE_URL}/actuator/health" >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+
+# Install deps + the Chromium browser (both cached after first run), then run the specs.
+( cd e2e && npm ci --silent && npx --yes playwright install chromium && npx playwright test )

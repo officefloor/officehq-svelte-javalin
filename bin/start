@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Start the Javalin app on $PORT (main class net.officefloor.hq.app.Application). On start, Flyway
+# migrates the empty in-memory H2 up to the current schema; Javalin serves the SPA (static/) and the
+# app's REST endpoints. Returns once launching; poll /actuator/health for readiness.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .run
+
+: "${PORT:?PORT must be set}"
+JAR="target/officehq-app.jar"
+[ -f "$JAR" ] || { echo "no $JAR — run bin/build first" >&2; exit 1; }
+
+# Known audit file (the file-based test-assertion channel). Absolute so app + tests agree.
+export AUDIT_FILE="${AUDIT_FILE:-$PWD/.run/audit.log}"
+
+nohup java -jar "$JAR" --port "$PORT" > .run/app.log 2>&1 &
+echo $! > .run/app.pid

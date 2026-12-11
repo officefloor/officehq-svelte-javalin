@@ -1,0 +1,21 @@
+# Per-layer source roots and tooling settings for this project.
+layers:
+  frontend:
+    root: src/main/frontend/src
+    ext: [ts, svelte]
+    jscpd_format: typescript,svelte
+    unit_vocabulary:
+      comments: c
+      default: module
+      categories: [page, component, state-module, module]
+      rules:
+        - { category: page,         path: '(^|/)pages/.*\.svelte$' }
+        - { category: component,    path: '\.svelte$' }
+        - { category: state-module, path: '\.svelte\.ts$' }
+    handler_pattern: "/pages/[^:]*::"
+    function_package_glob: "src/main/frontend/src/**/*.svelte"
+  backend:
+    root: src/main/java
+    ext: [java]
+    jscpd_format: java
+    handler_pattern: "Controller[^:]*::"

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Build the whole app into ONE runnable jar: the Maven build compiles the front-end
+# (frontend-maven-plugin) into src/main/resources/static, then packages the Javalin app with its
+# dependencies (maven-shade, main net.officefloor.hq.app.Application) into target/officehq-app.jar.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# `clean` first so removed sources (e.g. a deleted class or migration) can't linger in
+# target/classes and get baked into the jar.
+exec ./mvnw -q -DskipTests clean package

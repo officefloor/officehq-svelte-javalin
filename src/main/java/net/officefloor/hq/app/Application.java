@@ -1,0 +1,69 @@
+package net.officefloor.hq.app;
+
+import io.javalin.Javalin;
+import io.javalin.http.Context;
+import io.javalin.http.staticfiles.Location;
+import java.io.InputStream;
+import java.util.Map;
+import org.flywaydb.core.Flyway;
+
+/**
+ * Javalin host: migrates the in-memory H2 schema with Flyway, serves the SPA from static/ and the
+ * app's REST endpoints under /api/. Every endpoint is registered here, as
+ * {@code config.routes.get("/api/...", XController::method)} with a static handler method.
+ */
+public class Application {
+
+    public static void main(String[] args) {
+        int port = port(args);
+
+        // Schema is built from empty on every start (Flyway migrations in db/migration).
+        Flyway.configure()
+                .dataSource(Database.dataSource())
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        Javalin.create(config -> {
+            config.staticFiles.add("/static", Location.CLASSPATH);
+            // Deep-link fallback: an unknown, non-API path returns index.html so a browser refresh
+            // on a client route works.
+            config.spaRoot.addHandler("/", Application::spa);
+
+            // Readiness probe.
+            config.routes.get("/actuator/health", Application::health);
+
+            // REST endpoints.
+        }).start(port);
+    }
+
+    private static void health(Context ctx) {
+        ctx.json(Map.of("status", "UP"));
+    }
+
+    private static void spa(Context ctx) {
+        if (ctx.path().startsWith("/api/")) {
+            ctx.status(404);
+            return;
+        }
+        InputStream index = Application.class.getResourceAsStream("/static/index.html");
+        if (index == null) {
+            ctx.status(404);
+            return;
+        }
+        ctx.contentType("text/html").result(index);
+    }
+
+    private static int port(String[] args) {
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].equals("--port") && i + 1 < args.length) {
+                return Integer.parseInt(args[i + 1]);
+            }
+            if (args[i].startsWith("--port=")) {
+                return Integer.parseInt(args[i].substring("--port=".length()));
+            }
+        }
+        String env = System.getenv("PORT");
+        return env == null || env.isBlank() ? 3000 : Integer.parseInt(env);
+    }
+}
