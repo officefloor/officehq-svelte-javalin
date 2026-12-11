@@ -74,6 +74,7 @@
   let every = $state('');
   let day = $state('');
   let end = $state('');
+  let planSheet = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -112,16 +113,17 @@
     }
     saving = true;
     try {
-      onadded(await addPlan(sheetId, personId, { amount, start, every, day, end }));
+      onadded(await addPlan(sheetId, personId, { amount, start, every, day, end, sheet: planSheet.trim() }));
       amount = '';
       start = '';
       every = '';
       day = '';
       end = '';
+      planSheet = '';
     } catch (e) {
       error =
         e instanceof HttpError && e.status === 400
-          ? 'Check the plan: an amount of 0.00 or more (two decimals at most), every 1 day or more or a day of the month from 1 to 31, an end on or after the start.'
+          ? 'Check the plan: an amount of 0.00 or more (two decimals at most), every 1 day or more or a day of the month from 1 to 31, an end on or after the start, and a sheet (if any) that descends from this one.'
           : 'Could not add this plan.';
     } finally {
       saving = false;
@@ -142,6 +144,7 @@
           {/if}
           from <span data-testid="plan-start">{plan.start}</span>
           to <span data-testid="plan-end">{plan.end}</span>,
+          {#if plan.sheet}on sheet <span data-testid="plan-sheet">{plan.sheet}</span>,{/if}
           made <span data-testid="plan-generated">{plan.generated}</span>;
           next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>;
           paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
@@ -173,6 +176,8 @@
     <input data-testid="plan-form-every" placeholder="Every N days" bind:value={every} oninput={() => (error = '')} />
     <input data-testid="plan-form-day" placeholder="or day of month" bind:value={day} oninput={() => (error = '')} />
     <input type="date" data-testid="plan-form-end" bind:value={end} oninput={() => (error = '')} />
+    <input data-testid="plan-form-sheet" placeholder="Descendant sheet (optional)" bind:value={planSheet}
+      oninput={() => (error = '')} />
     <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
   </form>
   {#if error}

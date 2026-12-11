@@ -20,6 +20,8 @@ export interface Plan {
   paused: boolean;
   /** The plan's amount changes, oldest first, each as `<date> amount=<amount>`. */
   changes: string[];
+  /** The descendant sheet the plan's claims are generated on; null for the plan's own sheet. */
+  sheet: string | null;
 }
 
 /** What a plan form submits; blank fields are sent as typed, for the server to refuse. */
@@ -29,6 +31,8 @@ export interface PlanInput {
   every: string;
   day: string;
   end: string;
+  /** A descendant sheet's id to generate the claims on, or blank for this sheet. */
+  sheet: string;
 }
 
 /** A generate done: how many claims it made, the claims made, and every plan now. */
