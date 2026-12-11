@@ -9,7 +9,7 @@
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
-  import { GRADES, StaleEditError, addPerson, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addPerson, gradeOn, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -74,12 +74,12 @@
   /**
    * A claim's figure: the due fixed when it was settled, when it has one; otherwise the figure its
    * person's last statement bound it to, when it is bound; otherwise its amount at its person's
-   * grade's rate in force on the claim's date (null when none applies).
+   * grade in force on the claim's date's rate in force on that date (null when none applies).
    */
-  function claimFigureCents(claim: Claim, grade: Grade): number | null {
+  function claimFigureCents(claim: Claim, person: Person): number | null {
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
     if (claim.stated) return claim.statedDue === null ? null : toCents(claim.statedDue);
-    return dueCents(toCents(claim.amount), grade, claim.date);
+    return dueCents(toCents(claim.amount), gradeOn(person, claim.date), claim.date);
   }
 
   /** Whole days from `from` to `to` (both YYYY-MM-DD). */
@@ -99,8 +99,8 @@
   }
 
   /** A claim's due: its figure, plus the late charge on it when it is overdue (null when n/a). */
-  function claimDueCents(claim: Claim, grade: Grade): number | null {
-    const figure = claimFigureCents(claim, grade);
+  function claimDueCents(claim: Claim, person: Person): number | null {
+    const figure = claimFigureCents(claim, person);
     return figure === null ? null : figure + lateCents(claim, figure);
   }
 
@@ -121,12 +121,13 @@
     let settledFigure = false;
     for (const claim of claimsByPerson.get(person.id) ?? []) {
       if (!countsLive(claim)) continue;
-      const due = claimDueCents(claim, person.grade);
+      const due = claimDueCents(claim, person);
       if (due === null) continue;
       sum += due;
-      if (keepsFigure(claim)) settledFigure = true;
+      // a figure worked at a grade other than today's is kept whatever today's grade's rate does
+      if (keepsFigure(claim) || gradeOn(person, claim.date) !== gradeOn(person, session.today)) settledFigure = true;
     }
-    if (rateOn(rates, person.grade, session.today) === undefined && !settledFigure) return null;
+    if (rateOn(rates, gradeOn(person, session.today), session.today) === undefined && !settledFigure) return null;
     return sum;
   }
 
@@ -139,7 +140,7 @@
     else periods.push(saved);
   }
 
-  const gradeOf = $derived(new Map(people.map((p) => [p.id, p.grade])));
+  const personById = $derived(new Map(people.map((p) => [p.id, p])));
 
   /**
    * A period's due-total: once closed, the total fixed then; otherwise the figures of the claims
@@ -149,9 +150,9 @@
     if (period.closed && period.closedTotal !== null) return toCents(period.closedTotal);
     let sum = 0;
     for (const claim of claims) {
-      const grade = gradeOf.get(claim.personId);
-      if (grade === undefined || !countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
-      sum += claimDueCents(claim, grade) ?? 0;
+      const person = personById.get(claim.personId);
+      if (person === undefined || !countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
+      sum += claimDueCents(claim, person) ?? 0;
     }
     return sum;
   }
@@ -179,9 +180,9 @@
     let cents = 0;
     for (const claim of list) {
       if (!overdue(claim) || !countsLive(claim)) continue;
-      const grade = gradeOf.get(claim.personId);
+      const person = personById.get(claim.personId);
       count += 1;
-      cents += grade === undefined ? 0 : (claimDueCents(claim, grade) ?? 0);
+      cents += person === undefined ? 0 : (claimDueCents(claim, person) ?? 0);
     }
     return { count, cents };
   }
@@ -334,6 +335,8 @@
   let editingVersion = 0;
   let name = $state('');
   let grade = $state<Grade>('A');
+  // The date the form's grade applies from; blank is the sheet's today.
+  let gradeFrom = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -392,6 +395,7 @@
     editingId = null;
     name = '';
     grade = 'A';
+    gradeFrom = '';
     formError = '';
   }
 
@@ -401,7 +405,8 @@
     editingId = person.id;
     editingVersion = person.version;
     name = person.name;
-    grade = person.grade;
+    grade = gradeOn(person, session.today);
+    gradeFrom = '';
     formError = '';
   }
 
@@ -413,7 +418,12 @@
       formError = 'A name is required.';
       return;
     }
-    const input = { name, grade };
+    const from = gradeFrom.trim();
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      formError = 'Type a from-date as YYYY-MM-DD.';
+      return;
+    }
+    const input = { name, grade, gradeFrom: from };
     saving = true;
     try {
       if (editingId === null) {
@@ -434,7 +444,7 @@
         if (editingId === current.id) {
           editingVersion = current.version;
           name = current.name;
-          grade = current.grade;
+          grade = gradeOn(current, session.today);
         }
         formError = 'Someone else has saved this person since you opened it; the form now shows their values.';
         return;
@@ -468,6 +478,10 @@
           <option value={g}>{g}</option>
         {/each}
       </select>
+    </label>
+    <label>
+      Grade from
+      <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save person'}
@@ -509,7 +523,7 @@
           {@const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? [])}
           <tr data-testid="person-row-{person.id}">
             <td data-testid="person-name">{person.name}</td>
-            <td data-testid="person-grade">{person.grade}</td>
+            <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td data-testid="person-due-total">{formatDue(personDueCents(person))}</td>
             <td>
@@ -565,7 +579,7 @@
                 {sheetId}
                 personId={person.id}
                 claims={claimsByPerson.get(person.id) ?? []}
-                due={(claim) => formatDue(claimDueCents(claim, person.grade))}
+                due={(claim) => formatDue(claimDueCents(claim, person))}
                 period={(claim) => periodOn(periods, claim.date)?.name ?? ''}
                 {dueBy}
                 {overdue}

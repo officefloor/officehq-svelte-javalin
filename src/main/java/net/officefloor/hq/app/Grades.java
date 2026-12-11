@@ -1,0 +1,106 @@
+package net.officefloor.hq.app;
+
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
+
+/**
+ * A person's dated grades. The first grade a person was given ({@code person.grade}) applies from
+ * the beginning of time; each row of {@code person_grade} is a grade in force from its from-date
+ * until the next one. The grade in force on a date is the one with the latest from-date on or
+ * before it, else the first grade.
+ */
+final class Grades {
+
+    private Grades() {
+    }
+
+    /** A grade from a from-date, as the screen gets it; {@code from} is null for the first grade. */
+    public record GradeFrom(String from, String grade) {
+    }
+
+    /**
+     * SQL for the grade in force for the person aliased {@code p} on {@code dateExpr} (an SQL
+     * expression, such as {@code ?}).
+     */
+    static String onSql(String p, String dateExpr) {
+        return "COALESCE((SELECT g.grade FROM person_grade g WHERE g.person_id = " + p + ".id AND g.from_date <= "
+                + dateExpr + " ORDER BY g.from_date DESC FETCH FIRST 1 ROW ONLY), " + p + ".grade)";
+    }
+
+    /** SQL for the grade in force for the person aliased {@code p} on their sheet's today. */
+    static String todaySql(String p) {
+        return onSql(p, "(SELECT s.today FROM sheet s WHERE s.id = " + p + ".sheet_id)");
+    }
+
+    /** Every dated grade of the people on the sheet, by person, by from-date. */
+    static Map<Long, NavigableMap<LocalDate, String>> dated(Connection c, String sheet) throws SQLException {
+        Map<Long, NavigableMap<LocalDate, String>> by = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT g.person_id, g.from_date, g.grade FROM person_grade g JOIN person p ON p.id = g.person_id "
+                        + "WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    by.computeIfAbsent(rs.getLong(1), k -> new TreeMap<>())
+                            .put(rs.getDate(2).toLocalDate(), rs.getString(3));
+                }
+            }
+        }
+        return by;
+    }
+
+    /** The grade in force on {@code date}, given the first grade and the dated ones (may be null). */
+    static String on(String first, NavigableMap<LocalDate, String> dated, LocalDate date) {
+        if (dated == null) {
+            return first;
+        }
+        Map.Entry<LocalDate, String> e = dated.floorEntry(date);
+        return e == null ? first : e.getValue();
+    }
+
+    /** The person's grades as the screen gets them: the first grade, then the dated ones in order. */
+    static List<GradeFrom> history(String first, NavigableMap<LocalDate, String> dated) {
+        List<GradeFrom> list = new ArrayList<>();
+        list.add(new GradeFrom(null, first));
+        if (dated != null) {
+            dated.forEach((from, grade) -> list.add(new GradeFrom(from.toString(), grade)));
+        }
+        return list;
+    }
+
+    /** The person's grades as the screen gets them. */
+    static List<GradeFrom> history(Connection c, long personId, String first) throws SQLException {
+        NavigableMap<LocalDate, String> dated = new TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT from_date, grade FROM person_grade WHERE person_id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    dated.put(rs.getDate(1).toLocalDate(), rs.getString(2));
+                }
+            }
+        }
+        return history(first, dated);
+    }
+
+    /** Records the person's grade from a date, replacing the one recorded from that date. */
+    static void record(Connection c, long personId, LocalDate from, String grade) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO person_grade (person_id, from_date, grade) KEY (person_id, from_date) VALUES (?, ?, ?)")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setString(3, grade);
+            ps.executeUpdate();
+        }
+    }
+}

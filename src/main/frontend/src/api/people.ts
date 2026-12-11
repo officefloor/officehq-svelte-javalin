@@ -4,10 +4,20 @@ import { HttpError, getJson, postJson, putJson } from './http';
 export const GRADES = ['A', 'B', 'C'] as const;
 export type Grade = (typeof GRADES)[number];
 
+/** A grade a person was given, in force from `from` (YYYY-MM-DD) until the next one; the first
+ *  grade they were given has `from` null: it applies from the beginning of time. */
+export interface GradeFrom {
+  from: string | null;
+  grade: Grade;
+}
+
 export interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today when the store sent the person. */
   grade: Grade;
+  /** Every grade the person was given: the first (from null) first, then by from-date. */
+  grades: GradeFrom[];
   /** Bumped on every save; an edit sends the version it loaded. */
   version: number;
   /** How many statements were taken for the person. */
@@ -26,6 +36,18 @@ export interface Person {
 export interface PersonInput {
   name: string;
   grade: Grade;
+  /** The date (YYYY-MM-DD) a saved grade applies from; blank for the sheet's today. */
+  gradeFrom: string;
+}
+
+/** The person's grade in force on `date` (YYYY-MM-DD): the one with the latest from-date on or before it. */
+export function gradeOn(person: Person, date: string): Grade {
+  let best: GradeFrom | undefined;
+  for (const g of person.grades ?? []) {
+    if (g.from !== null && g.from > date) continue;
+    if (best === undefined || (best.from ?? '') <= (g.from ?? '')) best = g;
+  }
+  return best?.grade ?? person.grade;
 }
 
 function base(sheetId: string): string {

@@ -73,6 +73,7 @@ final class Rollup {
                 }
             }
         }
+        Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = zero();
         BigDecimal dueTotal = zero();
@@ -82,7 +83,8 @@ final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    String grade = rs.getString(3);
+                    String first = rs.getString(3);
+                    java.util.NavigableMap<LocalDate, String> dated = grades.get(id);
                     boolean held = rs.getBoolean(4);
                     BigDecimal claimed = zero();
                     BigDecimal due = zero();
@@ -92,17 +94,21 @@ final class Rollup {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
+                        String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
                         BigDecimal figure = due(claim, grade, rates, floor, late);
                         if (figure == null) {
                             continue;
                         }
                         due = due.add(figure);
+                        // a settled or stated figure, or one worked at a grade other than today's,
+                        // is kept whatever today's grade's rate does
                         if ((claim.status().equals("SETTLED") && claim.settledDue() != null)
-                                || (claim.stated() && claim.statedDue() != null)) {
+                                || (claim.stated() && claim.statedDue() != null)
+                                || !grade.equals(Grades.on(first, dated, today))) {
                             keepsFigure = true;
                         }
                     }
-                    if (rateOn(rates, grade, today) == null && !keepsFigure) {
+                    if (rateOn(rates, Grades.on(first, dated, today), today) == null && !keepsFigure) {
                         due = null;
                     }
                     people.put(id, new Figures(rs.getString(2), claimed, due));
@@ -125,6 +131,7 @@ final class Rollup {
         List<RateRow> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         Late late = Late.of(c, sheet);
+        Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
         BigDecimal total = zero();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id), "
@@ -140,7 +147,9 @@ final class Rollup {
                     if (!countsLive(claim, rs.getBoolean(13))) {
                         continue;
                     }
-                    BigDecimal figure = due(claim, rs.getString(12), rates, floor, late);
+                    String grade = Grades.on(rs.getString(12), grades.get(claim.personId()),
+                            LocalDate.parse(claim.date()));
+                    BigDecimal figure = due(claim, grade, rates, floor, late);
                     if (figure != null) {
                         total = total.add(figure);
                     }
