@@ -40,6 +40,10 @@
   } = $props();
 
   const byStatus = $derived(countByStatus(claims));
+  // The REVIEW claims assigned to the signed-in user.
+  const myReviews = $derived(
+    claims.filter((c) => c.status === 'REVIEW' && c.reviewAssigned != null && c.reviewAssigned === session.user.trim()).length,
+  );
 
   // The descendants' part of the consolidated figures; none until read (or when it can not be).
   let below = $state({
@@ -103,6 +107,7 @@
   <span>Mine: due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong>,
     overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
   <span>My crews: due <strong data-testid="my-crew-due-total">{fig(myCrewTotal ?? '')}</strong></span>
+  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>
 
 <p data-testid="consolidated" class="consolidated">

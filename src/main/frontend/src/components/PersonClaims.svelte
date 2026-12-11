@@ -22,6 +22,7 @@
     redateClaim,
     remindClaim,
     waiveClaim,
+    assignReview,
     holdClaim,
     shareClaim,
     resettleClaim,
@@ -365,6 +366,37 @@
         e instanceof HttpError && e.status === 409
           ? `This claim cannot be ${verb} (it is not open or pending, or was changed meanwhile); reload the sheet.`
           : `Could not ${claim.held ? 'release' : 'hold'} this claim.`;
+    } finally {
+      changing = null;
+    }
+  }
+
+  // The user typed to assign each claim's review to, by claim id.
+  let reviewUsers = $state<Record<number, string>>({});
+
+  /** Assign the REVIEW claim's review to the user typed. */
+  async function assign(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const to = (reviewUsers[claim.id] ?? '').trim();
+    if (to === '' || to.includes(' ')) {
+      claimErrors[claim.id] = 'Enter the user to assign the review to (a name without spaces).';
+      return;
+    }
+    if (claim.status !== 'REVIEW') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be assigned for review; only a claim in review can.`;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await assignReview(sheetId, claim.id, to));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? "Only a steward can assign a claim's review."
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be assigned for review (it is not in review); reload the sheet.'
+          : "Could not assign this claim's review.";
     } finally {
       changing = null;
     }
@@ -1012,7 +1044,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Proofs</th><th>Review late</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Proofs</th><th>Review late</th><th>Review assigned</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -1092,6 +1124,17 @@
                 onclick={() => addProof(claim)}>Add proof</button>
             </td>
             <td data-testid="claim-review-late">{isReviewLate(claim, session.today, session.reviewSla) ? 'yes' : 'no'}</td>
+            <td>
+              <span data-testid="claim-review-assigned">{claim.reviewAssigned ?? ''}</span>
+              <input data-testid="claim-review-user" aria-label="Assign review to" placeholder="User"
+                value={reviewUsers[claim.id] ?? ''}
+                oninput={(e) => {
+                  reviewUsers[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-review-assign" disabled={changing === claim.id}
+                onclick={() => assign(claim)}>Assign review</button>
+            </td>
             <td data-testid="claim-batch">{claim.batch ?? ''}</td>
             <td>
               <span data-testid="claim-status">{claim.status}</span>

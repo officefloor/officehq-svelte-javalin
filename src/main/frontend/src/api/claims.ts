@@ -88,6 +88,8 @@ export interface Claim {
    * decimals). Each holder's due-total takes their part of the claim's due; its own person keeps the rest.
    */
   shares: ClaimShare[];
+  /** The user a steward assigned the claim's review to; null when no one. It stays once reviewed. */
+  reviewAssigned: string | null;
   /** The claim's external reference (unique on the sheet regardless of case); null when none. */
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
@@ -276,6 +278,14 @@ export function remindClaim(sheetId: string, id: number): Promise<Claim> {
  */
 export function shareClaim(sheetId: string, id: number, personId: number, share: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/shares`, { personId, share });
+}
+
+/**
+ * Assign a REVIEW claim's review to a user. The store refuses (400) a blank user, (403) anyone but
+ * a steward and (409) a claim in any other status.
+ */
+export function assignReview(sheetId: string, id: number, user: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/review-assign`, { user });
 }
 
 export function holdClaim(sheetId: string, id: number, held: boolean): Promise<Claim> {
