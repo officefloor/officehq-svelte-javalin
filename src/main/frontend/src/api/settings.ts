@@ -71,6 +71,8 @@ export interface Settings {
   graceDays: string;
   /** The entry date (YYYY-MM-DD): while set, a new claim's default date in place of the sheet's today; blank: off. */
   entryDate: string;
+  /** The pot with two decimals, shared out over each balanced pool's members; blank: none. Not dated. */
+  pot: string;
   /** The permission matrix: the roles (comma separated) set for an action, by action; an action not set keeps the standing rule. */
   permissions: Partial<Record<PermAction, string>>;
   /** Every value recorded for the dated settings, by key. */
@@ -103,7 +105,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
  */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; entryDate?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; entryDate?: string; pot?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProofThreshold?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 

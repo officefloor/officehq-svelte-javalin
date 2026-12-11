@@ -1,11 +1,13 @@
 import { getJson, postJson } from './http';
 
-/** A member of a pool: the person, their name, their share (two decimals) and whether retired. */
+/** A member of a pool: the person, their name, their share (two decimals), whether retired, and
+ *  their cut of the sheet's pot (two decimals; blank when the pool is unbalanced or there is no pot). */
 export interface PoolMember {
   personId: number;
   name: string;
   share: string;
   retired: boolean;
+  cut: string;
 }
 
 /** A pool on the sheet, its members in the order they were added, and its total as the store

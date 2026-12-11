@@ -16,7 +16,8 @@
   // the one in force on its date cannot be opened with an empty note; blank: none) — the figures' ones shared through the session so
   // the figures follow them —, the grace days (blank: off; a change of today closes a period once
   // it is past its to-date plus them), the entry date (blank: off; while set, a new claim's default
-  // date in place of the sheet's today) and the role each user name has (clerk
+  // date in place of the sheet's today), the pot (blank: none; not dated; shared out over each
+  // balanced pool's members by their shares) and the role each user name has (clerk
   // unless set).
   // The settings that carry a figure (the clerk limit, the floor, the terms — the sheet's and each
   // grade's —, each grade's grace days, the late percent and the cap) are dated: a save records the value from the from-date
@@ -77,6 +78,10 @@
   let entryInput = $state('');
   let entryNow = $state('');
   let entryTyped = $state(false);
+  // The pot (blank: none), as typed and as in force; not dated.
+  let potInput = $state('');
+  let potNow = $state('');
+  let potTyped = $state(false);
   let capInput = $state('');
   let capTyped = $state(false);
   let proofThresholdInput = $state('');
@@ -98,7 +103,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -133,6 +138,8 @@
       graceNow = s.graceDays;
       entryInput = s.entryDate;
       entryNow = s.entryDate;
+      potInput = s.pot;
+      potNow = s.pot;
       capInput = s.cap;
       proofThresholdInput = s.proofThreshold;
       noteThresholdInput = s.noteThreshold;
@@ -153,7 +160,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -168,6 +175,8 @@
     const sendGrace = graceTyped || touched('grace');
     const entry = entryInput.trim();
     const sendEntry = entryTyped || touched('entry');
+    const pot = potInput.trim();
+    const sendPot = potTyped || touched('pot');
     const cap = capInput.trim();
     const sendCap = capTyped || touched('cap');
     const proofThreshold = proofThresholdInput.trim();
@@ -179,7 +188,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -252,6 +261,10 @@
       settingsError = 'An entry date is YYYY-MM-DD, or blank for off.';
       return;
     }
+    if (sendPot && pot !== '' && !isLimit(pot)) {
+      settingsError = 'A pot is an amount of 0.00 or more with at most two decimals, or blank for none.';
+      return;
+    }
     const sendKeys: DatedKey[] = [
       ...(sendLimit ? (['clerk-limit'] as const) : []),
       ...(sendFloor ? (['floor'] as const) : []),
@@ -284,6 +297,7 @@
         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
         ...(sendGrace ? { graceDays: grace } : {}),
         ...(sendEntry ? { entryDate: entry } : {}),
+        ...(sendPot ? { pot } : {}),
         ...(sendCap ? { cap } : {}),
         ...(sendProofThreshold ? { proofThreshold } : {}),
         ...(sendNoteThreshold ? { noteThreshold } : {}),
@@ -306,6 +320,7 @@
       numberingFrom = s.periodNumberingFrom;
       graceNow = s.graceDays;
       entryNow = s.entryDate;
+      potNow = s.pot;
       roles = s.roles;
       showPerms(s.permissions);
       for (const a of sendPerms) permTyped[a] = false;
@@ -321,6 +336,7 @@
       if (sendNumbering) numberingTyped = false;
       if (sendGrace) graceTyped = false;
       if (sendEntry) entryTyped = false;
+      if (sendPot) potTyped = false;
       if (sendCap) capTyped = false;
       if (sendProofThreshold) proofThresholdTyped = false;
       if (sendNoteThreshold) noteThresholdTyped = false;
@@ -624,6 +640,21 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-entry-date-current">{entryNow}</strong></span>
+    <label>
+      Pot
+      <input
+        data-testid="setting-pot"
+        inputmode="decimal"
+        placeholder="none"
+        bind:value={potInput}
+        onfocus={() => (lastFocused = 'pot')}
+        oninput={() => {
+          settingsError = '';
+          potTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-pot-current">{potNow}</strong></span>
     <label>
       Cap
       <input

@@ -4,7 +4,8 @@
   import type { Person } from '../api/people';
 
   // One pool: its total share (a retired member's share counts as 0.00), whether it is balanced
-  // (total exactly 100.00), its members with their shares, and the entry that adds a member.
+  // (total exactly 100.00), its members with their shares and their cuts of the pot (as the store
+  // worked them out; blank while the pool is unbalanced or there is no pot), and the entry that adds a member.
   let {
     sheetId,
     pool,
@@ -66,6 +67,7 @@
       <li data-testid="pool-member-{pool.name}-{m.personId}">
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{m.share}</span>
+        <span data-testid="pool-cut">{total === 10000 ? (m.cut ?? '') : ''}</span>
       </li>
     {/each}
   </ul>

@@ -44,7 +44,8 @@ import java.util.regex.Pattern;
  * the sheet's. The policy date and the period
  * numbering from-date are not dated. The grace days (a whole number of days, or blank for off; not
  * dated) close a period automatically once the sheet's today passes its to-date plus them: see
- * {@code PeriodController.autoClose}.
+ * {@code PeriodController.autoClose}. The pot (an amount with two decimals, or blank for none; not
+ * dated) is shared out over each balanced pool's members: see {@link PoolController}.
  */
 public final class SettingsController {
 
@@ -82,7 +83,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace) {
+            Map<String, Integer> gradeGrace, String pot) {
     }
 
     /**
@@ -99,7 +100,8 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
+            String pot) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -274,6 +276,17 @@ public final class SettingsController {
                 }
             }
         }
+        boolean setPot = body != null && body.pot() != null;
+        BigDecimal pot = null;
+        if (setPot) {
+            String text = body.pot().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("A pot is an amount of 0.00 or more with at most two decimals, or blank for none");
+                }
+                pot = new BigDecimal(text).setScale(2);
+            }
+        }
         // Each dated value's from-date: the one given, else (blank) the sheet's today.
         Map<String, java.time.LocalDate> given = new LinkedHashMap<>();
         for (String key : dated.keySet()) {
@@ -373,6 +386,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=entry-date",
                         "value=" + (entryDate == null ? "" : entryDate.toString())));
+            }
+            if (setPot) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, pot);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=pot",
+                        "value=" + (pot == null ? "" : pot.toPlainString())));
             }
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
@@ -546,6 +568,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's pot with two decimals; null when blank (none). */
+    static BigDecimal pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -585,7 +617,8 @@ public final class SettingsController {
                 proofThreshold == null ? "" : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)),
                 Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString(),
-                entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString(), gradeGrace);
+                entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString(), gradeGrace,
+                pot(c, sheet) == null ? "" : pot(c, sheet).setScale(2).toPlainString());
     }
 
     private static String sheetId(Context ctx) {

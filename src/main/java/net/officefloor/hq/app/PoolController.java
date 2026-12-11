@@ -4,6 +4,8 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -20,6 +22,12 @@ import java.util.regex.Pattern;
  * share percent (two decimals, more than 0.00 and at most 100.00). A person can be in several pools.
  * A pool's total share counts a retired member's share (retirement date set, whatever the date) as
  * 0.00; the pool is balanced when the total is exactly 100.00.
+ *
+ * <p>Each member of a balanced pool has a cut of the sheet's pot (see {@link SettingsController}): the
+ * pot times their share divided by 100, rounded half to even to two decimals; a retired member's cut
+ * is 0.00. The remainder (the pot minus the cuts added up) goes to the member, not retired, with the
+ * largest share (the earliest added on a tie), so the cuts total exactly the pot. An unbalanced pool,
+ * or a sheet without a pot, has no cuts (blank).
  */
 public final class PoolController {
 
@@ -30,8 +38,11 @@ public final class PoolController {
 
     private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
 
-    /** A member of a pool: the person, their name, share (two decimals) and whether they are retired. */
-    public record Member(long personId, String name, String share, boolean retired) {
+    /**
+     * A member of a pool: the person, their name, share (two decimals), whether they are retired,
+     * and their cut of the pot (two decimals; blank when the pool is unbalanced or there is no pot).
+     */
+    public record Member(long personId, String name, String share, boolean retired, String cut) {
     }
 
     /** A pool, its members in the order they were added, its total share and whether it is balanced. */
@@ -200,17 +211,53 @@ public final class PoolController {
                     }
                     int share = rs.getInt(4);
                     boolean retired = rs.getBoolean(5);
-                    members.get(pool).add(new Member(rs.getLong(2), rs.getString(3), format(share), retired));
+                    members.get(pool).add(new Member(rs.getLong(2), rs.getString(3), format(share), retired, ""));
                     if (!retired) {
                         totals.merge(pool, share, Integer::sum);
                     }
                 }
             }
         }
+        BigDecimal pot = SettingsController.pot(c, sheet);
         List<Pool> out = new ArrayList<>();
         for (Map.Entry<Long, String> e : names.entrySet()) {
             int total = totals.get(e.getKey());
-            out.add(new Pool(e.getKey(), e.getValue(), members.get(e.getKey()), format(total), total == 10000));
+            boolean balanced = total == 10000;
+            List<Member> list = members.get(e.getKey());
+            if (balanced && pot != null) {
+                list = withCuts(list, pot);
+            }
+            out.add(new Pool(e.getKey(), e.getValue(), list, format(total), balanced));
+        }
+        return out;
+    }
+
+    /** The members of a balanced pool with their cuts of the pot, the remainder to the largest share. */
+    private static List<Member> withCuts(List<Member> members, BigDecimal pot) {
+        List<BigDecimal> cuts = new ArrayList<>();
+        BigDecimal sum = BigDecimal.ZERO;
+        int largest = -1;
+        int largestShare = -1;
+        for (int i = 0; i < members.size(); i++) {
+            Member m = members.get(i);
+            int share = parse(m.share());
+            BigDecimal cut = m.retired() ? BigDecimal.ZERO.setScale(2)
+                    : pot.multiply(BigDecimal.valueOf(share, 2)).divide(BigDecimal.valueOf(100))
+                            .setScale(2, RoundingMode.HALF_EVEN);
+            if (!m.retired() && share > largestShare) {
+                largest = i;
+                largestShare = share;
+            }
+            cuts.add(cut);
+            sum = sum.add(cut);
+        }
+        if (largest >= 0) {
+            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)).setScale(2));
+        }
+        List<Member> out = new ArrayList<>();
+        for (int i = 0; i < members.size(); i++) {
+            Member m = members.get(i);
+            out.add(new Member(m.personId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString()));
         }
         return out;
     }
