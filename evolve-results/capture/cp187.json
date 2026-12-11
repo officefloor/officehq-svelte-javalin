@@ -1,0 +1,64 @@
+{
+  "checkpoint": 187,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp187_cut-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "For every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nFor every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e32a0e43001fdcec3b1165f32984fab62a0c0e39",
+  "reset_sha": "",
+  "preagent_sha": "2d1832e1f8bb459d04c86339efdb2fced6640b23",
+  "prev_sha": "2d1832e1f8bb459d04c86339efdb2fced6640b23",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8531983999999999,
+    "input_tokens": 30,
+    "output_tokens": 8463,
+    "cache_read_tokens": 703292,
+    "cache_creation_tokens": 67895,
+    "num_turns": 16,
+    "duration_ms": 195916,
+    "duration_api_ms": 81259,
+    "model": "claude-opus-5-5",
+    "session_id": "8c0333db-dc5e-4763-9b53-7164f3d8423b",
+    "stop_reason": "success",
+    "result_text": "Each pool member's line now shows their cut at the end of every period that ended on or before the sheet's today. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Server (`PoolController.java`):** when the pools are listed, the server takes each period whose to-date is on or before today and rebuilds the sheet as it stood at the end of that day, with that day as the sheet's today. It does this with the app's existing history mechanism (`History.restore`), the same one the as-of view and as-of statements use. It works out the cuts on that rebuilt sheet, then rolls back so nothing is written. Because the whole sheet is rebuilt, the pool, its members, the pot and the holds are all as they were then. A member who had no cut then, or wasn't in the pool yet, gets a blank.\n- **Data sent to the screen:** each member now carries a list of period name and cut pairs, in period order, alongside the existing fields.\n- **Screen (`PoolRow.svelte`, `api/pools.ts`):** each member line adds one `pool-cut-<period name>` value per ended period, formatted like the other figures.\n\nNo database migration was needed.\n\n**Things to know**\n- Listing pools now does one rebuild of the sheet for each ended period, so it gets slower as a sheet builds up many ended periods. Each rebuild runs inside a transaction that is rolled back, the same way the as-of view already works.\n- The response to adding a pool member doesn't include the period cuts. The screen re-reads all pools right after an add, so the history is shown anyway.\n- The CSV export is unchanged and doesn't include the per-period cuts.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8531983999999999,
+        "num_turns": 16,
+        "duration_ms": 195916,
+        "duration_api_ms": 81259,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp187.agent.jsonl",
+  "agent_diff_file": "cp187.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
