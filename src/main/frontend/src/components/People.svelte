@@ -1405,6 +1405,9 @@
   let terms = $state('');
   // The date the form's terms apply from; blank is the beginning of time.
   let termsFrom = $state('');
+  // The terms the open editor showed when it opened: saved unchanged and undated, they are left as
+  // they are (the terms in force may be dated, not the person's terms from the beginning of time).
+  let editingTerms = '';
   // The person's contact; blank for none.
   let contact = $state('');
   // The person's tags, comma separated; blank for none.
@@ -1613,6 +1616,7 @@
     grade = gradeOn(person, session.today);
     gradeFrom = '';
     terms = person.terms === null ? '' : String(person.terms);
+    editingTerms = terms;
     termsFrom = '';
     contact = person.contact ?? '';
     tags = (person.tags ?? []).join(', ');
@@ -1648,7 +1652,8 @@
       refuse('Type a terms from-date as YYYY-MM-DD.');
       return;
     }
-    const input = { name, grade, gradeFrom: from, terms: days, termsFrom: termsOn, contact: contact.trim(), tags };
+    const keepTerms = editingId !== null && days === editingTerms && termsOn === '';
+    const input = { name, grade, gradeFrom: from, ...(keepTerms ? {} : { terms: days, termsFrom: termsOn }), contact: contact.trim(), tags };
     saving = true;
     try {
       if (editingId === null) {

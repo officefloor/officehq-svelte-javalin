@@ -93,8 +93,8 @@ public final class CloneController {
     /** Creates the clone's sheet row with this sheet's today and undated settings. */
     private static void startClone(Connection c, String sheet, String target, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla) "
-                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla "
+                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds) "
+                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds "
                         + "FROM sheet WHERE id = ?")) {
             ps.setString(1, target);
             ps.setString(2, user);
@@ -303,10 +303,10 @@ public final class CloneController {
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due, "
                             + "opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, "
-                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines, added_seq, waived) "
+                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines, added_seq, waived, proof_photos) "
                             + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, FALSE, NULL, "
                             + "corrects, due_by, deferred_until, proofs, split_from, NULL, late_entry, reminded, escalated, "
-                            + "ref, tags, void_reason, edited_by, NULL, terms, lines, added_seq, waived FROM claim WHERE id = ?",
+                            + "ref, tags, void_reason, edited_by, NULL, terms, lines, added_seq, waived, proof_photos FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, target);
                 ps.setLong(2, people.get(personId));

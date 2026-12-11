@@ -6,6 +6,10 @@
     addClaim,
     addClaimLine,
     addClaimProof,
+    missingProofKinds,
+    proofsOf,
+    PROOF_KINDS,
+    type ProofKind,
     changeClaimStatus,
     deferClaim,
     isAmount,
@@ -190,9 +194,9 @@
           ? `Your role may not ${action} a claim on this sheet.`
           : e instanceof HttpError && e.status === 409 && closedOn(claim.dueBy)
           ? CLOSED
-          : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && claim.proofs === 0
+          : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && missingProofKinds(claim, session.proofKinds).length > 0
             && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.today)
-          ? `This claim is due above the proof threshold; add a proof before it can be ${DONE[action]}.`
+          ? `This claim is due above the proof threshold; add ${session.proofKinds.trim() === '' ? 'a proof' : `a proof of each kind (${missingProofKinds(claim, session.proofKinds).join(', ')} missing)`} before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && capped(claim) !== null
           ? `Period ${capped(claim)} caps this person's open claims, and they already have that many in it.`
           : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && !claim.note?.trim()
@@ -376,6 +380,9 @@
     }
   }
 
+  // The kind chosen for the next proof of each claim, by claim id ('' or absent: none, a receipt).
+  let proofKinds = $state<Record<number, ProofKind | ''>>({});
+
   async function addProof(claim: Claim): Promise<void> {
     if (changing === claim.id) return;
     delete claimErrors[claim.id];
@@ -389,11 +396,15 @@
     }
     changing = claim.id;
     try {
-      onsaved(await addClaimProof(sheetId, claim.id));
+      const kind = proofKinds[claim.id] || undefined;
+      onsaved(await addClaimProof(sheetId, claim.id, kind));
+      delete proofKinds[claim.id];
     } catch (e) {
       claimErrors[claim.id] =
         e instanceof HttpError && e.status === 409
           ? 'This claim cannot take a proof (its status or a closed period forbids it); reload the sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? 'A proof is a receipt or a photo.'
           : 'Could not add a proof to this claim.';
     } finally {
       changing = null;
@@ -899,6 +910,15 @@
             </td>
             <td>
               <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+              (receipts <span data-testid="claim-proofs-receipt">{proofsOf(claim, 'receipt')}</span>,
+              photos <span data-testid="claim-proofs-photo">{proofsOf(claim, 'photo')}</span>)
+              <select data-testid="claim-proof-kind" aria-label="Kind of proof" bind:value={
+                () => proofKinds[claim.id] ?? '',
+                (v) => { proofKinds[claim.id] = v; delete claimErrors[claim.id]; }
+              }>
+                <option value="">receipt (default)</option>
+                {#each PROOF_KINDS as k (k)}<option value={k}>{k}</option>{/each}
+              </select>
               <button type="button" data-testid="claim-proof" disabled={changing === claim.id}
                 onclick={() => addProof(claim)}>Add proof</button>
             </td>

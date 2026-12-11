@@ -88,7 +88,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
     }
 
     /**
@@ -101,13 +101,15 @@ public final class SettingsController {
      * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold, review-threshold, rounding); an absent or blank one is the sheet's today.
      * {@code permissions} are the roles that may take an action (comma separated), by action (see
      * {@link #PERM_ACTIONS}); a blank one keeps the standing rule. They are not dated.
+     * {@code proofKinds} are the kinds of proof (receipt, photo; comma separated) a claim above the
+     * proof threshold needs one of each of before it is settled or approved; blank for none. Not dated.
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
-            String reviewThreshold, String escalateAfter, String reviewSla) {
+            String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -296,6 +298,24 @@ public final class SettingsController {
                 escalateAfter = Integer.parseInt(text);
             }
         }
+        boolean setProofKinds = body != null && body.proofKinds() != null;
+        String proofKinds = null;
+        if (setProofKinds) {
+            List<String> kinds = new ArrayList<>();
+            for (String part : body.proofKinds().split(",", -1)) {
+                String kind = part.trim();
+                if (kind.isEmpty() && body.proofKinds().trim().isEmpty()) {
+                    continue;
+                }
+                if (!ClaimController.PROOF_KINDS.contains(kind)) {
+                    throw new BadRequestResponse("Proof kinds are a comma separated list of receipt and photo, or blank for none");
+                }
+                if (!kinds.contains(kind)) {
+                    kinds.add(kind);
+                }
+            }
+            proofKinds = kinds.isEmpty() ? null : String.join(",", kinds);
+        }
         boolean setReviewSla = body != null && body.reviewSla() != null;
         Integer reviewSla = null;
         if (setReviewSla) {
@@ -470,6 +490,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=review-sla",
                         "value=" + (reviewSla == null ? "" : reviewSla.toString())));
+            }
+            if (setProofKinds) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                    ps.setString(1, proofKinds);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=proof-kinds",
+                        "value=" + (proofKinds == null ? "" : proofKinds)));
             }
             if (setEntry) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
@@ -688,6 +717,20 @@ public final class SettingsController {
         }
     }
 
+    /**
+     * The sheet's proof kinds (receipt, photo), in the order set; empty when none are set. While
+     * set, a claim above the proof threshold needs a proof of each before it is settled or approved.
+     */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String kinds = rs.next() ? rs.getString(1) : null;
+                return kinds == null || kinds.isEmpty() ? List.of() : List.of(kinds.split(","));
+            }
+        }
+    }
+
     /** The sheet's grace days; null when blank (off). */
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
@@ -793,7 +836,8 @@ public final class SettingsController {
                 Objects.requireNonNullElse(roundingText(dated, today), ""),
                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
                 escalateAfter(c, sheet) == null ? "" : String.valueOf(escalateAfter(c, sheet)),
-                reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)));
+                reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)),
+                String.join(",", proofKinds(c, sheet)));
     }
 
     /** The rounding mode in force on {@code date} as its setting text; null for none. */

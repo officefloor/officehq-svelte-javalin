@@ -4,6 +4,7 @@
   import { isPct } from '../api/rates';
   import { getSettings, isLimit, isRounding, isMonth, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
   import { GRADES, type Grade } from '../api/people';
+  import { PROOF_KINDS } from '../api/claims';
   import { session } from '../session.svelte';
 
   // The sheet's settings: the clerk limit, the floor (the least a claim's live due can be) and the
@@ -87,6 +88,10 @@
   // The review SLA in days (blank: none), as typed; the one in force is session.reviewSla. Not dated.
   let reviewSlaInput = $state('');
   let reviewSlaTyped = $state(false);
+  // The proof kinds (comma separated receipt, photo; blank: none), as typed; the ones in force are
+  // session.proofKinds. Not dated.
+  let proofKindsInput = $state('');
+  let proofKindsTyped = $state(false);
   // The entry date (blank: off), as typed and as in force; not dated.
   let entryInput = $state('');
   let entryNow = $state('');
@@ -130,7 +135,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'proof-kinds' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -167,6 +172,8 @@
       escalateNow = s.escalateAfter;
       reviewSlaInput = s.reviewSla;
       session.reviewSla = s.reviewSla;
+      proofKindsInput = s.proofKinds;
+      session.proofKinds = s.proofKinds;
       entryInput = s.entryDate;
       entryNow = s.entryDate;
       potInput = s.pot;
@@ -199,7 +206,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || proofKindsTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -216,6 +223,8 @@
     const sendEscalate = escalateTyped || touched('escalate');
     const reviewSla = reviewSlaInput.trim();
     const sendReviewSla = reviewSlaTyped || touched('review-sla');
+    const proofKinds = proofKindsInput.split(',').map((k) => k.trim()).join(',');
+    const sendProofKinds = proofKindsTyped || touched('proof-kinds');
     const entry = entryInput.trim();
     const sendEntry = entryTyped || touched('entry');
     const pot = potInput.trim();
@@ -241,7 +250,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendProofKinds && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -326,6 +335,10 @@
       settingsError = 'The review SLA is a whole number of days, 0 or more, or blank for none.';
       return;
     }
+    if (sendProofKinds && proofKinds !== '' && !proofKinds.split(',').every((k) => (PROOF_KINDS as readonly string[]).includes(k))) {
+      settingsError = 'Proof kinds are a comma separated list of receipt and photo, or blank for none.';
+      return;
+    }
     if (sendEntry && !isPolicyDate(entry)) {
       settingsError = 'An entry date is YYYY-MM-DD, or blank for off.';
       return;
@@ -377,6 +390,7 @@
         ...(sendGrace ? { graceDays: grace } : {}),
         ...(sendEscalate ? { escalateAfter: escalate } : {}),
         ...(sendReviewSla ? { reviewSla } : {}),
+        ...(sendProofKinds ? { proofKinds } : {}),
         ...(sendEntry ? { entryDate: entry } : {}),
         ...(sendPot ? { pot } : {}),
         ...(sendAlert ? { alertThreshold } : {}),
@@ -407,6 +421,7 @@
       graceNow = s.graceDays;
       escalateNow = s.escalateAfter;
       session.reviewSla = s.reviewSla;
+      session.proofKinds = s.proofKinds;
       entryNow = s.entryDate;
       potNow = s.pot;
       alertNow = s.alertThreshold;
@@ -428,6 +443,7 @@
       if (sendGrace) graceTyped = false;
       if (sendEscalate) escalateTyped = false;
       if (sendReviewSla) reviewSlaTyped = false;
+      if (sendProofKinds) proofKindsTyped = false;
       if (sendEntry) entryTyped = false;
       if (sendPot) potTyped = false;
       if (sendAlert) alertTyped = false;
@@ -756,6 +772,20 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-review-sla-current">{session.reviewSla}</strong></span>
+    <label>
+      Proof kinds (each needed above the proof threshold)
+      <input
+        data-testid="setting-proof-kinds"
+        placeholder="none, e.g. receipt,photo"
+        bind:value={proofKindsInput}
+        onfocus={() => (lastFocused = 'proof-kinds')}
+        oninput={() => {
+          settingsError = '';
+          proofKindsTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-proof-kinds-current">{session.proofKinds}</strong></span>
     <label>
       Entry date
       <input

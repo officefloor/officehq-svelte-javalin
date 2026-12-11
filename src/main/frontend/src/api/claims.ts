@@ -54,6 +54,11 @@ export interface Claim {
    * force on its date cannot be settled or approved.
    */
   proofs: number;
+  /**
+   * How many of the claim's proofs are photos; the rest are receipts (a proof added without a kind
+   * chosen is a receipt).
+   */
+  photoProofs: number;
   /** For a claim split off another: the number of the claim it was split from; else null. */
   splitFrom: string | null;
   /**
@@ -260,12 +265,34 @@ export function redateClaim(sheetId: string, id: number, date: string): Promise<
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/redate`, { date });
 }
 
+/** The kinds a proof can be. A proof added without a kind chosen is a receipt. */
+export const PROOF_KINDS = ['receipt', 'photo'] as const;
+export type ProofKind = (typeof PROOF_KINDS)[number];
+
+/** How many of the claim's proofs are of the given kind. */
+export function proofsOf(claim: Claim, kind: ProofKind): number {
+  const photos = claim.photoProofs ?? 0;
+  return kind === 'photo' ? photos : (claim.proofs ?? 0) - photos;
+}
+
 /**
- * Raise a claim's proofs count by one. The store refuses (409) a SETTLED or VOID claim and one
- * dated in a closed period.
+ * The kinds the claim lacks a proof of to be settled or approved while it is above the proof
+ * threshold: with the sheet's proof kinds (`kinds`, comma separated) set, each of those it has none
+ * of; else none when it has any proof, all ('a proof') when it has none.
  */
-export function addClaimProof(sheetId: string, id: number): Promise<Claim> {
-  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/proof`, {});
+export function missingProofKinds(claim: Claim, kinds: string): string[] {
+  const listed = kinds.split(',').map((k) => k.trim()).filter((k): k is ProofKind => (PROOF_KINDS as readonly string[]).includes(k));
+  if (listed.length === 0) return (claim.proofs ?? 0) === 0 ? ['proof'] : [];
+  return listed.filter((k) => proofsOf(claim, k) === 0);
+}
+
+/**
+ * Raise a claim's proofs count by one, a proof of the kind chosen (none chosen: a receipt). The
+ * store refuses (409) a SETTLED or VOID claim and one dated in a closed period, and (400) an
+ * unknown kind.
+ */
+export function addClaimProof(sheetId: string, id: number, kind?: ProofKind): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/proof`, kind ? { kind } : {});
 }
 
 /**
