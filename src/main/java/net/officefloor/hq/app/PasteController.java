@@ -162,7 +162,7 @@ public final class PasteController {
             }
             ClaimController.Valid claim;
             try {
-                claim = ClaimController.valid(new ClaimController.ClaimRequest(f[1], date, note, null, ref));
+                claim = ClaimController.valid(new ClaimController.ClaimRequest(f[1], date, note, null, ref, null));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("Line " + number + ": " + e.getMessage());
             }

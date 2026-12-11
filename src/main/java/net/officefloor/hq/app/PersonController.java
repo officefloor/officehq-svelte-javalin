@@ -363,7 +363,7 @@ public final class PersonController {
                             claim.note(), claim.status(), claim.number(), claim.settledDue(), claim.openedBy(),
                             counts, ClaimController.plain(figure), claim.corrects(), claim.dueBy(),
                             ClaimLog.of(c, claim.id()), claim.deferredUntil(), claim.proofs(), claim.splitFrom())
-                            .withReminded(claim.reminded()));
+                            .withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()));
                 }
                 ps.executeBatch();
             }

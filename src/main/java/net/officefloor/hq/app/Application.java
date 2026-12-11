@@ -67,6 +67,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::set);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PatronController::add);
             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+            config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
             config.routes.post("/api/sheets/{id}/claims-open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims-settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);

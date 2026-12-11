@@ -16,6 +16,7 @@
     remindClaim,
     resettleClaim,
     splitClaim,
+    formatTags,
     toCents,
     updateClaim,
     type Claim,
@@ -77,6 +78,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -409,6 +411,7 @@
         note: claim.note,
         corrects: correction ? (claim.corrects ?? '') : '',
         ref: claim.ref ?? '',
+        tags: (claim.tags ?? []).join(','),
       });
       delete inlineAmounts[claim.id];
       if (editingId === claim.id) resetForm();
@@ -438,6 +441,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     formError = '';
   }
 
@@ -465,6 +469,7 @@
     note = claim.note;
     corrects = claim.corrects ?? '';
     ref = claim.ref ?? '';
+    tags = formatTags(claim);
     formError = '';
   }
 
@@ -521,6 +526,7 @@
       note,
       corrects: correction ? corrects.trim() : '',
       ref: ref.trim(),
+      tags,
     };
     const edited = editingId === null ? undefined : claims.find((c) => c.id === editingId);
     if (edited && closedOn(edited.dueBy)) {
@@ -580,6 +586,10 @@
       Reference
       <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (formError = '')} />
     </label>
+    <label>
+      Tags
+      <input data-testid="claim-form-tags" bind:value={tags} placeholder="comma separated" oninput={() => (formError = '')} />
+    </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}
     </button>
@@ -591,7 +601,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -606,6 +616,7 @@
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-ref">{claim.ref ?? ''}</td>
+            <td data-testid="claim-tags">{formatTags(claim)}</td>
             <td data-testid="claim-period">{period(claim)}</td>
             <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
             <td data-testid="claim-due">{due(claim)}</td>

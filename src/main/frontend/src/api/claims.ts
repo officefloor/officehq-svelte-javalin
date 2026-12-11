@@ -60,6 +60,8 @@ export interface Claim {
   reminded?: string | null;
   /** The claim's external reference (unique on the sheet regardless of case); null when none. */
   ref: string | null;
+  /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
+  tags: string[];
 }
 
 /**
@@ -117,6 +119,18 @@ export interface ClaimInput {
   corrects: string;
   /** The external reference; blank for none. */
   ref: string;
+  /** The tags, comma separated (the store trims, lower-cases and de-duplicates them); blank for none. */
+  tags: string;
+}
+
+/** A claim's tags as shown: sorted, comma and space separated. */
+export function formatTags(claim: Claim): string {
+  return (claim.tags ?? []).join(', ');
+}
+
+/** Every tag ever used on the sheet's claims, sorted. */
+export function listTags(sheetId: string): Promise<string[]> {
+  return getJson<string[]>(`${sheetBase(sheetId)}/tags`);
 }
 
 function sheetBase(sheetId: string): string {

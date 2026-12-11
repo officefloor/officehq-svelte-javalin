@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -391,6 +391,24 @@
     ),
   );
 
+  // Every tag ever used on the sheet's claims, as the store last reported them; a tag a claim
+  // carries now is always among the sheet's tags.
+  let usedTags = $state<string[]>([]);
+  const sheetTags = $derived([...new Set([...usedTags, ...claims.flatMap((c) => c.tags ?? [])])].sort());
+
+  // Per tag, the dues of the claims that count which carry it, in cents (a claim with two tags
+  // counts in both); a claim with no figure adds nothing.
+  const tagDue = $derived.by(() => {
+    const by = new Map<string, number>(sheetTags.map((t) => [t, 0]));
+    for (const claim of claims) {
+      if ((claim.tags ?? []).length === 0 || !countsLive(claim)) continue;
+      const person = personById.get(claim.personId);
+      const due = person === undefined ? 0 : (claimDueCents(claim, person) ?? 0);
+      for (const tag of claim.tags) by.set(tag, (by.get(tag) ?? 0) + due);
+    }
+    return by;
+  });
+
   // Who names whom as a patron on this sheet.
   let patrons = $state<Patron[]>([]);
 
@@ -739,13 +757,14 @@
   onMount(async () => {
     try {
       let watchIds: number[];
-      [people, claims, rates, periods, patrons, watchIds] = await Promise.all([
+      [people, claims, rates, periods, patrons, watchIds, usedTags] = await Promise.all([
         listPeople(sheetId),
         listClaims(sheetId),
         listRates(sheetId),
         listPeriods(sheetId),
         listPatrons(sheetId),
         listWatches(sheetId),
+        listTags(sheetId),
       ]);
       watched = Object.fromEntries(watchIds.map((id) => [id, true]));
     } catch {
@@ -1165,6 +1184,19 @@
     Overdue <strong data-testid="rollup-overdue-count">{sheetOverdue.count}</strong>
     totalling <strong data-testid="rollup-overdue-total">{formatCents(sheetOverdue.cents)}</strong>
   </p>
+  {#if sheetTags.length > 0}
+    <table data-testid="tag-totals">
+      <thead><tr><th>Tag</th><th>Due</th></tr></thead>
+      <tbody>
+        {#each sheetTags as tag (tag)}
+          <tr>
+            <td>{tag}</td>
+            <td data-testid="tag-{tag}-due-total">{formatCents(tagDue.get(tag) ?? 0)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </section>
 
 <Summary {people} {claims} {periods} today={session.today} personDue={personDueCents} personActive={isActive} periodDue={periodDueCents} />
