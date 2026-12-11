@@ -68,6 +68,10 @@ export interface DescendantFigures {
   gradeDueTotals: Record<string, string>;
   /** Per status, how many of the descendants' claims are in it. */
   statusCounts: Record<string, number>;
+  /** Over the whole tree (the sheet and its descendants): the people, each counted once (people whose
+   *  names or aliases match, as names are compared, are one), and the due-total and overdue-total
+   *  trimmed once over every person of the tree (two decimals). */
+  tree: { peopleCount: number; dueTotal: string; overdueTotal: string };
 }
 
 /** The figures of the sheet's descendants: as the store holds them now, or, while an as-of date is

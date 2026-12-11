@@ -8,8 +8,11 @@
   // The sheet's header counters, kept in view at all times: everyone on the sheet (retired people
   // included), the claims in each status (as the summary counts them), and the sheet's due-total and
   // overdue-total (as the rollup shows them). The parent passes in the figures it already works out.
-  // Beside them, the consolidated figures over the sheet and all its descendants: the sheet's own
-  // figures as shown here, plus each descendant's as that sheet shows it (read when the sheet loads).
+  // Beside them, the consolidated figures over the sheet and all its descendants. The people count,
+  // due-total and overdue-total are worked out over the whole tree at once (read from the server):
+  // people whose names or aliases match are one person, and the trim leaves out the single highest
+  // and lowest person's figure of the tree. The grade and status figures are the sheet's own as shown
+  // here, plus each descendant's as that sheet shows it.
   // While an as-of date is set, every sheet of the tree is shown as it stood at the end of that day.
   let {
     sheetId,
@@ -46,12 +49,18 @@
     gradeDue: {} as Record<string, number>,
     statusCounts: {} as Record<string, number>,
   });
-  const own = $derived({ peopleCount, dueTotal, overdueTotal });
+  // The tree's people count, due-total and overdue-total; the sheet's own figures until read.
+  let tree = $state<{ sheetId: string; asOf: string | null; peopleCount: number; dueTotal: number; overdueTotal: number } | null>(null);
+  const shownTree = $derived(
+    tree && tree.sheetId === sheetId && tree.asOf === (session.asOf ?? null) ? tree : { peopleCount, dueTotal, overdueTotal },
+  );
 
-  // Read when the sheet loads, and again whenever the as-of date changes.
+  // Read when the sheet loads, again whenever the as-of date changes, and whenever the sheet's own
+  // figures move (they are part of the tree's).
   $effect(() => {
     const id = sheetId;
-    void session.asOf;
+    const asOf = session.asOf ?? null;
+    void [peopleCount, dueTotal, overdueTotal, claims];
     let stale = false;
     loadDescendantFigures(id)
       .then((figures) => {
@@ -65,6 +74,15 @@
           ),
           statusCounts: { ...(figures.statusCounts ?? {}) },
         };
+        tree = figures.tree
+          ? {
+              sheetId: id,
+              asOf,
+              peopleCount: figures.tree.peopleCount,
+              dueTotal: toCents(figures.tree.dueTotal),
+              overdueTotal: toCents(figures.tree.overdueTotal),
+            }
+          : null;
       })
       .catch(() => {
         // the sheet's own figures stand alone
@@ -89,9 +107,9 @@
 
 <p data-testid="consolidated" class="consolidated">
   With sub-sheets:
-  <span>People <strong data-testid="consolidated-people-count">{own.peopleCount + below.peopleCount}</strong></span>
-  <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(own.dueTotal + below.dueTotal))}</strong></span>
-  <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(own.overdueTotal + below.overdueTotal))}</strong></span>
+  <span>People <strong data-testid="consolidated-people-count">{shownTree.peopleCount}</strong></span>
+  <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(shownTree.dueTotal))}</strong></span>
+  <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(shownTree.overdueTotal))}</strong></span>
   {#each GRADES as g (g)}
     <span>Grade {g} due <strong data-testid="consolidated-grade-{g}-due-total">{fig(formatCents((gradeDue.get(g) ?? 0) + (below.gradeDue[g] ?? 0)))}</strong></span>
   {/each}

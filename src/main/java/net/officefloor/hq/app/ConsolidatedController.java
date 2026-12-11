@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,7 +41,16 @@ final class ConsolidatedController {
      * the same way.
      */
     record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own,
-            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
+            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, Tree tree) {
+    }
+
+    /**
+     * The figures over the whole tree (the sheet and all its descendants), the totals two decimals:
+     * the people counted once each across the tree (people whose names or aliases match, as names are
+     * compared, are one person), and the due-total and overdue-total trimmed once over every person
+     * of the tree ({@link Rollup#trimmedSum}).
+     */
+    record Tree(int peopleCount, String dueTotal, String overdueTotal) {
     }
 
     /** The grades a person can be on. */
@@ -69,8 +79,12 @@ final class ConsolidatedController {
                 statusCounts.put(s, 0);
             }
             List<String> below = descendantsOf(c, sheet);
+            List<BigDecimal> treeDues = new ArrayList<>();
+            List<BigDecimal> treeOverdues = new ArrayList<>();
+            Map<Long, Set<String>> treeKeys = new LinkedHashMap<>();
             for (String id : below) {
                 Rollup.Snapshot at = Rollup.take(c, id);
+                addTreeFigures(c, id, at, treeDues, treeOverdues, treeKeys);
                 people += at.people().size();
                 due = due.add(at.dueTotal());
                 overdue = overdue.add(at.overdueTotal());
@@ -80,10 +94,13 @@ final class ConsolidatedController {
             Map<String, String> gradeDueTotals = new LinkedHashMap<>();
             gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.toPlainString()));
             Rollup.Snapshot self = Rollup.take(c, sheet);
+            addTreeFigures(c, sheet, self, treeDues, treeOverdues, treeKeys);
             Own own = new Own(self.people().size(), self.dueTotal().toPlainString(),
                     self.overdueTotal().toPlainString());
+            Tree tree = new Tree(distinctPeople(treeKeys), Rollup.trimmedSum(treeDues).toPlainString(),
+                    Rollup.trimmedSum(treeOverdues).toPlainString());
             ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own,
-                    gradeDueTotals, statusCounts));
+                    gradeDueTotals, statusCounts, tree));
         }
     }
 
@@ -110,6 +127,64 @@ final class ConsolidatedController {
                 }
             }
         }
+    }
+
+    /**
+     * Adds the sheet's people to the tree's figures: each person's due-total (n/a left out) and
+     * overdue-total, as the sheet shows them, and their name and aliases as names are compared.
+     */
+    private static void addTreeFigures(Connection c, String sheet, Rollup.Snapshot at, List<BigDecimal> dues,
+            List<BigDecimal> overdues, Map<Long, Set<String>> keys) throws SQLException {
+        for (Map.Entry<Long, Rollup.Figures> e : at.people().entrySet()) {
+            Rollup.Figures f = e.getValue();
+            if (f.dueTotal() != null) {
+                dues.add(f.dueTotal());
+            }
+            overdues.add(f.overdueTotal());
+            keys.put(e.getKey(), new HashSet<>());
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name_key FROM person WHERE sheet_id = ? "
+                        + "UNION ALL SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Set<String> of = keys.get(rs.getLong(1));
+                    if (of != null && rs.getString(2) != null) {
+                        of.add(rs.getString(2).strip());
+                    }
+                }
+            }
+        }
+    }
+
+    /** How many people there are once those sharing a name or alias (as names are compared) are taken as one. */
+    private static int distinctPeople(Map<Long, Set<String>> keys) {
+        Map<Long, Long> parent = new HashMap<>();
+        Map<String, Long> byKey = new HashMap<>();
+        for (Map.Entry<Long, Set<String>> e : keys.entrySet()) {
+            parent.put(e.getKey(), e.getKey());
+            for (String key : e.getValue()) {
+                Long other = byKey.putIfAbsent(key, e.getKey());
+                if (other != null) {
+                    parent.put(root(parent, e.getKey()), root(parent, other));
+                }
+            }
+        }
+        Set<Long> roots = new HashSet<>();
+        for (Long id : parent.keySet()) {
+            roots.add(root(parent, id));
+        }
+        return roots.size();
+    }
+
+    private static Long root(Map<Long, Long> parent, Long id) {
+        Long at = id;
+        while (!parent.get(at).equals(at)) {
+            at = parent.get(at);
+        }
+        return at;
     }
 
     /** Counts the sheet's claims in each status. */
