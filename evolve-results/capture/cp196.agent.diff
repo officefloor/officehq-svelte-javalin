@@ -1,0 +1,69 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 566a910..4a9d524 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -278,8 +278,8 @@
+   /**
+    * A claim's due (null when n/a): a settled claim's frozen due; a stated claim's bound due (late
+    * charge included, as shown when the statement was taken); a correction's figure alone (no
+-   * floor, no charge); otherwise the greater of the floor in force on its date and its rate figure
+-   * plus the late charge on it.
++   * floor, no charge); otherwise its floored figure (the greater of the floor in force on its date
++   * and its rate figure) plus the late charge worked out on that floored figure.
+    */
+   function claimDueCents(claim: Claim, person: Person): number | null {
+     const figure = claimFigureCents(claim, person);
+@@ -288,7 +288,9 @@
+     if (boundByStatement(claim)) return figure;
+     if (isCorrection(claim.amount)) return figure;
+     const floor = toCents(settingOn(session.dated, 'floor', claim.date) ?? '1.00');
+-    return Math.max(floor, figure + lateCents(claim, figure));
++    // the floor first, then the late charge worked out on the floored figure
++    const floored = Math.max(floor, figure);
++    return floored + lateCents(claim, floored);
+   }
+ 
+   /** Whether the claim keeps a figure whatever the rates do: a settled or a stated one. */
+diff --git a/src/main/java/net/officefloor/hq/app/Late.java b/src/main/java/net/officefloor/hq/app/Late.java
+index d7c338c..6fd24ac 100644
+--- a/src/main/java/net/officefloor/hq/app/Late.java
++++ b/src/main/java/net/officefloor/hq/app/Late.java
+@@ -65,8 +65,9 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
+ 
+     /**
+      * A live (unsettled) claim's due from its figure: a claim bound by a statement, the due the
+-     * statement bound (late charge and floor included); otherwise the greater of the floor in force
+-     * on the claim's date and its rate figure plus its late charge; a correction is its figure alone
++     * statement bound (floor and late charge included); otherwise its floored figure (the greater of
++     * the floor in force on the claim's date and its rate figure) plus the late charge worked out on
++     * that floored figure; a correction is its figure alone
+      * (no floor, no charge). Null when it has no figure.
+      */
+     BigDecimal liveDue(ClaimController.Claim claim, BigDecimal figure) {
+@@ -79,8 +80,9 @@ record Late(LocalDate today, DatedSettings settings, Rounding rounding, Map<Long
+         if (claim.correction()) {
+             return figure;
+         }
+-        return ClaimController.floored(figure.add(charge(claim, figure)),
+-                settings.floorOn(LocalDate.parse(claim.date())));
++        // the floor first, then the late charge worked out on the floored figure
++        BigDecimal floored = ClaimController.floored(figure, settings.floorOn(LocalDate.parse(claim.date())));
++        return floored.add(charge(claim, floored));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 4de794f..fc95806 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -557,8 +557,8 @@ final class Rollup {
+     }
+ 
+     /**
+-     * A counting claim's due: a settled claim's frozen due; otherwise the greater of the floor in force
+-     * on its date and its figure plus the late charge on it (a correction: its figure alone); null for n/a.
++     * A counting claim's due: a settled claim's frozen due; otherwise its floored figure (the floor in force
++     * on its date at least) plus the late charge on that (a correction: its figure alone); null for n/a.
+      */
+     private static BigDecimal due(ClaimController.Claim claim, String grade, List<RateRow> rates,
+             DatedSettings floor, Late late, Long addedSeq) {
