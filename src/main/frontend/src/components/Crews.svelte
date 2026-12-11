@@ -7,13 +7,14 @@
 
   // The sheet's crews: the form that adds one (a name and a lead chosen from the people), and a
   // row for each with its lead, its members and its due-total, worked out by `dueTotal`.
+  // The crews, as loaded here, are bound back to the parent.
   let {
     sheetId,
     people,
     dueTotal,
-  }: { sheetId: string; people: Person[]; dueTotal: (crew: Crew) => string } = $props();
+    crews = $bindable([]),
+  }: { sheetId: string; people: Person[]; dueTotal: (crew: Crew) => string; crews?: Crew[] } = $props();
 
-  let crews = $state<Crew[]>([]);
   let listError = $state('');
   let name = $state('');
   let lead = $state('');

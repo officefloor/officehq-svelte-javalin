@@ -17,6 +17,7 @@
     dueTotal,
     overdueTotal,
     mine,
+    myCrewTotal = null,
   }: {
     sheetId: string;
     peopleCount: number;
@@ -27,6 +28,8 @@
     overdueTotal: number;
     /** The signed-in user's own due-total and overdue-total, as shown; null when no one on the sheet has their name. */
     mine: { due: string; overdue: string } | null;
+    /** The due-totals of the crews the signed-in user leads, added up, as shown; null when they lead none. */
+    myCrewTotal?: string | null;
   } = $props();
 
   const byStatus = $derived(countByStatus(claims));
@@ -67,6 +70,7 @@
   <span>Overdue <strong data-testid="header-overdue-total">{fig(formatCents(overdueTotal))}</strong></span>
   <span>Mine: due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong>,
     overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
+  <span>My crews: due <strong data-testid="my-crew-due-total">{fig(myCrewTotal ?? '')}</strong></span>
 </header>
 
 <p data-testid="consolidated" class="consolidated">

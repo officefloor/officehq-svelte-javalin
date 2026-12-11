@@ -560,17 +560,31 @@
 
   // The signed-in user's own figures: those of the person on the sheet with the user's name (by
   // name or alias, compared as names are: case and surrounding spaces ignored); null when none.
-  const myFigures = $derived.by(() => {
+  const me = $derived.by(() => {
     const key = session.user.trim().toLowerCase();
-    if (key === '') return null;
-    const me = people.find((p) =>
+    if (key === '') return undefined;
+    return people.find((p) =>
       [p.name, ...(p.aliases ?? [])].some((n) => n.trim().toLowerCase() === key),
     );
+  });
+  const myFigures = $derived.by(() => {
     if (!me) return null;
     return {
       due: formatDue(personDueCents(me)),
       overdue: formatCents(overdueOf(claimsByPerson.get(me.id) ?? []).cents),
     };
+  });
+
+  // The sheet's crews, as the crews section loads them.
+  let crews = $state<Crew[]>([]);
+
+  // The signed-in user's crew total: the due-totals of the crews led by the person with the user's
+  // name, added up; null when no such person leads a crew.
+  const myCrewTotal = $derived.by(() => {
+    if (!me) return null;
+    const led = crews.filter((c) => c.leadId === me!.id);
+    if (led.length === 0) return null;
+    return formatCents(led.reduce((sum, c) => sum + toCents(crewDueTotal(c)), 0));
   });
 
   // Everyone's settled-total and open-total, each simply added up (not trimmed).
@@ -1592,7 +1606,7 @@
   }
 </script>
 
-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} />
+<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} />
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
 
@@ -1605,7 +1619,7 @@
 
 {#key poolsVersion}
   <Pools {sheetId} {people} bind:pools />
-  <Crews {sheetId} {people} dueTotal={crewDueTotal} />
+  <Crews {sheetId} {people} dueTotal={crewDueTotal} bind:crews />
 {/key}
 
 <section data-testid="people">
