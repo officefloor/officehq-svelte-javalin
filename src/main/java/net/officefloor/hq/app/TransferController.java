@@ -24,9 +24,9 @@ import java.util.List;
  * opened, then in the order they were added); any figure a statement bound is lost, the statement
  * count starts again at 0, and a claim's reference is not carried. The person leaves this sheet
  * entirely: their patron links, pool memberships, holds, watches, statements and closed-period
- * figures are dropped. Anyone but a steward, a retired person, this sheet's own id, an unknown or
- * archived sheet, or a name, alias or contact already on the other sheet is refused and nothing
- * changes.
+ * figures are dropped. A sheet never loaded is started empty, as loading it would. Anyone but a
+ * steward, a retired person, this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet is refused and nothing
+ * changes. A name or alias already used on any sheet of the other sheet's tree is refused too.
  */
 public final class TransferController {
 
@@ -57,6 +57,10 @@ public final class TransferController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
+                // a sheet never loaded is started empty, as loading it would (undone if the transfer is refused)
+                if (!target.equals(sheet) && Parents.exists(c, sheet)) {
+                    SheetController.start(c, target, user);
+                }
                 // both sheets locked, always in the same order, so two transfers never wait on each other
                 if (sheet.compareTo(target) <= 0) {
                     Rollup.lockSheet(c, sheet);
@@ -84,9 +88,9 @@ public final class TransferController {
                     throw new ConflictResponse("The other sheet is archived: it can not be changed");
                 }
                 List<String> aliases = PersonController.aliasesOf(c, personId);
-                PersonController.refuseNameInUse(c, target, who.name(), null);
+                PersonController.refuseNameInUse(c, target, who.name(), personId);
                 for (String alias : aliases) {
-                    PersonController.refuseNameInUse(c, target, alias, null);
+                    PersonController.refuseNameInUse(c, target, alias, personId);
                 }
                 PersonController.refuseContactInUse(c, target, who.contact(), null);
 

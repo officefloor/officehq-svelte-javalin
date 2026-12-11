@@ -43,7 +43,7 @@ public final class PersonController {
     public record Person(long id, String name, String grade, long version, long statementCount,
             String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact,
-            List<String> aliases) {
+            List<String> aliases, boolean clashing) {
 
         /**
      * A person with a retirement date set is retired at once, whatever the date; from the day it is
@@ -51,6 +51,20 @@ public final class PersonController {
      */
         public boolean retired() {
             return retiredFrom != null;
+        }
+
+        /** This person with {@code clashing} worked out from their sheet's tree. */
+        Person withClashing(Connection c) throws SQLException {
+            String sheet;
+            try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM person WHERE id = ?")) {
+                ps.setLong(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    sheet = rs.next() ? rs.getString(1) : null;
+                }
+            }
+            boolean clash = sheet != null && PersonController.clashing(c, sheet, name, aliases);
+            return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+                    held, grades, holds, terms, contact, aliases, clash);
         }
     }
 
@@ -72,7 +86,7 @@ public final class PersonController {
                 on == null ? null : on.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.isEmpty(),
                 Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class), rs.getString(12),
-                aliasesOf(c, rs.getLong(1)));
+                aliasesOf(c, rs.getLong(1)), false).withClashing(c);
     }
 
     /**
@@ -150,7 +164,7 @@ public final class PersonController {
                 Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user, fields.toArray(String[]::new)),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
-                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of()));
+                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false));
             }
         }
     }
@@ -185,6 +199,11 @@ public final class PersonController {
             }
             try {
                 refuseNameInUse(c, sheet, body.name(), id);
+                for (String alias : current.aliases()) {
+                    if (usedInTree(c, sheet, alias)) {
+                        throw new ConflictResponse("The person's alias " + alias + " is in use on a sheet of this sheet's tree");
+                    }
+                }
                 refuseContactInUse(c, sheet, body.contactKey(), id);
             } catch (ConflictResponse e) {
                 c.rollback();
@@ -402,7 +421,7 @@ public final class PersonController {
             Person now = new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
                     takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
-                    person.holds(), person.terms(), person.contact(), person.aliases());
+                    person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing());
             List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
                     "claims=" + stated.counted()));
@@ -588,7 +607,7 @@ public final class PersonController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
-                    person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases()));
+                    person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing()));
         }
     }
 
@@ -711,7 +730,8 @@ public final class PersonController {
 
     /**
      * Refuses a name another person on the sheet (other than {@code exceptId}) already has, or that
-     * any alias on the sheet equals (names and aliases share one uniqueness).
+     * any alias on the sheet equals (names and aliases share one uniqueness), or that any person on
+     * another sheet of the sheet's tree (other than {@code exceptId}) has as a name or alias.
      */
     static void refuseNameInUse(Connection c, String sheet, String name, Long exceptId)
             throws SQLException {
@@ -729,6 +749,60 @@ public final class PersonController {
                 }
             }
         }
+        if (usedOn(c, Parents.tree(c, sheet), name, exceptId)) {
+            throw new ConflictResponse("That name is already in use on a sheet of this sheet's tree");
+        }
+    }
+
+    /** Whether any other sheet of the sheet's tree (see {@link Parents#tree}) uses this name as a name or alias. */
+    static boolean usedInTree(Connection c, String sheet, String name) throws SQLException {
+        return usedOn(c, Parents.tree(c, sheet), name, null);
+    }
+
+    /** Whether any person on these sheets (other than {@code exceptId}) has this name or alias. */
+    private static boolean usedOn(Connection c, List<String> sheets, String name, Long exceptId) throws SQLException {
+        if (sheets.isEmpty()) {
+            return false;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ? "
+                        + "UNION ALL SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?) AND person_id <> ?")) {
+            for (String other : sheets) {
+                ps.setString(1, other);
+                ps.setString(2, name.strip());
+                ps.setLong(3, exceptId == null ? -1 : exceptId);
+                ps.setString(4, other);
+                ps.setString(5, name.strip());
+                ps.setLong(6, exceptId == null ? -1 : exceptId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Refuses a name or alias any other sheet of the sheet's tree already uses as a name or alias. */
+    static void refuseNameInTree(Connection c, String sheet, String name) throws SQLException {
+        if (usedInTree(c, sheet, name)) {
+            throw new ConflictResponse("That name is already in use on a sheet of this sheet's tree");
+        }
+    }
+
+    /** Whether the person's name or one of their aliases is used by another sheet of their sheet's tree. */
+    static boolean clashing(Connection c, String sheet, String name, List<String> aliases) throws SQLException {
+        List<String> tree = Parents.tree(c, sheet);
+        if (usedOn(c, tree, name, null)) {
+            return true;
+        }
+        for (String alias : aliases) {
+            if (usedOn(c, tree, alias, null)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The person's aliases, sorted as names are compared (regardless of case). */

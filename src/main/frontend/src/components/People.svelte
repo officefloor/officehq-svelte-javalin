@@ -1348,6 +1348,7 @@
             <td>
               <span data-testid="person-name">{person.name}</span>
               aka <span data-testid="person-aliases">{(person.aliases ?? []).join(', ')}</span>
+              clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span>
               <input data-testid="person-alias-input" aria-label="Alias of {person.name}"
                 bind:value={aliasInputs[person.id]} oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-alias-add" disabled={aliasing === person.id}

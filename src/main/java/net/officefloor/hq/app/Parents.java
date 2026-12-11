@@ -67,4 +67,31 @@ final class Parents {
         }
         return false;
     }
+
+    /**
+     * The other sheets of the sheet's tree: all its ancestors, at any depth, and all its descendants,
+     * at any depth (among the sheets that exist).
+     */
+    static List<String> tree(Connection c, String sheet) throws SQLException {
+        Set<String> seen = new java.util.LinkedHashSet<>();
+        seen.add(sheet);
+        for (String at = parentOf(c, sheet); at != null && seen.add(at); at = parentOf(c, at)) {
+            // ancestors
+        }
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent = ?")) {
+            while (!todo.isEmpty()) {
+                ps.setString(1, todo.poll());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (seen.add(rs.getString(1))) {
+                            todo.add(rs.getString(1));
+                        }
+                    }
+                }
+            }
+        }
+        seen.remove(sheet);
+        return new ArrayList<>(seen);
+    }
 }

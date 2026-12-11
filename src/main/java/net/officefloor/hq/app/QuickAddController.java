@@ -65,6 +65,7 @@ public final class QuickAddController {
                     personName = found.name();
                     PersonController.refuseIfRetired(c, sheet, personId, date);
                 } else {
+                    PersonController.refuseNameInTree(c, sheet, person.name());
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
@@ -79,7 +80,7 @@ public final class QuickAddController {
                     }
                     personName = person.name();
                     added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null, null, false,
-                            Grades.history(person.grade(), null), java.util.List.of(), null, null, java.util.List.of());
+                            Grades.history(person.grade(), null), java.util.List.of(), null, null, java.util.List.of(), false);
                     Rollup.Snapshot mid = Rollup.take(c, sheet);
                     lines.add(Audit.entry("PERSON_ADDED", sheet, user,
                             "name=" + personName, "grade=" + person.grade()));

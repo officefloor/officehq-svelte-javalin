@@ -65,21 +65,26 @@ public final class SheetController {
         String user = user(ctx);
         String id = sheetId(ctx);
         try (Connection c = Database.dataSource().getConnection()) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO sheet (id, created_by, today) "
-                            + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
-                ps.setString(1, id);
-                ps.setString(2, user);
-                ps.setDate(3, Date.valueOf(LocalDate.now()));
-                ps.setString(4, id);
-                ps.executeUpdate();
-            } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
-                // Another user started the same sheet at the same moment: it exists now, as wanted.
-            }
+            start(c, id, user);
         }
         // The sheet as the user's screen shows it: as it stands now, or as of the screen's as-of date.
         try (Connection c = AsOf.connection(ctx, id)) {
             ctx.json(sheet(c, id));
+        }
+    }
+
+    /** Starts the sheet with this id, empty, as the user's, unless it has been started already. */
+    static void start(Connection c, String id, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO sheet (id, created_by, today) "
+                        + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+            ps.setString(1, id);
+            ps.setString(2, user);
+            ps.setDate(3, Date.valueOf(LocalDate.now()));
+            ps.setString(4, id);
+            ps.executeUpdate();
+        } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
+            // Another user started the same sheet at the same moment: it exists now, as wanted.
         }
     }
 

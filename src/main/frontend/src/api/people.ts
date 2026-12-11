@@ -48,6 +48,8 @@ export interface Person {
   contact: string | null;
   /** The other names the person goes by, sorted as names are compared (regardless of case). */
   aliases: string[];
+  /** Whether the person's name or an alias is used on another sheet of this sheet's tree. */
+  clashing: boolean;
 }
 
 export interface PersonInput {
