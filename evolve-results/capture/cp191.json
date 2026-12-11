@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7679310142ced8d87f907ba80f74f705585c5b9d",
+  "reset_sha": "",
+  "preagent_sha": "36e533261cefb124be13627f9387825fc0853859",
+  "prev_sha": "36e533261cefb124be13627f9387825fc0853859",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9121823999999998,
+    "input_tokens": 42,
+    "output_tokens": 9559,
+    "cache_read_tokens": 1018292,
+    "cache_creation_tokens": 64647,
+    "num_turns": 21,
+    "duration_ms": 225820,
+    "duration_api_ms": 88582,
+    "model": "claude-opus-5-5",
+    "session_id": "3a86943d-844a-4b2f-92c7-5f777fad6e7c",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own clerk limit. When a clerk settles a claim, the limit used is the one set for that person's grade on the sheet's today; if the grade has none, the sheet's limit applies. All 4 tests in `bin/e2e` pass, and the front-end type check shows no errors. The only edit after the test run was a code comment, so I didn't rerun it.\n\n**Server**\n- `DatedSettings.java` reads the new `clerk-limit-A`, `clerk-limit-B` and `clerk-limit-C` settings. These are stored and dated the same way as the existing per-grade proof thresholds, and a blank value means \"use the sheet's limit\".\n- `SettingsController` accepts the per-grade limits on save and checks they are valid amounts. It writes `SETTING_CHANGED key=clerk-limit-<grade> value=<amount>`, adding `from=<date>` when a date is given.\n- `overClerkLimit` now receives the claim being settled, so it can look up the person's grade. `ClaimController` passes the claim in.\n\n**Front end**\n- The settings form has a limit field, a from-date field and an \"In force\" value for each grade, using the `setting-clerk-limit-<grade>`, `-from` and `-current` test ids the spec expects.\n- The settings API types in `api/settings.ts` include the new keys.\n\n**Decision for you:** the request leaves open which date decides the person's grade. I took the grade the person had on the claim's own date, which is how proof thresholds and rates already work. The alternative is the grade on the sheet's today. The tests never change a person's grade, so they pass either way; if you meant the sheet's today, it's a one-line change in `overClerkLimit`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9121823999999998,
+        "num_turns": 21,
+        "duration_ms": 225820,
+        "duration_api_ms": 88582,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
