@@ -519,6 +519,72 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward re-settles a SETTLED claim: it is
+     * frozen again at the figure it would have today as an open claim bound by no statement (today's
+     * rates, grades and floor, plus the late charge on it now). Its status log gains a SETTLED line.
+     * Anyone but a steward, any other status, or a claim dated in a closed period is refused and
+     * writes nothing.
+     */
+    public static void resettle(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                c.rollback();
+                throw new ForbiddenResponse("Only a steward can re-settle a claim");
+            }
+            Claim claim;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    claim = claimOf(rs);
+                }
+            }
+            if (!claim.status().equals("SETTLED")) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status() + " claim cannot be re-settled; only a SETTLED one can");
+            }
+            LocalDate date = LocalDate.parse(claim.date());
+            PeriodController.refuseIfClosed(c, sheet, date);
+            // The claim as if it were open and bound by no statement.
+            Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), List.of());
+            BigDecimal figure = dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()), date,
+                    Rounding.of(c, sheet).modeOf(asOpen));
+            BigDecimal settledDue = figure == null ? null : figure.add(Late.of(c, sheet).charge(asOpen, figure));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+                ps.setBigDecimal(1, settledDue);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("The claim's status changed meanwhile");
+                }
+            }
+            ClaimLog.append(c, sheet, id, user);
+            String entry = auditEntry("CLAIM_RESETTLED", sheet, user, personName(c, sheet, claim.personId()),
+                    new BigDecimal(claim.amount()), date, claim.number())
+                    + " old=" + (claim.settledDue() == null ? "n/a" : claim.settledDue())
+                    + " new=" + (settledDue == null ? "n/a" : settledDue.toPlainString());
+            Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                    claim.status(), claim.number(), plain(settledDue), claim.openedBy(), claim.stated(),
+                    claim.statedDue(), claim.corrects(), claim.dueBy(), ClaimLog.of(c, id)));
+        }
+    }
+
+    /**
      * Takes the next number for a claim dated {@code date} being opened. While the sheet's period
      * numbering is on (its from-date is set and the sheet's today is on or after it) that is the
      * next in the claim's period, {@code <period name>-<n>}, or for a claim in no period the next

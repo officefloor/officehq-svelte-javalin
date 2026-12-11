@@ -112,6 +112,15 @@ export function changeClaimStatus(sheetId: string, id: number, action: ClaimActi
 }
 
 /**
+ * Re-settle a SETTLED claim (a steward only): it is frozen again at the figure it would have today
+ * as an open claim bound by no statement. The store refuses (403) anyone but a steward and (409) a
+ * claim of any other status or one dated in a closed period.
+ */
+export function resettleClaim(sheetId: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/resettle`, {});
+}
+
+/**
  * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only): it keeps its
  * number and date and loses any figure a statement bound it to. The store refuses (403) anyone but a
  * steward, (409) a settled or voided claim, one dated in a closed period or after the new person's

@@ -7,6 +7,7 @@
     isAmount,
     isCorrection,
     reassignClaim,
+    resettleClaim,
     updateClaim,
     type Claim,
     type ClaimAction,
@@ -109,6 +110,32 @@
           : e instanceof HttpError && e.status === 400 && action === 'reject'
           ? 'Give a reason (at most 200 characters) to reject this claim.'
           : 'Could not change this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  async function resettle(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    if (claim.status !== 'SETTLED') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be re-settled; only a settled one can.`;
+      return;
+    }
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await resettleClaim(sheetId, claim.id));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only a steward can re-settle a claim.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be re-settled (its status or a closed period forbids it).'
+          : 'Could not re-settle this claim.';
     } finally {
       changing = null;
     }
@@ -288,6 +315,8 @@
                 }} />
               <button type="button" data-testid="claim-reject" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'reject')}>Reject</button>
+              <button type="button" data-testid="claim-resettle" disabled={changing === claim.id}
+                onclick={() => resettle(claim)}>Re-settle</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
               <select data-testid="claim-reassign-to" aria-label="Move to"
