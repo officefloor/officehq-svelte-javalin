@@ -8,18 +8,22 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 /**
  * The people import box: lines of {@code name,grade,terms,contact} (terms and contact may be absent
  * or blank; blank lines are skipped). Every line is checked first with the person form's rules, and a
  * name or contact given twice in the paste (regardless of case) is refused; if any line fails nothing
- * is stored and no audit record is written. Otherwise each person is added in order, as the person
- * form adds them, with a PERSON_ADDED record each.
+ * is stored and no audit record is written. A line whose name matches a person on the sheet (by name
+ * or alias, regardless of case) updates that person as the person form would save them: the grade from
+ * the sheet's today, and the terms and contact when the line gives them (PERSON_EDITED). Every other
+ * line adds a person, as the person form adds them (PERSON_ADDED).
  */
 public final class ImportPeopleController {
 
@@ -32,11 +36,14 @@ public final class ImportPeopleController {
     public record ImportRequest(String text) {
     }
 
-    /** An import done: the people it added, in the order of the lines. */
-    public record Imported(int added, List<PersonController.Person> people) {
+    /**
+     * An import done: how many people it added and how many it updated, and those people as they now
+     * show, in the order of the lines.
+     */
+    public record Imported(int added, int updated, List<PersonController.Person> people) {
     }
 
-    /** POST /api/sheets/{id}/import-people — add a person for every line, or none. */
+    /** POST /api/sheets/{id}/import-people — add or update a person for every line, or none. */
     public static void importPeople(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
@@ -46,38 +53,91 @@ public final class ImportPeopleController {
             c.setAutoCommit(false);
             try {
                 Rollup.lockSheet(c, sheet);
-                SheetController.today(c, sheet); // refuses an unknown sheet
+                LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+                // Each line's person on the sheet (by name or alias, as names are compared); null: a new person.
+                List<PersonController.Person> matched = new ArrayList<>();
+                Set<Long> seen = new HashSet<>();
                 for (PersonController.PersonRequest line : lines) {
-                    PersonController.refuseNameInUse(c, sheet, line.name(), null);
-                    PersonController.refuseContactInUse(c, sheet, line.contactKey(), null);
+                    Long id = PersonController.findByNameOrAlias(c, sheet, line.name());
+                    PersonController.Person current = id == null ? null : PersonController.lockPerson(c, sheet, id);
+                    if (current == null) {
+                        PersonController.refuseNameInUse(c, sheet, line.name(), null);
+                        PersonController.refuseContactInUse(c, sheet, line.contactKey(), null);
+                    } else {
+                        if (!seen.add(current.id())) {
+                            throw new ConflictResponse("The person " + current.name() + " is given twice in the paste");
+                        }
+                        // as the person form refuses a save of a person whose name or alias clashes in the tree
+                        PersonController.refuseNameInUse(c, sheet, current.name(), current.id());
+                        for (String alias : current.aliases()) {
+                            PersonController.refuseNameInTree(c, sheet, alias);
+                        }
+                        PersonController.refuseContactInUse(c, sheet, line.contactKey(), current.id());
+                    }
+                    matched.add(current);
                 }
                 List<String> audit = new ArrayList<>();
-                List<PersonController.Person> added = new ArrayList<>();
-                for (PersonController.PersonRequest line : lines) {
+                List<PersonController.Person> people = new ArrayList<>();
+                int added = 0;
+                int updated = 0;
+                for (int i = 0; i < lines.size(); i++) {
+                    PersonController.PersonRequest line = lines.get(i);
+                    PersonController.Person current = matched.get(i);
                     Rollup.Snapshot before = Rollup.take(c, sheet);
-                    long id;
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
-                            Statement.RETURN_GENERATED_KEYS)) {
-                        ps.setString(1, sheet);
-                        ps.setString(2, line.name());
-                        ps.setString(3, line.grade());
-                        ps.setObject(4, line.termsDays(), java.sql.Types.INTEGER);
-                        ps.setString(5, line.contactKey());
-                        PersonController.insertOrUpdate(ps);
-                        try (ResultSet keys = ps.getGeneratedKeys()) {
-                            keys.next();
-                            id = keys.getLong(1);
+                    if (current == null) {
+                        long id;
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+                                Statement.RETURN_GENERATED_KEYS)) {
+                            ps.setString(1, sheet);
+                            ps.setString(2, line.name());
+                            ps.setString(3, line.grade());
+                            ps.setObject(4, line.termsDays(), java.sql.Types.INTEGER);
+                            ps.setString(5, line.contactKey());
+                            PersonController.insertOrUpdate(ps);
+                            try (ResultSet keys = ps.getGeneratedKeys()) {
+                                keys.next();
+                                id = keys.getLong(1);
+                            }
                         }
+                        audit.add(PersonController.addedEntry(sheet, user, line));
+                        audit.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+                        people.add(new PersonController.Person(id, line.name(), line.grade(), 0, 0, null, null, null,
+                                false, Grades.history(line.grade(), null), List.of(), line.termsDays(),
+                                line.contactKey(), List.of(), false));
+                        added++;
+                    } else {
+                        Integer terms = line.termsDays() == null ? current.terms() : line.termsDays();
+                        String contact = line.contactKey() == null ? current.contact() : line.contactKey();
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "UPDATE person SET version = ?, terms = ?, contact = ? WHERE id = ? AND sheet_id = ?")) {
+                            ps.setLong(1, current.version() + 1);
+                            ps.setObject(2, terms, java.sql.Types.INTEGER);
+                            ps.setString(3, contact);
+                            ps.setLong(4, current.id());
+                            ps.setString(5, sheet);
+                            PersonController.insertOrUpdate(ps);
+                        }
+                        // as the person form with a blank from-date: a grade left as it shows records nothing
+                        if (!line.grade().equals(current.grade())) {
+                            Grades.record(c, current.id(), today, line.grade());
+                        }
+                        PersonController.Person saved = PersonController.lockPerson(c, sheet, current.id());
+                        List<String> fields = new ArrayList<>(List.of("name=" + saved.name(), "grade=" + saved.grade()));
+                        if (!Objects.equals(terms, current.terms())) {
+                            fields.add("terms=" + (terms == null ? "" : terms));
+                        }
+                        if (!Objects.equals(contact, current.contact())) {
+                            fields.add("contact=" + (contact == null ? "" : contact));
+                        }
+                        audit.add(Audit.entry("PERSON_EDITED", sheet, user, fields.toArray(String[]::new)));
+                        audit.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+                        people.add(saved);
+                        updated++;
                     }
-                    audit.add(PersonController.addedEntry(sheet, user, line));
-                    audit.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-                    added.add(new PersonController.Person(id, line.name(), line.grade(), 0, 0, null, null, null,
-                            false, Grades.history(line.grade(), null), List.of(), line.termsDays(),
-                            line.contactKey(), List.of(), false));
                 }
                 Audit.commitAndRecord(c, audit);
-                ctx.status(201).json(new Imported(added.size(), added));
+                ctx.status(201).json(new Imported(added, updated, people));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;

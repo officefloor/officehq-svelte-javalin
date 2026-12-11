@@ -713,7 +713,7 @@ public final class PersonController {
     }
 
     /** The person as stored, locked for update until the transaction ends; null when there is none. */
-    private static Person lockPerson(Connection c, String sheet, long id) throws SQLException {
+    static Person lockPerson(Connection c, String sheet, long id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, id);

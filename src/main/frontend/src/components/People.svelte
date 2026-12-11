@@ -1093,6 +1093,7 @@
   let importText = $state('');
   let importError = $state('');
   let importAdded = $state<number | null>(null);
+  let importUpdated = $state<number | null>(null);
   let importing = $state(false);
 
   async function submitImport(event: SubmitEvent): Promise<void> {
@@ -1100,6 +1101,7 @@
     if (importing) return; // a second submit before the first has answered
     importError = '';
     importAdded = null;
+    importUpdated = null;
     if (importText.trim() === '') {
       importError = 'Paste at least one line of name,grade,terms,contact.';
       return;
@@ -1108,14 +1110,17 @@
     try {
       const done = await importPeople(sheetId, importText);
       for (const person of done.people) {
-        if (!people.some((p) => p.id === person.id)) people.push(person);
+        const i = people.findIndex((p) => p.id === person.id);
+        if (i >= 0) people[i] = person;
+        else people.push(person);
       }
       importAdded = done.added;
+      importUpdated = done.updated;
       importText = '';
     } catch (e) {
       importError =
         e instanceof HttpError && e.status === 409
-          ? 'Nothing was imported: a name or contact is already in use, or given twice in the paste.'
+          ? 'Nothing was imported: a name or contact is already in use, or a name, person or contact is given twice in the paste.'
           : e instanceof HttpError && e.status === 400
             ? 'Nothing was imported: check every line is name,grade,terms,contact (grade A, B or C; terms a whole number of days or blank).'
             : 'Could not import these people.';
@@ -1281,12 +1286,13 @@
 
   <form data-testid="import-box" onsubmit={submitImport}>
     <label>
-      Import people (name,grade,terms,contact per line; terms and contact may be left out)
+      Import people (name,grade,terms,contact per line; terms and contact may be left out; a name already on the sheet updates that person)
       <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
     </label>
     <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
     {#if importAdded !== null}
       <span>Added <strong data-testid="import-added">{importAdded}</strong></span>
+      <span>Updated <strong data-testid="import-updated">{importUpdated}</strong></span>
     {/if}
     {#if importError}
       <p role="alert" data-testid="import-error">{importError}</p>
