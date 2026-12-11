@@ -659,7 +659,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -696,6 +696,7 @@
               <button type="button" data-testid="claim-proof" disabled={changing === claim.id}
                 onclick={() => addProof(claim)}>Add proof</button>
             </td>
+            <td data-testid="claim-batch">{claim.batch ?? ''}</td>
             <td>
               <span data-testid="claim-status">{claim.status}</span>
               <button type="button" data-testid="claim-open" disabled={changing === claim.id}

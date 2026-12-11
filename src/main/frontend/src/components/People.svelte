@@ -592,6 +592,7 @@
       const done = await bulkSettleClaims(sheetId, ids);
       for (const claim of done.claims) claimSaved(claim);
       selectedClaims = {};
+      session.lastBatch = done.lastBatch;
       bulkSettleResult = { settled: done.settled, refused: done.refused };
     } catch {
       bulkSettleError = 'Could not settle the selected claims.';
@@ -1099,6 +1100,7 @@
 
   <div data-testid="bulk-settle-bar">
     <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={bulkSettle}>Settle selected claims</button>
+    <span>Last batch <strong data-testid="bulk-settle-batch">{session.lastBatch > 0 ? session.lastBatch : ''}</strong></span>
     {#if bulkSettleResult}
       <span>Settled <strong data-testid="bulk-settled">{bulkSettleResult.settled}</strong>,
         refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong></span>

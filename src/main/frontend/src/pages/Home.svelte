@@ -83,6 +83,7 @@
     session.policyDate = sheet.policyDate;
     session.dated = sheet.dated;
     archived = sheet.archived;
+    session.lastBatch = sheet.lastBatch;
     loads += 1;
     todayInput = sheet.today;
     sheetActionError = '';

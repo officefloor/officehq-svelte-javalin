@@ -19,6 +19,8 @@ export interface Sheet {
   dated: DatedValues;
   /** Whether a steward has archived the sheet: it stays visible and every change is refused. */
   archived: boolean;
+  /** The number of the sheet's last bulk settle batch; 0 when there has been none. */
+  lastBatch: number;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

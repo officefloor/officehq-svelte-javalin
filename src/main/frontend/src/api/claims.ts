@@ -26,6 +26,8 @@ export interface Claim {
    * never was. Like its opener, they may not settle or approve it.
    */
   editedBy?: string | null;
+  /** The number of the bulk settle batch that settled the claim (or left it PENDING); null when none did. */
+  batch?: number | null;
   /** Whether the person's last statement bound this claim (it counted then). */
   stated: boolean;
   /**
@@ -265,6 +267,8 @@ export interface BulkSettleResult {
   settled: number;
   refused: number;
   claims: Claim[];
+  /** The number of the sheet's last bulk settle batch (this one, when it settled any); 0 for none. */
+  lastBatch: number;
 }
 
 /**

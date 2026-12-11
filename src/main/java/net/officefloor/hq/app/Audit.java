@@ -27,8 +27,11 @@ public final class Audit {
     private Audit() {
     }
 
-    /** The events that only report figures: they never say whom a delegated user acted for. */
-    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT", "SNAPSHOT");
+    /**
+     * The events that only report figures: they never say whom a delegated user acted for. A
+     * SNAPSHOT is not one of them: it stands as the record of the today change that took it.
+     */
+    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
 
     /**
      * Append one audit record. Tests assert the exact line(s) in the file. A line of a change made

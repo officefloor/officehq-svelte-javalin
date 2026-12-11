@@ -12,7 +12,8 @@
 //   session.asOf      // the as-of date (YYYY-MM-DD) this user's screen shows the sheet at, '' for
 //                     // none: while set, every read is of the sheet as it stood then (and today
 //                     // is that date), and every change is refused
+//   session.lastBatch // the number of the loaded sheet's last bulk settle batch, 0 for none
 
 import type { DatedValues } from './api/settings';
 
-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '' });
+export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0 });
