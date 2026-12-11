@@ -1,0 +1,65 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 492abb6..93122fc 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -14,6 +14,7 @@
+     claims,
+     dueTotal,
+     overdueTotal,
++    mine,
+   }: {
+     sheetId: string;
+     peopleCount: number;
+@@ -22,6 +23,8 @@
+     dueTotal: number;
+     /** The sheet's overdue-total in cents. */
+     overdueTotal: number;
++    /** The signed-in user's own due-total and overdue-total, as shown; null when no one on the sheet has their name. */
++    mine: { due: string; overdue: string } | null;
+   } = $props();
+ 
+   const byStatus = $derived(countByStatus(claims));
+@@ -71,6 +74,8 @@
+   {/each}
+   <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
+   <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
++  <span>Mine: due <strong data-testid="my-due-total">{mine?.due ?? ''}</strong>,
++    overdue <strong data-testid="my-overdue-total">{mine?.overdue ?? ''}</strong></span>
+ </header>
+ 
+ <p data-testid="consolidated" class="consolidated">
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0e6f4f2..b94d3aa 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -421,6 +421,21 @@
+     trimmedSum(people.map((p) => personDueCents(p)).filter((c): c is number => c !== null && c !== undefined)),
+   );
+ 
++  // The signed-in user's own figures: those of the person on the sheet with the user's name (by
++  // name or alias, compared as names are: case and surrounding spaces ignored); null when none.
++  const myFigures = $derived.by(() => {
++    const key = session.user.trim().toLowerCase();
++    if (key === '') return null;
++    const me = people.find((p) =>
++      [p.name, ...(p.aliases ?? [])].some((n) => n.trim().toLowerCase() === key),
++    );
++    if (!me) return null;
++    return {
++      due: formatDue(personDueCents(me)),
++      overdue: formatCents(overdueOf(claimsByPerson.get(me.id) ?? []).cents),
++    };
++  });
++
+   // Everyone's settled-total and open-total, each simply added up (not trimmed).
+   const splitTotal = $derived(
+     people.reduce(
+@@ -1310,7 +1325,7 @@
+   }
+ </script>
+ 
+-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} />
++<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} />
+ 
+ <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
+ 
