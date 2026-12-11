@@ -133,6 +133,38 @@
     return sum;
   }
 
+  /** `date` (YYYY-MM-DD) plus `days`, as YYYY-MM-DD. */
+  function addDays(date: string, days: number): string {
+    const d = new Date(`${date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+
+  /** A claim's due-by: its date plus the sheet's terms. */
+  function dueBy(claim: Claim): string {
+    return addDays(claim.date, session.terms);
+  }
+
+  /** Whether the claim is overdue: OPEN, with its due-by before the sheet's today. */
+  function overdue(claim: Claim): boolean {
+    return claim.status === 'OPEN' && dueBy(claim) < session.today;
+  }
+
+  /** The overdue claims that count (not those of a person on hold), with the sum of their dues. */
+  function overdueOf(list: Claim[]): { count: number; cents: number } {
+    let count = 0;
+    let cents = 0;
+    for (const claim of list) {
+      if (!overdue(claim) || !countsLive(claim)) continue;
+      const grade = gradeOf.get(claim.personId);
+      count += 1;
+      cents += grade === undefined ? 0 : (claimDueCents(claim, grade) ?? 0);
+    }
+    return { count, cents };
+  }
+
+  const sheetOverdue = $derived(overdueOf(claims));
+
   // Everyone's due-total added up, skipping those with no rate.
   const dueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
 
@@ -381,15 +413,20 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Retired</th><th>Hold</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
+          {@const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? [])}
           <tr data-testid="person-row-{person.id}">
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{person.grade}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td data-testid="person-due-total">{formatDue(personDueCents(person))}</td>
+            <td>
+              <span data-testid="person-overdue-count">{personOverdue.count}</span>
+              overdue, <span data-testid="person-overdue-total">{formatCents(personOverdue.cents)}</span>
+            </td>
             <td>
               <span data-testid="person-statement-count">{person.statementCount}</span>
               last <span data-testid="person-stated-total">{person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : ''}</span>
@@ -425,6 +462,8 @@
                 claims={claimsByPerson.get(person.id) ?? []}
                 due={(claim) => formatDue(claimDueCents(claim, person.grade))}
                 period={(claim) => periodOn(periods, claim.date)?.name ?? ''}
+                {dueBy}
+                {overdue}
                 closedOn={(date) => periodOn(periods, date)?.closed === true}
                 retiredFrom={person.retiredFrom}
                 onsaved={claimSaved}
@@ -438,4 +477,8 @@
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
+  <p>
+    Overdue <strong data-testid="rollup-overdue-count">{sheetOverdue.count}</strong>
+    totalling <strong data-testid="rollup-overdue-total">{formatCents(sheetOverdue.cents)}</strong>
+  </p>
 </section>

@@ -6,6 +6,8 @@ export interface Sheet {
   today: string;
   /** The sheet's floor (two decimals): the least a claim's live due can be. */
   floor: string;
+  /** The sheet's terms: the days after its date by which a claim is due. */
+  terms: number;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

@@ -28,8 +28,11 @@ public final class SheetController {
     private SheetController() {
     }
 
-    /** The sheet as the screen shows it; {@code floor} is the least a claim's live due can be. */
-    public record Sheet(String id, String today, String floor) {
+    /**
+     * The sheet as the screen shows it; {@code floor} is the least a claim's live due can be, and
+     * {@code terms} the days after its date by which a claim is due.
+     */
+    public record Sheet(String id, String today, String floor, int terms) {
     }
 
     /** Body of POST /api/sheets/{id}/today. */
@@ -52,7 +55,8 @@ public final class SheetController {
             } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
                 // Another user started the same sheet at the same moment: it exists now, as wanted.
             }
-            ctx.json(new Sheet(id, today(c, id).toString(), SettingsController.floor(c, id).toPlainString()));
+            ctx.json(new Sheet(id, today(c, id).toString(), SettingsController.floor(c, id).toPlainString(),
+                    SettingsController.terms(c, id)));
         }
     }
 
@@ -80,7 +84,8 @@ public final class SheetController {
             }
             // No record of its own: only the figures it moves, if any.
             Audit.commitAndRecord(c, Rollup.lines(before, Rollup.take(c, id), id, user));
-            ctx.json(new Sheet(id, today.toString(), SettingsController.floor(c, id).toPlainString()));
+            ctx.json(new Sheet(id, today.toString(), SettingsController.floor(c, id).toPlainString(),
+                    SettingsController.terms(c, id)));
         }
     }
 

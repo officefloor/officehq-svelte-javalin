@@ -20,6 +20,8 @@
     onsaved,
     due,
     period,
+    dueBy,
+    overdue,
     closedOn,
     retiredFrom,
   }: {
@@ -31,6 +33,10 @@
     due: (claim: Claim) => string;
     /** The name of the period the claim belongs to; empty when none. */
     period: (claim: Claim) => string;
+    /** The claim's due-by date (YYYY-MM-DD): its date plus the sheet's terms. */
+    dueBy: (claim: Claim) => string;
+    /** Whether the claim is overdue: OPEN, with its due-by before the sheet's today. */
+    overdue: (claim: Claim) => boolean;
     /** Whether `date` (YYYY-MM-DD) lies in a closed period, where no claim may change. */
     closedOn: (date: string) => boolean;
     /** The date the person is retired from; no claim of theirs may be dated after it. */
@@ -165,7 +171,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -176,6 +182,8 @@
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-period">{period(claim)}</td>
             <td data-testid="claim-due">{due(claim)}</td>
+            <td data-testid="claim-due-by">{dueBy(claim)}</td>
+            <td data-testid="claim-overdue">{overdue(claim) ? 'yes' : 'no'}</td>
             <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
             <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
             <td>

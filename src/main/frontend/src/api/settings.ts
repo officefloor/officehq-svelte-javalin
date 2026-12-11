@@ -14,6 +14,8 @@ export interface Settings {
   clerkLimit: string | null;
   /** The floor with two decimals: the least a claim's live due can be. */
   floor: string;
+  /** The terms: the days after its date by which a claim is due. */
+  terms: number;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
 }
@@ -27,7 +29,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
 }
 
 /** Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit. */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 
@@ -38,6 +40,11 @@ export function setRole(sheetId: string, input: { user: string; role: string }):
 
 export function isRole(text: string): text is RoleName {
   return (ROLES as readonly string[]).includes(text);
+}
+
+/** Terms: a whole number of days, 0 or more. */
+export function isTerms(text: string): boolean {
+  return /^\d{1,4}$/.test(text.trim());
 }
 
 /** An amount of 0.00 or more with at most two decimals. */

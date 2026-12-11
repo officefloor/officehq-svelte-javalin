@@ -55,6 +55,7 @@
       session.sheetId = sheet.id;
       session.today = sheet.today;
       session.floor = sheet.floor;
+      session.terms = sheet.terms;
       loads += 1;
       todayInput = sheet.today;
       todayError = '';

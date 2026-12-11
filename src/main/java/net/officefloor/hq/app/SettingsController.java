@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
  * The sheet's settings: the role each user name has (clerk, the default for any name, or steward)
  * and the clerk limit (an amount with two decimals, or none). A clerk may settle a claim only when
  * its due is at or below the clerk limit; a steward settles anything. The floor (an amount with
- * two decimals, 1.00 to start with) is the least a claim's live due can be.
+ * two decimals, 1.00 to start with) is the least a claim's live due can be. The terms (a whole
+ * number of days, 14 to start with) is how long after its date a claim is due by.
  */
 public final class SettingsController {
 
@@ -25,6 +26,7 @@ public final class SettingsController {
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
+    private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     private static final int NAME_MAX = 200;
 
     private SettingsController() {
@@ -35,14 +37,14 @@ public final class SettingsController {
     }
 
     /** The settings as the screen shows them; {@code clerkLimit} is null for no limit. */
-    public record Settings(String clerkLimit, String floor, List<Role> roles) {
+    public record Settings(String clerkLimit, String floor, int terms, List<Role> roles) {
     }
 
     /**
      * Body of POST /api/sheets/{id}/settings: the settings to change. An absent (null) one is left
-     * as it is; a blank clerk limit means no limit; a floor is required when it is sent.
+     * as it is; a blank clerk limit means no limit; a floor and terms are required when sent.
      */
-    public record SettingsRequest(String clerkLimit, String floor) {
+    public record SettingsRequest(String clerkLimit, String floor, String terms) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -58,13 +60,14 @@ public final class SettingsController {
         }
     }
 
-    /** POST /api/sheets/{id}/settings — save the settings sent: the clerk limit, the floor. */
+    /** POST /api/sheets/{id}/settings — save the settings sent: the clerk limit, the floor, the terms. */
     public static void save(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         SettingsRequest body = ctx.bodyAsClass(SettingsRequest.class);
         boolean setLimit = body != null && body.clerkLimit() != null;
         boolean setFloor = body != null && body.floor() != null;
+        boolean setTerms = body != null && body.terms() != null;
         BigDecimal limit = null;
         if (setLimit) {
             String text = body.clerkLimit().trim();
@@ -82,6 +85,14 @@ public final class SettingsController {
                 throw new BadRequestResponse("A floor is an amount of 0.00 or more with at most two decimals");
             }
             floor = new BigDecimal(text).setScale(2);
+        }
+        int terms = 0;
+        if (setTerms) {
+            String text = body.terms().trim();
+            if (!TERMS.matcher(text).matches()) {
+                throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
+            }
+            terms = Integer.parseInt(text);
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -105,6 +116,14 @@ public final class SettingsController {
                     ps.executeUpdate();
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=floor", "value=" + floor.toPlainString()));
+            }
+            if (setTerms) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
+                    ps.setInt(1, terms);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=terms", "value=" + terms));
             }
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
@@ -188,6 +207,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's terms: the days after its date by which a claim is due. */
+    static int terms(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 14;
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -200,7 +229,8 @@ public final class SettingsController {
             }
         }
         BigDecimal limit = clerkLimit(c, sheet);
-        return new Settings(limit == null ? null : limit.toPlainString(), floor(c, sheet).toPlainString(), roles);
+        return new Settings(limit == null ? null : limit.toPlainString(), floor(c, sheet).toPlainString(),
+                terms(c, sheet), roles);
     }
 
     private static String sheetId(Context ctx) {
