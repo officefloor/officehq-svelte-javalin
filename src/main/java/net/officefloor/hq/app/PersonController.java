@@ -45,7 +45,8 @@ public final class PersonController {
     public record Person(long id, String name, String grade, long version, long statementCount,
             String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact,
-            List<String> aliases, boolean clashing, String origin, List<Retirement> retirements, List<String> tags) {
+            List<String> aliases, boolean clashing, String origin, List<Retirement> retirements, List<String> tags,
+            List<String> snapshots) {
 
         /**
      * A person with a retirement date set is retired at once, whatever the date; from the day it is
@@ -66,12 +67,28 @@ public final class PersonController {
             }
             boolean clash = sheet != null && PersonController.clashing(c, sheet, name, aliases);
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                    held, grades, holds, terms, contact, aliases, clash, origin, retirements, tags);
+                    held, grades, holds, terms, contact, aliases, clash, origin, retirements, tags, snapshots);
         }
     }
 
     /** A past retirement of a person: from its from-date to the day they were unretired. */
     public record Retirement(String from, String to) {
+    }
+
+    /** The person's snapshot lines, oldest first: the day being left and their due-total then ("n/a" for none). */
+    static List<String> snapshotsOf(Connection c, long personId) throws SQLException {
+        List<String> list = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT taken_for, due_total FROM person_snapshot WHERE person_id = ? ORDER BY id")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal due = rs.getBigDecimal(2);
+                    list.add(rs.getDate(1).toLocalDate() + " " + (due == null ? "n/a" : due.toPlainString()));
+                }
+            }
+        }
+        return list;
     }
 
     /** The person's past retirements, oldest first. */
@@ -108,7 +125,7 @@ public final class PersonController {
                 retired == null ? null : retired.toLocalDate().toString(), !holds.isEmpty(),
                 Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class), rs.getString(12),
                 aliasesOf(c, rs.getLong(1)), false, rs.getString(13), retirementsOf(c, rs.getLong(1)),
-                ClaimController.tagList(rs.getString(14))).withClashing(c);
+                ClaimController.tagList(rs.getString(14)), snapshotsOf(c, rs.getLong(1))).withClashing(c);
     }
 
     /**
@@ -194,7 +211,7 @@ public final class PersonController {
                 Audit.commitAndRecord(c, addedEntry(sheet, user, body),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
-                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false, null, List.of(), body.tagList()));
+                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false, null, List.of(), body.tagList(), List.of()));
             }
         }
     }
@@ -467,7 +484,7 @@ public final class PersonController {
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
                     takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
                     person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin(),
-                    person.retirements(), person.tags());
+                    person.retirements(), person.tags(), person.snapshots());
             List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
                     "claims=" + stated.counted()));
@@ -654,7 +671,7 @@ public final class PersonController {
             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
                     person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin(),
-                    person.retirements(), person.tags()));
+                    person.retirements(), person.tags(), person.snapshots()));
         }
     }
 

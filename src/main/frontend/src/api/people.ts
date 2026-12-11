@@ -61,6 +61,9 @@ export interface Person {
   retirements: Retirement[];
   /** The person's tags: trimmed, lower-cased, without repeats, sorted; empty when none. */
   tags: string[];
+  /** The person's snapshot lines, oldest first: one per SNAPSHOT written for them when the
+   *  sheet's today changed, as "<the day being left> <due-total>". */
+  snapshots: string[];
 }
 
 /** A past retirement: from its from-date to the day the person was unretired (both YYYY-MM-DD). */

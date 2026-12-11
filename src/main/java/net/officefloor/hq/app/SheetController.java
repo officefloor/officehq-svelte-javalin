@@ -120,6 +120,7 @@ public final class SheetController {
             List<String> lines = new java.util.ArrayList<>();
             if (!today.equals(was)) {
                 lines.addAll(Rollup.snapshotLines(before, id, user));
+                Rollup.keepSnapshots(c, before, id, was);
             }
             lines.addAll(PeriodController.autoClose(c, id, user, today));
             lines.addAll(Rollup.lines(before, Rollup.take(c, id), id, user));

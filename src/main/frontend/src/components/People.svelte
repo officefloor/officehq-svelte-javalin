@@ -1805,6 +1805,9 @@
               {#each person.retirements as past, i (i)}
                 <div data-testid="person-retirement-line">{past.from} to {past.to}</div>
               {/each}
+              {#each person.snapshots as line, i (i)}
+                <div data-testid="person-snapshot-line">{line}</div>
+              {/each}
               <select data-testid="person-merge-into" aria-label="Merge {person.name} into"
                 bind:value={mergeChoice[person.id]} onchange={() => delete personErrors[person.id]}>
                 <option value="">Merge into…</option>

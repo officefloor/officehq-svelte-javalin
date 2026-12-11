@@ -388,6 +388,21 @@ final class Rollup {
         return lines;
     }
 
+    /** Stores one snapshot per person, in list order, as {@link #snapshotLines} writes them: the day being left and their due-total. */
+    static void keepSnapshots(Connection c, Snapshot at, String sheet, LocalDate day) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_snapshot (sheet_id, person_id, taken_for, due_total) VALUES (?, ?, ?, ?)")) {
+            for (Map.Entry<Long, Figures> e : at.people().entrySet()) {
+                ps.setString(1, sheet);
+                ps.setLong(2, e.getKey());
+                ps.setDate(3, Date.valueOf(day));
+                ps.setBigDecimal(4, e.getValue().dueTotal());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
     /**
      * The claim's due as the screen shows it now: its figure (at its person's grade in force on the
      * claim's date) plus the late charge on it; null for n/a.
