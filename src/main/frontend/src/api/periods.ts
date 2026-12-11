@@ -12,6 +12,9 @@ export interface Period {
   closed: boolean;
   /** The due-total fixed when the period was closed (two decimals); null while it is open. */
   closedTotal: string | null;
+  /** Each person's due-total for the period fixed when it was closed (two decimals), by person id;
+   *  empty while it is open. A person added since has none: 0.00. */
+  personTotals: Record<string, string>;
 }
 
 /** What the period form sends: a blank `from` takes the sheet's today. */

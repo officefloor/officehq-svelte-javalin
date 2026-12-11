@@ -141,12 +141,33 @@ final class Rollup {
      * adds nothing.
      */
     static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        BigDecimal total = zero();
+        for (BigDecimal figure : periodTotals(c, sheet, from, to).values()) {
+            total = total.add(figure);
+        }
+        return total;
+    }
+
+    /**
+     * Each person's due-total for the period from {@code from} to {@code to}: the due of their
+     * claims that count dated in it, for every person on the sheet (0.00 when none), by person id
+     * in the order they were added.
+     */
+    static Map<Long, BigDecimal> periodTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<RateRow> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         Late late = Late.of(c, sheet);
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
         Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
-        BigDecimal total = zero();
+        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    totals.put(rs.getLong(1), zero());
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id) "
                         + "FROM claim WHERE sheet_id = ? AND claim_date >= ? AND claim_date <= ? "
@@ -164,12 +185,12 @@ final class Rollup {
                             LocalDate.parse(claim.date()));
                     BigDecimal figure = due(claim, grade, rates, floor, late);
                     if (figure != null) {
-                        total = total.add(figure);
+                        totals.merge(claim.personId(), figure, BigDecimal::add);
                     }
                 }
             }
         }
-        return total;
+        return totals;
     }
 
     /**

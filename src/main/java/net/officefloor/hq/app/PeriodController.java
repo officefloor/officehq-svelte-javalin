@@ -14,7 +14,10 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to
@@ -28,9 +31,11 @@ public final class PeriodController {
 
     /**
      * A period as the screen shows it. {@code closedTotal} is its due-total fixed when it was closed
-     * (null while it is open).
+     * (null while it is open), and {@code personTotals} each person's due-total for it fixed then, by
+     * person id (empty while it is open; a person added since has none, so 0.00).
      */
-    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal) {
+    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+                         Map<Long, String> personTotals) {
     }
 
     /** Body of POST /api/sheets/{id}/periods. */
@@ -51,6 +56,20 @@ public final class PeriodController {
                     periods.add(periodOf(rs));
                 }
             }
+            Map<Long, Map<Long, String>> fixed = new HashMap<>();
+            try (PreparedStatement totals = c.prepareStatement(
+                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t "
+                            + "JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
+                totals.setString(1, sheet);
+                try (ResultSet rs = totals.executeQuery()) {
+                    while (rs.next()) {
+                        fixed.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
+                                .put(rs.getLong(2), ClaimController.plain(rs.getBigDecimal(3)));
+                    }
+                }
+            }
+            periods.replaceAll(p -> new Period(p.id(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
+                    fixed.getOrDefault(p.id(), Map.of())));
         }
         ctx.json(periods);
     }
@@ -110,7 +129,7 @@ public final class PeriodController {
             }
             Audit.commitAndRecord(c, Audit.entry("PERIOD_ADDED", sheet, user,
                     "period=" + name, "from=" + from, "to=" + to));
-            ctx.json(new Period(id, name, from.toString(), to.toString(), false, null));
+            ctx.json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of()));
         }
     }
 
@@ -118,7 +137,7 @@ public final class PeriodController {
 
     private static Period periodOf(ResultSet rs) throws SQLException {
         return new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
-                rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.plain(rs.getBigDecimal(6)));
+                rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.plain(rs.getBigDecimal(6)), Map.of());
     }
 
     /**
@@ -149,7 +168,22 @@ public final class PeriodController {
                 c.rollback();
                 throw new ConflictResponse("Period " + period.name() + " is already closed");
             }
-            BigDecimal total = Rollup.periodTotal(c, sheet, LocalDate.parse(period.from()), LocalDate.parse(period.to()));
+            Map<Long, BigDecimal> figures = Rollup.periodTotals(c, sheet, LocalDate.parse(period.from()),
+                    LocalDate.parse(period.to()));
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            Map<Long, String> personTotals = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                for (Map.Entry<Long, BigDecimal> figure : figures.entrySet()) {
+                    total = total.add(figure.getValue());
+                    personTotals.put(figure.getKey(), figure.getValue().toPlainString());
+                    ps.setLong(1, id);
+                    ps.setLong(2, figure.getKey());
+                    ps.setBigDecimal(3, figure.getValue());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, total);
@@ -159,7 +193,7 @@ public final class PeriodController {
             }
             Audit.commitAndRecord(c, Audit.entry("PERIOD_CLOSED", sheet, user,
                     "period=" + period.name(), "total=" + total.toPlainString()));
-            ctx.json(new Period(id, period.name(), period.from(), period.to(), true, total.toPlainString()));
+            ctx.json(new Period(id, period.name(), period.from(), period.to(), true, total.toPlainString(), personTotals));
         }
     }
 
@@ -196,6 +230,10 @@ public final class PeriodController {
                 c.rollback();
                 throw new ConflictResponse("Period " + period.name() + " is not closed");
             }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                ps.setLong(1, id);
+                ps.executeUpdate();
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, id);
@@ -203,7 +241,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.commitAndRecord(c, Audit.entry("PERIOD_REOPENED", sheet, user, "period=" + period.name()));
-            ctx.json(new Period(id, period.name(), period.from(), period.to(), false, null));
+            ctx.json(new Period(id, period.name(), period.from(), period.to(), false, null, Map.of()));
         }
     }
 

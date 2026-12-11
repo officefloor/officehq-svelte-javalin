@@ -186,19 +186,29 @@
   const personById = $derived(new Map(people.map((p) => [p.id, p])));
 
   /**
-   * A period's due-total: once closed, the total fixed then; otherwise the figures of the claims
-   * that count (OPEN and SETTLED) dated in it.
+   * A person's due-total for a period: once it is closed, the figure fixed for them then (0.00 for
+   * someone added since); otherwise the dues of their claims that count dated in it.
    */
-  function periodDueCents(period: Period): number {
-    if (period.closed && period.closedTotal !== null) return toCents(period.closedTotal);
+  function personPeriodDueCents(person: Person, period: Period): number {
+    if (period.closed) {
+      const fixed = period.personTotals?.[String(person.id)];
+      return fixed === undefined ? 0 : toCents(fixed);
+    }
     let sum = 0;
-    for (const claim of claims) {
-      const person = personById.get(claim.personId);
-      if (person === undefined || !countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
+    for (const claim of claimsByPerson.get(person.id) ?? []) {
+      if (!countsLive(claim) || claim.date < period.from || claim.date > period.to) continue;
       sum += claimDueCents(claim, person) ?? 0;
     }
     return sum;
   }
+
+  /** A period's due-total: the sum of the people's figures for it. */
+  function periodDueCents(period: Period): number {
+    return people.reduce((sum, person) => sum + personPeriodDueCents(person, period), 0);
+  }
+
+  // The periods in the order they are listed, by from-date.
+  const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
 
   /** A claim's due-by: fixed when it was created, from the terms of its person's grade then. */
   function dueBy(claim: Claim): string {
@@ -661,7 +671,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -673,6 +683,11 @@
             <td>
               <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>
               excess <span data-testid="person-excess">{formatCents(excessCents(person))}</span>
+            </td>
+            <td>
+              {#each sortedPeriods as period (period.id)}
+                <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDueCents(person, period))}</span></span>
+              {/each}
             </td>
             <td>
               <span data-testid="person-overdue-count">{personOverdue.count}</span>
