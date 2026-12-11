@@ -88,7 +88,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
     }
 
     /**
@@ -106,7 +106,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
-            String pot, String parent, String fiscalStartMonth) {
+            String pot, String parent, String fiscalStartMonth, String alertThreshold) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -292,6 +292,17 @@ public final class SettingsController {
                 pot = new BigDecimal(text).setScale(2);
             }
         }
+        boolean setAlert = body != null && body.alertThreshold() != null;
+        BigDecimal alertThreshold = null;
+        if (setAlert) {
+            String text = body.alertThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("An alert threshold is an amount of 0.00 or more with at most two decimals, or blank for off");
+                }
+                alertThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
         boolean setFiscal = body != null && body.fiscalStartMonth() != null;
         int fiscalStartMonth = 1;
         if (setFiscal) {
@@ -421,6 +432,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=pot",
                         "value=" + (pot == null ? "" : pot.toPlainString())));
+            }
+            if (setAlert) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, alertThreshold);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=alert-threshold",
+                        "value=" + (alertThreshold == null ? "" : alertThreshold.toPlainString())));
             }
             if (setParent) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent = ? WHERE id = ?")) {
@@ -622,6 +642,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's alert threshold with two decimals; null when blank (off). */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
     /** The sheet's pot with two decimals; null when blank (none). */
     static BigDecimal pot(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
@@ -673,7 +703,8 @@ public final class SettingsController {
                 Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString(),
                 entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString(), gradeGrace,
                 pot(c, sheet) == null ? "" : pot(c, sheet).setScale(2).toPlainString(),
-                Objects.requireNonNullElse(Parents.parentOf(c, sheet), ""), fiscalStartMonth(c, sheet));
+                Objects.requireNonNullElse(Parents.parentOf(c, sheet), ""), fiscalStartMonth(c, sheet),
+                alertThreshold(c, sheet) == null ? "" : alertThreshold(c, sheet).setScale(2).toPlainString());
     }
 
     private static String sheetId(Context ctx) {

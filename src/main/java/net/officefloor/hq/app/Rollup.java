@@ -22,7 +22,8 @@ import java.util.Objects;
  * overdue moves an overdue-total, so it too is followed by lines. A change takes a {@link #take snapshot} before and after
  * itself, in its own transaction, and appends {@link #lines} for what moved after its own record:
  * one ROLLUP line per person whose figures changed (in the order they were added), then a TOTALS
- * line when the sheet's totals changed.
+ * line when the sheet's totals changed, then one ALERT line per person (in list order) whose due-total
+ * went from at or below the sheet's alert threshold (or none) to above it.
  *
  * <p>The figures are worked out exactly as the screen works them out (People.svelte).
  */
@@ -35,9 +36,12 @@ final class Rollup {
     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal) {
     }
 
-    /** The sheet's figures at one moment; people in the order they were added. */
+    /**
+     * The sheet's figures at one moment; people in the order they were added. {@code alertThreshold}
+     * is the sheet's alert threshold then (null when off).
+     */
     record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal,
-            BigDecimal overdueTotal) {
+            BigDecimal overdueTotal, BigDecimal alertThreshold) {
     }
 
     /** A rate of the sheet ({@code level} 0) or of an ancestor ({@code level} levels up). */
@@ -134,7 +138,8 @@ final class Rollup {
                 }
             }
         }
-        return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
+        return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues),
+                SettingsController.alertThreshold(c, sheet));
     }
 
     /**
@@ -357,6 +362,19 @@ final class Rollup {
             lines.add(Audit.entry("TOTALS", sheet, user, "claimed-total=" + after.claimedTotal().toPlainString(),
                     "due-total=" + after.dueTotal().toPlainString(),
                     "overdue-total=" + after.overdueTotal().toPlainString()));
+        }
+        if (!lines.isEmpty() && after.alertThreshold() != null) {
+            BigDecimal threshold = after.alertThreshold();
+            for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+                Figures now = e.getValue();
+                Figures was = before.people().get(e.getKey());
+                boolean wasAbove = was != null && was.dueTotal() != null && was.dueTotal().compareTo(threshold) > 0;
+                boolean isAbove = now.dueTotal() != null && now.dueTotal().compareTo(threshold) > 0;
+                if (isAbove && !wasAbove) {
+                    lines.add(Audit.entry("ALERT", sheet, user, "name=" + now.name(),
+                            "due-total=" + format(now.dueTotal())));
+                }
+            }
         }
         return lines;
     }

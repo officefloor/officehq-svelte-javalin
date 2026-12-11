@@ -83,6 +83,10 @@
   let potInput = $state('');
   let potNow = $state('');
   let potTyped = $state(false);
+  // The alert threshold (blank: off), as typed and as in force; not dated.
+  let alertInput = $state('');
+  let alertNow = $state('');
+  let alertTyped = $state(false);
   // The fiscal year start month (1 to 12), as typed; the one in force is session.fiscalStartMonth. Not dated.
   let fiscalInput = $state('1');
   let fiscalTyped = $state(false);
@@ -110,7 +114,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -147,6 +151,8 @@
       entryNow = s.entryDate;
       potInput = s.pot;
       potNow = s.pot;
+      alertInput = s.alertThreshold;
+      alertNow = s.alertThreshold;
       parentInput = s.parent;
       session.parent = s.parent;
       fiscalInput = String(s.fiscalStartMonth);
@@ -171,7 +177,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || parentTyped || fiscalTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -188,6 +194,8 @@
     const sendEntry = entryTyped || touched('entry');
     const pot = potInput.trim();
     const sendPot = potTyped || touched('pot');
+    const alertThreshold = alertInput.trim();
+    const sendAlert = alertTyped || touched('alert-threshold');
     const parent = parentInput.trim();
     const sendParent = parentTyped || touched('parent');
     const fiscal = fiscalInput.trim();
@@ -203,7 +211,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -280,6 +288,10 @@
       settingsError = 'A pot is an amount of 0.00 or more with at most two decimals, or blank for none.';
       return;
     }
+    if (sendAlert && alertThreshold !== '' && !isLimit(alertThreshold)) {
+      settingsError = 'An alert threshold is an amount of 0.00 or more with at most two decimals, or blank for off.';
+      return;
+    }
     if (sendFiscal && !isMonth(fiscal)) {
       settingsError = 'A fiscal year start month is a whole number from 1 to 12.';
       return;
@@ -317,6 +329,7 @@
         ...(sendGrace ? { graceDays: grace } : {}),
         ...(sendEntry ? { entryDate: entry } : {}),
         ...(sendPot ? { pot } : {}),
+        ...(sendAlert ? { alertThreshold } : {}),
         ...(sendParent ? { parent } : {}),
         ...(sendFiscal ? { fiscalStartMonth: fiscal } : {}),
         ...(sendCap ? { cap } : {}),
@@ -342,6 +355,7 @@
       graceNow = s.graceDays;
       entryNow = s.entryDate;
       potNow = s.pot;
+      alertNow = s.alertThreshold;
       session.parent = s.parent;
       session.fiscalStartMonth = s.fiscalStartMonth;
       roles = s.roles;
@@ -360,6 +374,7 @@
       if (sendGrace) graceTyped = false;
       if (sendEntry) entryTyped = false;
       if (sendPot) potTyped = false;
+      if (sendAlert) alertTyped = false;
       if (sendParent) parentTyped = false;
       if (sendFiscal) fiscalTyped = false;
       if (sendCap) capTyped = false;
@@ -680,6 +695,21 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-pot-current">{potNow}</strong></span>
+    <label>
+      Alert threshold
+      <input
+        data-testid="setting-alert-threshold"
+        inputmode="decimal"
+        placeholder="off"
+        bind:value={alertInput}
+        onfocus={() => (lastFocused = 'alert-threshold')}
+        oninput={() => {
+          settingsError = '';
+          alertTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-alert-threshold-current">{alertNow}</strong></span>
     <label>
       Parent sheet
       <input

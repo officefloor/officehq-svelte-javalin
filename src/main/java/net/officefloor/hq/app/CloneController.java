@@ -75,7 +75,7 @@ public final class CloneController {
                 List<String> lines = new ArrayList<>();
                 lines.add(Audit.entry("SHEET_CLONE_MADE", sheet, user, "to=" + target));
                 lines.add(Audit.entry("SHEET_CLONED", target, user, "from=" + sheet));
-                Rollup.Snapshot empty = new Rollup.Snapshot(new LinkedHashMap<>(), null, null, null);
+                Rollup.Snapshot empty = new Rollup.Snapshot(new LinkedHashMap<>(), null, null, null, null);
                 lines.addAll(Rollup.lines(empty, Rollup.take(c, target), target, user));
                 Audit.commitAndRecord(c, lines);
             } catch (RuntimeException | SQLException e) {
@@ -92,8 +92,8 @@ public final class CloneController {
     /** Creates the clone's sheet row with this sheet's today and undated settings. */
     private static void startClone(Connection c, String sheet, String target, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, fiscal_start_month) "
-                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, fiscal_start_month "
+                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month) "
+                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month "
                         + "FROM sheet WHERE id = ?")) {
             ps.setString(1, target);
             ps.setString(2, user);
