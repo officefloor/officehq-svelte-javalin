@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { addPlan, type Plan } from '../api/plans';
+  import { addPlan, setPlanPaused, type Plan } from '../api/plans';
 
   // One person's plans and the form that adds one, on their row.
   let {
@@ -9,13 +9,40 @@
     personId,
     plans,
     onadded,
+    onplans,
   }: {
     sheetId: string;
     personId: number;
     /** The person's plans, in the order added. */
     plans: Plan[];
     onadded: (plan: Plan) => void;
+    /** Every plan on the sheet, as a pause or resume left them. */
+    onplans: (plans: Plan[]) => void;
   } = $props();
+
+  /** Each plan's pause/resume refusal, by plan id. */
+  let rowErrors = $state<Record<number, string>>({});
+  let busy = $state<number | null>(null);
+
+  async function setPaused(plan: Plan, paused: boolean): Promise<void> {
+    if (busy !== null) return;
+    rowErrors[plan.id] = '';
+    busy = plan.id;
+    try {
+      onplans(await setPlanPaused(sheetId, plan.id, paused));
+    } catch (e) {
+      rowErrors[plan.id] =
+        e instanceof HttpError && e.status === 409
+          ? paused
+            ? 'This plan is already paused.'
+            : 'This plan is not paused.'
+          : paused
+            ? 'Could not pause this plan.'
+            : 'Could not resume this plan.';
+    } finally {
+      busy = null;
+    }
+  }
 
   let amount = $state('');
   let start = $state('');
@@ -91,7 +118,15 @@
           from <span data-testid="plan-start">{plan.start}</span>
           to <span data-testid="plan-end">{plan.end}</span>,
           made <span data-testid="plan-generated">{plan.generated}</span>;
-          next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>
+          next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>;
+          paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span>
+          <button type="button" data-testid="plan-pause" disabled={busy === plan.id}
+            onclick={() => setPaused(plan, true)}>Pause</button>
+          <button type="button" data-testid="plan-resume" disabled={busy === plan.id}
+            onclick={() => setPaused(plan, false)}>Resume</button>
+          {#if rowErrors[plan.id]}
+            <p role="alert" data-testid="plan-error">{rowErrors[plan.id]}</p>
+          {/if}
         </li>
       {/each}
     </ul>

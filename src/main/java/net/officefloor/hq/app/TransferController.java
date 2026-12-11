@@ -427,6 +427,7 @@ public final class TransferController {
     private static void remove(Connection c, long personId) throws SQLException {
         for (String sql : List.of(
                 "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
+                "DELETE FROM plan_pause WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
                 "DELETE FROM plan WHERE person_id = ?",
                 "DELETE FROM claim_comment WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                 "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)",

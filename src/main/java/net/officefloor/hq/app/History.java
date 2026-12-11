@@ -32,7 +32,7 @@ final class History {
     /** The tables restored, parents first; they are emptied children first. */
     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
             "statement", "person_patron", "person_watch", "person_grade", "person_terms", "person_hold", "person_retirement", "period_person_total",
-            "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member", "plan", "plan_claim",
+            "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member", "plan", "plan_claim", "plan_pause",
             "crew", "crew_member", "period_opening", "sheet_role", "sheet_delegation");
 
     /** Each table's key columns, where it is not its id. */
@@ -53,7 +53,8 @@ final class History {
             "period_person_total", new String[] {"PERIOD_ID", "period"},
             "claim_log", new String[] {"CLAIM_ID", "claim"},
             "claim_comment", new String[] {"CLAIM_ID", "claim"},
-            "plan_claim", new String[] {"PLAN_ID", "plan"});
+            "plan_claim", new String[] {"PLAN_ID", "plan"},
+            "plan_pause", new String[] {"PLAN_ID", "plan"});
 
     /** Set while a restore rewrites the sheet, so its own writes are not recorded as changes. */
     private static final ThreadLocal<Boolean> RESTORING = ThreadLocal.withInitial(() -> false);
@@ -233,6 +234,7 @@ final class History {
                     "DELETE FROM sheet_role WHERE sheet_id = ?",
                     "DELETE FROM period_opening WHERE sheet_id = ?",
                     "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE sheet_id = ?)",
+                    "DELETE FROM plan_pause WHERE plan_id IN (SELECT id FROM plan WHERE sheet_id = ?)",
                     "DELETE FROM plan WHERE sheet_id = ?",
                     "DELETE FROM claim_comment WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",
                     "DELETE FROM claim_log WHERE claim_id IN (SELECT id FROM claim WHERE sheet_id = ?)",

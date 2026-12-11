@@ -2323,7 +2323,7 @@
             </td>
             <td>
               <PersonPlans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []}
-                onadded={(plan) => plans.push(plan)} />
+                onadded={(plan) => plans.push(plan)} onplans={(all) => (plans = all)} />
             </td>
             <td>
               <PersonClaims

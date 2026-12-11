@@ -142,6 +142,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/crews/{crewId}/members", CrewController::addMember);
             config.routes.get("/api/sheets/{id}/plans", PlanController::list);
             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/pause", PlanController::pause);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
             config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
