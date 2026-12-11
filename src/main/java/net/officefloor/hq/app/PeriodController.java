@@ -1,0 +1,131 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
+import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to
+ * date, both inclusive; no two periods on a sheet overlap. A blank from-date takes the sheet's
+ * today. Dates travel as YYYY-MM-DD.
+ */
+public final class PeriodController {
+
+    private PeriodController() {
+    }
+
+    /** A period as the screen shows it. */
+    public record Period(long id, String name, String from, String to) {
+    }
+
+    /** Body of POST /api/sheets/{id}/periods. */
+    public record PeriodRequest(String name, String from, String to) {
+    }
+
+    /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
+    public static void list(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        List<Period> periods = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    periods.add(new Period(rs.getLong(1), rs.getString(2),
+                            rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString()));
+                }
+            }
+        }
+        ctx.json(periods);
+    }
+
+    /** POST /api/sheets/{id}/periods — add a period. */
+    public static void add(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        PeriodRequest body = ctx.bodyAsClass(PeriodRequest.class);
+        String name = body == null || body.name() == null ? "" : body.name().trim();
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("A period needs a name");
+        }
+        LocalDate to = date(body.to(), "A to-date is a date as YYYY-MM-DD");
+        if (to == null) {
+            throw new BadRequestResponse("A period needs a to-date");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            LocalDate from = date(body.from(), "A from-date is a date as YYYY-MM-DD");
+            if (from == null) {
+                from = SheetController.today(c, sheet);
+            }
+            if (from.isAfter(to)) {
+                c.rollback();
+                throw new BadRequestResponse("A period's from-date is on or before its to-date");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name FROM period WHERE sheet_id = ? AND (name_key = ? OR (from_date <= ? AND to_date >= ?))")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name.toLowerCase());
+                ps.setDate(3, Date.valueOf(to));
+                ps.setDate(4, Date.valueOf(from));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        c.rollback();
+                        throw new ConflictResponse(rs.getString(1).equalsIgnoreCase(name)
+                                ? "That name is already in use on this sheet"
+                                : "That period overlaps period " + rs.getString(1));
+                    }
+                }
+            }
+            long id;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                    new String[] {"id"})) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setDate(3, Date.valueOf(from));
+                ps.setDate(4, Date.valueOf(to));
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    id = keys.getLong(1);
+                }
+            }
+            Audit.commitAndRecord(c, Audit.entry("PERIOD_ADDED", sheet, user,
+                    "period=" + name, "from=" + from, "to=" + to));
+            ctx.json(new Period(id, name, from.toString(), to.toString()));
+        }
+    }
+
+    /** A date as YYYY-MM-DD; null when blank or absent. */
+    private static LocalDate date(String text, String message) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse(message);
+        }
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
+        if (id.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        return id;
+    }
+}

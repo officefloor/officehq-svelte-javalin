@@ -4,6 +4,8 @@
   import { counts, formatCents, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
+  import Periods from './Periods.svelte';
+  import { listPeriods, periodOn, type Period } from '../api/periods';
   import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
   import { GRADES, StaleEditError, addPerson, listPeople, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
@@ -89,6 +91,26 @@
     return sum;
   }
 
+  // The sheet's periods; a claim belongs to the one whose dates contain its date, or to none.
+  let periods = $state<Period[]>([]);
+
+  function periodSaved(saved: Period): void {
+    periods.push(saved);
+  }
+
+  const gradeOf = $derived(new Map(people.map((p) => [p.id, p.grade])));
+
+  /** A period's due-total: the figures of the claims that count (OPEN and SETTLED) dated in it. */
+  function periodDueCents(period: Period): number {
+    let sum = 0;
+    for (const claim of claims) {
+      const grade = gradeOf.get(claim.personId);
+      if (grade === undefined || !counts(claim) || claim.date < period.from || claim.date > period.to) continue;
+      sum += claimDueCents(claim, grade) ?? 0;
+    }
+    return sum;
+  }
+
   // Everyone's due-total added up, skipping those with no rate.
   const dueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
 
@@ -129,7 +151,12 @@
 
   onMount(async () => {
     try {
-      [people, claims, rates] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listRates(sheetId)]);
+      [people, claims, rates, periods] = await Promise.all([
+        listPeople(sheetId),
+        listClaims(sheetId),
+        listRates(sheetId),
+        listPeriods(sheetId),
+      ]);
     } catch {
       listError = 'Could not load the people on this sheet.';
     }
@@ -197,6 +224,8 @@
 
 <Rates {sheetId} {rates} today={session.today} onsaved={rateSaved} />
 
+<Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
+
 <section data-testid="people">
   <h3>People</h3>
 
@@ -261,6 +290,7 @@
                 personId={person.id}
                 claims={claimsByPerson.get(person.id) ?? []}
                 due={(claim) => formatDue(claimDueCents(claim, person.grade))}
+                period={(claim) => periodOn(periods, claim.date)?.name ?? ''}
                 onsaved={claimSaved}
               />
             </td>

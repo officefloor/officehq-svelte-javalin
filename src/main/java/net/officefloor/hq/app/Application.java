@@ -46,6 +46,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+            config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+            config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
         }).start(port);
     }
 

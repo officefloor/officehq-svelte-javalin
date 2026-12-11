@@ -18,6 +18,7 @@
     claims,
     onsaved,
     due,
+    period,
   }: {
     sheetId: string;
     personId: number;
@@ -25,6 +26,8 @@
     onsaved: (claim: Claim) => void;
     /** The claim's due as the screen shows it. */
     due: (claim: Claim) => string;
+    /** The name of the period the claim belongs to; empty when none. */
+    period: (claim: Claim) => string;
   } = $props();
 
   let editingId = $state<number | null>(null);
@@ -123,7 +126,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Stated</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -132,6 +135,7 @@
             <td data-testid="claim-amount">{claim.amount}</td>
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
+            <td data-testid="claim-period">{period(claim)}</td>
             <td data-testid="claim-due">{due(claim)}</td>
             <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
             <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
