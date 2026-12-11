@@ -255,7 +255,7 @@
   // The periods in the order they are listed, by from-date.
   const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
 
-  /** A claim's due-by: fixed when it was created, from the terms of its person's grade then. */
+  /** A claim's due-by: fixed when it was created, from the person's own terms, else their grade's then. */
   function dueBy(claim: Claim): string {
     return claim.dueBy;
   }
@@ -547,6 +547,8 @@
   let grade = $state<Grade>('A');
   // The date the form's grade applies from; blank is the sheet's today.
   let gradeFrom = $state('');
+  // The person's own terms in days; blank for none.
+  let terms = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -642,6 +644,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    terms = '';
     formError = '';
   }
 
@@ -653,7 +656,14 @@
     name = person.name;
     grade = gradeOn(person, session.today);
     gradeFrom = '';
+    terms = person.terms === null ? '' : String(person.terms);
     formError = '';
+  }
+
+  /** A refused save: nothing is stored; the form goes back to adding, showing why. */
+  function refuse(message: string): void {
+    if (editingId !== null) resetForm();
+    formError = message;
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -661,15 +671,20 @@
     if (saving) return; // a second submit before the first has answered
     formError = '';
     if (name.trim() === '') {
-      formError = 'A name is required.';
+      refuse('A name is required.');
       return;
     }
     const from = gradeFrom.trim();
     if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
-      formError = 'Type a from-date as YYYY-MM-DD.';
+      refuse('Type a from-date as YYYY-MM-DD.');
       return;
     }
-    const input = { name, grade, gradeFrom: from };
+    const days = String(terms ?? '').trim();
+    if (days !== '' && !/^\d{1,4}$/.test(days)) {
+      refuse('Terms are a whole number of days, 0 or more, or blank for none.');
+      return;
+    }
+    const input = { name, grade, gradeFrom: from, terms: days };
     saving = true;
     try {
       if (editingId === null) {
@@ -691,14 +706,16 @@
           editingVersion = current.version;
           name = current.name;
           grade = gradeOn(current, session.today);
+          terms = current.terms === null ? '' : String(current.terms);
         }
         formError = 'Someone else has saved this person since you opened it; the form now shows their values.';
         return;
       }
-      formError =
+      refuse(
         e instanceof HttpError && e.status === 409
           ? 'That name is already in use on this sheet.'
-          : editingId === null ? 'Could not add this person.' : 'Could not save this person.';
+          : editingId === null ? 'Could not add this person.' : 'Could not save this person.',
+      );
     } finally {
       saving = false;
     }
@@ -730,6 +747,10 @@
     <label>
       Grade from
       <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Terms (days)
+      <input data-testid="person-form-terms" inputmode="numeric" bind:value={terms} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save person'}
@@ -802,7 +823,7 @@
   {:else}
     <table data-testid="people-list">
       <thead>
-        <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
+        <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Claims</th></tr>
       </thead>
       <tbody>
         {#each listed as person (person.id)}
@@ -810,6 +831,7 @@
           <tr data-testid="person-row-{person.id}">
             <td data-testid="person-name">{person.name}</td>
             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
+            <td data-testid="person-terms">{person.terms ?? ''}</td>
             <td data-testid="person-claimed">{formatCents(claimedCents(person.id))}</td>
             <td>
               <span data-testid="person-due-total">{formatDue(personDueCents(person))}</span>

@@ -40,6 +40,8 @@ export interface Person {
   /** The person's holds, by from-date: their OPEN claims dated within one count in no live total,
    *  unless a statement binds them. */
   holds: Hold[];
+  /** The person's own terms in days, ahead of their grade's and the sheet's; null when none. */
+  terms: number | null;
 }
 
 export interface PersonInput {
@@ -47,6 +49,8 @@ export interface PersonInput {
   grade: Grade;
   /** The date (YYYY-MM-DD) a saved grade applies from; blank for the sheet's today. */
   gradeFrom: string;
+  /** The person's own terms in days; blank for none. */
+  terms: string;
 }
 
 /** The person's grade in force on `date` (YYYY-MM-DD): the one with the latest from-date on or before it. */

@@ -23,6 +23,7 @@ import java.util.Set;
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
+    private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,4}");
 
     private PersonController() {
     }
@@ -33,10 +34,11 @@ public final class PersonController {
      * {@code grade} is the grade in force on the sheet's today; {@code grades} every grade they
      * were given, the first (from the beginning of time, {@code from} null) first, then by from-date.
      * {@code holds} are the person's holds by from-date; {@code held} is whether they have any.
+     * {@code terms} are the person's own terms in days; null when they have none.
      */
     public record Person(long id, String name, String grade, long version, long statementCount,
             String statedTotal, String statementDate, String retiredFrom, boolean held,
-            List<Grades.GradeFrom> grades, List<Holds.Hold> holds) {
+            List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms) {
 
         /** A person with a retirement date set is retired at once, whatever the date. */
         public boolean retired() {
@@ -48,7 +50,7 @@ public final class PersonController {
     static final String PERSON_SELECT =
             "SELECT p.id, p.name, " + Grades.todaySql("p") + ", p.version, "
                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
-                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade FROM person p LEFT JOIN statement last ON last.id = "
+                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms FROM person p LEFT JOIN statement last ON last.id = "
                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
 
     static Person personOf(Connection c, ResultSet rs) throws SQLException {
@@ -61,14 +63,19 @@ public final class PersonController {
                 count == 0 ? null : total == null ? "n/a" : total.toPlainString(),
                 on == null ? null : on.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.isEmpty(),
-                Grades.history(c, rs.getLong(1), rs.getString(10)), holds);
+                Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class));
     }
 
     /**
      * Body of POST /api/sheets/{id}/people and PUT /api/sheets/{id}/people/{personId}; on a PUT,
      * {@code version} is the version of the person the editor loaded.
      */
-    public record PersonRequest(String name, String grade, Long version, String gradeFrom) {
+    public record PersonRequest(String name, String grade, Long version, String gradeFrom, String terms) {
+
+        /** The person's own terms the request gives; null when blank. */
+        Integer termsDays() {
+            return terms == null || terms.isBlank() ? null : Integer.valueOf(terms.trim());
+        }
     }
 
     /** Body of a refused save of a person someone else saved since the editor loaded it. */
@@ -105,22 +112,26 @@ public final class PersonController {
             SheetController.today(c, sheet); // refuses an unknown sheet
             refuseNameInUse(c, sheet, body.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
+                ps.setObject(4, body.termsDays(), java.sql.Types.INTEGER);
                 insertOrUpdate(ps);
                 long id;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     id = keys.getLong(1);
                 }
-                Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user,
-                        "name=" + body.name(), "grade=" + body.grade()),
+                List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + body.grade()));
+                if (body.termsDays() != null) {
+                    fields.add("terms=" + body.termsDays());
+                }
+                Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user, fields.toArray(String[]::new)),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
-                        Grades.history(body.grade(), null), List.of()));
+                        Grades.history(body.grade(), null), List.of(), body.termsDays()));
             }
         }
     }
@@ -161,11 +172,12 @@ public final class PersonController {
             }
             next = current.version() + 1;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, version = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE person SET name = ?, version = ?, terms = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, body.name());
                 ps.setLong(2, next);
-                ps.setLong(3, id);
-                ps.setString(4, sheet);
+                ps.setObject(3, body.termsDays(), java.sql.Types.INTEGER);
+                ps.setLong(4, id);
+                ps.setString(5, sheet);
                 insertOrUpdate(ps);
             }
             // The form's grade is recorded from its from-date (blank: the sheet's today), unless
@@ -175,8 +187,11 @@ public final class PersonController {
                 Grades.record(c, id, from == null ? SheetController.today(c, sheet) : from, body.grade());
             }
             saved = lockPerson(c, sheet, id);
-            Audit.commitAndRecord(c, Audit.entry("PERSON_EDITED", sheet, user,
-                    "name=" + body.name(), "grade=" + saved.grade()),
+            List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + saved.grade()));
+            if (!java.util.Objects.equals(body.termsDays(), current.terms())) {
+                fields.add("terms=" + (body.termsDays() == null ? "" : body.termsDays()));
+            }
+            Audit.commitAndRecord(c, Audit.entry("PERSON_EDITED", sheet, user, fields.toArray(String[]::new)),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
         }
         ctx.json(saved);
@@ -269,7 +284,7 @@ public final class PersonController {
             Person now = new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
                     today.toString(), person.retiredFrom(), person.held(), person.grades(),
-                    person.holds());
+                    person.holds(), person.terms());
             Audit.commitAndRecord(c, Audit.entry("STATEMENT", sheet, user, "name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
@@ -323,7 +338,7 @@ public final class PersonController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
-                    person.held(), person.grades(), person.holds()));
+                    person.held(), person.grades(), person.holds(), person.terms()));
         }
     }
 
@@ -477,7 +492,7 @@ public final class PersonController {
         if (body == null || body.name() == null || body.name().isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
-        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom());
+        body = new PersonRequest(body.name().strip(), body.grade(), body.version(), body.gradeFrom(), body.terms());
         if (body.name().length() > 200) {
             throw new BadRequestResponse("A name is at most 200 characters");
         }
@@ -485,6 +500,9 @@ public final class PersonController {
             throw new BadRequestResponse("A grade is one of A, B or C");
         }
         gradeFrom(body);
+        if (body.terms() != null && !body.terms().isBlank() && !TERMS.matcher(body.terms().trim()).matches()) {
+            throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
+        }
         return body;
     }
 

@@ -71,23 +71,26 @@ public final class ClaimController {
     }
 
     /**
-     * The due-by of a claim created now for the person on {@code date}: the date plus the terms of
-     * the person's grade in force on that date (the sheet's terms in force then when the grade has none of its own).
+     * The due-by of a claim created now for the person on {@code date}: the date plus the person's
+     * own terms when they have them, else the terms of the person's grade in force on that date (the
+     * sheet's terms in force then when the grade has none of its own).
      */
     static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = null;
+        Integer own = null;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT " + Grades.onSql("p", "?") + " FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
+                "SELECT " + Grades.onSql("p", "?") + ", p.terms FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
             ps.setDate(1, Date.valueOf(date));
             ps.setLong(2, personId);
             ps.setString(3, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     grade = rs.getString(1);
+                    own = rs.getObject(2, Integer.class);
                 }
             }
         }
-        return date.plusDays(DatedSettings.of(c, sheet).termsOf(grade, date));
+        return date.plusDays(own != null ? own : DatedSettings.of(c, sheet).termsOf(grade, date));
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
