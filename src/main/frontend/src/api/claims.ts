@@ -16,6 +16,8 @@ export interface Claim {
    * grade had no rate then. Later rate changes do not alter it.
    */
   settledDue: string | null;
+  /** The signed-in user who opened the claim; null if it was never opened. They may not settle it. */
+  openedBy: string | null;
 }
 
 /** DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. SETTLED and VOID are final. */
@@ -52,7 +54,10 @@ export function updateClaim(sheetId: string, id: number, input: ClaimInput): Pro
   return putJson<Claim>(`${sheetBase(sheetId)}/claims/${id}`, input);
 }
 
-/** Open, settle or void a claim; the store refuses (409) a change its status does not allow. */
+/**
+ * Open, settle or void a claim; the store refuses (409) a change its status does not allow, and
+ * (403) settling by the user who opened the claim.
+ */
 export function changeClaimStatus(sheetId: string, id: number, action: ClaimAction): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, {});
 }

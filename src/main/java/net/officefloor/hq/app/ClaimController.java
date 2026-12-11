@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -36,7 +37,7 @@ public final class ClaimController {
      * (null when it is not settled, or its grade had no rate then).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Long number, String settledDue) {
+            Long number, String settledDue, String openedBy) {
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
@@ -54,14 +55,14 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim "
+                     "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim "
                              + "WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            rs.getObject(7, Long.class), plain(rs.getBigDecimal(8))));
+                            rs.getObject(7, Long.class), plain(rs.getBigDecimal(8)), rs.getString(9)));
                 }
             }
         }
@@ -95,7 +96,7 @@ public final class ClaimController {
                 Audit.commitAndRecord(c, auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date,
                         null));
                 ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
-                        date.toString(), body.note(), "DRAFT", null, null));
+                        date.toString(), body.note(), "DRAFT", null, null, null));
             }
         }
     }
@@ -113,8 +114,9 @@ public final class ClaimController {
             String status;
             Long number;
             String settledDue;
+            String openedBy;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id, status, number, settled_due FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT person_id, status, number, settled_due, opened_by FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -125,6 +127,7 @@ public final class ClaimController {
                     status = rs.getString(2);
                     number = rs.getObject(3, Long.class);
                     settledDue = plain(rs.getBigDecimal(4));
+                    openedBy = rs.getString(5);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -141,7 +144,7 @@ public final class ClaimController {
             Audit.commitAndRecord(c, auditEntry("CLAIM_EDITED", sheet, user,
                     personName(c, sheet, personId), body.amount(), date, number));
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(), status,
-                    number, settledDue));
+                    number, settledDue, openedBy));
         }
     }
 
@@ -170,7 +173,7 @@ public final class ClaimController {
             c.setAutoCommit(false);
             Claim claim;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim "
+                    "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim "
                             + "WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -180,13 +183,19 @@ public final class ClaimController {
                     }
                     claim = new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            rs.getObject(7, Long.class), plain(rs.getBigDecimal(8)));
+                            rs.getObject(7, Long.class), plain(rs.getBigDecimal(8)), rs.getString(9));
                 }
             }
             if (!t.from().contains(claim.status())) {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot be changed to " + t.to());
             }
+            // Four eyes: whoever opened a claim may not settle it.
+            if (t.to().equals("SETTLED") && user.equals(claim.openedBy())) {
+                c.rollback();
+                throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+            }
+            String openedBy = t.to().equals("OPEN") ? user : claim.openedBy();
             // Opening takes the sheet's next number; voiding clears it; settling keeps it. The audit
             // line carries the number the claim has (or, when voided, had).
             Long number = claim.number();
@@ -205,14 +214,15 @@ public final class ClaimController {
                         LocalDate.parse(claim.date()));
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ?, number = ?, settled_due = ? "
+                    "UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
                             + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setString(1, t.to());
                 ps.setObject(2, newNumber, java.sql.Types.BIGINT);
                 ps.setBigDecimal(3, settledDue);
-                ps.setLong(4, id);
-                ps.setString(5, sheet);
-                ps.setString(6, claim.status());
+                ps.setString(4, openedBy);
+                ps.setLong(5, id);
+                ps.setString(6, sheet);
+                ps.setString(7, claim.status());
                 if (ps.executeUpdate() == 0) {
                     c.rollback();
                     throw new ConflictResponse("The claim's status changed meanwhile");
@@ -225,7 +235,7 @@ public final class ClaimController {
             }
             Audit.commitAndRecord(c, entry);
             ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), t.to(),
-                    newNumber, plain(settledDue)));
+                    newNumber, plain(settledDue), openedBy));
         }
     }
 

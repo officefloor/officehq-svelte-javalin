@@ -45,7 +45,9 @@
       onsaved(await changeClaimStatus(sheetId, claim.id, action));
     } catch (e) {
       claimErrors[claim.id] =
-        e instanceof HttpError && e.status === 409
+        e instanceof HttpError && e.status === 403 && action === 'settle'
+          ? 'Whoever opened a claim cannot settle it; another user must.'
+          : e instanceof HttpError && e.status === 409
           ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
           : 'Could not change this claim.';
     } finally {
@@ -119,7 +121,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr>
+        <tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Opened by</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -129,6 +131,7 @@
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-due">{due(claim)}</td>
+            <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
             <td>
               <span data-testid="claim-status">{claim.status}</span>
               <button type="button" data-testid="claim-open" disabled={changing === claim.id}
