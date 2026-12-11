@@ -15,6 +15,15 @@ export interface PoolMember {
   from: string | null;
   to: string | null;
   current: boolean;
+  /** The cut as it stood at the end of each period whose to-date is on or before the sheet's
+   *  today, periods by from-date (blank when there was none then). */
+  periodCuts: PeriodCut[];
+}
+
+/** A member's cut at the end of a period: the period's name and the cut (blank for none). */
+export interface PeriodCut {
+  period: string;
+  cut: string;
 }
 
 /** A pool on the sheet, its members in the order they were added, and its total as the store

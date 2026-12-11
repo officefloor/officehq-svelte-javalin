@@ -10,10 +10,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -53,6 +55,10 @@ import java.util.regex.Pattern;
  * is refused). A member whose dates do not include the sheet's today is left out entirely: its share
  * is not in the total, it plays no part in the balance or in spreading the pot, and it has no cut
  * (blank).
+ *
+ * <p>For every period whose to-date is on or before the sheet's today, each member also has its cut
+ * as it stood at the end of that period: the pool, its members, the pot and the holds as they were
+ * then, with that day as the sheet's today (blank when there was none).
  */
 public final class PoolController {
 
@@ -70,11 +76,28 @@ public final class PoolController {
      * A member of a pool: the person (or, for a pool that is a member, null and the member pool's
      * id), the name, share (two decimals), whether they are retired, and their cut of the pot (two
      * decimals; blank when the pool is unbalanced or there is no pot, or the member is not current),
-     * the membership's from- and to-date (null when not given), and whether those dates include the
-     * sheet's today.
+     * the membership's from- and to-date (null when not given), whether those dates include the
+     * sheet's today, and its cut at the end of each period that has ended (see {@link PeriodCut}).
      */
     public record Member(Long personId, Long poolId, String name, String share, boolean retired, String cut,
-            String from, String to, boolean current) {
+            String from, String to, boolean current, List<PeriodCut> periodCuts) {
+
+        Member(Long personId, Long poolId, String name, String share, boolean retired, String cut,
+                String from, String to, boolean current) {
+            this(personId, poolId, name, share, retired, cut, from, to, current, List.of());
+        }
+
+        /** The key of the member within its pool: the person's id, or the member pool's. */
+        String key() {
+            return personId != null ? "person:" + personId : "pool:" + poolId;
+        }
+    }
+
+    /**
+     * A member's cut as it stood at the end of a period whose to-date is on or before the sheet's
+     * today: the period's name and the cut (two decimals; blank when there was none then).
+     */
+    public record PeriodCut(String period, String cut) {
     }
 
     /**
@@ -98,7 +121,7 @@ public final class PoolController {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         try (Connection c = AsOf.connection(ctx, sheet)) {
-            ctx.json(pools(c, sheet));
+            ctx.json(withHistory(c, sheet, pools(c, sheet)));
         }
     }
 
@@ -384,6 +407,73 @@ public final class PoolController {
             List<Member> list = cut.getOrDefault(e.getKey(), members.get(e.getKey()));
             out.add(new Pool(e.getKey(), e.getValue(), list, format(total), total == 10000,
                     crewPools.contains(e.getKey())));
+        }
+        return out;
+    }
+
+    /**
+     * The pools with each member's cut as it stood at the end of every period whose to-date is on or
+     * before the sheet's today: the sheet as it stood at the end of that day (see {@link History}),
+     * that day as its today, rebuilt in a savepoint that is rolled back. Blank when there was none.
+     */
+    static List<Pool> withHistory(Connection c, String sheet, List<Pool> pools) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        List<String> periods = new ArrayList<>();
+        List<LocalDate> ends = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
+            ps.setString(1, sheet);
+            ps.setObject(2, today);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    periods.add(rs.getString(1));
+                    ends.add(rs.getObject(2, LocalDate.class));
+                }
+            }
+        }
+        if (periods.isEmpty()) {
+            return pools;
+        }
+        // for each period, each pool's id and member key to the member's cut then
+        List<Map<String, String>> then = new ArrayList<>();
+        boolean autoCommit = c.getAutoCommit();
+        if (autoCommit) {
+            c.setAutoCommit(false);
+        }
+        try {
+            for (LocalDate end : ends) {
+                Map<String, String> cuts = new HashMap<>();
+                Savepoint savepoint = c.setSavepoint();
+                try {
+                    History.restore(c, sheet, end);
+                    for (Pool pool : pools(c, sheet)) {
+                        for (Member m : pool.members()) {
+                            cuts.put(pool.id() + "|" + m.key(), m.cut() == null ? "" : m.cut());
+                        }
+                    }
+                } finally {
+                    c.rollback(savepoint);
+                }
+                then.add(cuts);
+            }
+        } finally {
+            if (autoCommit) {
+                c.rollback();
+                c.setAutoCommit(true);
+            }
+        }
+        List<Pool> out = new ArrayList<>();
+        for (Pool pool : pools) {
+            List<Member> members = new ArrayList<>();
+            for (Member m : pool.members()) {
+                List<PeriodCut> history = new ArrayList<>();
+                for (int i = 0; i < periods.size(); i++) {
+                    history.add(new PeriodCut(periods.get(i), then.get(i).getOrDefault(pool.id() + "|" + m.key(), "")));
+                }
+                members.add(new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), m.cut(), m.from(),
+                        m.to(), m.current(), List.copyOf(history)));
+            }
+            out.add(new Pool(pool.id(), pool.name(), members, pool.totalShare(), pool.balanced(), pool.crew()));
         }
         return out;
     }

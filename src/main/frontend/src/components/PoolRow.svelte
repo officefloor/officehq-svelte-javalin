@@ -10,7 +10,8 @@
   // worked them out; blank while the pool is unbalanced or there is no pot), and the entry that adds a member:
   // a person, or another pool (chosen as pool:<name>; the store refuses a pool already in one, one
   // that would contain itself, or a chain of pools more than three deep). A crew's pool takes its
-  // members from the crew, so it has no entry.
+  // members from the crew, so it has no entry. Each member also shows its cut as it stood at the end
+  // of every period that has ended (worked out by the store; blank when there was none then).
   let {
     sheetId,
     pool,
@@ -90,6 +91,9 @@
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{fig(m.share)}</span>
         <span data-testid="pool-cut">{fig(total === 10000 && m.current ? (m.cut ?? '') : '')}</span>
+        {#each m.periodCuts ?? [] as pc (pc.period)}
+          <span class="period-cut">{pc.period}: <span data-testid="pool-cut-{pc.period}">{fig(pc.cut)}</span></span>
+        {/each}
       </li>
     {/each}
   </ul>
