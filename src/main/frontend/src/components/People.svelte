@@ -146,7 +146,7 @@
   /**
    * The late charge on a claim with this figure: when it is overdue, for every full 30 days past its
    * due-by plus any grace, the late percent in force on that boundary date (that plus 30, 60, 90 ... days) of
-   * the figure, each rounded like a due, the charges added up. Never bound by a statement: it
+   * the figure plus the charges of the boundaries before it (compounding), each rounded like a due, the charges added up. Never bound by a statement: it
    * follows the sheet's today. A settled claim's charge is in its settled due.
    */
   function lateCents(claim: Claim, figure: number): number {
@@ -156,7 +156,8 @@
     let total = 0;
     for (let n = 1; n <= periods; n++) {
       const pct = toCents(settingOn(session.dated, 'late-pct', addDays(from, 30 * n)) ?? '0.00');
-      if (pct !== 0) total += applyRate(figure, pct, roundsHalfUp(claim));
+      // compounding: of the figure plus the charges of the boundaries before it
+      if (pct !== 0) total += applyRate(figure + total, pct, roundsHalfUp(claim));
     }
     return total;
   }
