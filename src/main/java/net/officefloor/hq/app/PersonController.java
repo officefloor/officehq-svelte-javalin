@@ -40,7 +40,10 @@ public final class PersonController {
             String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms) {
 
-        /** A person with a retirement date set is retired at once, whatever the date. */
+        /**
+     * A person with a retirement date set is retired at once, whatever the date; from the day it is
+     * reached their OPEN and PENDING claims leave the live totals, as a hold's would.
+     */
         public boolean retired() {
             return retiredFrom != null;
         }
@@ -243,7 +246,8 @@ public final class PersonController {
                 for (ClaimController.Claim claim : claims) {
                     // as the totals count them: OPEN, PENDING and SETTLED, but not the unbound open
                     // claims dated within one of the person's holds
-                    boolean counts = Rollup.countsLive(claim, holds, today);
+                    boolean counts = Rollup.countsLive(claim, holds,
+                            person.retiredFrom() == null ? null : LocalDate.parse(person.retiredFrom()), today);
                     BigDecimal figure = null;
                     if (counts) {
                         counted++;
@@ -371,7 +375,8 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people/{personId}/retire — retire the person from a date (default: the
-     * sheet's today). Their claims keep counting; no claim of theirs may be dated after it.
+     * sheet's today). No claim of theirs may be dated after it; from the day it is reached, their OPEN
+     * and PENDING claims count in no live total unless a statement binds them (their SETTLED ones still count).
      */
     public static void retire(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);

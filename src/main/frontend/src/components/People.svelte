@@ -37,16 +37,30 @@
 
   const holdsById = $derived(new Map(people.map((p) => [p.id, p.holds ?? []])));
 
+  // The retirement date of each person who has one, by id.
+  const retiredFromById = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
+
+  /**
+   * Whether an open claim (OPEN or PENDING, not bound by a statement) is left out of the live totals,
+   * as a hold leaves it out: it is dated within one of its person's holds, or its person's retirement
+   * date has been reached (the sheet's today on or after it).
+   */
+  function heldOut(claim: Claim): boolean {
+    const retiredFrom = retiredFromById.get(claim.personId) ?? null;
+    if (retiredFrom !== null && retiredFrom <= session.today) return true;
+    return (holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
+  }
+
   /**
    * Whether the claim counts in the live totals: a deferred claim does not; otherwise OPEN, PENDING
    * and SETTLED claims do, except that
-   * an OPEN or PENDING claim dated within one of its person's holds does not, unless a statement
-   * binds it (then it counts whatever its date).
+   * an OPEN or PENDING claim dated within one of its person's holds, or of a person whose retirement
+   * date has been reached, does not, unless a statement binds it (then it counts whatever its date).
    */
   function countsLive(claim: Claim): boolean {
     if (!counts(claim) || isDeferred(claim, session.today)) return false;
     if (!isOpen(claim) || boundByStatement(claim)) return true;
-    return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
+    return !heldOut(claim);
   }
 
   /**
@@ -237,7 +251,8 @@
   /**
    * Whether the claim counts in a period's totals: by the status it had at the end of the period's
    * last day, OPEN, PENDING or SETTLED; not when it is deferred now, nor when it was open then and
-   * is still open now, is dated within one of its person's holds and no statement binds it.
+   * is still open now, is dated within one of its person's holds (or its person's retirement date
+   * has been reached) and no statement binds it.
    */
   function countsAtEnd(claim: Claim, end: string): boolean {
     const status = statusOn(claim, end);
@@ -245,7 +260,7 @@
     if (status === 'SETTLED') return true;
     if (status !== 'OPEN' && status !== 'PENDING') return false;
     if (!isOpen(claim) || boundByStatement(claim)) return true;
-    return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
+    return !heldOut(claim);
   }
 
   /**

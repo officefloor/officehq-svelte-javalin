@@ -83,7 +83,7 @@ final class Rollup {
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -91,12 +91,13 @@ final class Rollup {
                     String first = rs.getString(3);
                     java.util.NavigableMap<LocalDate, String> dated = grades.get(id);
                     List<Holds.Hold> held = holds.get(id);
+                    LocalDate retiredFrom = localDate(rs.getDate(4));
                     BigDecimal claimed = zero();
                     BigDecimal due = zero();
                     BigDecimal overdue = zero();
                     boolean keepsFigure = false;
                     for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
-                        if (!countsLive(claim, held, today)) {
+                        if (!countsLive(claim, held, retiredFrom, today)) {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
@@ -177,11 +178,17 @@ final class Rollup {
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
         Map<Long, List<Holds.Hold>> holds = Holds.bySheet(c, sheet);
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        Map<Long, LocalDate> retired = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     totals.put(rs.getLong(1), zero());
+                    LocalDate retiredFrom = localDate(rs.getDate(2));
+                    if (retiredFrom != null) {
+                        retired.put(rs.getLong(1), retiredFrom);
+                    }
                 }
             }
         }
@@ -195,7 +202,8 @@ final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimController.Claim claim = ClaimController.claimOf(rs);
-                    if (!countsAtEnd(claim, atEnd.get(claim.id()), holds.get(claim.personId()), late.today())) {
+                    if (!countsAtEnd(claim, atEnd.get(claim.id()), holds.get(claim.personId()),
+                            retired.get(claim.personId()), late.today())) {
                         continue;
                     }
                     String grade = Grades.on(rs.getString(ClaimController.CLAIM_COLUMN_COUNT + 1), grades.get(claim.personId()),
@@ -211,19 +219,34 @@ final class Rollup {
     }
 
     /**
-     * Whether the claim counts in the live totals, given its person's holds (may be null) and the
-     * sheet's today: a {@link #deferred} claim does not; otherwise OPEN, PENDING and SETTLED claims do, except that an OPEN or PENDING claim dated within one of its
-     * person's holds does not, unless a statement binds it (then it counts whatever its date).
+     * Whether the claim counts in the live totals, given its person's holds (may be null), their
+     * retirement date (null: not retired) and the sheet's today: a {@link #deferred} claim does not;
+     * otherwise OPEN, PENDING and SETTLED claims do, except that an OPEN or PENDING claim
+     * {@link #heldOut held out} does not, unless a statement binds it (then it counts whatever its date).
      */
-    static boolean countsLive(ClaimController.Claim claim, List<Holds.Hold> personHolds, LocalDate today) {
+    static boolean countsLive(ClaimController.Claim claim, List<Holds.Hold> personHolds, LocalDate retiredFrom,
+            LocalDate today) {
         if (deferred(claim, today)) {
             return false;
         }
         if (claim.status().equals("SETTLED")) {
             return true;
         }
-        return isOpen(claim)
-                && (!isOpen(claim) || boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
+        return isOpen(claim) && (boundByStatement(claim) || !heldOut(claim, personHolds, retiredFrom, today));
+    }
+
+    /**
+     * Whether an open claim is left out of the live totals: it is dated within one of its person's
+     * holds, or its person's retirement date has been reached (the sheet's today on or after it).
+     */
+    static boolean heldOut(ClaimController.Claim claim, List<Holds.Hold> personHolds, LocalDate retiredFrom,
+            LocalDate today) {
+        return (retiredFrom != null && !today.isBefore(retiredFrom))
+                || Holds.covers(personHolds, LocalDate.parse(claim.date()));
+    }
+
+    private static LocalDate localDate(Date date) {
+        return date == null ? null : date.toLocalDate();
     }
 
     /**
@@ -251,10 +274,10 @@ final class Rollup {
      * Whether the claim counts in a period's totals, given its status at the end of the period's
      * last day ({@code statusAtEnd}, null when it did not exist then): it does when that status was
      * OPEN, PENDING or SETTLED, except that a claim deferred now does not, and one open then and
-     * still open now, dated within one of its person's holds, does not unless a statement binds it.
+     * still open now and {@link #heldOut held out}, does not unless a statement binds it.
      */
     static boolean countsAtEnd(ClaimController.Claim claim, String statusAtEnd, List<Holds.Hold> personHolds,
-            LocalDate today) {
+            LocalDate retiredFrom, LocalDate today) {
         if (statusAtEnd == null || deferred(claim, today)) {
             return false;
         }
@@ -262,7 +285,7 @@ final class Rollup {
             return true;
         }
         return (statusAtEnd.equals("OPEN") || statusAtEnd.equals("PENDING"))
-                && (!isOpen(claim) || boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
+                && (!isOpen(claim) || boundByStatement(claim) || !heldOut(claim, personHolds, retiredFrom, today));
     }
 
     /** Whether the claim is overdue: open, with its due-by before the sheet's today (as the screen has it). */
