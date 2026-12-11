@@ -1,0 +1,64 @@
+{
+  "checkpoint": 79,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp79_entry-date",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bdf6271084ac58bba6762739e4a4ad4bca042554",
+  "reset_sha": "",
+  "preagent_sha": "c2332621a25e5690aadb46affe9e4927b9536b1d",
+  "prev_sha": "c2332621a25e5690aadb46affe9e4927b9536b1d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5502573999999996,
+    "input_tokens": 82,
+    "output_tokens": 16839,
+    "cache_read_tokens": 2643907,
+    "cache_creation_tokens": 85546,
+    "num_turns": 42,
+    "duration_ms": 613067,
+    "duration_api_ms": 161927,
+    "model": "claude-opus-5-5",
+    "session_id": "c28982cd-f329-448d-b707-08cb828f2989",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an entry-date setting, and all 4 Playwright tests in `bin/e2e` pass. Getting there also needed two fixes to bulk grade that have nothing to do with the entry date; they're explained below.\n\n**The entry date**\n- **Storage:** migration `V49__sheet_entry_date.sql` adds a `sheet.entry_date` column. A blank value means off, and the setting is not dated.\n- **Settings:** `SettingsController` reads it, saves it and checks the date format. Saving it writes `SETTING_CHANGED \u2026 key=entry-date value=<date>`, or `value=` when cleared. The Settings screen has a new \"Entry date\" field (`setting-entry-date`) and shows the value in force (`setting-entry-date-current`).\n- **Default claim date:** a new helper, `SheetController.entryDefault`, returns the entry date while it is set and the sheet's today otherwise. A blank date now uses it everywhere today was used before: the claim form, the claim editor, a correction (which goes through the claim form), the quick-add bar and a pasted line with a blank date. The closed-period and retired checks therefore apply to the entry date, which is why the test's claims dated 2026-03-05 and 2026-02-05 are refused.\n\n**Two fixes to bulk grade**\nTwo scenario tests failed on steps that never touch the entry date. Both came from bulk grade not matching how the rest of the app behaves:\n1. **A viewer's bulk grade:** the test expects it to go through with 0 changed and nothing written, the same as bulk open and bulk settle. The app refused it with an error. `/people/grade` is now exempt from the general viewer, archived-sheet and \"shown as of a date\" refusals, and `bulkGrade` returns 0 in those cases.\n2. **Unchanged grades:** bulk grade is documented as saving \"exactly as the person form would\", but it always recorded a new grade entry. The person form records nothing when the grade is unchanged and no from-date is given. Because of that extra entry, a later edit setting an earlier-dated grade didn't take effect on today. Bulk grade now follows the person form's rule; it still counts and audits each selected person as before.\n\nThese fixes change existing behaviour outside the request, so they're worth a look.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5502573999999996,
+        "num_turns": 42,
+        "duration_ms": 613067,
+        "duration_api_ms": 161927,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp79.agent.jsonl",
+  "agent_diff_file": "cp79.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
