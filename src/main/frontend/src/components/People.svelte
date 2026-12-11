@@ -459,6 +459,12 @@
     }
   }
 
+  /** Whether a claim on the sheet other than `exceptId` carries `ref` (compared regardless of case). */
+  function refTaken(ref: string, exceptId: number | null): boolean {
+    const key = ref.trim().toLowerCase();
+    return claims.some((c) => c.id !== exceptId && c.ref !== null && c.ref !== undefined && c.ref.toLowerCase() === key);
+  }
+
   function claimSaved(saved: Claim): void {
     const i = claims.findIndex((c) => c.id === saved.id);
     if (i >= 0 && claims[i].personId !== saved.personId) {
@@ -807,7 +813,7 @@
     } catch (e) {
       pasteError =
         e instanceof HttpError && e.status === 409
-          ? 'Nothing was added: a name is not on the sheet, a claim would be due by a day in a closed period, a person is retired before it, or an amount is negative.'
+          ? 'Nothing was added: a reference is already used on the sheet or given twice, a name is not on the sheet, a claim would be due by a day in a closed period, a person is retired before it, or an amount is negative.'
           : e instanceof HttpError && e.status === 400
             ? 'Nothing was added: check every line is name,amount,date,note (amount 0.00 or more, at most two decimals; date YYYY-MM-DD or blank).'
             : 'Could not add these claims.';
@@ -959,7 +965,7 @@
 
   <form data-testid="paste-box" onsubmit={submitPaste}>
     <label>
-      Paste claims (name,amount,date,note per line)
+      Paste claims (name,amount,date,note per line; end the note with " #reference" to give one)
       <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
     </label>
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
@@ -1139,6 +1145,7 @@
                 others={people.filter((p) => p.id !== person.id).map((p) => ({ id: p.id, name: p.name }))}
                 selected={selectedClaims}
                 onselect={selectClaim}
+                {refTaken}
               />
             </td>
           </tr>

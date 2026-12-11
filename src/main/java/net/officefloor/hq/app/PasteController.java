@@ -14,11 +14,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The paste box: lines of {@code name,amount,date,note} (the note may hold commas and may be absent;
+ * The paste box: lines of {@code name,amount,date,note} (the note may hold commas, may be absent, and
+ * may end in {@code " #<reference>"}, the claim's external reference, which is not part of the note;
  * a blank date is the sheet's entry date while set, else its today) each add a DRAFT claim, in order, for the person of that name
  * (matched as the person form matches names: without surrounding spaces, regardless of case). Every
  * line is checked first with the claim form's rules; if any fails nothing is stored and no audit
- * record is written.
+ * record is written. A reference already on the sheet, or given twice in the paste (without regard
+ * to case), refuses the whole paste.
  */
 public final class PasteController {
 
@@ -56,7 +58,13 @@ public final class PasteController {
                 LocalDate entry = SheetController.entryDefault(c, sheet); // refuses an unknown sheet
                 // Check every line before adding any.
                 List<Target> targets = new ArrayList<>();
+                java.util.Set<String> refs = new java.util.HashSet<>();
                 for (Line line : lines) {
+                    String ref = line.claim().ref();
+                    if (ref != null && !refs.add(ref.toLowerCase(java.util.Locale.ROOT))) {
+                        throw new ConflictResponse("The reference " + ref + " is given twice in the paste");
+                    }
+                    ClaimController.refuseIfRefUsed(c, sheet, ref, null);
                     Object[] found = find(c, sheet, line.name());
                     if (found == null) {
                         throw new ConflictResponse("No one named " + line.name() + " is on the sheet");
@@ -78,8 +86,8 @@ public final class PasteController {
                     LocalDate date = targets.get(i).date();
                     LocalDate dueBy = ClaimController.dueBy(c, sheet, personId, date);
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) "
-                                    + "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref) "
+                                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
@@ -88,6 +96,7 @@ public final class PasteController {
                         ps.setString(5, claim.note());
                         ps.setString(6, claim.corrects());
                         ps.setDate(7, Date.valueOf(dueBy));
+                        ps.setString(8, claim.ref());
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
@@ -96,8 +105,8 @@ public final class PasteController {
                     }
                     dueBys.add(dueBy);
                     ClaimLog.append(c, sheet, claimIds.get(i), user);
-                    audit.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, targets.get(i).name(), claim.amount(),
-                            date, null));
+                    audit.add(ClaimController.addedEntry(sheet, user, targets.get(i).name(), claim.amount(),
+                            date, claim.ref()));
                     boolean late = ClaimController.markLate(c, sheet, claimIds.get(i), dueBy);
                     lates.add(late);
                     if (late) {
@@ -113,7 +122,7 @@ public final class PasteController {
                     long id = claimIds.get(i);
                     added.add(new ClaimController.Claim(id, targets.get(i).personId(), claim.amount().toPlainString(),
                             targets.get(i).date().toString(), claim.note(), "DRAFT", null, null, null, false, null,
-                            claim.corrects(), dueBys.get(i).toString(), ClaimLog.of(c, id), null, 0, null).late(lates.get(i)));
+                            claim.corrects(), dueBys.get(i).toString(), ClaimLog.of(c, id), null, 0, null).late(lates.get(i)).withRef(claim.ref()));
                 }
                 ctx.status(201).json(new Pasted(added.size(), added));
             } catch (RuntimeException | SQLException e) {
@@ -144,10 +153,16 @@ public final class PasteController {
                 throw new BadRequestResponse("Line " + number + " has no name");
             }
             String date = f.length > 2 ? f[2] : null;
-            String note = f.length > 3 ? f[3] : "";
+            String note = f.length > 3 ? f[3].strip() : "";
+            String ref = null;
+            int hash = note.lastIndexOf(" #");
+            if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
+                ref = note.substring(hash + 2);
+                note = note.substring(0, hash);
+            }
             ClaimController.Valid claim;
             try {
-                claim = ClaimController.valid(new ClaimController.ClaimRequest(f[1], date, note, null));
+                claim = ClaimController.valid(new ClaimController.ClaimRequest(f[1], date, note, null, ref));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("Line " + number + ": " + e.getMessage());
             }

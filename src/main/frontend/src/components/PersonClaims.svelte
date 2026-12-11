@@ -39,6 +39,7 @@
     others,
     selected,
     onselect,
+    refTaken,
   }: {
     sheetId: string;
     personId: number;
@@ -62,6 +63,8 @@
     selected: Record<number, boolean>;
     /** Select (true) or unselect (false) a claim for a bulk action. */
     onselect: (id: number, on: boolean) => void;
+    /** Whether `ref` is already on a claim of the sheet other than `exceptId` (regardless of case). */
+    refTaken: (ref: string, exceptId: number | null) => boolean;
   } = $props();
 
   const CLOSED = 'This claim is due by a day in a closed period and cannot be changed.';
@@ -73,6 +76,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -404,6 +408,7 @@
         date: claim.date,
         note: claim.note,
         corrects: correction ? (claim.corrects ?? '') : '',
+        ref: claim.ref ?? '',
       });
       delete inlineAmounts[claim.id];
       if (editingId === claim.id) resetForm();
@@ -432,6 +437,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     formError = '';
   }
 
@@ -458,6 +464,7 @@
     date = claim.date;
     note = claim.note;
     corrects = claim.corrects ?? '';
+    ref = claim.ref ?? '';
     formError = '';
   }
 
@@ -508,7 +515,13 @@
       formError = 'A negative amount is a correction: give the number of the settled claim it corrects.';
       return;
     }
-    const input = { amount: amount.trim(), date: date.trim(), note, corrects: correction ? corrects.trim() : '' };
+    const input = {
+      amount: amount.trim(),
+      date: date.trim(),
+      note,
+      corrects: correction ? corrects.trim() : '',
+      ref: ref.trim(),
+    };
     const edited = editingId === null ? undefined : claims.find((c) => c.id === editingId);
     if (edited && closedOn(edited.dueBy)) {
       formError = CLOSED;
@@ -527,6 +540,8 @@
       formError =
         e instanceof HttpError && e.status === 423
           ? 'Another user is now editing this claim; cancel and try again once they are done.'
+          : e instanceof HttpError && e.status === 409 && input.ref !== '' && refTaken(input.ref, editingId)
+          ? `The reference ${input.ref} is already used on this sheet.`
           : e instanceof HttpError && e.status === 409 && correction && !claims.some(
           (c) => c.status === 'SETTLED' && c.number === input.corrects)
           ? `Claim ${input.corrects} is not a settled claim of this person; a correction must correct one.`
@@ -561,6 +576,10 @@
       Corrects claim no.
       <input data-testid="claim-form-corrects" bind:value={corrects} oninput={() => (formError = '')} />
     </label>
+    <label>
+      Reference
+      <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (formError = '')} />
+    </label>
     <button type="submit" data-testid="claim-form-submit" disabled={saving}>
       {editingId === null ? 'Add claim' : 'Save claim'}
     </button>
@@ -572,7 +591,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -586,6 +605,7 @@
             <td data-testid="claim-amount">{claim.amount}</td>
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
+            <td data-testid="claim-ref">{claim.ref ?? ''}</td>
             <td data-testid="claim-period">{period(claim)}</td>
             <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
             <td data-testid="claim-due">{due(claim)}</td>

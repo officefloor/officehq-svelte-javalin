@@ -58,6 +58,8 @@ export interface Claim {
   lateEntry: boolean;
   /** The last sheet's today (YYYY-MM-DD) on which the claim was reminded; null when it never was. */
   reminded?: string | null;
+  /** The claim's external reference (unique on the sheet regardless of case); null when none. */
+  ref: string | null;
 }
 
 /**
@@ -113,6 +115,8 @@ export interface ClaimInput {
   note: string;
   /** For a correction (a negative amount): the number of the settled claim it corrects. */
   corrects: string;
+  /** The external reference; blank for none. */
+  ref: string;
 }
 
 function sheetBase(sheetId: string): string {

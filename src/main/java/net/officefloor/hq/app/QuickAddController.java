@@ -45,7 +45,7 @@ public final class QuickAddController {
         PersonController.PersonRequest person = PersonController.valid(
                 new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null, null, null));
         ClaimController.Valid claim = ClaimController.valid(
-                new ClaimController.ClaimRequest(body.amount(), null, "", null));
+                new ClaimController.ClaimRequest(body.amount(), null, "", null, null));
         if (claim.amount().signum() < 0) {
             throw new BadRequestResponse("A quick-added claim cannot be a correction");
         }
