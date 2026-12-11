@@ -1,0 +1,64 @@
+{
+  "checkpoint": 190,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp190_bulk-void",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1a85b1f90a1c17fbc753d48fb30fb50ba152532a",
+  "reset_sha": "",
+  "preagent_sha": "0e4fe9d346f98169c0e23df9dfbb70e3ce1a616c",
+  "prev_sha": "0e4fe9d346f98169c0e23df9dfbb70e3ce1a616c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.580902,
+    "input_tokens": 22,
+    "output_tokens": 5860,
+    "cache_read_tokens": 379230,
+    "cache_creation_tokens": 48471,
+    "num_turns": 12,
+    "duration_ms": 170491,
+    "duration_api_ms": 49544,
+    "model": "claude-opus-5-5",
+    "session_id": "5c8f4394-dbaf-4874-a741-7c59c6ed32b3",
+    "stop_reason": "success",
+    "result_text": "Selected claims can now be voided together. All 4 tests in `bin/e2e` pass.\n\n**What it does**\n- Each selected claim is voided in list order (people in list order, newest claim first within each person). Each one goes through exactly the same steps as the row's void button, in its own transaction. So the permission, closed-period, settled-claim and void-reason rules all apply as they do on the row. Each void writes its own `CLAIM_VOIDED` line, plus `ROLLUP`/`TOTALS` when the totals change.\n- A claim that can't be voided is left as it is and counted as refused; the rest still go through. For example, a clerk can't void a settled claim.\n- On a sheet that has void reasons, a bulk void with no reason chosen refuses every selected claim. This matches the row's void.\n- Viewers, archived sheets and screens shown as of a past date refuse every selected claim, as the other bulk actions already do.\n\n**What changed**\n- **Server:** I added a `POST /api/sheets/{id}/claims-void` endpoint (`ClaimController.bulkVoid`) and registered it in `Application`. It reuses the existing per-claim bulk helper, which I extended to pass a void reason through.\n- **Front end:** I added a \"Void selected claims\" bar under the other bulk bars in `People.svelte`, and `bulkVoidClaims` in `api/claims.ts`. The bar has the button, a reason dropdown (shown only when the sheet has void reasons), the voided and refused counts, and an error message. The counts clear when the button is pressed again, and the error clears when the selection or the reason changes. The summary's per-reason void counts update right away after a bulk void.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.580902,
+        "num_turns": 12,
+        "duration_ms": 170491,
+        "duration_api_ms": 49544,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp190.agent.jsonl",
+  "agent_diff_file": "cp190.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

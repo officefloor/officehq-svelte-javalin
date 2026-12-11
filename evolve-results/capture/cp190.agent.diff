@@ -1,0 +1,182 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index a58a580..14d9d22 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -454,3 +454,19 @@ export interface BulkRedateResult {
+ export function bulkRedateClaims(sheetId: string, ids: number[], date: string): Promise<BulkRedateResult> {
+   return postJson<BulkRedateResult>(`${sheetBase(sheetId)}/claims-redate`, { ids, date });
+ }
++
++/** What a bulk void did: how many claims it voided and refused, and the claims it voided. */
++export interface BulkVoidResult {
++  voided: number;
++  refused: number;
++  claims: Claim[];
++}
++
++/**
++ * Void the selected claims together, each exactly as the row's void does, in list order (people in
++ * list order, newest claim first within a person), with the given void reason ('' for none); each
++ * that cannot be voided is left as it is.
++ */
++export function bulkVoidClaims(sheetId: string, ids: number[], reason: string): Promise<BulkVoidResult> {
++  return postJson<BulkVoidResult>(`${sheetBase(sheetId)}/claims-void`, { ids, reason });
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f44be98..4741b7f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../locale.svelte';
+   import { onMount, tick } from 'svelte';
+   import { HttpError } from '../api/http';
+-  import { boundByStatement, bulkOpenClaims, bulkReassignClaims, bulkRedateClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
++  import { boundByStatement, bulkOpenClaims, bulkVoidClaims, bulkReassignClaims, bulkRedateClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+   import { generatePlans, listPlans, type Plan } from '../api/plans';
+@@ -795,6 +795,7 @@
+     bulkSettleError = '';
+     bulkReassignError = '';
+     bulkRedateError = '';
++    bulkVoidError = '';
+   }
+ 
+   // The last bulk open's result: how many it opened and refused; null while none is shown.
+@@ -902,6 +903,34 @@
+     }
+   }
+ 
++  // The reason the selected claims are voided with ('' for none), and the last bulk void's result.
++  let bulkVoidReason = $state('');
++  let bulkVoidResult = $state<{ voided: number; refused: number } | null>(null);
++  let bulkVoidError = $state('');
++  let bulkVoiding = $state(false);
++
++  async function bulkVoid(): Promise<void> {
++    if (bulkVoiding) return; // a second press before the first has answered
++    bulkVoidResult = null;
++    bulkVoidError = '';
++    const ids = Object.keys(selectedClaims).map(Number);
++    const reason = voidReasons.length > 0 ? bulkVoidReason : '';
++    bulkVoiding = true;
++    try {
++      const done = await bulkVoidClaims(sheetId, ids, reason);
++      for (const claim of done.claims) {
++        claimSaved(claim);
++        if (reason) claimVoided(reason);
++      }
++      selectedClaims = {};
++      bulkVoidResult = { voided: done.voided, refused: done.refused };
++    } catch {
++      bulkVoidError = 'Could not void the selected claims.';
++    } finally {
++      bulkVoiding = false;
++    }
++  }
++
+   // The error of the last action refused on each person's row, by person id.
+   let personErrors = $state<Record<number, string>>({});
+   let stating = $state<number | null>(null);
+@@ -1928,6 +1957,28 @@
+     {/if}
+   </div>
+ 
++  <div data-testid="bulk-void-bar">
++    {#if voidReasons.length > 0}
++      <label>
++        Void reason
++        <select data-testid="bulk-void-reason" bind:value={bulkVoidReason} onchange={() => (bulkVoidError = '')}>
++          <option value="">Choose a reason…</option>
++          {#each voidReasons as r (r.reason)}
++            <option value={r.reason}>{r.reason}</option>
++          {/each}
++        </select>
++      </label>
++    {/if}
++    <button type="button" data-testid="bulk-void" disabled={bulkVoiding} onclick={bulkVoid}>Void selected claims</button>
++    {#if bulkVoidResult}
++      <span>Voided <strong data-testid="bulk-voided">{bulkVoidResult.voided}</strong>,
++        refused <strong data-testid="bulk-void-refused">{bulkVoidResult.refused}</strong></span>
++    {/if}
++    {#if bulkVoidError}
++      <p role="alert" data-testid="bulk-void-error">{bulkVoidError}</p>
++    {/if}
++  </div>
++
+   <div data-testid="bulk-grade-bar">
+     <label>
+       Grade selected people
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f77db8b..0769348 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -94,6 +94,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims-reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/claims-redate", ClaimController::bulkRedate);
++            config.routes.post("/api/sheets/{id}/claims-void", ClaimController::bulkVoid);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", TemplateController::addClaim);
+             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4b552d1..d09fdcb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1009,6 +1009,26 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** Body of POST /api/sheets/{id}/claims-void: the ids of the claims selected and the void reason (blank: none). */
++    public record BulkVoidRequest(List<Long> ids, String reason) {
++    }
++
++    /** What a bulk void did: how many it voided and refused, and every claim it voided. */
++    public record BulkVoidResult(int voided, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims-void — void each selected claim in list order (people in list
++     * order, newest claim first within a person) exactly as the row's void does, each in its own
++     * transaction with its own CLAIM_VOIDED and rollup records; each refused is left as it is.
++     */
++    public static void bulkVoid(Context ctx) throws SQLException {
++        BulkVoidRequest body = ctx.bodyAsClass(BulkVoidRequest.class);
++        String reason = body == null || body.reason() == null || body.reason().isBlank() ? null : body.reason().strip();
++        Bulk done = bulk(ctx, TRANSITIONS.get("void"), null, body == null ? null : body.ids(), reason);
++        ctx.json(new BulkVoidResult(done.changed().size(), done.refused(), done.changed()));
++    }
++
+     /** The distinct claim ids a bulk request selects. */
+     private static List<Long> selectedIds(Context ctx) {
+         BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
+@@ -1056,12 +1076,17 @@ public final class ClaimController {
+ 
+     /** As {@link #bulk(Context, Transition)}, each change made as part of the given batch (null: none). */
+     private static Bulk bulk(Context ctx, Transition t, Batch batch) throws SQLException {
++        BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
++        return bulk(ctx, t, batch, body == null ? null : body.ids(), null);
++    }
++
++    /** As {@link #bulk(Context, Transition, Batch)} for the given ids, each void made with {@code voidReason}. */
++    private static Bulk bulk(Context ctx, Transition t, Batch batch, List<Long> ids, String voidReason) throws SQLException {
+         String user = SheetController.user(ctx);
+         String sheet = sheetId(ctx);
+-        BulkOpenRequest body = ctx.bodyAsClass(BulkOpenRequest.class);
+         java.util.Set<Long> selected = new java.util.HashSet<>();
+-        if (body != null && body.ids() != null) {
+-            for (Long id : body.ids()) {
++        if (ids != null) {
++            for (Long id : ids) {
+                 if (id != null) {
+                     selected.add(id);
+                 }
+@@ -1092,7 +1117,7 @@ public final class ClaimController {
+         }
+         for (long id : ordered) {
+             try {
+-                changed.add(change(sheet, user, id, t, null, null, batch));
++                changed.add(change(sheet, user, id, t, null, voidReason, batch));
+             } catch (io.javalin.http.HttpResponseException refused) {
+                 // left as it is
+             }
