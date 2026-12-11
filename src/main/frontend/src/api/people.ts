@@ -138,7 +138,7 @@ export interface QuickAdded {
 
 /**
  * Add a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`, adding them
- * with grade A when the name is not on the sheet; all or nothing.
+ * with the sheet's default grade (A while blank) when the name is not on the sheet; all or nothing.
  */
 export function quickAdd(sheetId: string, input: { name: string; amount: string }): Promise<QuickAdded> {
   return postJson<QuickAdded>(`/api/sheets/${encodeURIComponent(sheetId)}/quick-add`, input);

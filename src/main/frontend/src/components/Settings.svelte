@@ -92,6 +92,10 @@
   // session.proofKinds. Not dated.
   let proofKindsInput = $state('');
   let proofKindsTyped = $state(false);
+  // The default grade (A, B or C; blank: A), as typed and as in force; not dated.
+  let defaultGradeInput = $state('');
+  let defaultGradeNow = $state('');
+  let defaultGradeTyped = $state(false);
   // The entry date (blank: off), as typed and as in force; not dated.
   let entryInput = $state('');
   let entryNow = $state('');
@@ -135,7 +139,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'proof-kinds' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'review-sla' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -174,6 +178,8 @@
       session.reviewSla = s.reviewSla;
       proofKindsInput = s.proofKinds;
       session.proofKinds = s.proofKinds;
+      defaultGradeInput = s.defaultGrade;
+      defaultGradeNow = s.defaultGrade;
       entryInput = s.entryDate;
       entryNow = s.entryDate;
       potInput = s.pot;
@@ -206,7 +212,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || proofKindsTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || reviewSlaTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -225,6 +231,8 @@
     const sendReviewSla = reviewSlaTyped || touched('review-sla');
     const proofKinds = proofKindsInput.split(',').map((k) => k.trim()).join(',');
     const sendProofKinds = proofKindsTyped || touched('proof-kinds');
+    const defaultGrade = defaultGradeInput.trim();
+    const sendDefaultGrade = defaultGradeTyped || touched('default-grade');
     const entry = entryInput.trim();
     const sendEntry = entryTyped || touched('entry');
     const pot = potInput.trim();
@@ -250,7 +258,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendProofKinds && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendReviewSla && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -339,6 +347,10 @@
       settingsError = 'Proof kinds are a comma separated list of receipt and photo, or blank for none.';
       return;
     }
+    if (sendDefaultGrade && defaultGrade !== '' && !(GRADES as readonly string[]).includes(defaultGrade)) {
+      settingsError = 'The default grade is one of A, B or C, or blank for A.';
+      return;
+    }
     if (sendEntry && !isPolicyDate(entry)) {
       settingsError = 'An entry date is YYYY-MM-DD, or blank for off.';
       return;
@@ -391,6 +403,7 @@
         ...(sendEscalate ? { escalateAfter: escalate } : {}),
         ...(sendReviewSla ? { reviewSla } : {}),
         ...(sendProofKinds ? { proofKinds } : {}),
+        ...(sendDefaultGrade ? { defaultGrade } : {}),
         ...(sendEntry ? { entryDate: entry } : {}),
         ...(sendPot ? { pot } : {}),
         ...(sendAlert ? { alertThreshold } : {}),
@@ -422,6 +435,7 @@
       escalateNow = s.escalateAfter;
       session.reviewSla = s.reviewSla;
       session.proofKinds = s.proofKinds;
+      defaultGradeNow = s.defaultGrade;
       entryNow = s.entryDate;
       potNow = s.pot;
       alertNow = s.alertThreshold;
@@ -444,6 +458,7 @@
       if (sendEscalate) escalateTyped = false;
       if (sendReviewSla) reviewSlaTyped = false;
       if (sendProofKinds) proofKindsTyped = false;
+      if (sendDefaultGrade) defaultGradeTyped = false;
       if (sendEntry) entryTyped = false;
       if (sendPot) potTyped = false;
       if (sendAlert) alertTyped = false;
@@ -786,6 +801,20 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-proof-kinds-current">{session.proofKinds}</strong></span>
+    <label>
+      Default grade (for quick-add and import)
+      <input
+        data-testid="setting-default-grade"
+        placeholder="A"
+        bind:value={defaultGradeInput}
+        onfocus={() => (lastFocused = 'default-grade')}
+        oninput={() => {
+          settingsError = '';
+          defaultGradeTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-default-grade-current">{defaultGradeNow}</strong></span>
     <label>
       Entry date
       <input

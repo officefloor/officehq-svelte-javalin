@@ -1642,7 +1642,7 @@
         e instanceof HttpError && e.status === 409
           ? 'Nothing was imported: a name or contact is already in use, or a name, person or contact is given twice in the paste.'
           : e instanceof HttpError && e.status === 400
-            ? 'Nothing was imported: check every line is name,grade,terms,contact (grade A, B or C; terms a whole number of days or blank).'
+            ? 'Nothing was imported: check every line is name,grade,terms,contact (grade A, B or C, or blank for the default grade; terms a whole number of days or blank).'
             : 'Could not import these people.';
     } finally {
       importing = false;

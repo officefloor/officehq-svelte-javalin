@@ -16,12 +16,10 @@ import java.util.List;
  * The quick-add bar: a name and an amount make a DRAFT claim with that amount, dated the sheet's
  * today (its entry date while set), with an empty note, for the person of that name (matched as the person form matches names:
  * without surrounding spaces, regardless of case). A name not on the sheet adds the person first,
- * with grade A. The person form's and the claim form's rules apply, and the whole quick-add is one
+ * with the sheet's default grade (A while it is blank). The person form's and the claim form's rules apply, and the whole quick-add is one
  * change: a refusal stores nothing and writes no audit record.
  */
 public final class QuickAddController {
-
-    private static final String NEW_PERSON_GRADE = "A";
 
     private QuickAddController() {
     }
@@ -42,8 +40,9 @@ public final class QuickAddController {
         if (body == null) {
             throw new BadRequestResponse("A name and an amount are required");
         }
-        PersonController.PersonRequest person = PersonController.valid(
-                new PersonController.PersonRequest(body.name(), NEW_PERSON_GRADE, null, null, null, null));
+        // the name is checked here; the grade is the sheet's default grade, read with the sheet below
+        PersonController.PersonRequest named = PersonController.valid(
+                new PersonController.PersonRequest(body.name(), "A", null, null, null, null));
         ClaimController.Valid claim = ClaimController.valid(
                 new ClaimController.ClaimRequest(body.amount(), null, "", null, null, null));
         if (claim.amount().signum() < 0) {
@@ -55,6 +54,8 @@ public final class QuickAddController {
                 Rollup.lockSheet(c, sheet);
                 Rollup.Snapshot before = Rollup.take(c, sheet);
                 LocalDate date = SheetController.entryDefault(c, sheet); // refuses an unknown sheet
+                PersonController.PersonRequest person = new PersonController.PersonRequest(named.name(),
+                        SettingsController.defaultGrade(c, sheet), null, null, null, null);
                 List<String> lines = new ArrayList<>();
                 PersonController.Person found = find(c, sheet, person.name());
                 PersonController.Person added = null;

@@ -18,7 +18,7 @@ import java.util.Set;
 
 /**
  * The people import box: lines of {@code name,grade,terms,contact} (terms and contact may be absent
- * or blank; blank lines are skipped). Every line is checked first with the person form's rules, and a
+ * or blank; blank lines are skipped). A blank grade is the sheet's default grade (A while it is blank). Every line is checked first with the person form's rules, and a
  * name or contact given twice in the paste (regardless of case) is refused; if any line fails nothing
  * is stored and no audit record is written. A line whose name matches a person on the sheet (by name
  * or alias, regardless of case) updates that person as the person form would save them: the grade from
@@ -48,12 +48,21 @@ public final class ImportPeopleController {
         String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         ImportRequest body = ctx.bodyAsClass(ImportRequest.class);
-        List<PersonController.PersonRequest> lines = parse(body == null ? null : body.text());
+        List<Line> parsed = parse(body == null ? null : body.text());
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
                 Rollup.lockSheet(c, sheet);
                 LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+                String defaultGrade = SettingsController.defaultGrade(c, sheet);
+                List<PersonController.PersonRequest> lines = new ArrayList<>();
+                for (Line line : parsed) {
+                    PersonController.PersonRequest r = line.request();
+                    lines.add(line.blankGrade()
+                            ? new PersonController.PersonRequest(r.name(), defaultGrade, r.version(), r.gradeFrom(),
+                                    r.terms(), r.contact(), r.tags(), r.termsFrom())
+                            : r);
+                }
                 // Each line's person on the sheet (by name or alias, as names are compared); null: a new person.
                 List<PersonController.Person> matched = new ArrayList<>();
                 Set<Long> seen = new HashSet<>();
@@ -148,12 +157,19 @@ public final class ImportPeopleController {
         }
     }
 
-    /** The pasted lines, each checked with the person form's rules; blank lines are skipped. */
-    private static List<PersonController.PersonRequest> parse(String text) {
+    /** A pasted line as checked; {@code blankGrade} when it gave no grade (it takes the sheet's default). */
+    private record Line(PersonController.PersonRequest request, boolean blankGrade) {
+    }
+
+    /**
+     * The pasted lines, each checked with the person form's rules (a blank grade checked as A, and
+     * marked to take the sheet's default grade); blank lines are skipped.
+     */
+    private static List<Line> parse(String text) {
         if (text == null || text.isBlank()) {
             throw new BadRequestResponse("Paste at least one line of name,grade,terms,contact");
         }
-        List<PersonController.PersonRequest> lines = new ArrayList<>();
+        List<Line> lines = new ArrayList<>();
         Set<String> names = new HashSet<>();
         Set<String> contacts = new HashSet<>();
         int number = 0;
@@ -166,9 +182,10 @@ public final class ImportPeopleController {
             if (f.length < 2) {
                 throw new BadRequestResponse("Line " + number + " needs at least a name and a grade");
             }
+            boolean blankGrade = f[1].isBlank();
             PersonController.PersonRequest line;
             try {
-                line = PersonController.valid(new PersonController.PersonRequest(f[0], f[1].trim(), null, null,
+                line = PersonController.valid(new PersonController.PersonRequest(f[0], blankGrade ? "A" : f[1].trim(), null, null,
                         f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("Line " + number + ": " + e.getMessage());
@@ -179,7 +196,7 @@ public final class ImportPeopleController {
             if (line.contactKey() != null && !contacts.add(line.contactKey())) {
                 throw new ConflictResponse("The contact " + line.contactKey() + " is given twice in the paste");
             }
-            lines.add(line);
+            lines.add(new Line(line, blankGrade));
             if (lines.size() > MAX_LINES) {
                 throw new BadRequestResponse("At most " + MAX_LINES + " lines can be imported at once");
             }

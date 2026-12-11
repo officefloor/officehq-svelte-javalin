@@ -88,7 +88,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
+            Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
     }
 
     /**
@@ -103,13 +103,15 @@ public final class SettingsController {
      * {@link #PERM_ACTIONS}); a blank one keeps the standing rule. They are not dated.
      * {@code proofKinds} are the kinds of proof (receipt, photo; comma separated) a claim above the
      * proof threshold needs one of each of before it is settled or approved; blank for none. Not dated.
+     * {@code defaultGrade} is the grade (A, B or C) a quick-added person and an import line with a blank
+     * grade get; blank for A. Not dated.
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
-            String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
+            String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -332,6 +334,17 @@ public final class SettingsController {
             }
             proofKinds = kinds.isEmpty() ? null : String.join(",", kinds);
         }
+        boolean setDefaultGrade = body != null && body.defaultGrade() != null;
+        String defaultGrade = null;
+        if (setDefaultGrade) {
+            String text = body.defaultGrade().trim();
+            if (!text.isEmpty()) {
+                if (!GRADES.contains(text)) {
+                    throw new BadRequestResponse("The default grade is one of A, B or C, or blank for A");
+                }
+                defaultGrade = text;
+            }
+        }
         boolean setReviewSla = body != null && body.reviewSla() != null;
         Integer reviewSla = null;
         if (setReviewSla) {
@@ -515,6 +528,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=proof-kinds",
                         "value=" + (proofKinds == null ? "" : proofKinds)));
+            }
+            if (setDefaultGrade) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                    ps.setString(1, defaultGrade);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=default-grade",
+                        "value=" + (defaultGrade == null ? "" : defaultGrade)));
             }
             if (setEntry) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
@@ -747,6 +769,25 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's default grade as set (A, B or C); null when blank. */
+    private static String defaultGradeSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String grade = rs.next() ? rs.getString(1) : null;
+                return grade == null || grade.isEmpty() ? null : grade;
+            }
+        }
+    }
+
+    /**
+     * The grade a person added without one gets: the sheet's default grade, A while it is blank.
+     * Not dated.
+     */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        return Objects.requireNonNullElse(defaultGradeSet(c, sheet), "A");
+    }
+
     /** The sheet's grace days; null when blank (off). */
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
@@ -853,7 +894,8 @@ public final class SettingsController {
                 reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
                 escalateAfter(c, sheet) == null ? "" : String.valueOf(escalateAfter(c, sheet)),
                 reviewSla(c, sheet) == null ? "" : String.valueOf(reviewSla(c, sheet)),
-                String.join(",", proofKinds(c, sheet)));
+                String.join(",", proofKinds(c, sheet)),
+                Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""));
     }
 
     /** The rounding mode in force on {@code date} as its setting text; null for none. */
