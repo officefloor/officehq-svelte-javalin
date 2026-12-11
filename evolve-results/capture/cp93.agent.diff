@@ -1,0 +1,241 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 2371a12..f6c0e51 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -275,6 +275,21 @@ export function bulkSettleClaims(sheetId: string, ids: number[]): Promise<BulkSe
+   return postJson<BulkSettleResult>(`${sheetBase(sheetId)}/claims-settle`, { ids });
+ }
+ 
++/** What a bulk move did: how many claims it moved and refused, and the claims it moved. */
++export interface BulkReassignResult {
++  reassigned: number;
++  refused: number;
++  claims: Claim[];
++}
++
++/**
++ * Move the selected claims to one person together, each by the rules of moving one, in list order
++ * (people in list order, newest claim first within a person); each that cannot be moved is left as it is.
++ */
++export function bulkReassignClaims(sheetId: string, ids: number[], personId: number): Promise<BulkReassignResult> {
++  return postJson<BulkReassignResult>(`${sheetBase(sheetId)}/claims-reassign`, { ids, personId });
++}
++
+ /** An amount with at most two decimals; a negative one is a correction. */
+ export function isAmount(text: string): boolean {
+   return /^-?\d+(\.\d{1,2})?$/.test(text.trim());
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 37bf06e..be5221d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { onMount, tick } from 'svelte';
+   import { HttpError } from '../api/http';
+-  import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
++  import { boundByStatement, bulkOpenClaims, bulkReassignClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
+   import PersonClaims from './PersonClaims.svelte';
+   import { listComments } from '../api/comments';
+   import Rates from './Rates.svelte';
+@@ -527,6 +527,7 @@
+     else delete selectedClaims[id];
+     bulkOpenError = '';
+     bulkSettleError = '';
++    bulkReassignError = '';
+   }
+ 
+   // The last bulk open's result: how many it opened and refused; null while none is shown.
+@@ -575,6 +576,40 @@
+     }
+   }
+ 
++  // The person the selected claims are moved to ('' for none), and the last bulk move's result.
++  let bulkReassignTo = $state('');
++  let bulkReassignResult = $state<{ reassigned: number; refused: number } | null>(null);
++  let bulkReassignError = $state('');
++  let bulkReassigning = $state(false);
++
++  async function bulkReassign(): Promise<void> {
++    if (bulkReassigning) return; // a second press before the first has answered
++    bulkReassignResult = null;
++    bulkReassignError = '';
++    const to = Number(bulkReassignTo);
++    if (!to) {
++      bulkReassignError = 'Choose the person to move the selected claims to.';
++      return;
++    }
++    const ids = Object.keys(selectedClaims).map(Number);
++    bulkReassigning = true;
++    try {
++      const done = await bulkReassignClaims(sheetId, ids, to);
++      for (const moved of done.claims) {
++        // each moved claim is listed as its person's newest claim
++        const i = claims.findIndex((c) => c.id === moved.id);
++        if (i >= 0) claims.splice(i, 1);
++        claims.unshift(moved);
++      }
++      selectedClaims = {};
++      bulkReassignResult = { reassigned: done.reassigned, refused: done.refused };
++    } catch {
++      bulkReassignError = 'Could not move the selected claims.';
++    } finally {
++      bulkReassigning = false;
++    }
++  }
++
+   // The error of the last action refused on each person's row, by person id.
+   let personErrors = $state<Record<number, string>>({});
+   let stating = $state<number | null>(null);
+@@ -1049,6 +1084,26 @@
+     {/if}
+   </div>
+ 
++  <div data-testid="bulk-reassign-bar">
++    <label>
++      Move selected claims to
++      <select data-testid="bulk-reassign-to" bind:value={bulkReassignTo} onchange={() => (bulkReassignError = '')}>
++        <option value="">Choose a person…</option>
++        {#each people as p (p.id)}
++          <option value={String(p.id)}>{p.name}</option>
++        {/each}
++      </select>
++    </label>
++    <button type="button" data-testid="bulk-reassign" disabled={bulkReassigning} onclick={bulkReassign}>Move selected claims</button>
++    {#if bulkReassignResult}
++      <span>Moved <strong data-testid="bulk-reassigned">{bulkReassignResult.reassigned}</strong>,
++        refused <strong data-testid="bulk-reassign-refused">{bulkReassignResult.refused}</strong></span>
++    {/if}
++    {#if bulkReassignError}
++      <p role="alert" data-testid="bulk-reassign-error">{bulkReassignError}</p>
++    {/if}
++  </div>
++
+   <div data-testid="bulk-grade-bar">
+     <label>
+       Grade selected people
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index bb6ba38..310e376 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -70,6 +70,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
+             config.routes.post("/api/sheets/{id}/claims-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims-settle", ClaimController::bulkSettle);
++            config.routes.post("/api/sheets/{id}/claims-reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.put("/api/sheets/{id}/claims/{claimId}/person", ClaimController::reassign);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 0ec4657..9ba2551 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -444,7 +444,16 @@ public final class ClaimController {
+         if (body == null || body.personId() == null) {
+             throw new BadRequestResponse("A person to move the claim to is required");
+         }
+-        long to = body.personId();
++        ctx.json(move(sheet, user, id, body.personId(), false));
++    }
++
++    /**
++     * Moves one claim to a person in its own transaction, with its own audit records, by the rules
++     * of {@link #reassign}; a move that is not allowed is refused (an HTTP response exception) and
++     * writes nothing. A bulk move ({@code sameAllowed}) also takes a claim already its person's: it
++     * is listed as their newest claim.
++     */
++    private static Claim move(String sheet, String user, long id, long to, boolean sameAllowed) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             Rollup.lockSheet(c, sheet);
+@@ -470,7 +479,7 @@ public final class ClaimController {
+                 c.rollback();
+                 throw new ConflictResponse("A " + claim.status() + " claim cannot be moved to another person");
+             }
+-            if (claim.personId() == to) {
++            if (claim.personId() == to && !sameAllowed) {
+                 c.rollback();
+                 throw new BadRequestResponse("The claim is already this person's");
+             }
+@@ -495,10 +504,80 @@ public final class ClaimController {
+             String entry = auditEntry("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()),
+                     date, claim.number()) + " from=" + fromName + " to=" + toName;
+             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+-            ctx.json(new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
++            return new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
+                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+-                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()));
++                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy());
++        }
++    }
++
++    /** Body of POST /api/sheets/{id}/claims-reassign: the ids of the claims selected and the person to move them to. */
++    public record BulkReassignRequest(List<Long> ids, Long personId) {
++    }
++
++    /** What a bulk move did: how many it moved and refused, and every claim it moved, as it now is. */
++    public record BulkReassignResult(int reassigned, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims-reassign — move each selected claim to the chosen person by the
++     * rules of moving one, in list order (people in list order, newest claim first within a person),
++     * each in its own transaction with its own records; each that cannot be moved is left as it is
++     * and counted as refused.
++     */
++    public static void bulkReassign(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        BulkReassignRequest body = ctx.bodyAsClass(BulkReassignRequest.class);
++        if (body == null || body.personId() == null) {
++            throw new BadRequestResponse("A person to move the claims to is required");
++        }
++        long to = body.personId();
++        java.util.Set<Long> selected = new java.util.HashSet<>();
++        if (body.ids() != null) {
++            for (Long id : body.ids()) {
++                if (id != null) {
++                    selected.add(id);
++                }
++            }
++        }
++        List<Long> ordered = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
++                ps.setLong(1, to);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new BadRequestResponse("No such person to move the claims to");
++                    }
++                }
++            }
++            // A viewer, anyone on an archived sheet, or a screen shown as of a date moves nothing.
++            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
++                    || AsOf.of(ctx) != null) {
++                ctx.json(new BulkReassignResult(0, selected.size(), List.of()));
++                return;
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        if (selected.contains(rs.getLong(1))) {
++                            ordered.add(rs.getLong(1));
++                        }
++                    }
++                }
++            }
++        }
++        List<Claim> moved = new ArrayList<>();
++        for (long id : ordered) {
++            try {
++                moved.add(move(sheet, user, id, to, true));
++            } catch (io.javalin.http.HttpResponseException refused) {
++                // left as it is
++            }
+         }
++        ctx.json(new BulkReassignResult(moved.size(), selected.size() - moved.size(), moved));
+     }
+ 
+     /** A status change: the action's name, the statuses it may start from, the status it ends in. */
