@@ -39,11 +39,12 @@ public final class PersonController {
      * {@code terms} are the person's own terms in days; null when they have none.
      * {@code contact} is the person's contact, stripped and lower-cased; null when they have none.
      * {@code aliases} are the other names the person goes by, sorted as names are compared.
+     * {@code origin} is the sheet a transferred person came from; null for anyone else.
      */
     public record Person(long id, String name, String grade, long version, long statementCount,
             String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact,
-            List<String> aliases, boolean clashing) {
+            List<String> aliases, boolean clashing, String origin) {
 
         /**
      * A person with a retirement date set is retired at once, whatever the date; from the day it is
@@ -64,7 +65,7 @@ public final class PersonController {
             }
             boolean clash = sheet != null && PersonController.clashing(c, sheet, name, aliases);
             return new Person(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                    held, grades, holds, terms, contact, aliases, clash);
+                    held, grades, holds, terms, contact, aliases, clash, origin);
         }
     }
 
@@ -72,7 +73,7 @@ public final class PersonController {
     static final String PERSON_SELECT =
             "SELECT p.id, p.name, " + Grades.todaySql("p") + ", p.version, "
                     + "(SELECT COUNT(*) FROM statement s WHERE s.person_id = p.id), "
-                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms, p.contact FROM person p LEFT JOIN statement last ON last.id = "
+                    + "last.due_total, last.taken_on, p.retired_from, NULL, p.grade, p.terms, p.contact, p.origin FROM person p LEFT JOIN statement last ON last.id = "
                     + "(SELECT MAX(s.id) FROM statement s WHERE s.person_id = p.id) ";
 
     static Person personOf(Connection c, ResultSet rs) throws SQLException {
@@ -86,7 +87,7 @@ public final class PersonController {
                 on == null ? null : on.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.isEmpty(),
                 Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class), rs.getString(12),
-                aliasesOf(c, rs.getLong(1)), false).withClashing(c);
+                aliasesOf(c, rs.getLong(1)), false, rs.getString(13)).withClashing(c);
     }
 
     /**
@@ -159,7 +160,7 @@ public final class PersonController {
                 Audit.commitAndRecord(c, addedEntry(sheet, user, body),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
-                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false));
+                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of(), false, null));
             }
         }
     }
@@ -272,7 +273,7 @@ public final class PersonController {
             throw new BadRequestResponse("A grade is one of A, B or C");
         }
         LocalDate given = gradeFrom(new PersonRequest("-", body.grade(), null, body.from(), null, null));
-        List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(body.ids())); // list order: by id
+        List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(body.ids()));
         List<Person> people = new ArrayList<>();
         List<String> lines = new ArrayList<>();
         // A viewer, anyone on an archived sheet, or a screen shown as of a date changes nothing: the
@@ -288,6 +289,7 @@ public final class PersonController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             LocalDate from = given == null ? SheetController.today(c, sheet) : given;
+            ids = inListOrder(c, sheet, ids);
             for (long id : ids) {
                 Rollup.Snapshot before = Rollup.take(c, sheet);
                 Person current = lockPerson(c, sheet, id);
@@ -428,7 +430,7 @@ public final class PersonController {
             Person now = new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
                     takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
-                    person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing());
+                    person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin());
             List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
                     "claims=" + stated.counted()));
@@ -614,7 +616,7 @@ public final class PersonController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
-                    person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing()));
+                    person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases(), person.clashing(), person.origin()));
         }
     }
 
@@ -963,6 +965,22 @@ public final class PersonController {
                 throw e;
             }
         }
+    }
+
+    /** The ids in the sheet's list order (by place in the list); ids not on the sheet keep their order, last. */
+    static List<Long> inListOrder(Connection c, String sheet, List<Long> ids) throws SQLException {
+        java.util.Map<Long, Long> pos = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, list_pos FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    pos.put(rs.getLong(1), rs.getLong(2));
+                }
+            }
+        }
+        List<Long> sorted = new ArrayList<>(ids);
+        sorted.sort(java.util.Comparator.comparingLong((Long id) -> pos.getOrDefault(id, Long.MAX_VALUE)));
+        return sorted;
     }
 
     /** Refuses a contact another person on the sheet (other than {@code exceptId}) already has; none is never refused. */

@@ -27,6 +27,7 @@ import java.util.List;
  * figures are dropped. A sheet never loaded is started empty, as loading it would. Anyone but a
  * steward, a retired person, this sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet is refused and nothing
  * changes. A name or alias already used on any sheet of the other sheet's tree is refused too.
+ * The person keeps, on the other sheet, the id of the sheet they came from (their origin).
  */
 public final class TransferController {
 
@@ -97,7 +98,7 @@ public final class TransferController {
                 Rollup.Snapshot sheetBefore = Rollup.take(c, sheet);
                 Rollup.Snapshot targetBefore = Rollup.take(c, target);
 
-                long newId = copyPerson(c, target, who, aliases);
+                long newId = copyPerson(c, sheet, target, who, aliases);
                 copyClaims(c, sheet, target, personId, newId);
                 remove(c, personId);
 
@@ -131,10 +132,10 @@ public final class TransferController {
     }
 
     /** Adds the person to the other sheet with their grades, terms, contact and aliases; returns their new id. */
-    private static long copyPerson(Connection c, String target, Who who, List<String> aliases) throws SQLException {
+    private static long copyPerson(Connection c, String from, String target, Who who, List<String> aliases) throws SQLException {
         long newId;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact, list_pos) VALUES (?, ?, ?, ?, ?, "
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, origin, list_pos) VALUES (?, ?, ?, ?, ?, ?, "
                     + "(SELECT COALESCE(MAX(e.list_pos), 0) + 1 FROM person e WHERE e.sheet_id = ?))",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, target);
@@ -142,7 +143,8 @@ public final class TransferController {
             ps.setString(3, who.grade());
             ps.setObject(4, who.terms());
             ps.setString(5, who.contact());
-            ps.setString(6, target);
+            ps.setString(6, from);
+            ps.setString(7, target);
             PersonController.insertOrUpdate(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

@@ -1446,6 +1446,7 @@
                 disabled={moving === person.id} onclick={() => move(person, 'down')}>↓</button>
               aka <span data-testid="person-aliases">{(person.aliases ?? []).join(', ')}</span>
               clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span>
+              from <span data-testid="person-origin">{person.origin ?? ''}</span>
               <input data-testid="person-alias-input" aria-label="Alias of {person.name}"
                 bind:value={aliasInputs[person.id]} oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-alias-add" disabled={aliasing === person.id}

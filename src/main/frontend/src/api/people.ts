@@ -50,6 +50,8 @@ export interface Person {
   aliases: string[];
   /** Whether the person's name or an alias is used on another sheet of this sheet's tree. */
   clashing: boolean;
+  /** The sheet a transferred person came from; null for anyone else. */
+  origin: string | null;
 }
 
 export interface PersonInput {
