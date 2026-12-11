@@ -421,6 +421,21 @@
     trimmedSum(people.map((p) => personDueCents(p)).filter((c): c is number => c !== null && c !== undefined)),
   );
 
+  // The signed-in user's own figures: those of the person on the sheet with the user's name (by
+  // name or alias, compared as names are: case and surrounding spaces ignored); null when none.
+  const myFigures = $derived.by(() => {
+    const key = session.user.trim().toLowerCase();
+    if (key === '') return null;
+    const me = people.find((p) =>
+      [p.name, ...(p.aliases ?? [])].some((n) => n.trim().toLowerCase() === key),
+    );
+    if (!me) return null;
+    return {
+      due: formatDue(personDueCents(me)),
+      overdue: formatCents(overdueOf(claimsByPerson.get(me.id) ?? []).cents),
+    };
+  });
+
   // Everyone's settled-total and open-total, each simply added up (not trimmed).
   const splitTotal = $derived(
     people.reduce(
@@ -1310,7 +1325,7 @@
   }
 </script>
 
-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} />
+<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} />
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
 

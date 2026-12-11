@@ -14,6 +14,7 @@
     claims,
     dueTotal,
     overdueTotal,
+    mine,
   }: {
     sheetId: string;
     peopleCount: number;
@@ -22,6 +23,8 @@
     dueTotal: number;
     /** The sheet's overdue-total in cents. */
     overdueTotal: number;
+    /** The signed-in user's own due-total and overdue-total, as shown; null when no one on the sheet has their name. */
+    mine: { due: string; overdue: string } | null;
   } = $props();
 
   const byStatus = $derived(countByStatus(claims));
@@ -71,6 +74,8 @@
   {/each}
   <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
   <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
+  <span>Mine: due <strong data-testid="my-due-total">{mine?.due ?? ''}</strong>,
+    overdue <strong data-testid="my-overdue-total">{mine?.overdue ?? ''}</strong></span>
 </header>
 
 <p data-testid="consolidated" class="consolidated">
