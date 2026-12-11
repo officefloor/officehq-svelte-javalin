@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { addPeriod, closePeriod, reopenPeriod, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, generatePeriods, reopenPeriod, type Period } from '../api/periods';
 
   // The sheet's periods, each with its due-total, and the form that adds one. Every period the
   // store returns goes to `onsaved`, which keeps the sheet's periods.
@@ -75,6 +75,43 @@
     }
   }
 
+  let genFrom = $state('');
+  let genTo = $state('');
+  let genError = $state('');
+  /** How many periods the last generate made; blank while one runs. */
+  let generated = $state('');
+  let generating = $state(false);
+
+  async function generate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return; // a second press before the first has answered
+    genError = '';
+    generated = '';
+    const f = genFrom.trim();
+    const t = genTo.trim();
+    if ((f !== '' && !DATE.test(f)) || (t !== '' && !DATE.test(t))) {
+      genError = 'Type the dates as YYYY-MM-DD (a blank date is the sheet\'s today).';
+      return;
+    }
+    if (f !== '' && t !== '' && t < f) {
+      genError = 'The to-date is on or after the from-date.';
+      return;
+    }
+    generating = true;
+    try {
+      const made = await generatePeriods(sheetId, { from: f, to: t });
+      made.forEach(onsaved);
+      generated = String(made.length);
+    } catch (e) {
+      genError =
+        e instanceof HttpError && e.status === 400
+          ? 'The to-date is on or after the from-date.'
+          : 'Could not generate periods.';
+    } finally {
+      generating = false;
+    }
+  }
+
   function overlapping(f: string, t: string): Period | undefined {
     return periods.find((p) => p.from <= t && f <= p.to);
   }
@@ -143,6 +180,24 @@
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if formError}
       <p role="alert" data-testid="period-form-error">{formError}</p>
+    {/if}
+  </form>
+
+  <form data-testid="period-generate-form" onsubmit={generate}>
+    <label>
+      From
+      <input type="date" data-testid="period-generate-from" bind:value={genFrom} oninput={() => (genError = '')} />
+    </label>
+    <label>
+      To
+      <input type="date" data-testid="period-generate-to" bind:value={genTo} oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
+    {#if generated !== ''}
+      <span>Made <span data-testid="period-generated">{generated}</span></span>
+    {/if}
+    {#if genError}
+      <p role="alert" data-testid="period-generate-error">{genError}</p>
     {/if}
   </form>
 
