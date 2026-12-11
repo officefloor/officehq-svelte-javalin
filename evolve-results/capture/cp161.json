@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f6b4e3b6c9681b8467c0f74869c7129538117a74",
+  "reset_sha": "",
+  "preagent_sha": "75751d0e73a56c51091ffde2798070ad03e89cba",
+  "prev_sha": "75751d0e73a56c51091ffde2798070ad03e89cba",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5322650000000002,
+    "input_tokens": 78,
+    "output_tokens": 18461,
+    "cache_read_tokens": 2456985,
+    "cache_creation_tokens": 83917,
+    "num_turns": 39,
+    "duration_ms": 545240,
+    "duration_api_ms": 196270,
+    "model": "claude-opus-5-5",
+    "session_id": "a801ad8e-ad64-48d4-b770-a46af2752fdd",
+    "stop_reason": "success",
+    "result_text": "The people, claims and pools exports now give the as-of figures while an as-of date is set. All 4 tests in `bin/e2e` pass (the main one and scenarios 1\u20133).\n\nThere were two separate causes:\n\n1. **The exports read the old screen.** Setting an as-of date showed the new date in `sheet-asof` straight away, before the sheet had been re-read for that date. An export taken right after that used the figures from before. For example, Ada came out at 2.00 instead of 1.00, and Ben still showed as retired. Fixed in two places:\n   - `src/main/frontend/src/pages/Home.svelte`: `sheet-asof` now shows the date only once the sheet has been re-read as of it.\n   - `src/main/frontend/src/components/People.svelte`: the people and claims exports wait until the sheet's contents have loaded before building the CSV. The pools export already re-reads from the server, so it was fine once the screen was in step.\n\n2. **The as-of view showed today's last batch number.** In scenario 3, the as-of screen showed batch \"1\" from a bulk settle made after that date. The real fault was that no changes to the sheet's own row were being recorded in the history at all. Migrations V78 and V80 changed the `sheet` table's columns after its history trigger was last re-created. As the V69 migration notes, the database then leaves that trigger recording nothing. The new migration `V90__history_triggers_refresh_sheet.sql` re-creates it.\n\n   The same migration also re-creates the history triggers on `plan` (left stale by V77) and `period_person_total` (left stale by V89), which had the same problem. This means older plan and period-total changes now show correctly in the as-of view too. The tests don't cover that, but nothing failed with it in place.\n\nTo find the trigger problem I briefly added a debug print to `History.java` and ran the app myself; the print is removed. I didn't touch the app that was already running on port 3009.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5322650000000002,
+        "num_turns": 39,
+        "duration_ms": 545240,
+        "duration_api_ms": 196270,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,113 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index db8a630..d84116a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1014,8 +1014,10 @@
+     return a < b ? -1 : 1;
+   }
+ 
+-  /** Download the people as CSV: everyone in list order, retired people included, as the list shows them today. */
+-  function exportPeople(): void {
++  /** Download the people as CSV: everyone in list order, retired people included, as the list shows
++   *  them today — the as-of date's figures while one is set. */
++  async function exportPeople(): Promise<void> {
++    await loaded;
+     const rows = people.map((person) => [
+       person.name,
+       gradeOn(person, session.today),
+@@ -1026,8 +1028,10 @@
+   }
+ 
+   /** Download the claims as CSV: people in list order (retired people included), each person's
+-   *  claims oldest first, with the figures as the claim list shows them. */
+-  function exportClaims(): void {
++   *  claims oldest first, with the figures as the claim list shows them (as of the as-of date while
++   *  one is set). */
++  async function exportClaims(): Promise<void> {
++    await loaded;
+     const rows = people.flatMap((person) =>
+       [...(claimsByPerson.get(person.id) ?? [])].reverse().map((claim) => [
+         person.name,
+@@ -1339,6 +1343,11 @@
+   let formError = $state('');
+   let saving = $state(false);
+ 
++  // Settled once the sheet's contents are first read (as of the screen's as-of date when one is
++  // set), so an export taken straight after a load lists them, not the screen before it.
++  let markLoaded = (): void => {};
++  const loaded = new Promise<void>((resolve) => (markLoaded = resolve));
++
+   onMount(async () => {
+     try {
+       let watchIds: number[];
+@@ -1360,6 +1369,7 @@
+     } catch {
+       listError = 'Could not load the people on this sheet.';
+     }
++    markLoaded();
+     await tick();
+     onready?.(sheetId);
+   });
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 31c68f4..4e255e9 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -49,6 +49,9 @@
+   // The as-of date typed in, and why setting it was refused; the date in force is session.asOf.
+   let asOfInput = $state('');
+   let asOfError = $state('');
++  // The as-of date the shown sheet was read as of: it changes once the sheet has been re-read for
++  // the new date, so what the screen shows (and exports) is the sheet as of the date it shows.
++  let shownAsOf = $state('');
+   let settingAsOf = $state(false);
+ 
+   function signIn(event: SubmitEvent): void {
+@@ -63,6 +66,7 @@
+     session.sheetId = '';
+     session.today = '';
+     session.asOf = '';
++    shownAsOf = '';
+     session.locale = 'en';
+     localeInput = 'en';
+     shownId = '';
+@@ -106,6 +110,7 @@
+     session.sheetId = '';
+     session.today = '';
+     session.asOf = '';
++    shownAsOf = '';
+     session.locale = 'en';
+     resetColumns();
+     shownId = '';
+@@ -142,6 +147,7 @@
+     session.parent = sheet.parent;
+     session.fiscalStartMonth = sheet.fiscalStartMonth;
+     loads += 1;
++    shownAsOf = session.asOf;
+     todayInput = sheet.today;
+     sheetActionError = '';
+     clonedTo = '';
+@@ -314,7 +320,7 @@
+       </form>
+       <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
+       <form data-testid="asof-form" onsubmit={setAsOf}>
+-        <span>As of <strong data-testid="sheet-asof">{session.asOf}</strong></span>
++        <span>As of <strong data-testid="sheet-asof">{shownAsOf}</strong></span>
+         <label>
+           Show as of
+           <input type="date" data-testid="asof-date" bind:value={asOfInput} oninput={() => (asOfError = '')} />
+diff --git a/src/main/resources/db/migration/V90__history_triggers_refresh_sheet.sql b/src/main/resources/db/migration/V90__history_triggers_refresh_sheet.sql
+new file mode 100644
+index 0000000..379458b
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__history_triggers_refresh_sheet.sql
+@@ -0,0 +1,10 @@
++-- Re-create the history triggers of the tables whose columns were changed since their trigger was
++-- last created (plan by V77, sheet by V78 and V80, period_person_total by V89), so each reads its
++-- table as it now is (see V69): the sheet's own row, its last batch among it, is then followed
++-- again, and the sheet as of a date shows the batch number it had then.
++DROP TRIGGER sheet_history;
++CREATE TRIGGER sheet_history AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER plan_history;
++CREATE TRIGGER plan_history AFTER INSERT, UPDATE, DELETE ON plan FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
++DROP TRIGGER period_person_total_history;
++CREATE TRIGGER period_person_total_history AFTER INSERT, UPDATE, DELETE ON period_person_total FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
