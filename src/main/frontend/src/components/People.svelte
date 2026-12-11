@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { boundByStatement, bulkOpenClaims, counts, formatCents, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, bulkSettleClaims, counts, formatCents, isOpen, isCorrection, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -306,6 +306,7 @@
     if (on) selectedClaims[id] = true;
     else delete selectedClaims[id];
     bulkOpenError = '';
+    bulkSettleError = '';
   }
 
   // The last bulk open's result: how many it opened and refused; null while none is shown.
@@ -328,6 +329,29 @@
       bulkOpenError = 'Could not open the selected claims.';
     } finally {
       bulkOpening = false;
+    }
+  }
+
+  // The last bulk settle's result: how many it settled and refused; null while none is shown.
+  let bulkSettleResult = $state<{ settled: number; refused: number } | null>(null);
+  let bulkSettleError = $state('');
+  let bulkSettling = $state(false);
+
+  async function bulkSettle(): Promise<void> {
+    if (bulkSettling) return; // a second press before the first has answered
+    bulkSettleResult = null;
+    bulkSettleError = '';
+    const ids = Object.keys(selectedClaims).map(Number);
+    bulkSettling = true;
+    try {
+      const done = await bulkSettleClaims(sheetId, ids);
+      for (const claim of done.claims) claimSaved(claim);
+      selectedClaims = {};
+      bulkSettleResult = { settled: done.settled, refused: done.refused };
+    } catch {
+      bulkSettleError = 'Could not settle the selected claims.';
+    } finally {
+      bulkSettling = false;
     }
   }
 
@@ -614,6 +638,17 @@
     {/if}
     {#if bulkOpenError}
       <p role="alert" data-testid="bulk-open-error">{bulkOpenError}</p>
+    {/if}
+  </div>
+
+  <div data-testid="bulk-settle-bar">
+    <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={bulkSettle}>Settle selected claims</button>
+    {#if bulkSettleResult}
+      <span>Settled <strong data-testid="bulk-settled">{bulkSettleResult.settled}</strong>,
+        refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong></span>
+    {/if}
+    {#if bulkSettleError}
+      <p role="alert" data-testid="bulk-settle-error">{bulkSettleError}</p>
     {/if}
   </div>
 

@@ -136,6 +136,21 @@ export function bulkOpenClaims(sheetId: string, ids: number[]): Promise<BulkOpen
   return postJson<BulkOpenResult>(`${sheetBase(sheetId)}/claims-open`, { ids });
 }
 
+/** What a bulk settle did: how many claims it settled (or left PENDING) and refused, and the claims it changed. */
+export interface BulkSettleResult {
+  settled: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/**
+ * Settle the selected claims together, each by the rules of settling one, in list order (people in
+ * list order, newest claim first within a person); each that cannot be settled is left as it is.
+ */
+export function bulkSettleClaims(sheetId: string, ids: number[]): Promise<BulkSettleResult> {
+  return postJson<BulkSettleResult>(`${sheetBase(sheetId)}/claims-settle`, { ids });
+}
+
 /** An amount with at most two decimals; a negative one is a correction. */
 export function isAmount(text: string): boolean {
   return /^-?\d+(\.\d{1,2})?$/.test(text.trim());
