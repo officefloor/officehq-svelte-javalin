@@ -1,0 +1,64 @@
+{
+  "checkpoint": 173,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp173_opening-balances",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "745886cb8d5853c8b17976006c93e33cfb786d79",
+  "reset_sha": "",
+  "preagent_sha": "32be99fdbb1ac473963068fbe042e378cc14f189",
+  "prev_sha": "32be99fdbb1ac473963068fbe042e378cc14f189",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9856222000000001,
+    "input_tokens": 48,
+    "output_tokens": 13106,
+    "cache_read_tokens": 1129431,
+    "cache_creation_tokens": 62178,
+    "num_turns": 25,
+    "duration_ms": 246004,
+    "duration_api_ms": 124664,
+    "model": "claude-opus-5-5",
+    "session_id": "230d498e-7587-4932-b7d2-aa483daca8fc",
+    "stop_reason": "success",
+    "result_text": "Opening balances can now be pasted, and all 4 tests in the spec pass under `bin/e2e`.\n\n**How it works**\n- **Stored data:** a new table, `period_opening` (migration `V96__period_opening.sql`). Each line that goes through adds one row with the person, the period and the amount. A person's opening balance for a period is the sum of their rows.\n- **Server:** the paste goes to `POST /api/sheets/{id}/openings`, handled by the new `OpeningController.java`. Every line is checked before anything is saved:\n  - the line must be `name,period,amount`;\n  - the name must match a person or alias on the sheet, ignoring case;\n  - the period must be a period on the sheet;\n  - the amount must be 0.00 or more with at most two decimals.\n\n  If any line fails, nothing is saved and nothing goes to the audit file. Otherwise each line adds its row and writes `OPENING_SET name=<name> period=<period> amount=<amount>`. The name in the record is the stored one, so a line for `benny` is recorded as `name=Ben`. The reply says how many lines went through.\n- **Carried figure:** an open period's carried figure now includes the opening balance, both on screen and when the server fixes the figure at close. Once a period is closed or soft-closed, its carried figure stays as it was at that point. A later paste is still accepted and recorded, but it doesn't change the closed figure. The test expects exactly this.\n- **Front end:** a paste box in `People.svelte` with the test's `data-testid`s (`opening-import`, `opening-import-submit`, `opening-import-done`, `opening-error`). Pasting clears the old count and old error, and the periods are re-read afterwards so the carried figures update.\n\n**Other places I changed**\n- **Merging two people** moves the merged person's opening balances to the person they're merged into.\n- **Transferring a person** deletes their opening balances along with their other per-person rows.\n- **The view of the sheet as of an earlier date** includes opening balances.\n- **Cloning a sheet** does not copy them, consistent with how clones already skip closed-period figures.\n\n**For you to decide:** a whole amount like `5` is accepted and stored as 5.00, the same way claim amounts work. If \"an amount of two decimals\" means exactly two digits must be typed, it's a one-line change to make it stricter.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9856222000000001,
+        "num_turns": 25,
+        "duration_ms": 246004,
+        "duration_api_ms": 124664,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp173.agent.jsonl",
+  "agent_diff_file": "cp173.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
