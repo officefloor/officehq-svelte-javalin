@@ -1,0 +1,64 @@
+{
+  "checkpoint": 145,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp145_bulk-redate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be re-dated together: a date entry and a button beside the bulk buttons.\nEach selected claim is re-dated in list order exactly as the row's re-date does (who may, which\nstatuses, closed periods, renumbering on a period change, CLAIM_REDATED); show how many were re-dated\nand how many refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be re-dated together: a date entry and a button beside the bulk buttons.\nEach selected claim is re-dated in list order exactly as the row's re-date does (who may, which\nstatuses, closed periods, renumbering on a period change, CLAIM_REDATED); show how many were re-dated\nand how many refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1289923000c779026d549cee72bc844bbd3cf393",
+  "reset_sha": "",
+  "preagent_sha": "bf39793ecdb0fb56ed90a5fca724f93e02495536",
+  "prev_sha": "bf39793ecdb0fb56ed90a5fca724f93e02495536",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5831377999999999,
+    "input_tokens": 30,
+    "output_tokens": 8501,
+    "cache_read_tokens": 506189,
+    "cache_creation_tokens": 38970,
+    "num_turns": 15,
+    "duration_ms": 195794,
+    "duration_api_ms": 71651,
+    "model": "claude-opus-5-5",
+    "session_id": "1c2a30e9-846d-4271-876b-d68a58b6c2c0",
+    "stop_reason": "success",
+    "result_text": "Bulk re-date is in place, and `bin/e2e` passes all 4 acceptance tests.\n\n**What you see:** a \"Re-date selected claims to\" date entry and a \"Re-date selected claims\" button now sit beside the other bulk buttons. After a run it shows \"Re-dated N, refused M\", then clears the selection. Pressing the button again clears the old counts while it runs. If the whole request fails, a `bulk-redate-error` message shows instead, and it goes away when the date or selection changes.\n\n**How it works:**\n- **Same rules as the row's re-date.** I moved the row's re-date logic into one shared method in `ClaimController.java`. The bulk endpoint (`POST /api/sheets/{id}/claims-redate`) calls it for each claim, so the rules can't drift apart: only a steward may re-date, only OPEN or PENDING claims, closed periods are refused, nothing after the person's retirement, and each success writes its own `CLAIM_REDATED` audit line.\n- **Order and refusals:** claims are re-dated in list order (people in list order, newest claim first). Each claim is saved on its own, so one refusal doesn't undo the others and a refused claim writes nothing.\n- **Read-only cases:** a viewer, an archived sheet, or a screen shown as of a past date re-dates nothing and counts every selected claim as refused. This is how the existing bulk move behaves.\n- **Blank date:** this uses the sheet's today, as the test conventions in `AGENTS.md` require for blank fields. That's a choice I made; the request didn't say.\n\n**\"Renumbering on a period change\" never happens here.** The row's re-date keeps a claim's due-by date, and its period comes from the due-by date, so the period and number never change. The bulk version keeps that behaviour, and the test expects it: a claim moved to 2026-02-05 stays X-2.\n\nThe other changes are the new route in `Application.java`, `bulkRedateClaims` in `api/claims.ts`, and the bar itself in `People.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5831377999999999,
+        "num_turns": 15,
+        "duration_ms": 195794,
+        "duration_api_ms": 71651,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp145.agent.jsonl",
+  "agent_diff_file": "cp145.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
