@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c32924cfdfea0ff38a3157bea165f700a14d134f",
+  "reset_sha": "",
+  "preagent_sha": "5aaeb66e5b266e3f3b8b40a2566152e4e031310f",
+  "prev_sha": "5aaeb66e5b266e3f3b8b40a2566152e4e031310f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2919828,
+    "input_tokens": 14,
+    "output_tokens": 4071,
+    "cache_read_tokens": 171214,
+    "cache_creation_tokens": 22033,
+    "num_turns": 7,
+    "duration_ms": 59042,
+    "duration_api_ms": 35144,
+    "model": "claude-opus-5-5",
+    "session_id": "08cbe642-01ba-48a5-9d81-69c4dc4267f7",
+    "stop_reason": "success",
+    "result_text": "Person names are now unique on each sheet, and `bin/e2e` passes.\n\n**How it behaves**\n- Names are saved and shown with the spaces around them removed. In the test, editing Ben to \" Cam \" saved and displayed as \"Cam\".\n- When names are compared, case and surrounding spaces are ignored, so \"ADA\" and \" Ada \" both count as \"Ada\". The person's own current name doesn't count against them when you edit.\n- Adding or editing to a name that's already taken is refused and nothing is saved. The form shows \"That name is already in use on this sheet.\" in `person-form-error`, and the editor stays open.\n\n**What changed**\n- **Database:** a new migration, `src/main/resources/db/migration/V4__person_name_unique.sql`, trims existing names. It also adds a lower-cased copy of the name and a rule that it's unique per sheet. That rule stops duplicates even if two users save the same name at the same moment.\n- **Server** (`PersonController.java`): names are trimmed when checked. Add and edit look for the name in use and refuse it with a 409 (conflict) response. If the database rule catches a duplicate that slipped past this check, that is also returned as a 409.\n- **Front end:** a failed request now carries its HTTP status (`api/http.ts`), so `People.svelte` can show the name-in-use message for a 409. Other failures still show the general \"Could not add/save\" message.\n\nNo audit records were added; the test doesn't expect any for this change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2919828,
+        "num_turns": 7,
+        "duration_ms": 59042,
+        "duration_api_ms": 35144,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
