@@ -154,6 +154,48 @@ public final class Audit {
         return false;
     }
 
+    /**
+     * The sheet's lines about one claim exactly as the file holds them, newest first: with a number,
+     * the lines carrying {@code number=} that number; without one, the lines carrying no number that
+     * name the person (compared as names are compared), the amount and the date together.
+     */
+    public static synchronized java.util.List<String> readClaim(String sheet, String number, String person,
+            String amount, String date) {
+        String key = person == null ? "" : person.strip().toLowerCase(java.util.Locale.ROOT);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String line : read(sheet, null)) {
+            java.util.Map<String, String> f = fields(line);
+            boolean about = number != null
+                    ? number.equals(f.get("number"))
+                    : !f.containsKey("number")
+                            && f.containsKey("person")
+                            && f.get("person").strip().toLowerCase(java.util.Locale.ROOT).equals(key)
+                            && amount.equals(f.get("amount"))
+                            && date.equals(f.get("date"));
+            if (about) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
+    /** The line's fields after its event, by key: the first value of each key. */
+    private static java.util.Map<String, String> fields(String line) {
+        java.util.regex.Matcher m = FIELD.matcher(line);
+        java.util.List<int[]> spans = new java.util.ArrayList<>();
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        while (m.find()) {
+            spans.add(new int[] { m.start(), m.end() });
+            keys.add(m.group(1));
+        }
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        for (int i = 0; i < spans.size(); i++) {
+            int end = i + 1 < spans.size() ? spans.get(i + 1)[0] : line.length();
+            out.putIfAbsent(keys.get(i), line.substring(spans.get(i)[1], end));
+        }
+        return out;
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {

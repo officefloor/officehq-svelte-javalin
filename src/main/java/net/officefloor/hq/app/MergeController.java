@@ -201,9 +201,8 @@ public final class MergeController {
                         + "WHERE m.pool_id = o.pool_id AND m.person_id = ?)) WHERE o.person_id = ? AND EXISTS "
                         + "(SELECT 1 FROM pool_member m WHERE m.pool_id = o.pool_id AND m.person_id = ?)")) {
             ps.setLong(1, fromId);
-            ps.setLong(2, fromId);
-            ps.setLong(3, intoId);
-            ps.setLong(4, fromId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, fromId);
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
@@ -229,8 +228,9 @@ public final class MergeController {
                         + "WHERE m.period_id = o.period_id AND m.person_id = ?), 0) END WHERE o.person_id = ? AND EXISTS "
                         + "(SELECT 1 FROM period_person_total m WHERE m.period_id = o.period_id AND m.person_id = ?)")) {
             ps.setLong(1, fromId);
-            ps.setLong(2, intoId);
-            ps.setLong(3, fromId);
+            ps.setLong(2, fromId);
+            ps.setLong(3, intoId);
+            ps.setLong(4, fromId);
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(

@@ -56,4 +56,35 @@ public final class AuditController {
             }
         }
     }
+
+    /**
+     * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about the claim, newest first,
+     * as the file holds them: those carrying its number, or for a claim with no number those naming
+     * its person, amount and date together.
+     */
+    public static void claimTimeline(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        long claimId;
+        try {
+            claimId = Long.parseLong(ctx.pathParam("claimId"));
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("A claim id is required");
+        }
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT cl.number, cl.amount, cl.claim_date, p.name FROM claim cl"
+                                + " JOIN person p ON p.id = cl.person_id AND p.sheet_id = cl.sheet_id"
+                                + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("No such claim");
+                }
+                ctx.json(Audit.readClaim(sheet, rs.getString(1), rs.getString(4),
+                        rs.getBigDecimal(2).toPlainString(), rs.getDate(3).toLocalDate().toString()));
+            }
+        }
+    }
 }

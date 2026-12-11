@@ -6,3 +6,10 @@ export function listAudit(sheetId: string, name: string): Promise<string[]> {
   const q = name.trim() === '' ? '' : `?name=${encodeURIComponent(name)}`;
   return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/audit${q}`);
 }
+
+/** The audit lines about one claim as the file holds them, newest first. */
+export function claimTimeline(sheetId: string, claimId: number): Promise<string[]> {
+  return getJson<string[]>(
+    `/api/sheets/${encodeURIComponent(sheetId)}/claims/${claimId}/timeline`,
+  );
+}

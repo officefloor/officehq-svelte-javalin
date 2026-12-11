@@ -25,6 +25,7 @@
     type ClaimAction,
   } from '../api/claims';
   import { addComment } from '../api/comments';
+  import { claimTimeline } from '../api/audit';
   import type { Retirement } from '../api/people';
   import { addClaimFromTemplate } from '../api/templates';
 
@@ -116,6 +117,18 @@
 
   // The error of the last status change refused on each claim, by claim id.
   let claimErrors = $state<Record<number, string>>({});
+  // The timeline shown for each claim, by claim id: its audit lines, newest first.
+  let timelines = $state<Record<number, string[]>>({});
+
+  async function showTimeline(claim: Claim) {
+    delete timelines[claim.id];
+    delete claimErrors[claim.id];
+    try {
+      timelines[claim.id] = await claimTimeline(sheetId, claim.id);
+    } catch (e) {
+      claimErrors[claim.id] = e instanceof Error ? e.message : String(e);
+    }
+  }
   let changing = $state<number | null>(null);
   // The reason typed for rejecting each pending claim, by claim id.
   let rejectReasons = $state<Record<number, string>>({});
@@ -945,6 +958,15 @@
                   <li data-testid="claim-log-line">{line}</li>
                 {/each}
               </ol>
+              <button type="button" data-testid="claim-timeline"
+                onclick={() => showTimeline(claim)}>Timeline</button>
+              {#if timelines[claim.id]}
+                <ol>
+                  {#each timelines[claim.id] as line, i (i)}
+                    <li data-testid="claim-timeline-line">{line}</li>
+                  {/each}
+                </ol>
+              {/if}
             </td>
             <td>
               <ol data-testid="claim-comments">
