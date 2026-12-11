@@ -11,6 +11,8 @@
     isCorrection,
     reassignClaim,
     resettleClaim,
+    splitClaim,
+    toCents,
     updateClaim,
     type Claim,
     type ClaimAction,
@@ -212,6 +214,49 @@
     }
   }
 
+  // The amount typed to split off each claim, by claim id.
+  let splitAmounts = $state<Record<number, string>>({});
+
+  async function split(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const part = (splitAmounts[claim.id] ?? '').trim();
+    if (claim.status !== 'OPEN') {
+      claimErrors[claim.id] = `A ${claim.status} claim cannot be split; only an open one can.`;
+      return;
+    }
+    if (isDeferred(claim, session.today)) {
+      claimErrors[claim.id] = `This claim is deferred until ${claim.deferredUntil}; it cannot be split.`;
+      return;
+    }
+    if (closedOn(claim.date)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    if (!isAmount(part) || toCents(part) <= 0 || toCents(part) >= toCents(claim.amount)) {
+      claimErrors[claim.id] = `Give an amount more than 0.00 and less than ${claim.amount} to split off this claim.`;
+      return;
+    }
+    changing = claim.id;
+    try {
+      const done = await splitClaim(sheetId, claim.id, part);
+      delete splitAmounts[claim.id];
+      onsaved(done.original);
+      onsaved(done.split);
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Your role may not open a claim on this sheet, so it may not split one.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This claim cannot be split (its status, a deferral or a closed period forbids it); reload the sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? `Give an amount more than 0.00 and less than ${claim.amount} to split off this claim.`
+          : 'Could not split this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
   // The person chosen to move each claim to, by claim id ('' for none).
   let reassignTo = $state<Record<number, string>>({});
 
@@ -350,7 +395,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Log</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Proofs</th><th>Status</th><th>Corrects</th><th>Split from</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -420,11 +465,20 @@
               </select>
               <button type="button" data-testid="claim-reassign" disabled={changing === claim.id}
                 onclick={() => reassign(claim)}>Move</button>
+              <input data-testid="claim-split-amount" inputmode="decimal" aria-label="Amount to split off"
+                placeholder="Split off" value={splitAmounts[claim.id] ?? ''}
+                oninput={(e) => {
+                  splitAmounts[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-split" disabled={changing === claim.id}
+                onclick={() => split(claim)}>Split</button>
               {#if claimErrors[claim.id]}
                 <p role="alert" data-testid="claim-error">{claimErrors[claim.id]}</p>
               {/if}
             </td>
             <td data-testid="claim-corrects">{claim.corrects ?? ''}</td>
+            <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
             <td>
               <ol data-testid="claim-log">
                 {#each claim.log ?? [] as line, i (i)}

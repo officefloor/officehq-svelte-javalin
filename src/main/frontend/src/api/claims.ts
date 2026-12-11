@@ -47,6 +47,8 @@ export interface Claim {
    * force on its date cannot be settled or approved.
    */
   proofs: number;
+  /** For a claim split off another: the number of the claim it was split from; else null. */
+  splitFrom: string | null;
 }
 
 /**
@@ -153,6 +155,21 @@ export function deferClaim(sheetId: string, id: number, until: string): Promise<
  */
 export function addClaimProof(sheetId: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/proof`, {});
+}
+
+/** What a split did: the original as it is left, and the new claim split off it. */
+export interface SplitResult {
+  original: Claim;
+  split: Claim;
+}
+
+/**
+ * Split `amount` (more than 0.00, less than the claim's amount) off an OPEN claim into a new OPEN
+ * claim. The store refuses (409) a claim that is not OPEN, is deferred or is dated in a closed
+ * period, (403) a user whose role may not open a claim and (400) an amount out of range.
+ */
+export function splitClaim(sheetId: string, id: number, amount: string): Promise<SplitResult> {
+  return postJson<SplitResult>(`${sheetBase(sheetId)}/claims/${id}/split`, { amount });
 }
 
 /**
