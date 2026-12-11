@@ -4,6 +4,10 @@ import { HttpError, getJson, postJson, putJson } from './http';
 export const GRADES = ['A', 'B', 'C'] as const;
 export type Grade = (typeof GRADES)[number];
 
+/** The orders a user's screen can list the people in; added is the list order itself. */
+export const PEOPLE_SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
+export type PeopleSortKey = (typeof PEOPLE_SORT_KEYS)[number];
+
 /** A grade a person was given, in force from `from` (YYYY-MM-DD) until the next one; the first
  *  grade they were given has `from` null: it applies from the beginning of time. */
 export interface GradeFrom {

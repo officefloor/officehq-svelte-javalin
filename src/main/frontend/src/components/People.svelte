@@ -24,7 +24,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, quickAdd, retirePerson, unretirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -78,10 +78,13 @@
   let {
     sheetId,
     showRetired,
+    sortKey = 'added',
     onready,
   }: {
     sheetId: string;
     showRetired: boolean;
+    /** How this user's screen orders the people listed: added (list order), name, grade or due-total. */
+    sortKey?: PeopleSortKey;
     /** The sheet's people, claims and the rest have been read (or failed to be) and are shown. */
     onready?: (sheetId: string) => void;
   } = $props();
@@ -893,6 +896,30 @@
   // claims count in every total whether or not they are listed.
   const listed = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
+  // The people listed in the order this user's screen sorts them; only what is shown changes, every
+  // action and total still goes by list order. Equal keys keep list order (the sort is stable).
+  const sortedListed = $derived.by(() => {
+    if (sortKey === 'added') return listed;
+    const keyed = listed.map((person, index) => ({ person, index, key: sortKeyOf(person) }));
+    keyed.sort((a, b) => compareKeys(a.key, b.key) || a.index - b.index);
+    return keyed.map((k) => k.person);
+  });
+
+  /** A person's key for the chosen sort: a name compared as names are (case and surrounding spaces
+   *  ignored), today's grade, or the due-total in cents (null for n/a, which goes last). */
+  function sortKeyOf(person: Person): string | number | null {
+    if (sortKey === 'name') return person.name.trim().toLowerCase();
+    if (sortKey === 'grade') return GRADES.indexOf(gradeOn(person, session.today));
+    return personDueCents(person) ?? null;
+  }
+
+  function compareKeys(a: string | number | null, b: string | number | null): number {
+    if (a === b) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return a < b ? -1 : 1;
+  }
+
   /** Download the people as CSV: everyone in list order, retired people included, as the list shows them today. */
   function exportPeople(): void {
     const rows = people.map((person) => [
@@ -1609,7 +1636,7 @@
         <tr><th></th><th>Name</th><th>Grade</th><th>Active</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>By period</th><th>Overdue</th><th>Aged due</th><th>Statements</th><th>Retired</th><th>Hold</th><th>Patrons</th><th>Watched</th><th></th><th>Plans</th><th>Claims</th></tr>
       </thead>
       <tbody>
-        {#each listed as person (person.id)}
+        {#each sortedListed as person (person.id)}
           {@const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? [])}
           {@const aged = agedCents(person)}
           {@const split = splitCents(person)}

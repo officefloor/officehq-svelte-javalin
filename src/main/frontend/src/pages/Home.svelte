@@ -2,6 +2,7 @@
   import { session } from '../session.svelte';
   import { archiveSheet, cloneSheet, loadSheet, setSheetToday } from '../api/sheets';
   import People from '../components/People.svelte';
+  import { PEOPLE_SORT_KEYS, type PeopleSortKey } from '../api/people';
   import Settings from '../components/Settings.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
 
@@ -20,6 +21,8 @@
   // Whether retired people are listed: off when the screen is first opened, and left as it is by
   // loading a sheet.
   let showRetired = $state(false);
+  // How this user's screen sorts the people listed; kept across sheet loads, like show-retired.
+  let sortKey = $state<PeopleSortKey>('added');
 
   let todayInput = $state('');
   let sheetActionError = $state('');
@@ -267,8 +270,16 @@
         <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />
         Show retired
       </label>
+      <label>
+        Sort by
+        <select data-testid="sort-by" bind:value={sortKey}>
+          {#each PEOPLE_SORT_KEYS as key (key)}
+            <option value={key}>{key}</option>
+          {/each}
+        </select>
+      </label>
       {#key loads}
-        <People sheetId={session.sheetId} {showRetired} onready={(id) => {
+        <People sheetId={session.sheetId} {showRetired} {sortKey} onready={(id) => {
           if (id === session.sheetId) shownId = id;
         }} />
         <Settings sheetId={session.sheetId} />
