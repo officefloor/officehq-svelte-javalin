@@ -1,0 +1,105 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 1487bba..dc671ad 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -697,8 +697,8 @@ public final class ClaimController {
+ 
+     /**
+      * PUT /api/sheets/{id}/claims/{claimId}/person — a steward moves a DRAFT, OPEN or PENDING claim to
+-     * another person on the sheet. It keeps its date and, if numbered, takes the next number in its
+-     * sequence (its old number is never used again), loses any figure a statement bound
++     * another person on the sheet. It keeps its date and has no number (a claim is numbered when it is settled; any number it
++     * had is never used again), loses any figure a statement bound
+      * it to (it is live again until its new person's next statement) and is listed as its new
+      * person's newest claim. A settled or voided claim, a non-steward, the same person, a claim dated
+      * in a closed period or after the new person's retirement is refused and writes nothing.
+@@ -755,10 +755,9 @@ public final class ClaimController {
+             LocalDate date = LocalDate.parse(claim.date());
+             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
+             PersonController.refuseIfRetired(c, sheet, to, date);
+-            // A numbered claim takes the next number in the sequence it is numbered in (see
+-            // nextNumber); its old number is never used again. A draft has none and gets none.
+-            String number = claim.number() == null ? null
+-                    : nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
++            // A claim is numbered only when it is settled, so one moved before settlement has no
++            // number to keep (a number it had from before is never used again).
++            String number = null;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, number = ?, "
+                             + "list_seq = NEXT VALUE FOR claim_list_seq "
+@@ -901,7 +900,7 @@ public final class ClaimController {
+      * POST /api/sheets/{id}/claims/{claimId}/{action} — open, review, settle, approve, reject, void,
+      * delete or restore a claim. An open of a claim due above the review threshold in force on its date
+      * leaves it in REVIEW (no number); only a steward reviews it, which opens it (CLAIM_REVIEWED, then
+-     * CLAIM_OPENED with its number). Only a DRAFT is deleted (DELETED counts nowhere); a DELETED claim is
++     * CLAIM_OPENED, still without a number: a claim is numbered when settled or approved). Only a DRAFT is deleted (DELETED counts nowhere); a DELETED claim is
+      * restored to a DRAFT only on the sheet-today it was deleted. A change the claim's current status does not allow is refused (409) and writes nothing.
+      */
+     public static void changeStatus(Context ctx) throws SQLException {
+@@ -1005,8 +1004,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims-open — open each selected claim that can be opened, in list
+-     * order (people in list order, newest claim first within a person), each numbered in turn as
+-     * if opened by itself; each that cannot be opened is left as it is and counted as refused.
++     * order (people in list order, newest claim first within a person), each
++     * as if opened by itself (none is numbered); each that cannot be opened is left as it is and counted as refused.
+      */
+     public static void bulkOpen(Context ctx) throws SQLException {
+         Bulk done = bulk(ctx, TRANSITIONS.get("open"));
+@@ -1382,13 +1381,10 @@ public final class ClaimController {
+             // when opened, without a number, until a steward reviews it.
+             boolean toReview = opening && overReviewThreshold(c, sheet, claim);
+             String openedBy = opening ? user : claim.openedBy();
+-            // Opening takes the next number (see nextNumber); settling and voiding keep it (a number is
+-            // never reused). The audit line carries the number the claim has.
++            // A claim is numbered when it is settled or approved (see nextNumber, below); opening,
++            // reviewing and a clerk's settle into PENDING give no number. A void keeps the number a
++            // settled claim has (a number is never reused). The audit line carries the number the claim has.
+             String number = claim.number();
+-            if ((opening && !toReview) || reviewing) {
+-                number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
+-            }
+-            String newNumber = number;
+             // A settle (or a reject) sets the claim's batch afresh: the bulk settle's batch it is made in
+             // (which takes the sheet's next batch number with the first claim it settles), else none.
+             boolean rebatch = t.event().equals("CLAIM_SETTLED") || t.event().equals("CLAIM_REJECTED");
+@@ -1416,6 +1412,10 @@ public final class ClaimController {
+                     settledDue = null;
+                 }
+             }
++            if (to.equals("SETTLED") && number == null) {
++                number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
++            }
++            String newNumber = number;
+             Integer newBatch = rebatch ? null : claim.batch();
+             Integer batchTaken = null;
+             if (rebatch && batch != null) {
+@@ -2218,7 +2218,8 @@ public final class ClaimController {
+         }
+         int terms = terms(c, sheet, claim.personId(), date);
+         LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
+-        String number = nextNumber(c, sheet, dueBy);
++        // The part split off is OPEN, so it has no number until it is settled.
++        String number = null;
+         long newId;
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, opened_by, "
+@@ -2246,7 +2247,7 @@ public final class ClaimController {
+         }
+         ClaimLog.append(c, sheet, newId, user);
+         String person = personName(c, sheet, claim.personId());
+-        lines.add(auditEntry("CLAIM_SPLIT", sheet, user, person, rest, date, claim.number()) + " into=" + number);
++        lines.add(auditEntry("CLAIM_SPLIT", sheet, user, person, rest, date, claim.number()) + " into=" + (number == null ? "" : number));
+         lines.add(auditEntry("CLAIM_OPENED", sheet, user, person, part, date, number));
+         lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+         Claim original = new Claim(claim.id(), claim.personId(), rest.toPlainString(), claim.date(), claim.note(),
+@@ -2306,7 +2307,7 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * Takes the next number for a claim with the due-by {@code date} being opened (a claim belongs
++     * Takes the next number for a claim with the due-by {@code date} being settled or approved (a claim belongs
+      * to the period containing its due-by). While the sheet's period
+      * numbering is on (its from-date is set and the sheet's today is on or after it) that is the
+      * next in the claim's period, {@code <period name>-<n>}, or for a claim in no period the next
