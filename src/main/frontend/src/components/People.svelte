@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { HttpError } from '../api/http';
-  import { formatCents, listClaims, toCents, type Claim } from '../api/claims';
+  import { counts, formatCents, listClaims, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import Rates from './Rates.svelte';
   import { applyRate, listRates, type Rate } from '../api/rates';
@@ -26,12 +26,12 @@
     return by;
   });
 
-  /** A person's claimed: the sum of their claims' amounts, in cents. */
+  /** A person's claimed: the sum of their OPEN and SETTLED claims' amounts, in cents. */
   function claimedCents(personId: number): number {
-    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + toCents(c.amount), 0);
+    return (claimsByPerson.get(personId) ?? []).reduce((sum, c) => sum + (counts(c) ? toCents(c.amount) : 0), 0);
   }
 
-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + toCents(c.amount), 0));
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? toCents(c.amount) : 0), 0));
 
   // The sheet's rate for each grade that has one, in hundredths of a percent (12.50% is 1250).
   let rates = $state<Rate[]>([]);

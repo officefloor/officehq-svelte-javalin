@@ -8,6 +8,17 @@ export interface Claim {
   /** YYYY-MM-DD. */
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+/** DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. SETTLED and VOID are final. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Whether a claim counts toward claimed, due and the totals: only OPEN and SETTLED do. */
+export function counts(claim: Claim): boolean {
+  return claim.status === 'OPEN' || claim.status === 'SETTLED';
 }
 
 export interface ClaimInput {
@@ -32,6 +43,11 @@ export function addClaim(sheetId: string, personId: number, input: ClaimInput): 
 
 export function updateClaim(sheetId: string, id: number, input: ClaimInput): Promise<Claim> {
   return putJson<Claim>(`${sheetBase(sheetId)}/claims/${id}`, input);
+}
+
+/** Open, settle or void a claim; the store refuses (409) a change its status does not allow. */
+export function changeClaimStatus(sheetId: string, id: number, action: ClaimAction): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/${action}`, {});
 }
 
 /** An amount of 0.00 or more with at most two decimals. */

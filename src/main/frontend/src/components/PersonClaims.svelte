@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { addClaim, isAmount, updateClaim, type Claim } from '../api/claims';
+  import { HttpError } from '../api/http';
+  import {
+    addClaim,
+    changeClaimStatus,
+    isAmount,
+    updateClaim,
+    type Claim,
+    type ClaimAction,
+  } from '../api/claims';
 
   // One person's claims, listed newest first, with the one claim form: it adds a claim, or saves
   // the claim being edited (`editingId`). Every claim the store returns goes to `onsaved`, which
@@ -26,6 +34,25 @@
   let formError = $state('');
   let saving = $state(false);
 
+  // The error of the last status change refused on each claim, by claim id.
+  let claimErrors = $state<Record<number, string>>({});
+  let changing = $state<number | null>(null);
+
+  async function changeStatus(claim: Claim, action: ClaimAction): Promise<void> {
+    delete claimErrors[claim.id];
+    changing = claim.id;
+    try {
+      onsaved(await changeClaimStatus(sheetId, claim.id, action));
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 409
+          ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
+          : 'Could not change this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
   function resetForm(): void {
     editingId = null;
     amount = '';
@@ -35,6 +62,7 @@
   }
 
   function openEditor(claim: Claim): void {
+    delete claimErrors[claim.id];
     editingId = claim.id;
     amount = claim.amount;
     date = claim.date;
@@ -91,7 +119,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th></th></tr>
+        <tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -100,6 +128,18 @@
             <td data-testid="claim-date">{claim.date}</td>
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-due">{due(claim)}</td>
+            <td>
+              <span data-testid="claim-status">{claim.status}</span>
+              <button type="button" data-testid="claim-open" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'open')}>Open</button>
+              <button type="button" data-testid="claim-settle" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+              <button type="button" data-testid="claim-void" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'void')}>Void</button>
+              {#if claimErrors[claim.id]}
+                <p role="alert" data-testid="claim-error">{claimErrors[claim.id]}</p>
+              {/if}
+            </td>
             <td>
               {#if editingId === claim.id}
                 <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>

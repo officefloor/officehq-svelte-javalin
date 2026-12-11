@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -30,7 +31,7 @@ public final class ClaimController {
     }
 
     /** A claim as the screen shows it. */
-    public record Claim(long id, long personId, String amount, String date, String note) {
+    public record Claim(long id, long personId, String amount, String date, String note, String status) {
     }
 
     /** Body of POST .../people/{personId}/claims and PUT .../claims/{claimId}. */
@@ -48,13 +49,13 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT id, person_id, amount, claim_date, note FROM claim "
+                     "SELECT id, person_id, amount, claim_date, note, status FROM claim "
                              + "WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5)));
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6)));
                 }
             }
         }
@@ -87,7 +88,7 @@ public final class ClaimController {
                 }
                 Audit.commitAndRecord(c, auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date));
                 ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
-                        date.toString(), body.note()));
+                        date.toString(), body.note(), "DRAFT"));
             }
         }
     }
@@ -102,8 +103,9 @@ public final class ClaimController {
             c.setAutoCommit(false);
             LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
             long personId;
+            String status;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT person_id, status FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -111,6 +113,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("No such claim");
                     }
                     personId = rs.getLong(1);
+                    status = rs.getString(2);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -126,7 +129,65 @@ public final class ClaimController {
             }
             Audit.commitAndRecord(c, auditEntry("CLAIM_EDITED", sheet, user,
                     personName(c, sheet, personId), body.amount(), date));
-            ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note()));
+            ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(), status));
+        }
+    }
+
+    /** A status change: the action's name, the statuses it may start from, the status it ends in. */
+    private record Transition(String event, List<String> from, String to) {
+    }
+
+    private static final java.util.Map<String, Transition> TRANSITIONS = java.util.Map.of(
+            "open", new Transition("CLAIM_OPENED", List.of("DRAFT"), "OPEN"),
+            "settle", new Transition("CLAIM_SETTLED", List.of("OPEN"), "SETTLED"),
+            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN"), "VOID"));
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void a claim. A change the
+     * claim's current status does not allow is refused (409) and writes nothing.
+     */
+    public static void changeStatus(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        Transition t = TRANSITIONS.get(ctx.pathParam("action"));
+        if (t == null) {
+            throw new NotFoundResponse("No such claim action");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Claim claim;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, person_id, amount, claim_date, note, status FROM claim "
+                            + "WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    claim = new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
+                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6));
+                }
+            }
+            if (!t.from().contains(claim.status())) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status() + " claim cannot be changed to " + t.to());
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setString(1, t.to());
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.setString(4, claim.status());
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("The claim's status changed meanwhile");
+                }
+            }
+            Audit.commitAndRecord(c, auditEntry(t.event(), sheet, user, personName(c, sheet, claim.personId()),
+                    new BigDecimal(claim.amount()), LocalDate.parse(claim.date())));
+            ctx.json(new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), t.to()));
         }
     }
 
