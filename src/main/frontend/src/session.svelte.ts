@@ -4,5 +4,6 @@
 //   session.user      // '' until someone signs in
 //   session.sheetId   // '' until a sheet is loaded
 //   session.today     // the loaded sheet's today (YYYY-MM-DD); use it, never the real clock
+//   session.floor     // the loaded sheet's floor (two decimals): the least a claim's live due can be
 
-export const session = $state({ user: '', sheetId: '', today: '' });
+export const session = $state({ user: '', sheetId: '', today: '', floor: '1.00' });

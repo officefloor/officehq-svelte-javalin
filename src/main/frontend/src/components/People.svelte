@@ -55,10 +55,15 @@
     else rates.push(saved);
   }
 
-  /** `cents` at the rate for `grade` in force on `date`, in cents; null when none applies. */
+  const floorCents = $derived(toCents(session.floor));
+
+  /**
+   * `cents` at the rate for `grade` in force on `date`, in cents, and at least the sheet's floor;
+   * null when no rate applies.
+   */
   function dueCents(cents: number, grade: Grade, date: string): number | null {
     const rate = rateOn(rates, grade, date);
-    return rate === undefined ? null : applyRate(cents, toCents(rate.pct));
+    return rate === undefined ? null : Math.max(applyRate(cents, toCents(rate.pct)), floorCents);
   }
 
   function formatDue(cents: number | null): string {

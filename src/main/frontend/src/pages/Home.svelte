@@ -54,6 +54,7 @@
       const sheet = await loadSheet(id);
       session.sheetId = sheet.id;
       session.today = sheet.today;
+      session.floor = sheet.floor;
       loads += 1;
       todayInput = sheet.today;
       todayError = '';

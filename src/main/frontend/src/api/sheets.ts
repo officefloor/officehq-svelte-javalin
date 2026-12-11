@@ -4,6 +4,8 @@ export interface Sheet {
   id: string;
   /** The sheet's today (YYYY-MM-DD): every date decision and default date uses it. */
   today: string;
+  /** The sheet's floor (two decimals): the least a claim's live due can be. */
+  floor: string;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

@@ -60,6 +60,7 @@ final class Rollup {
     static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<RateRow> rates = rates(c, sheet);
+        BigDecimal floor = SettingsController.floor(c, sheet);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
@@ -90,7 +91,7 @@ final class Rollup {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
-                        BigDecimal figure = figure(claim, grade, rates);
+                        BigDecimal figure = figure(claim, grade, rates, floor);
                         if (figure == null) {
                             continue;
                         }
@@ -121,6 +122,7 @@ final class Rollup {
      */
     static BigDecimal periodTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<RateRow> rates = rates(c, sheet);
+        BigDecimal floor = SettingsController.floor(c, sheet);
         BigDecimal total = zero();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + ", (SELECT p.grade FROM person p WHERE p.id = person_id), "
@@ -136,7 +138,7 @@ final class Rollup {
                     if (!countsLive(claim, rs.getBoolean(13))) {
                         continue;
                     }
-                    BigDecimal figure = figure(claim, rs.getString(12), rates);
+                    BigDecimal figure = figure(claim, rs.getString(12), rates, floor);
                     if (figure != null) {
                         total = total.add(figure);
                     }
@@ -189,8 +191,12 @@ final class Rollup {
         return lines;
     }
 
-    /** A counting claim's figure: its settled due, else its stated figure, else its live due. */
-    private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates) {
+    /**
+     * A counting claim's figure: its settled due, else its stated figure, else its live due (at
+     * least the sheet's floor).
+     */
+    private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,
+            BigDecimal floor) {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
@@ -199,8 +205,8 @@ final class Rollup {
         }
         RateRow rate = rateOn(rates, grade, LocalDate.parse(claim.date()));
         return rate == null ? null
-                : new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
-                        .setScale(2, RoundingMode.HALF_EVEN);
+                : ClaimController.floored(new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
+                        .setScale(2, RoundingMode.HALF_EVEN), floor);
     }
 
     /** The grade's rate in force on {@code date}: the latest from-date on or before it; null when none. */

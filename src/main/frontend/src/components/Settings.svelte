@@ -1,8 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getSettings, isLimit, isRole, saveSettings, setRole, type Role } from '../api/settings';
+  import { session } from '../session.svelte';
 
-  // The sheet's settings: the clerk limit, and the role each user name has (clerk unless set).
+  // The sheet's settings: the clerk limit, the floor (the least a claim's live due can be; it is
+  // shared through the session so the figures follow it), and the role each user name has (clerk
+  // unless set).
   // The parent re-mounts this for every sheet load, so they are re-read from the store each time.
   let { sheetId }: { sheetId: string } = $props();
 
@@ -11,6 +14,10 @@
   let loadError = $state('');
 
   let limitInput = $state('');
+  let floorInput = $state('');
+  // The settings typed into since the last save: only those are saved.
+  let limitTyped = $state(false);
+  let floorTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -25,6 +32,8 @@
       clerkLimit = s.clerkLimit;
       roles = s.roles;
       limitInput = s.clerkLimit ?? '';
+      floorInput = s.floor;
+      session.floor = s.floor;
     } catch {
       loadError = 'Could not load the settings.';
     }
@@ -35,15 +44,28 @@
     if (savingSettings) return; // a second submit before the first has answered
     settingsError = '';
     const text = limitInput.trim();
-    if (text !== '' && !isLimit(text)) {
+    const floor = floorInput.trim();
+    const sendFloor = floorTyped;
+    const sendLimit = limitTyped || !sendFloor;
+    if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
+      return;
+    }
+    if (sendFloor && !isLimit(floor)) {
+      settingsError = 'A floor is an amount of 0.00 or more with at most two decimals.';
       return;
     }
     savingSettings = true;
     try {
-      const s = await saveSettings(sheetId, { clerkLimit: text });
+      const s = await saveSettings(sheetId, {
+        ...(sendLimit ? { clerkLimit: text } : {}),
+        ...(sendFloor ? { floor } : {}),
+      });
       clerkLimit = s.clerkLimit;
+      session.floor = s.floor;
       roles = s.roles;
+      if (sendLimit) limitTyped = false;
+      if (sendFloor) floorTyped = false;
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -95,10 +117,26 @@
         inputmode="decimal"
         placeholder="no limit"
         bind:value={limitInput}
-        oninput={() => (settingsError = '')}
+        oninput={() => {
+          settingsError = '';
+          limitTyped = true;
+        }}
       />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{clerkLimit ?? ''}</strong></span>
+    <label>
+      Floor
+      <input
+        data-testid="setting-floor"
+        inputmode="decimal"
+        bind:value={floorInput}
+        oninput={() => {
+          settingsError = '';
+          floorTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-floor-current">{session.floor}</strong></span>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}
       <p role="alert" data-testid="settings-error">{settingsError}</p>

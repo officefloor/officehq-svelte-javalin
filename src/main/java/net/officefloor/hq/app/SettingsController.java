@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
 /**
  * The sheet's settings: the role each user name has (clerk, the default for any name, or steward)
  * and the clerk limit (an amount with two decimals, or none). A clerk may settle a claim only when
- * its due is at or below the clerk limit; a steward settles anything.
+ * its due is at or below the clerk limit; a steward settles anything. The floor (an amount with
+ * two decimals, 1.00 to start with) is the least a claim's live due can be.
  */
 public final class SettingsController {
 
@@ -34,11 +35,14 @@ public final class SettingsController {
     }
 
     /** The settings as the screen shows them; {@code clerkLimit} is null for no limit. */
-    public record Settings(String clerkLimit, List<Role> roles) {
+    public record Settings(String clerkLimit, String floor, List<Role> roles) {
     }
 
-    /** Body of POST /api/sheets/{id}/settings; a blank or absent limit means no limit. */
-    public record SettingsRequest(String clerkLimit) {
+    /**
+     * Body of POST /api/sheets/{id}/settings: the settings to change. An absent (null) one is left
+     * as it is; a blank clerk limit means no limit; a floor is required when it is sent.
+     */
+    public record SettingsRequest(String clerkLimit, String floor) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -54,30 +58,56 @@ public final class SettingsController {
         }
     }
 
-    /** POST /api/sheets/{id}/settings — save the clerk limit. */
+    /** POST /api/sheets/{id}/settings — save the settings sent: the clerk limit, the floor. */
     public static void save(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         SettingsRequest body = ctx.bodyAsClass(SettingsRequest.class);
-        String text = body == null || body.clerkLimit() == null ? "" : body.clerkLimit().trim();
+        boolean setLimit = body != null && body.clerkLimit() != null;
+        boolean setFloor = body != null && body.floor() != null;
         BigDecimal limit = null;
-        if (!text.isEmpty()) {
-            if (!LIMIT.matcher(text).matches()) {
-                throw new BadRequestResponse("A clerk limit is an amount of 0.00 or more with at most two decimals");
+        if (setLimit) {
+            String text = body.clerkLimit().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("A clerk limit is an amount of 0.00 or more with at most two decimals");
+                }
+                limit = new BigDecimal(text).setScale(2);
             }
-            limit = new BigDecimal(text).setScale(2);
+        }
+        BigDecimal floor = null;
+        if (setFloor) {
+            String text = body.floor().trim();
+            if (!LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("A floor is an amount of 0.00 or more with at most two decimals");
+            }
+            floor = new BigDecimal(text).setScale(2);
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             SheetController.today(c, sheet); // refuses an unknown sheet
-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
-                ps.setBigDecimal(1, limit);
-                ps.setString(2, sheet);
-                ps.executeUpdate();
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            List<String> lines = new ArrayList<>();
+            if (setLimit) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, limit);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=clerk-limit",
+                        "value=" + (limit == null ? "" : limit.toPlainString())));
             }
-            Audit.commitAndRecord(c, Audit.entry("SETTING_CHANGED", sheet, user, "key=clerk-limit",
-                    "value=" + (limit == null ? "" : limit.toPlainString())));
+            if (setFloor) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET due_floor = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, floor);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=floor", "value=" + floor.toPlainString()));
+            }
+            lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            Audit.commitAndRecord(c, lines);
             ctx.json(settings(c, sheet));
         }
     }
@@ -148,6 +178,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's floor: the least a claim's live due can be. */
+    static BigDecimal floor(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT due_floor FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : BigDecimal.ONE.setScale(2);
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -160,7 +200,7 @@ public final class SettingsController {
             }
         }
         BigDecimal limit = clerkLimit(c, sheet);
-        return new Settings(limit == null ? null : limit.toPlainString(), roles);
+        return new Settings(limit == null ? null : limit.toPlainString(), floor(c, sheet).toPlainString(), roles);
     }
 
     private static String sheetId(Context ctx) {

@@ -12,6 +12,8 @@ export interface Role {
 export interface Settings {
   /** The clerk limit with two decimals; null: no limit. */
   clerkLimit: string | null;
+  /** The floor with two decimals: the least a claim's live due can be. */
+  floor: string;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
 }
@@ -24,8 +26,8 @@ export function getSettings(sheetId: string): Promise<Settings> {
   return getJson<Settings>(`${base(sheetId)}/settings`);
 }
 
-/** Save the settings; a blank clerk limit means no limit. */
-export function saveSettings(sheetId: string, input: { clerkLimit: string }): Promise<Settings> {
+/** Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit. */
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 
