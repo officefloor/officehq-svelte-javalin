@@ -1,0 +1,193 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index a6bd71d..a47ddf8 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -105,6 +105,11 @@ export function gradeOn(person: Person, date: string): Grade {
+   return best?.grade ?? person.grade;
+ }
+ 
++/** How the screen shows a person's name: `<name> (<grade in force on date>)`. */
++export function nameWithGrade(person: Person, date: string): string {
++  return `${person.name} (${gradeOn(person, date)})`;
++}
++
+ function base(sheetId: string): string {
+   return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
+ }
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 966fc71..30c0624 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -78,6 +78,8 @@ export interface TreeSearchHit {
+   sheet: string;
+   id: number;
+   name: string;
++  /** The person's grade in force on their sheet's today. */
++  grade: string;
+   /** The person's due-total as their sheet shows it (two decimals), or "n/a". */
+   dueTotal: string;
+ }
+diff --git a/src/main/frontend/src/components/CrewRow.svelte b/src/main/frontend/src/components/CrewRow.svelte
+index a986253..978c808 100644
+--- a/src/main/frontend/src/components/CrewRow.svelte
++++ b/src/main/frontend/src/components/CrewRow.svelte
+@@ -2,7 +2,8 @@
+   import { fig } from '../locale.svelte';
+   import { HttpError } from '../api/http';
+   import { addCrewMember, type Crew } from '../api/crews';
+-  import type { Person } from '../api/people';
++  import { nameWithGrade, type Person } from '../api/people';
++  import { session } from '../session.svelte';
+ 
+   // One crew: its lead, its due-total (the lead's and the members' due-totals added up, n/a
+   // skipped), its members, and the entry that adds a member (never the lead or one already in it).
+@@ -14,6 +15,12 @@
+     onchanged,
+   }: { sheetId: string; crew: Crew; people: Person[]; dueTotal: string; onchanged: (crew: Crew) => void } = $props();
+ 
++  // The lead as the screen shows a name: with the grade in force on the sheet's today.
++  const leadShown = $derived.by(() => {
++    const lead = people.find((p) => p.id === crew.leadId);
++    return lead ? nameWithGrade(lead, session.today) : crew.lead;
++  });
++
+   let choice = $state('');
+   let error = $state('');
+   let saving = $state(false);
+@@ -50,7 +57,7 @@
+ 
+ <li data-testid="crew-row-{crew.name}">
+   <strong data-testid="crew-name">{crew.name}</strong>
+-  Lead <span data-testid="crew-lead">{crew.lead}</span>
++  Lead <span data-testid="crew-lead">{leadShown}</span>
+   Due total <span data-testid="crew-due-total">{fig(dueTotal)}</span>
+   <ul>
+     {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4741b7f..cb467ff 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -29,7 +29,7 @@
+   import { downloadCsv, toCsv } from '../csv';
+   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { listWatches, setWatch } from '../api/watches';
+-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
++  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdCovers, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+ 
+   // Every plan on the sheet, in the order added.
+   let plans = $state<Plan[]>([]);
+@@ -676,6 +676,8 @@
+   let patrons = $state<Patron[]>([]);
+ 
+   const nameOf = $derived(new Map(people.map((p) => [p.id, p.name])));
++  // Each person's name as the screen shows it: with the grade in force on the sheet's today.
++  const shownNameOf = $derived(new Map(people.map((p) => [p.id, nameWithGrade(p, session.today)])));
+ 
+   const patronIdsOf = $derived.by(() => {
+     const by = new Map<number, number[]>();
+@@ -708,9 +710,9 @@
+   /** A person's patrons as `<name> <share>`, sorted by name, comma and space separated. */
+   function patronNames(personId: number): string {
+     return patronShares(personId)
+-      .map(({ id, share }) => ({ name: nameOf.get(id) ?? '', share }))
++      .map(({ id, share }) => ({ name: nameOf.get(id) ?? '', shown: shownNameOf.get(id) ?? '', share }))
+       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+-      .map(({ name, share }) => `${name} ${formatCents(share)}`)
++      .map(({ shown, share }) => `${shown} ${formatCents(share)}`)
+       .join(', ');
+   }
+ 
+@@ -2049,7 +2051,7 @@
+                 onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
+             </td>
+             <td>
+-              <span data-testid="person-name">{person.name}</span>
++              <span data-testid="person-name">{nameWithGrade(person, session.today)}</span>
+               <button type="button" data-testid="person-move-up" aria-label="Move {person.name} up"
+                 disabled={moving === person.id} onclick={() => move(person, 'up')}>↑</button>
+               <button type="button" data-testid="person-move-down" aria-label="Move {person.name} down"
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index 0398ec8..3da4ca4 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -2,7 +2,7 @@
+   import { searchTree, type TreeSearchHit } from '../api/sheets';
+ 
+   // Search over the sheet and every other sheet of its tree: every person whose name or an alias
+-  // contains the typed text (case ignored), one line per person as <sheet id> <name> <due-total>.
++  // contains the typed text (case ignored), one line per person as <sheet id> <name> (<grade today>) <due-total>.
+   let { sheetId }: { sheetId: string } = $props();
+ 
+   let text = $state('');
+@@ -46,7 +46,7 @@
+   </form>
+   <ul data-testid="search-results">
+     {#each hits as hit (`${hit.sheet}/${hit.id}`)}
+-      <li data-testid="search-line">{hit.sheet} {hit.name} {hit.dueTotal}</li>
++      <li data-testid="search-line">{hit.sheet} {hit.name} ({hit.grade}) {hit.dueTotal}</li>
+     {/each}
+   </ul>
+ </section>
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 5fc1608..20f2f55 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
+ import java.util.ArrayList;
++import java.util.HashMap;
+ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Locale;
+@@ -25,8 +26,11 @@ final class SearchController {
+     private SearchController() {
+     }
+ 
+-    /** One person found; {@code dueTotal} two decimals, or "n/a". */
+-    record Found(String sheet, long id, String name, String dueTotal) {
++    /**
++     * One person found; {@code grade} the one in force on their sheet's today, {@code dueTotal} two
++     * decimals, or "n/a".
++     */
++    record Found(String sheet, long id, String name, String grade, String dueTotal) {
+     }
+ 
+     /** GET /api/sheets/{id}/search?q=... — the people of the sheet's tree matching the text. */
+@@ -46,12 +50,13 @@ final class SearchController {
+             }
+             for (String id : sheets) {
+                 Set<Long> aliasMatches = aliasMatches(c, id, text);
++                Map<Long, String> grades = gradesToday(c, id);
+                 Rollup.Snapshot at = Rollup.take(c, id);
+                 for (Map.Entry<Long, Rollup.Figures> e : at.people().entrySet()) {
+                     Rollup.Figures f = e.getValue();
+                     if (f.name().toLowerCase(Locale.ROOT).contains(text) || aliasMatches.contains(e.getKey())) {
+                         BigDecimal due = f.dueTotal();
+-                        found.add(new Found(id, e.getKey(), f.name(), due == null ? "n/a" : due.toPlainString()));
++                        found.add(new Found(id, e.getKey(), f.name(), grades.get(e.getKey()), due == null ? "n/a" : due.toPlainString()));
+                     }
+                 }
+             }
+@@ -59,6 +64,21 @@ final class SearchController {
+         ctx.json(found);
+     }
+ 
++    /** The grade in force on the sheet's today of each of its people, by id. */
++    private static Map<Long, String> gradesToday(Connection c, String sheet) throws SQLException {
++        Map<Long, String> grades = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT p.id, " + Grades.todaySql("p") + " FROM person p WHERE p.sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    grades.put(rs.getLong(1), rs.getString(2));
++                }
++            }
++        }
++        return grades;
++    }
++
+     /** The ids of the sheet's people one of whose aliases contains the text (lower case). */
+     private static Set<Long> aliasMatches(Connection c, String sheet, String text) throws SQLException {
+         Set<Long> ids = new HashSet<>();
