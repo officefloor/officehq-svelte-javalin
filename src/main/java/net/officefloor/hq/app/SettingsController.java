@@ -20,7 +20,9 @@ import java.util.regex.Pattern;
  * The sheet's settings: the role each user name has (clerk, the default for any name, or steward)
  * and the clerk limit (an amount with two decimals, or none). A clerk settles a claim outright only
  * when its due is at or below the clerk limit; above it the claim goes PENDING until a steward
- * approves or rejects it. A steward settles anything. The floor (an amount with
+ * approves or rejects it. A grade may have a clerk limit of its own (clerk-limit-A, clerk-limit-B,
+ * clerk-limit-C; dated, blank for none): the limit in force for a claim is its person's grade's on the
+ * sheet's today when one is set, else the sheet's. A steward settles anything. The floor (an amount with
  * two decimals, 1.00 to start with) is the least a claim's live due can be. The terms (a whole
  * number of days, 14 to start with) is how long after its date a claim is due by; a grade may have
  * terms of its own (terms-A, terms-B, terms-C), and a grade without them uses the sheet's terms. A
@@ -97,6 +99,7 @@ public final class SettingsController {
      * {@code gradeTerms} are the terms of grades by grade; a blank one makes the grade use the sheet's terms.
      * {@code gradeGrace} are the grace days of grades by grade; a blank one is none.
      * {@code gradeProofThreshold} are the proof thresholds of grades by grade; a blank one is none.
+     * {@code gradeClerkLimit} are the clerk limits of grades by grade; a blank one makes the grade use the sheet's.
      * {@code from} is the from-date of each dated setting sent, by key (floor, late-pct, terms,
      * terms-A, terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, note-threshold, review-threshold, rounding); an absent or blank one is the sheet's today.
      * {@code permissions} are the roles that may take an action (comma separated), by action (see
@@ -111,7 +114,8 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
-            String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+            String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+            Map<String, String> gradeClerkLimit) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -157,6 +161,19 @@ public final class SettingsController {
                 throw new BadRequestResponse("A clerk limit is an amount of 0.00 or more with at most two decimals");
             }
             dated.put(DatedSettings.CLERK_LIMIT, text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
+        }
+        if (body != null && body.gradeClerkLimit() != null) {
+            for (Map.Entry<String, String> e : new TreeMap<>(body.gradeClerkLimit()).entrySet()) {
+                if (!GRADES.contains(e.getKey())) {
+                    throw new BadRequestResponse("A grade is A, B or C");
+                }
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("A clerk limit is an amount of 0.00 or more with at most two decimals");
+                }
+                dated.put(DatedSettings.CLERK_LIMIT + "-" + e.getKey(),
+                        text.isEmpty() ? null : new BigDecimal(text).setScale(2).toPlainString());
+            }
         }
         if (body != null && body.floor() != null) {
             String text = body.floor().trim();
@@ -695,15 +712,17 @@ public final class SettingsController {
     }
 
     /**
-     * Whether a clerk settling a claim whose due is {@code due} is above the clerk limit in force on
-     * the sheet's today (the claim then waits, PENDING, for a steward). A due of n/a (null) is within
+     * Whether a clerk settling {@code claim} with due {@code due} is above the clerk limit in force on
+     * the sheet's today (its person's grade's own when one is set then, else the sheet's) (the claim then waits, PENDING, for a steward). A due of n/a (null) is within
      * any limit; no limit, and a steward, are never over it.
      */
-    static boolean overClerkLimit(Connection c, String sheet, String user, BigDecimal due) throws SQLException {
+    static boolean overClerkLimit(Connection c, String sheet, String user, ClaimController.Claim claim,
+            BigDecimal due) throws SQLException {
         if (due == null || !CLERK.equals(roleOf(c, sheet, user))) {
             return false;
         }
-        BigDecimal limit = DatedSettings.of(c, sheet).clerkLimitOn(SheetController.today(c, sheet));
+        BigDecimal limit = DatedSettings.of(c, sheet).clerkLimitOf(Late.of(c, sheet).gradeOf(claim),
+                SheetController.today(c, sheet));
         return limit != null && due.compareTo(limit) > 0;
     }
 

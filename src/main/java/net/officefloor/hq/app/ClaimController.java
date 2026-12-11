@@ -1331,7 +1331,7 @@ public final class ClaimController {
                     refuseIfUnproved(c, sheet, claim, settledDue);
                 }
                 // A clerk settling above the clerk limit leaves the claim PENDING a steward's approval.
-                if (!approving && SettingsController.overClerkLimit(c, sheet, user, settledDue)) {
+                if (!approving && SettingsController.overClerkLimit(c, sheet, user, claim, settledDue)) {
                     event = CLAIM_PENDING;
                     to = "PENDING";
                     settledDue = null;

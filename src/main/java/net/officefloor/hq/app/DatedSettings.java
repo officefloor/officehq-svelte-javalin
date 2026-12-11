@@ -13,11 +13,11 @@ import java.util.TreeMap;
 
 /**
  * A sheet's dated settings as the store holds them: for each key (floor, late-pct, terms, terms-A,
- * terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, cap, proof-threshold, proof-threshold-A, proof-threshold-B,
+ * terms-B, terms-C, grace-A, grace-B, grace-C, clerk-limit, clerk-limit-A, clerk-limit-B, clerk-limit-C, cap, proof-threshold, proof-threshold-A, proof-threshold-B,
  * proof-threshold-C, note-threshold, review-threshold, rounding) the values recorded, each from a from-date. The value in force
  * on a date is the one with the latest from-date on or before it; before every from-date it is the
  * sheet's starting value (floor 1.00, late-pct 0.00, terms 14; none for the others). A value
- * recorded blank (null) is no clerk limit, no cap, no proof threshold, a grade using the sheet's proof threshold, no note threshold, no review threshold, no rounding mode, a grade using the sheet's terms, or a grade with no grace days.
+ * recorded blank (null) is no clerk limit, a grade using the sheet's clerk limit, no cap, no proof threshold, a grade using the sheet's proof threshold, no note threshold, no review threshold, no rounding mode, a grade using the sheet's terms, or a grade with no grace days.
  */
 final class DatedSettings {
 
@@ -128,6 +128,21 @@ final class DatedSettings {
     BigDecimal clerkLimitOn(LocalDate date) {
         String v = on(CLERK_LIMIT, date);
         return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The grade's own clerk limit in force on {@code date}; null when it has none then. */
+    BigDecimal gradeClerkLimitOn(String grade, LocalDate date) {
+        String v = grade == null ? null : on(CLERK_LIMIT + "-" + grade, date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /**
+     * The clerk limit in force on {@code date} for a claim whose person has {@code grade}: the grade's
+     * own when one is set then, else the sheet's; null for none.
+     */
+    BigDecimal clerkLimitOf(String grade, LocalDate date) {
+        BigDecimal own = gradeClerkLimitOn(grade, date);
+        return own == null ? clerkLimitOn(date) : own;
     }
 
     /** The cap in force on {@code date}; null for none. */
