@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -45,7 +46,10 @@ import java.util.regex.Pattern;
  * numbering from-date are not dated. The grace days (a whole number of days, or blank for off; not
  * dated) close a period automatically once the sheet's today passes its to-date plus them: see
  * {@code PeriodController.autoClose}. The pot (an amount with two decimals, or blank for none; not
- * dated) is shared out over each balanced pool's members: see {@link PoolController}.
+ * dated) is shared out over each balanced pool's members: see {@link PoolController}. The parent (a
+ * sheet id, or blank for none; not dated) is the sheet whose rates a grade takes on a date when this
+ * sheet has none in force then: see {@link Parents}. It must be a sheet that exists, not this sheet,
+ * and not one that has this sheet as an ancestor.
  */
 public final class SettingsController {
 
@@ -83,7 +87,7 @@ public final class SettingsController {
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, String pot) {
+            Map<String, Integer> gradeGrace, String pot, String parent) {
     }
 
     /**
@@ -101,7 +105,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
-            String pot) {
+            String pot, String parent) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -287,6 +291,8 @@ public final class SettingsController {
                 pot = new BigDecimal(text).setScale(2);
             }
         }
+        boolean setParent = body != null && body.parent() != null;
+        String parent = setParent && !body.parent().isBlank() ? body.parent().trim() : null;
         // Each dated value's from-date: the one given, else (blank) the sheet's today.
         Map<String, java.time.LocalDate> given = new LinkedHashMap<>();
         for (String key : dated.keySet()) {
@@ -303,6 +309,16 @@ public final class SettingsController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             java.time.LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+            if (parent != null) {
+                String refused = parent.equals(sheet) ? "A sheet can not be its own parent"
+                        : !Parents.exists(c, parent) ? "The parent must be a sheet that has been loaded"
+                        : Parents.isSelfOrAncestor(c, parent, sheet) ? "The parent can not be a sheet that has this sheet as an ancestor"
+                        : null;
+                if (refused != null) {
+                    c.rollback();
+                    throw new BadRequestResponse(refused);
+                }
+            }
             Rollup.Snapshot before = Rollup.take(c, sheet);
             List<String> lines = new ArrayList<>();
             List<String> datedLines = new ArrayList<>();
@@ -395,6 +411,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=pot",
                         "value=" + (pot == null ? "" : pot.toPlainString())));
+            }
+            if (setParent) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent = ? WHERE id = ?")) {
+                    ps.setString(1, parent);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=parent",
+                        "value=" + (parent == null ? "" : parent)));
             }
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
@@ -618,7 +643,8 @@ public final class SettingsController {
                 graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)),
                 Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString(),
                 entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString(), gradeGrace,
-                pot(c, sheet) == null ? "" : pot(c, sheet).setScale(2).toPlainString());
+                pot(c, sheet) == null ? "" : pot(c, sheet).setScale(2).toPlainString(),
+                Objects.requireNonNullElse(Parents.parentOf(c, sheet), ""));
     }
 
     private static String sheetId(Context ctx) {

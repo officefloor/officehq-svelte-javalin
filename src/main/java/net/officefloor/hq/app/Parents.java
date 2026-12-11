@@ -1,0 +1,70 @@
+package net.officefloor.hq.app;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * A sheet's parent sheet (see {@link SettingsController}): a grade with no rate in force on a date on
+ * a sheet takes the parent's rate for that grade and date, then the parent's parent, up to
+ * {@link #LEVELS} levels up (see {@link Rollup} and {@code ClaimController.dueNow}).
+ */
+final class Parents {
+
+    /** How many levels up a sheet's rates are looked for. */
+    static final int LEVELS = 3;
+
+    private Parents() {
+    }
+
+    /** The sheet's parent; null when none. */
+    static String parentOf(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** Whether a sheet with this id exists (has been loaded). */
+    static boolean exists(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** The sheet's ancestors whose rates it may take, nearest first: at most {@link #LEVELS}. */
+    static List<String> ancestors(Connection c, String sheet) throws SQLException {
+        List<String> up = new ArrayList<>();
+        Set<String> seen = new HashSet<>(Set.of(sheet));
+        String at = sheet;
+        while (up.size() < LEVELS) {
+            at = parentOf(c, at);
+            if (at == null || !seen.add(at)) {
+                break;
+            }
+            up.add(at);
+        }
+        return up;
+    }
+
+    /** Whether {@code target} is {@code sheet} or one of its ancestors, at any depth. */
+    static boolean isSelfOrAncestor(Connection c, String sheet, String target) throws SQLException {
+        Set<String> seen = new HashSet<>();
+        for (String at = sheet; at != null && seen.add(at); at = parentOf(c, at)) {
+            if (at.equals(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

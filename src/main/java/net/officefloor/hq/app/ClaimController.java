@@ -1621,27 +1621,45 @@ public final class ClaimController {
      */
     static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
             LocalDate date, RoundingMode mode) throws SQLException {
+        String grade;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.pct, r.to_date FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
-                        + Grades.onSql("p", "?") + " "
-                        + "WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?) "
-                        + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
+                "SELECT " + Grades.onSql("p", "?") + " FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
             ps.setDate(1, Date.valueOf(date));
             ps.setLong(2, personId);
             ps.setString(3, sheet);
-            ps.setDate(4, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
                 }
-                Date to = rs.getDate(2);
-                if (to != null && to.toLocalDate().isBefore(date)) {
-                    return null; // the rate ended before this date, and no later one is in force
-                }
-                // the rate figure alone: the late charge and then the floor are applied to it later
-                return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, mode);
+                grade = rs.getString(1);
             }
         }
+        // the sheet's own rate in force then, else the nearest ancestor's (see Parents)
+        List<String> chain = new ArrayList<>();
+        chain.add(sheet);
+        chain.addAll(Parents.ancestors(c, sheet));
+        for (String at : chain) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? "
+                            + "AND (from_date IS NULL OR from_date <= ?) "
+                            + "ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
+                ps.setString(1, at);
+                ps.setString(2, grade);
+                ps.setDate(3, Date.valueOf(date));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        continue;
+                    }
+                    Date to = rs.getDate(2);
+                    if (to != null && to.toLocalDate().isBefore(date)) {
+                        continue; // the rate ended before this date, and no later one is in force
+                    }
+                    // the rate figure alone: the late charge and then the floor are applied to it later
+                    return amount.multiply(rs.getBigDecimal(1)).movePointLeft(2).setScale(2, mode);
+                }
+            }
+        }
+        return null;
     }
 
     /**

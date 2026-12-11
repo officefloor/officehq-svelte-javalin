@@ -43,10 +43,33 @@ public final class RateController {
     public static void list(Context ctx) throws SQLException {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
+        try (Connection c = AsOf.connection(ctx, sheet)) {
+            ctx.json(rates(c, sheet));
+        }
+    }
+
+    /**
+     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, nearest first (the
+     * parent's, then its parent's, up to {@link Parents#LEVELS} levels up), each as {@link #list} gives
+     * them: a grade with no rate in force on a date on the sheet takes the nearest one's.
+     */
+    public static void inherited(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        List<List<Rate>> levels = new ArrayList<>();
+        try (Connection c = AsOf.connection(ctx, sheet)) {
+            for (String ancestor : Parents.ancestors(c, sheet)) {
+                levels.add(rates(c, ancestor));
+            }
+        }
+        ctx.json(levels);
+    }
+
+    /** The rates set on {@code sheet}, by grade, then from-date. */
+    private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
-        try (Connection c = AsOf.connection(ctx, sheet);
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -58,7 +81,7 @@ public final class RateController {
                 }
             }
         }
-        ctx.json(rates);
+        return rates;
     }
 
     /** POST /api/sheets/{id}/rates — set a grade's rate. */

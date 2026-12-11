@@ -40,7 +40,8 @@ final class Rollup {
             BigDecimal overdueTotal) {
     }
 
-    private record RateRow(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    /** A rate of the sheet ({@code level} 0) or of an ancestor ({@code level} levels up). */
+    private record RateRow(String grade, BigDecimal pct, LocalDate from, LocalDate to, int level) {
     }
 
     /**
@@ -314,17 +315,23 @@ final class Rollup {
         return claim.stated() && !claim.status().equals("PENDING");
     }
 
+    /** The sheet's rates (level 0), then those of its ancestors up to {@link Parents#LEVELS} levels up. */
     private static List<RateRow> rates(Connection c, String sheet) throws SQLException {
         List<RateRow> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
-                    rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
+        List<String> chain = new ArrayList<>();
+        chain.add(sheet);
+        chain.addAll(Parents.ancestors(c, sheet));
+        for (int level = 0; level < chain.size(); level++) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+                ps.setString(1, chain.get(level));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Date from = rs.getDate(3);
+                        Date to = rs.getDate(4);
+                        rates.add(new RateRow(rs.getString(1), rs.getBigDecimal(2),
+                                from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(), level));
+                    }
                 }
             }
         }
@@ -420,13 +427,27 @@ final class Rollup {
     }
 
     /**
-     * The grade's rate in force on {@code date}: the latest from-date on or before it, unless that
-     * rate's to-date is before {@code date}; null when none.
+     * The grade's rate in force on {@code date}: the sheet's own when it has one in force then, else
+     * the nearest ancestor's; null when none.
      */
     private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date) {
+        for (int level = 0; level <= Parents.LEVELS; level++) {
+            RateRow rate = rateOn(rates, grade, date, level);
+            if (rate != null) {
+                return rate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The grade's rate at {@code level} in force on {@code date}: the latest from-date on or before
+     * it, unless that rate's to-date is before {@code date}; null when none.
+     */
+    private static RateRow rateOn(List<RateRow> rates, String grade, LocalDate date, int level) {
         RateRow best = null;
         for (RateRow r : rates) {
-            if (!r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) {
+            if (r.level() != level || !r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) {
                 continue;
             }
             if (best == null || (best.from() != null && r.from() != null && r.from().isAfter(best.from()))
@@ -458,7 +479,7 @@ final class Rollup {
                 candidate.add(r);
             }
         }
-        candidate.add(new RateRow(grade, pct, null, null));
+        candidate.add(new RateRow(grade, pct, null, null, 0));
         Late late = Late.of(c, sheet);
         DatedSettings floor = late.settings();
         Map<Long, java.util.NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);

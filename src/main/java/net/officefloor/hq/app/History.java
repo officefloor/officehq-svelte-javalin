@@ -262,7 +262,9 @@ final class History {
                 List<Object> args = new ArrayList<>();
                 for (Map.Entry<String, Object> e : values.entrySet()) {
                     int i = table.column(e.getKey());
-                    if (i >= 0 && !table.generated().get(i) && !e.getKey().equals("ID")) {
+                    // the parent sheet is not dated: the sheet keeps the one it names now
+                    if (i >= 0 && !table.generated().get(i) && !e.getKey().equals("ID")
+                            && !e.getKey().equals("PARENT")) {
                         set.add(e.getKey() + " = ?");
                         args.add(e.getValue());
                     }

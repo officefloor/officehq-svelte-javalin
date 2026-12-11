@@ -28,6 +28,14 @@ export function listRates(sheetId: string): Promise<Rate[]> {
   return getJson<Rate[]>(base(sheetId));
 }
 
+/**
+ * The rates of the sheet's ancestors, nearest first: the parent's, then its parent's, up to three
+ * levels up. Empty when the sheet has no parent.
+ */
+export function listInheritedRates(sheetId: string): Promise<Rate[][]> {
+  return getJson<Rate[][]>(`${base(sheetId)}/inherited`);
+}
+
 /** Set a grade's rate from a from-date, replacing the one it had for that grade and from-date. */
 export function setRate(sheetId: string, input: RateInput): Promise<Rate> {
   return postJson<Rate>(base(sheetId), input);
@@ -71,6 +79,7 @@ export function applyRate(cents: number, pctHundredths: number, halfUp = false):
  * applies, or when that rate's to-date is before `date` (it has ended and no later one is in force).
  */
 export function rateOn(rates: Rate[], grade: Grade, date: string): Rate | undefined {
+  // see rateIn for the rate a sheet takes from its ancestors
   let best: Rate | undefined;
   for (const r of rates) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
@@ -78,4 +87,17 @@ export function rateOn(rates: Rate[], grade: Grade, date: string): Rate | undefi
   }
   if (best !== undefined && best.to !== null && best.to < date) return undefined;
   return best;
+}
+
+/**
+ * The rate of `grade` in force on `date` for a sheet whose own rates are `levels[0]` and whose
+ * ancestors' are the rest, nearest first: the sheet's own when one is in force then, else the
+ * nearest ancestor's. Undefined when none is.
+ */
+export function rateIn(levels: Rate[][], grade: Grade, date: string): Rate | undefined {
+  for (const rates of levels) {
+    const rate = rateOn(rates, grade, date);
+    if (rate !== undefined) return rate;
+  }
+  return undefined;
 }

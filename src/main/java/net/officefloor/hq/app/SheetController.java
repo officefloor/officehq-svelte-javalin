@@ -35,10 +35,11 @@ public final class SheetController {
      * The sheet as the screen shows it; {@code floor} is the least a claim's live due can be, and
      * {@code terms} the days after its date by which a claim is due, and {@code latePct} the late
      * percent, each as in force on the sheet's today; {@code dated} every dated setting value recorded;
-     * {@code lastBatch} the number of the sheet's last bulk settle batch (0: none).
+     * {@code lastBatch} the number of the sheet's last bulk settle batch (0: none); {@code parent}
+     * the parent sheet's id, blank for none.
      */
     public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
-            Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch) {
+            Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent) {
     }
 
     /**
@@ -52,7 +53,7 @@ public final class SheetController {
         return new Sheet(id, today.toString(), dated.floorOn(today).toPlainString(), dated.termsOn(today),
                 dated.latePctOn(today).toPlainString(), SettingsController.policyDate(c, id),
                 cap == null ? "" : cap.toPlainString(), dated.history(), isArchived(c, id),
-                ClaimController.lastBatch(c, id));
+                ClaimController.lastBatch(c, id), java.util.Objects.requireNonNullElse(Parents.parentOf(c, id), ""));
     }
 
     /** Body of POST /api/sheets/{id}/today. */

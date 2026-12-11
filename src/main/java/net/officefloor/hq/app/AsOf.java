@@ -15,7 +15,8 @@ import java.time.format.DateTimeParseException;
  * The as-of view: a signed-in user's screen may show a sheet as it stood at the end of a date. The
  * SPA then sends that date on every request ({@link #HEADER}); every read of the sheet is answered
  * from the sheet as {@link History#restore} rebuilds it for that date (with the date as the sheet's
- * today), and every change is refused, writing nothing.
+ * today), its ancestors (see {@link Parents}) rebuilt for that date too, and every change is refused,
+ * writing nothing.
  *
  * <p>A read handler obtains its connection with {@link #connection(Context, String)} in place of
  * {@code Database.dataSource().getConnection()}: without an as-of date it is that plain connection;
@@ -55,6 +56,10 @@ final class AsOf {
         try {
             c.setAutoCommit(false);
             History.restore(c, sheet, asOf);
+            // the rates a grade takes from the sheet's ancestors are theirs as they stood then too
+            for (String ancestor : Parents.ancestors(c, sheet)) {
+                History.restore(c, ancestor, asOf);
+            }
         } catch (SQLException | RuntimeException e) {
             c.rollback();
             c.setAutoCommit(true);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES, type Grade } from '../api/people';
-  import { isPct, previewRate, rateOn, setRate, type Rate, type RatePreview } from '../api/rates';
+  import { isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
 
   // The sheet's rates — each grade's rate in force on the sheet's today, and every rate set, by
   // grade and from-date — with the form that sets one. Every rate the store returns goes to
@@ -8,9 +8,10 @@
   let {
     sheetId,
     rates,
+    inherited,
     today,
     onsaved,
-  }: { sheetId: string; rates: Rate[]; today: string; onsaved: (rate: Rate) => void } = $props();
+  }: { sheetId: string; rates: Rate[]; inherited: Rate[][]; today: string; onsaved: (rate: Rate) => void } = $props();
 
   const sorted = $derived(
     [...rates].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
@@ -149,7 +150,7 @@
       {#each GRADES as g (g)}
         <tr>
           <td>{g}</td>
-          <td data-testid="rate-current-{g}">{rateOn(rates, g, today)?.pct ?? 'n/a'}</td>
+          <td data-testid="rate-current-{g}">{rateIn([rates, ...inherited], g, today)?.pct ?? 'n/a'}</td>
         </tr>
       {/each}
     </tbody>

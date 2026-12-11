@@ -21,6 +21,8 @@ export interface Sheet {
   archived: boolean;
   /** The number of the sheet's last bulk settle batch; 0 when there has been none. */
   lastBatch: number;
+  /** The id of the sheet's parent sheet; blank for none. */
+  parent: string;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

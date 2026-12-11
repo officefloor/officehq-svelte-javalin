@@ -15,7 +15,7 @@
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { listPeriods, periodOn, type Period } from '../api/periods';
-  import { applyRate, listRates, rateOn, type Rate } from '../api/rates';
+  import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
   import { settingOn } from '../api/settings';
   import { downloadCsv, toCsv } from '../csv';
@@ -100,6 +100,22 @@
 
   // The sheet's rates, each for a grade from a from-date (or from the beginning of time).
   let rates = $state<Rate[]>([]);
+  // The rates of the sheet's ancestors, nearest first: a grade with no rate of the sheet's own in
+  // force on a date takes the nearest one's. Re-read when the sheet's parent is changed.
+  let inherited = $state<Rate[][]>([]);
+  const rateLevels = $derived([rates, ...inherited]);
+  let parentRead = session.parent;
+  $effect(() => {
+    const parent = session.parent;
+    if (parent === parentRead) return;
+    parentRead = parent;
+    listInheritedRates(sheetId).then(
+      (levels) => {
+        if (session.parent === parent) inherited = levels;
+      },
+      () => (listError = 'Could not load the rates of the parent sheet.'),
+    );
+  });
 
   function rateSaved(saved: Rate): void {
     const i = rates.findIndex((r) => r.grade === saved.grade && r.from === saved.from);
@@ -128,7 +144,7 @@
    * charge or floor; null when no rate applies.
    */
   function dueCents(cents: number, grade: Grade, date: string, halfUp: boolean): number | null {
-    const rate = rateOn(rates, grade, date);
+    const rate = rateIn(rateLevels, grade, date);
     if (rate === undefined) return null;
     return applyRate(cents, toCents(rate.pct), halfUp);
   }
@@ -216,7 +232,7 @@
       if (keepsFigure(claim) || gradeOn(person, claim.date) !== gradeOn(person, session.today) || claim.date <= session.today)
         settledFigure = true;
     }
-    if (rateOn(rates, gradeOn(person, session.today), session.today) === undefined && !settledFigure) return null;
+    if (rateIn(rateLevels, gradeOn(person, session.today), session.today) === undefined && !settledFigure) return null;
     return sum;
   }
 
@@ -947,10 +963,11 @@
   onMount(async () => {
     try {
       let watchIds: number[];
-      [people, claims, rates, periods, patrons, watchIds, usedTags, voidReasons, comments, templates] = await Promise.all([
+      [people, claims, rates, inherited, periods, patrons, watchIds, usedTags, voidReasons, comments, templates] = await Promise.all([
         listPeople(sheetId),
         listClaims(sheetId),
         listRates(sheetId),
+        listInheritedRates(sheetId),
         listPeriods(sheetId),
         listPatrons(sheetId),
         listWatches(sheetId),
@@ -1125,7 +1142,7 @@
 
 <Header peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} />
 
-<Rates {sheetId} {rates} today={session.today} onsaved={rateSaved} />
+<Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
 
 <Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
 

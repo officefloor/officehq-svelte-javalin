@@ -85,6 +85,7 @@
     session.dated = sheet.dated;
     archived = sheet.archived;
     session.lastBatch = sheet.lastBatch;
+    session.parent = sheet.parent;
     loads += 1;
     todayInput = sheet.today;
     sheetActionError = '';
@@ -210,6 +211,7 @@
           Archive sheet
         </button>
       </p>
+      <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
       <form data-testid="asof-form" onsubmit={setAsOf}>
         <span>As of <strong data-testid="sheet-asof">{session.asOf}</strong></span>
         <label>

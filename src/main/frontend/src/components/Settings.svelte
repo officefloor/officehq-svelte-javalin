@@ -17,7 +17,8 @@
   // the figures follow them —, the grace days (blank: off; a change of today closes a period once
   // it is past its to-date plus them), the entry date (blank: off; while set, a new claim's default
   // date in place of the sheet's today), the pot (blank: none; not dated; shared out over each
-  // balanced pool's members by their shares) and the role each user name has (clerk
+  // balanced pool's members by their shares), the parent sheet (blank: none; not dated; a grade with
+  // no rate of this sheet's in force on a date takes the parent's, and so on up) and the role each user name has (clerk
   // unless set).
   // The settings that carry a figure (the clerk limit, the floor, the terms — the sheet's and each
   // grade's —, each grade's grace days, the late percent and the cap) are dated: a save records the value from the from-date
@@ -82,6 +83,9 @@
   let potInput = $state('');
   let potNow = $state('');
   let potTyped = $state(false);
+  // The parent sheet (blank: none), as typed; the one in force is session.parent. Not dated.
+  let parentInput = $state('');
+  let parentTyped = $state(false);
   let capInput = $state('');
   let capTyped = $state(false);
   let proofThresholdInput = $state('');
@@ -103,7 +107,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'pot' | 'parent' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -140,6 +144,8 @@
       entryNow = s.entryDate;
       potInput = s.pot;
       potNow = s.pot;
+      parentInput = s.parent;
+      session.parent = s.parent;
       capInput = s.cap;
       proofThresholdInput = s.proofThreshold;
       noteThresholdInput = s.noteThreshold;
@@ -160,7 +166,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || potTyped || parentTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -177,6 +183,8 @@
     const sendEntry = entryTyped || touched('entry');
     const pot = potInput.trim();
     const sendPot = potTyped || touched('pot');
+    const parent = parentInput.trim();
+    const sendParent = parentTyped || touched('parent');
     const cap = capInput.trim();
     const sendCap = capTyped || touched('cap');
     const proofThreshold = proofThresholdInput.trim();
@@ -188,7 +196,7 @@
     const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendPot && !sendParent && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -298,6 +306,7 @@
         ...(sendGrace ? { graceDays: grace } : {}),
         ...(sendEntry ? { entryDate: entry } : {}),
         ...(sendPot ? { pot } : {}),
+        ...(sendParent ? { parent } : {}),
         ...(sendCap ? { cap } : {}),
         ...(sendProofThreshold ? { proofThreshold } : {}),
         ...(sendNoteThreshold ? { noteThreshold } : {}),
@@ -321,6 +330,7 @@
       graceNow = s.graceDays;
       entryNow = s.entryDate;
       potNow = s.pot;
+      session.parent = s.parent;
       roles = s.roles;
       showPerms(s.permissions);
       for (const a of sendPerms) permTyped[a] = false;
@@ -337,6 +347,7 @@
       if (sendGrace) graceTyped = false;
       if (sendEntry) entryTyped = false;
       if (sendPot) potTyped = false;
+      if (sendParent) parentTyped = false;
       if (sendCap) capTyped = false;
       if (sendProofThreshold) proofThresholdTyped = false;
       if (sendNoteThreshold) noteThresholdTyped = false;
@@ -655,6 +666,20 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-pot-current">{potNow}</strong></span>
+    <label>
+      Parent sheet
+      <input
+        data-testid="setting-parent"
+        placeholder="none"
+        bind:value={parentInput}
+        onfocus={() => (lastFocused = 'parent')}
+        oninput={() => {
+          settingsError = '';
+          parentTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-parent-current">{session.parent}</strong></span>
     <label>
       Cap
       <input
