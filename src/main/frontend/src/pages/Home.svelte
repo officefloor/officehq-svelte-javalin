@@ -3,6 +3,7 @@
   import { archiveSheet, loadSheet, setSheetToday } from '../api/sheets';
   import People from '../components/People.svelte';
   import Settings from '../components/Settings.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
 
   let signinName = $state('');
   let signinError = $state('');
@@ -233,6 +234,7 @@
           if (id === session.sheetId) shownId = id;
         }} />
         <Settings sheetId={session.sheetId} />
+        <AuditViewer sheetId={session.sheetId} />
       {/key}
     </section>
   {/if}

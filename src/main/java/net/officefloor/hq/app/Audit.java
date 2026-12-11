@@ -101,6 +101,59 @@ public final class Audit {
         lines.forEach(Audit::record);
     }
 
+    /** A field's key at the start of a token: the word before its {@code =}. */
+    private static final java.util.regex.Pattern FIELD = java.util.regex.Pattern.compile(" ([A-Za-z][A-Za-z0-9_-]*)=");
+
+    /**
+     * The sheet's lines exactly as the file holds them, newest first. With a name, only the lines
+     * about that person: those carrying {@code name=} or {@code person=} that name, compared as names
+     * are compared (case and surrounding spaces ignored). Reads the file; keeps nothing of its own.
+     */
+    public static synchronized java.util.List<String> read(String sheet, String name) {
+        java.util.List<String> all;
+        try {
+            all = Files.exists(FILE) ? Files.readAllLines(FILE, StandardCharsets.UTF_8) : java.util.List.of();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        String key = name == null ? "" : name.strip().toLowerCase(java.util.Locale.ROOT);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            String line = all.get(i);
+            String[] parts = line.split(" ", 3);
+            if (parts.length < 2 || !parts[1].equals("sheet=" + sheet)) {
+                continue;
+            }
+            if (key.isEmpty() || isAbout(line, key)) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
+    /** Whether the line carries {@code name=} or {@code person=} the given (lower-cased, stripped) name. */
+    private static boolean isAbout(String line, String key) {
+        java.util.regex.Matcher m = FIELD.matcher(line);
+        java.util.List<int[]> fields = new java.util.ArrayList<>();
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        while (m.find()) {
+            fields.add(new int[] { m.start(), m.end() });
+            keys.add(m.group(1));
+        }
+        for (int i = 0; i < fields.size(); i++) {
+            String k = keys.get(i);
+            if (!k.equals("name") && !k.equals("person")) {
+                continue;
+            }
+            int end = i + 1 < fields.size() ? fields.get(i + 1)[0] : line.length();
+            String value = line.substring(fields.get(i)[1], end);
+            if (value.strip().toLowerCase(java.util.Locale.ROOT).equals(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {
