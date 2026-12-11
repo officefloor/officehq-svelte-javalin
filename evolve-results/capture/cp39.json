@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f5972cf857b0d726e86bf14fa649430f2eda5b7c",
+  "reset_sha": "",
+  "preagent_sha": "e906f6f1e31fcc7e40b3614e044375df322cc58b",
+  "prev_sha": "e906f6f1e31fcc7e40b3614e044375df322cc58b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1031822,
+    "input_tokens": 46,
+    "output_tokens": 11986,
+    "cache_read_tokens": 1330871,
+    "cache_creation_tokens": 74638,
+    "num_turns": 25,
+    "duration_ms": 193814,
+    "duration_api_ms": 113764,
+    "model": "claude-opus-5-5",
+    "session_id": "3991db15-703c-4cea-9bd0-a6d21160f4ed",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Storage:** a new migration, `V30__claim_log.sql`, adds a `claim_log` table. Each row holds the claim, the status, who made the change, the sheet's today at the time, and the due right then (two decimals, or `n/a` when there's no rate).\n- **Writing lines:** the new `ClaimLog.java` adds a line in the same transaction as the change, after the change is made. That happens when a claim is added (the `DRAFT` line, through the claim form or quick-add) and on every status change: open, settle, PENDING, approve, reject, void, and bulk open. So a refused action writes no line.\n- **The due:** the new `Rollup.dueOf` computes it the same way the screen does: the settled due, else the figure a statement bound the claim to, else the live rate figure with the floor, plus any late charge. For example, a settle logs the settled due including the late charge (`due=11.00` in the test).\n- **Sending it to the screen:** each claim the server returns now carries a `log` field, holding its lines oldest first. That covers the list, add, edit, move, status changes, quick-add and statement results, so the log is current after every action.\n- **On screen:** `PersonClaims.svelte` has a new Log column with one `claim-log-line` per entry.\n\nEditing a claim or moving it to another person doesn't change its status, so neither adds a log line.\n\n**A fix outside the request:** closing a period was broken, and scenario 3 of the test needs it. `Rollup.periodTotal` was reading the person's grade and on-hold flag from columns 13 and 14. When the `due_by` column was added to claims, those moved to columns 14 and 15, so closing a period crashed with a data conversion error. I corrected the two column numbers.\n\nClaims that already existed before this change have an empty log; nothing fills in their past lines.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1031822,
+        "num_turns": 25,
+        "duration_ms": 193814,
+        "duration_api_ms": 113764,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
