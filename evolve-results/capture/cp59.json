@@ -1,0 +1,64 @@
+{
+  "checkpoint": 59,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp59_period-templates",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Periods can be generated: a from-date and a to-date and a button create one period per calendar\nmonth from the from-date's month to the to-date's month, each running from the first to the last\nday of its month (February ends on the 28th or 29th), named yyyy-mm, each written as PERIOD_ADDED.\nA month whose name is already a period, or whose days overlap a period on the sheet, is left out\nand the others are still made. Show how many were made. A to-date before the from-date is refused\nwith an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeriods can be generated: a from-date and a to-date and a button create one period per calendar\nmonth from the from-date's month to the to-date's month, each running from the first to the last\nday of its month (February ends on the 28th or 29th), named yyyy-mm, each written as PERIOD_ADDED.\nA month whose name is already a period, or whose days overlap a period on the sheet, is left out\nand the others are still made. Show how many were made. A to-date before the from-date is refused\nwith an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9d6931a8389d1adccc98be98d80a59f479148b65",
+  "reset_sha": "",
+  "preagent_sha": "feac757f8bfe064f290aceced1ce674efffcf3d6",
+  "prev_sha": "feac757f8bfe064f290aceced1ce674efffcf3d6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4756758000000001,
+    "input_tokens": 24,
+    "output_tokens": 5450,
+    "cache_read_tokens": 386779,
+    "cache_creation_tokens": 36153,
+    "num_turns": 12,
+    "duration_ms": 114358,
+    "duration_api_ms": 47283,
+    "model": "claude-opus-5-5",
+    "session_id": "6b18e06e-24fb-4cc3-903c-495ad60a325e",
+    "stop_reason": "success",
+    "result_text": "I added the \"generate monthly periods\" feature, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it does**\n- In the Periods section there's a new From date, To date and a \"Generate monthly periods\" button.\n- It makes one period per calendar month, from the from-date's month through the to-date's month. Each runs from the 1st to the last day of its month, so February ends on the 28th or 29th. Each is named `yyyy-mm`.\n- A month is skipped if a period on the sheet already has that name or overlaps its days; the other months are still made. For example, with a period P1 on 5\u20138 March, generating 15 Feb to 10 Apr makes only 2026-02 and 2026-04.\n- Each period made writes its own `PERIOD_ADDED \u2026 period=\u2026 from=\u2026 to=\u2026` line to the audit file, in month order. The lines go to the file only after the new periods are saved.\n- The screen shows how many periods were made. The old count disappears while a new generate is running.\n- A to-date before the from-date is refused with an error and nothing is saved. The screen checks this, and the server checks it again.\n\n**One thing I decided myself:** the request only says a blank from-date means the sheet's today. I made a blank to-date mean the sheet's today as well. The tests don't cover this, so it's easy to change if you want something else.\n\n**Where the changes are**\n- Server: a new `generate` handler in `PeriodController.java`, registered in `Application.java` as `POST /api/sheets/{id}/periods/generate`.\n- Front end: `generatePeriods` in `api/periods.ts`, and the new form in `components/Periods.svelte`. Periods it makes show up in the list straight away.\n- No database change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4756758000000001,
+        "num_turns": 12,
+        "duration_ms": 114358,
+        "duration_api_ms": 47283,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp59.agent.jsonl",
+  "agent_diff_file": "cp59.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
