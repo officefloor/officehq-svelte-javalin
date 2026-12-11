@@ -2,6 +2,7 @@
   import { session } from '../session.svelte';
   import { archiveSheet, cloneSheet, loadSheet, setSheetToday } from '../api/sheets';
   import People from '../components/People.svelte';
+  import Notes from '../components/Notes.svelte';
   import { PEOPLE_SORT_KEYS, type PeopleSortKey } from '../api/people';
   import Settings from '../components/Settings.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
@@ -365,6 +366,7 @@
           if (id === session.sheetId) shownId = id;
         }} />
         <Settings sheetId={session.sheetId} />
+        <Notes sheetId={session.sheetId} />
         <TreeSearch sheetId={session.sheetId} />
         <AuditViewer sheetId={session.sheetId} />
       {/key}
