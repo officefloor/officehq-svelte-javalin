@@ -1,4 +1,4 @@
-import { postJson } from './http';
+import { getJson, postJson } from './http';
 import type { DatedValues } from './settings';
 
 export interface Sheet {
@@ -38,4 +38,21 @@ export function setSheetToday(id: string, today: string): Promise<Sheet> {
 /** Archive the sheet (a steward only): every change to it is refused from then on. */
 export function archiveSheet(id: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
+}
+
+/** The figures of a sheet's descendants (the sheets below it, at any depth), the sheet itself left out. */
+export interface DescendantFigures {
+  /** How many descendants there are. */
+  sheets: number;
+  /** Everyone on the descendants (retired people included). */
+  peopleCount: number;
+  /** Each descendant's due-total as that sheet shows it, added up (two decimals). */
+  dueTotal: string;
+  /** Each descendant's overdue-total as that sheet shows it, added up (two decimals). */
+  overdueTotal: string;
+}
+
+/** The figures of the sheet's descendants, as the store holds them now. */
+export function loadDescendantFigures(id: string): Promise<DescendantFigures> {
+  return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants`);
 }

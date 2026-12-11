@@ -1140,7 +1140,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} />
+<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} />
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
 

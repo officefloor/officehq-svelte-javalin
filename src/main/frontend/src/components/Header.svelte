@@ -1,15 +1,21 @@
 <script lang="ts">
-  import { CLAIM_STATUSES, countByStatus, formatCents, type Claim } from '../api/claims';
+  import { onMount } from 'svelte';
+  import { CLAIM_STATUSES, countByStatus, formatCents, toCents, type Claim } from '../api/claims';
+  import { loadDescendantFigures } from '../api/sheets';
 
   // The sheet's header counters, kept in view at all times: everyone on the sheet (retired people
   // included), the claims in each status (as the summary counts them), and the sheet's due-total and
   // overdue-total (as the rollup shows them). The parent passes in the figures it already works out.
+  // Beside them, the consolidated figures over the sheet and all its descendants: the sheet's own
+  // figures as shown here, plus each descendant's as that sheet shows it (read when the sheet loads).
   let {
+    sheetId,
     peopleCount,
     claims,
     dueTotal,
     overdueTotal,
   }: {
+    sheetId: string;
     peopleCount: number;
     claims: Claim[];
     /** The sheet's due-total in cents. */
@@ -19,6 +25,22 @@
   } = $props();
 
   const byStatus = $derived(countByStatus(claims));
+
+  // The descendants' part of the consolidated figures; none until read (or when it can not be).
+  let below = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+
+  onMount(async () => {
+    try {
+      const figures = await loadDescendantFigures(sheetId);
+      below = {
+        peopleCount: figures.peopleCount,
+        dueTotal: toCents(figures.dueTotal),
+        overdueTotal: toCents(figures.overdueTotal),
+      };
+    } catch {
+      // the sheet's own figures stand alone
+    }
+  });
 </script>
 
 <header data-testid="header-counters" class="counters">
@@ -29,6 +51,13 @@
   <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
   <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
 </header>
+
+<p data-testid="consolidated" class="consolidated">
+  With sub-sheets:
+  <span>People <strong data-testid="consolidated-people-count">{peopleCount + below.peopleCount}</strong></span>
+  <span>Due <strong data-testid="consolidated-due-total">{formatCents(dueTotal + below.dueTotal)}</strong></span>
+  <span>Overdue <strong data-testid="consolidated-overdue-total">{formatCents(overdueTotal + below.overdueTotal)}</strong></span>
+</p>
 
 <style>
   .counters {
@@ -41,5 +70,10 @@
     padding: 0.5em 0;
     background: white;
     border-bottom: 1px solid #ccc;
+  }
+  .consolidated {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1em;
   }
 </style>
