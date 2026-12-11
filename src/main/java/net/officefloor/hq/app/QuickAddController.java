@@ -79,7 +79,7 @@ public final class QuickAddController {
                     }
                     personName = person.name();
                     added = new PersonController.Person(personId, personName, person.grade(), 0, 0, null, null, null, false,
-                            Grades.history(person.grade(), null), java.util.List.of(), null, null);
+                            Grades.history(person.grade(), null), java.util.List.of(), null, null, java.util.List.of());
                     Rollup.Snapshot mid = Rollup.take(c, sheet);
                     lines.add(Audit.entry("PERSON_ADDED", sheet, user,
                             "name=" + personName, "grade=" + person.grade()));
@@ -126,12 +126,16 @@ public final class QuickAddController {
         }
     }
 
-    /** The person on the sheet with this name (regardless of case); null when none. */
+    /** The person on the sheet with this name or alias (regardless of case); null when none. */
     private static PersonController.Person find(Connection c, String sheet, String name) throws SQLException {
+        Long id = PersonController.findByNameOrAlias(c, sheet, name);
+        if (id == null) {
+            return null;
+        }
         try (PreparedStatement ps = c.prepareStatement(
-                PersonController.PERSON_SELECT + "WHERE p.sheet_id = ? AND p.name_key = LOWER(?)")) {
+                PersonController.PERSON_SELECT + "WHERE p.sheet_id = ? AND p.id = ?")) {
             ps.setString(1, sheet);
-            ps.setString(2, name);
+            ps.setLong(2, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? PersonController.personOf(c, rs) : null;
             }

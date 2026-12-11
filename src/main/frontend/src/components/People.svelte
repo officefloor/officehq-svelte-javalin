@@ -18,7 +18,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
 
   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
   // re-read from the store each time.
@@ -686,6 +686,36 @@
     }
   }
 
+  // The alias typed on each person's row, by person id, and the person whose alias is being added.
+  let aliasInputs = $state<Record<number, string>>({});
+  let aliasing = $state<number | null>(null);
+
+  /** Give the person the alias typed on their row; a blank one is refused there. */
+  async function submitAlias(person: Person): Promise<void> {
+    if (aliasing === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const alias = (aliasInputs[person.id] ?? '').trim();
+    if (alias === '') {
+      personErrors[person.id] = 'Type an alias.';
+      return;
+    }
+    aliasing = person.id;
+    try {
+      const saved = await addAlias(sheetId, person.id, alias);
+      const i = people.findIndex((p) => p.id === saved.id);
+      if (i >= 0) people[i] = saved;
+      aliasInputs[person.id] = '';
+    } catch (e) {
+      personErrors[person.id] =
+        e instanceof HttpError && e.status === 409
+          ? 'That alias is already a name or alias on this sheet.'
+          : 'Could not add this alias.';
+    } finally {
+      aliasing = null;
+    }
+  }
+
   // The people the signed-in user watches, by id, and the person whose watch toggle is being saved.
   let watched = $state<Record<number, boolean>>({});
   let watching = $state<number | null>(null);
@@ -1183,7 +1213,14 @@
                 checked={selectedPeople[person.id] === true}
                 onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
             </td>
-            <td data-testid="person-name">{person.name}</td>
+            <td>
+              <span data-testid="person-name">{person.name}</span>
+              aka <span data-testid="person-aliases">{(person.aliases ?? []).join(', ')}</span>
+              <input data-testid="person-alias-input" aria-label="Alias of {person.name}"
+                bind:value={aliasInputs[person.id]} oninput={() => delete personErrors[person.id]} />
+              <button type="button" data-testid="person-alias-add" disabled={aliasing === person.id}
+                onclick={() => submitAlias(person)}>Add alias</button>
+            </td>
             <td data-testid="person-grade">{gradeOn(person, session.today)}</td>
             <td data-testid="person-active">{isActive(person) ? 'yes' : 'no'}</td>
             <td data-testid="person-terms">{person.terms ?? ''}</td>

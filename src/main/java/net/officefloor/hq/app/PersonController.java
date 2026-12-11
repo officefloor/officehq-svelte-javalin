@@ -38,10 +38,12 @@ public final class PersonController {
      * {@code holds} are the person's holds by from-date; {@code held} is whether they have any.
      * {@code terms} are the person's own terms in days; null when they have none.
      * {@code contact} is the person's contact, stripped and lower-cased; null when they have none.
+     * {@code aliases} are the other names the person goes by, sorted as names are compared.
      */
     public record Person(long id, String name, String grade, long version, long statementCount,
             String statedTotal, String statementDate, String retiredFrom, boolean held,
-            List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact) {
+            List<Grades.GradeFrom> grades, List<Holds.Hold> holds, Integer terms, String contact,
+            List<String> aliases) {
 
         /**
      * A person with a retirement date set is retired at once, whatever the date; from the day it is
@@ -69,7 +71,8 @@ public final class PersonController {
                 count == 0 ? null : total == null ? "n/a" : total.toPlainString(),
                 on == null ? null : on.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.isEmpty(),
-                Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class), rs.getString(12));
+                Grades.history(c, rs.getLong(1), rs.getString(10)), holds, rs.getObject(11, Integer.class), rs.getString(12),
+                aliasesOf(c, rs.getLong(1)));
     }
 
     /**
@@ -147,7 +150,7 @@ public final class PersonController {
                 Audit.commitAndRecord(c, Audit.entry("PERSON_ADDED", sheet, user, fields.toArray(String[]::new)),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Person(id, body.name(), body.grade(), 0, 0, null, null, null, false,
-                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey()));
+                        Grades.history(body.grade(), null), List.of(), body.termsDays(), body.contactKey(), List.of()));
             }
         }
     }
@@ -399,7 +402,7 @@ public final class PersonController {
             Person now = new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount() + 1, dueTotal == null ? "n/a" : dueTotal.toPlainString(),
                     takenOn.toString(), person.retiredFrom(), person.held(), person.grades(),
-                    person.holds(), person.terms(), person.contact());
+                    person.holds(), person.terms(), person.contact(), person.aliases());
             List<String> fields = new ArrayList<>(List.of("name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()),
                     "claims=" + stated.counted()));
@@ -585,7 +588,7 @@ public final class PersonController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Person(person.id(), person.name(), person.grade(), person.version(),
                     person.statementCount(), person.statedTotal(), person.statementDate(), from.toString(),
-                    person.held(), person.grades(), person.holds(), person.terms(), person.contact()));
+                    person.held(), person.grades(), person.holds(), person.terms(), person.contact(), person.aliases()));
         }
     }
 
@@ -706,18 +709,104 @@ public final class PersonController {
         }
     }
 
-    /** Refuses a name another person on the sheet (other than {@code exceptId}) already has. */
+    /**
+     * Refuses a name another person on the sheet (other than {@code exceptId}) already has, or that
+     * any alias on the sheet equals (names and aliases share one uniqueness).
+     */
     static void refuseNameInUse(Connection c, String sheet, String name, Long exceptId)
             throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ? "
+                        + "UNION ALL SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
             ps.setLong(3, exceptId == null ? -1 : exceptId);
+            ps.setString(4, sheet);
+            ps.setString(5, name);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     throw new ConflictResponse("That name is already in use on this sheet");
                 }
+            }
+        }
+    }
+
+    /** The person's aliases, sorted as names are compared (regardless of case). */
+    static List<String> aliasesOf(Connection c, long personId) throws SQLException {
+        List<String> aliases = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT alias FROM person_alias WHERE person_id = ? ORDER BY alias_key, alias")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    aliases.add(rs.getString(1));
+                }
+            }
+        }
+        return aliases;
+    }
+
+    /**
+     * The id of the person on the sheet whose name or one of whose aliases is {@code name}
+     * (regardless of case); null when none.
+     */
+    static Long findByNameOrAlias(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?) "
+                        + "UNION ALL SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.strip());
+            ps.setString(3, sheet);
+            ps.setString(4, name.strip());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    /** Body of POST /api/sheets/{id}/people/{personId}/aliases. */
+    public record AliasRequest(String alias) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/aliases — give the person another name they go by.
+     * A blank alias is refused, as is one equal (regardless of case) to any name or alias on the sheet.
+     */
+    public static void addAlias(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        AliasRequest body = ctx.bodyAsClass(AliasRequest.class);
+        if (body == null || body.alias() == null || body.alias().isBlank()) {
+            throw new BadRequestResponse("An alias is required");
+        }
+        String alias = body.alias().strip();
+        if (alias.length() > 200) {
+            throw new BadRequestResponse("An alias is at most 200 characters");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.lockSheet(c, sheet);
+                Person person = lockPerson(c, sheet, id);
+                if (person == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                refuseNameInUse(c, sheet, alias, null);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, id);
+                    ps.setString(3, alias);
+                    insertOrUpdate(ps);
+                }
+                Person saved = lockPerson(c, sheet, id);
+                Audit.commitAndRecord(c, Audit.entry("PERSON_ALIAS_ADDED", sheet, user,
+                        "name=" + person.name(), "alias=" + alias));
+                ctx.status(201).json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
             }
         }
     }

@@ -179,12 +179,16 @@ public final class PasteController {
         return lines;
     }
 
-    /** The id and name of the person on the sheet with this name (regardless of case); null when none. */
+    /** The id and name of the person on the sheet with this name or alias (regardless of case); null when none. */
     private static Object[] find(Connection c, String sheet, String name) throws SQLException {
+        Long id = PersonController.findByNameOrAlias(c, sheet, name);
+        if (id == null) {
+            return null;
+        }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? AND id = ?")) {
             ps.setString(1, sheet);
-            ps.setString(2, name);
+            ps.setLong(2, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? new Object[] {rs.getLong(1), rs.getString(2)} : null;
             }

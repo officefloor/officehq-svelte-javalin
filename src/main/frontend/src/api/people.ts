@@ -46,6 +46,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact, stripped and lower-cased; null when none. */
   contact: string | null;
+  /** The other names the person goes by, sorted as names are compared (regardless of case). */
+  aliases: string[];
 }
 
 export interface PersonInput {
@@ -159,4 +161,9 @@ export interface BulkGraded {
 /** Give each of the people `grade` from `from` (YYYY-MM-DD; blank for the sheet's today), in list order. */
 export function bulkGradePeople(sheetId: string, ids: number[], grade: Grade, from: string): Promise<BulkGraded> {
   return postJson<BulkGraded>(`${base(sheetId)}/grade`, { ids, grade, from });
+}
+
+/** Give the person an alias: another name they go by, unique among the sheet's names and aliases. */
+export function addAlias(sheetId: string, id: number, alias: string): Promise<Person> {
+  return postJson<Person>(`${base(sheetId)}/${id}/aliases`, { alias });
 }

@@ -683,7 +683,8 @@
             <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
             <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
             <td>
-              <span data-testid="claim-deferred">{isDeferred(claim, session.today) ? 'yes' : 'no'}</span>
+              <!-- whether the deferred-until date is still ahead, whatever the claim's status since -->
+              <span data-testid="claim-deferred">{claim.deferredUntil !== null && session.today < claim.deferredUntil ? 'yes' : 'no'}</span>
               <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
             </td>
             <td>
