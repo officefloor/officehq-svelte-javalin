@@ -485,6 +485,17 @@
   }
 
   // Everyone's due-total simply added up (not trimmed), skipping those with no rate (n/a).
+  // Per grade, the due-totals of the people on it today (retired people left out), as the summary has them.
+  const gradeDueCents = $derived.by(() => {
+    const by = new Map<Grade, number>(GRADES.map((g) => [g, 0]));
+    for (const person of people) {
+      if (person.retiredFrom !== null) continue;
+      const g = gradeOn(person, session.today);
+      if (!by.has(g)) continue;
+      by.set(g, (by.get(g) ?? 0) + (personDueCents(person) ?? 0));
+    }
+    return by;
+  });
   const classicDueTotal = $derived(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0));
 
   /** A period's due-total: the sum of the people's figures for it. */
@@ -1834,7 +1845,7 @@
   }
 </script>
 
-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} />
+<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} gradeDue={gradeDueCents} />
 <Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />

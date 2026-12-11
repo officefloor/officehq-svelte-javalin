@@ -64,6 +64,10 @@ export interface DescendantFigures {
   overdueTotal: string;
   /** The sheet's own figures, taken the same way. */
   own: { peopleCount: number; dueTotal: string; overdueTotal: string };
+  /** Per grade, the due-totals of the descendants' people on it (retired people left out), added up (two decimals). */
+  gradeDueTotals: Record<string, string>;
+  /** Per status, how many of the descendants' claims are in it. */
+  statusCounts: Record<string, number>;
 }
 
 /** The figures of the sheet's descendants: as the store holds them now, or, while an as-of date is

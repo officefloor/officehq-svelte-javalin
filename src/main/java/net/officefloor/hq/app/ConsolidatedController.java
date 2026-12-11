@@ -11,7 +11,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.time.LocalDate;
 import java.util.Set;
 
 /**
@@ -35,8 +39,15 @@ final class ConsolidatedController {
      * The descendants' figures; the totals two decimals. {@code own} is the sheet's own figures, taken
      * the same way.
      */
-    record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own) {
+    record Figures(int sheets, int peopleCount, String dueTotal, String overdueTotal, Own own,
+            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
     }
+
+    /** The grades a person can be on. */
+    private static final List<String> GRADES = List.of("A", "B", "C");
+
+    /** The statuses a claim can be in. */
+    private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
     /** GET /api/sheets/{id}/descendants — the figures of the sheet's descendants, at any depth. */
     static void descendants(Context ctx) throws SQLException {
@@ -49,17 +60,68 @@ final class ConsolidatedController {
             int people = 0;
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+            for (String g : GRADES) {
+                gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+            }
+            Map<String, Integer> statusCounts = new LinkedHashMap<>();
+            for (String s : STATUSES) {
+                statusCounts.put(s, 0);
+            }
             List<String> below = descendantsOf(c, sheet);
             for (String id : below) {
                 Rollup.Snapshot at = Rollup.take(c, id);
                 people += at.people().size();
                 due = due.add(at.dueTotal());
                 overdue = overdue.add(at.overdueTotal());
+                addGradeDues(c, id, at, gradeDue);
+                addStatusCounts(c, id, statusCounts);
             }
+            Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+            gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.toPlainString()));
             Rollup.Snapshot self = Rollup.take(c, sheet);
             Own own = new Own(self.people().size(), self.dueTotal().toPlainString(),
                     self.overdueTotal().toPlainString());
-            ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own));
+            ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own,
+                    gradeDueTotals, statusCounts));
+        }
+    }
+
+    /**
+     * Adds each of the sheet's people's due-total (as the sheet shows it; n/a counts as nothing) to
+     * the grade they are on at the sheet's today; retired people are left out.
+     */
+    private static void addGradeDues(Connection c, String sheet, Rollup.Snapshot at, Map<String, BigDecimal> gradeDue)
+            throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, grade FROM person WHERE sheet_id = ? AND retired_from IS NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    Rollup.Figures figures = at.people().get(id);
+                    if (figures == null || figures.dueTotal() == null) {
+                        continue;
+                    }
+                    String grade = Grades.on(rs.getString(2), grades.get(id), today);
+                    gradeDue.computeIfPresent(grade, (g, v) -> v.add(figures.dueTotal()));
+                }
+            }
+        }
+    }
+
+    /** Counts the sheet's claims in each status. */
+    private static void addStatusCounts(Connection c, String sheet, Map<String, Integer> counts) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    counts.merge(rs.getString(1), rs.getInt(2), Integer::sum);
+                }
+            }
         }
     }
 

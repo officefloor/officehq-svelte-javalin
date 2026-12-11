@@ -3,6 +3,7 @@
   import { CLAIM_STATUSES, countByStatus, formatCents, toCents, type Claim } from '../api/claims';
   import { loadDescendantFigures } from '../api/sheets';
   import { session } from '../session.svelte';
+  import { GRADES, type Grade } from '../api/people';
 
   // The sheet's header counters, kept in view at all times: everyone on the sheet (retired people
   // included), the claims in each status (as the summary counts them), and the sheet's due-total and
@@ -18,6 +19,7 @@
     overdueTotal,
     mine,
     myCrewTotal = null,
+    gradeDue,
   }: {
     sheetId: string;
     peopleCount: number;
@@ -30,12 +32,20 @@
     mine: { due: string; overdue: string } | null;
     /** The due-totals of the crews the signed-in user leads, added up, as shown; null when they lead none. */
     myCrewTotal?: string | null;
+    /** Per grade, the due-totals in cents of the sheet's people on it (retired people left out), as the summary has them. */
+    gradeDue: Map<Grade, number>;
   } = $props();
 
   const byStatus = $derived(countByStatus(claims));
 
   // The descendants' part of the consolidated figures; none until read (or when it can not be).
-  let below = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+  let below = $state({
+    peopleCount: 0,
+    dueTotal: 0,
+    overdueTotal: 0,
+    gradeDue: {} as Record<string, number>,
+    statusCounts: {} as Record<string, number>,
+  });
   const own = $derived({ peopleCount, dueTotal, overdueTotal });
 
   // Read when the sheet loads, and again whenever the as-of date changes.
@@ -50,6 +60,10 @@
           peopleCount: figures.peopleCount,
           dueTotal: toCents(figures.dueTotal),
           overdueTotal: toCents(figures.overdueTotal),
+          gradeDue: Object.fromEntries(
+            Object.entries(figures.gradeDueTotals ?? {}).map(([g, v]) => [g, toCents(v)]),
+          ),
+          statusCounts: { ...(figures.statusCounts ?? {}) },
         };
       })
       .catch(() => {
@@ -78,6 +92,12 @@
   <span>People <strong data-testid="consolidated-people-count">{own.peopleCount + below.peopleCount}</strong></span>
   <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(own.dueTotal + below.dueTotal))}</strong></span>
   <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(own.overdueTotal + below.overdueTotal))}</strong></span>
+  {#each GRADES as g (g)}
+    <span>Grade {g} due <strong data-testid="consolidated-grade-{g}-due-total">{fig(formatCents((gradeDue.get(g) ?? 0) + (below.gradeDue[g] ?? 0)))}</strong></span>
+  {/each}
+  {#each CLAIM_STATUSES as s (s)}
+    <span>{s} <strong data-testid="consolidated-status-{s}-count">{(byStatus.get(s) ?? 0) + (below.statusCounts[s] ?? 0)}</strong></span>
+  {/each}
 </p>
 
 <style>
