@@ -137,7 +137,10 @@
 
   /** Loads the sheet and shows it, as of the screen's as-of date when one is set. */
   async function show(id: string): Promise<void> {
-    const [sheet] = await Promise.all([loadSheet(id), readLocale(), readColumns()]);
+    // a sheet started by the load begins on the today of the sheet on screen (the real date when
+    // none is, or while the screen shows an as-of date in place of its today)
+    const startOn = session.sheetId === '' || session.asOf !== '' ? '' : session.today;
+    const [sheet] = await Promise.all([loadSheet(id, startOn), readLocale(), readColumns()]);
     session.sheetId = sheet.id;
     session.today = sheet.today;
     session.policyDate = sheet.policyDate;

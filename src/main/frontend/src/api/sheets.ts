@@ -29,9 +29,12 @@ export interface Sheet {
   reviewSla: string;
 }
 
-/** Load the sheet with this id; a never-used id starts an empty sheet. */
-export function loadSheet(id: string): Promise<Sheet> {
-  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+/**
+ * Load the sheet with this id; a never-used id starts an empty sheet, on the today of the sheet the
+ * screen shows (`today`, blank for the real date).
+ */
+export function loadSheet(id: string, today = ''): Promise<Sheet> {
+  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { today });
 }
 
 /** Change the sheet's today. */

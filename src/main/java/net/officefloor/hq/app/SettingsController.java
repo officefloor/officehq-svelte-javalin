@@ -125,6 +125,22 @@ public final class SettingsController {
         }
     }
 
+    /** The signed-in user's role on the sheet, as GET /api/sheets/{id}/my-role answers it. */
+    public record MyRole(String role) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/my-role — the role the signed-in user acts in on the sheet (see
+     * {@link #roleOf}); under an as-of date, the role they had then.
+     */
+    public static void myRole(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        try (Connection c = AsOf.connection(ctx, sheet)) {
+            ctx.json(new MyRole(roleOf(c, sheet, user)));
+        }
+    }
+
     /** POST /api/sheets/{id}/settings — save the settings sent, each dated one from its from-date. */
     public static void save(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);

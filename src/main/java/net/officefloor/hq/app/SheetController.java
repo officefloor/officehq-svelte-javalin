@@ -63,12 +63,28 @@ public final class SheetController {
     public record TodayRequest(String today) {
     }
 
+    /**
+     * Body of POST /api/sheets/{id}/load: the today of the sheet the screen showed, which a sheet
+     * started by the load begins on; blank for the real date.
+     */
+    public record LoadRequest(String today) {
+    }
+
     /** POST /api/sheets/{id}/load — load (creating when new) the sheet with this id. */
     public static void load(Context ctx) throws SQLException {
         String user = user(ctx);
         String id = sheetId(ctx);
+        LoadRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(LoadRequest.class);
+        LocalDate startOn = LocalDate.now();
+        if (body != null && body.today() != null && !body.today().isBlank()) {
+            try {
+                startOn = LocalDate.parse(body.today().trim());
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("Today must be a date (YYYY-MM-DD)");
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
-            start(c, id, user);
+            start(c, id, user, startOn);
         }
         // The sheet as the user's screen shows it: as it stands now, or as of the screen's as-of date.
         try (Connection c = AsOf.connection(ctx, id)) {
@@ -78,12 +94,20 @@ public final class SheetController {
 
     /** Starts the sheet with this id, empty, as the user's, unless it has been started already. */
     static void start(Connection c, String id, String user) throws SQLException {
+        start(c, id, user, LocalDate.now());
+    }
+
+    /**
+     * Starts the sheet with this id, empty, as the user's, with {@code today} as its today, unless it
+     * has been started already.
+     */
+    static void start(Connection c, String id, String user, LocalDate today) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO sheet (id, created_by, today) "
                         + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
             ps.setString(1, id);
             ps.setString(2, user);
-            ps.setDate(3, Date.valueOf(LocalDate.now()));
+            ps.setDate(3, Date.valueOf(today));
             ps.setString(4, id);
             ps.executeUpdate();
         } catch (SQLIntegrityConstraintViolationException alreadyStarted) {

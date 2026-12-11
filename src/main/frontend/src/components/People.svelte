@@ -20,6 +20,7 @@
   import { listTemplates, type Template } from '../api/templates';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
+  import Dashboard from './Dashboard.svelte';
   import { listPeriods, pasteOpenings, periodOn, type Period } from '../api/periods';
   import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
   import { session } from '../session.svelte';
@@ -1694,6 +1695,7 @@
 </script>
 
 <Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} />
+<Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
 

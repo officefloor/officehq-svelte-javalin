@@ -92,14 +92,14 @@ public final class PersonController {
     }
 
     /**
-     * The person's statements still standing (a cancelled one is removed), oldest first by the date
-     * each carries, then in the order taken: the date and its due-total ("n/a" for none). Statements
-     * a merge or a transfer brought over are among them by date.
+     * The person's statements still standing (a cancelled one is removed), in the order taken (by
+     * id; one taken as of an earlier date comes where it was taken): the date each carries and its
+     * due-total ("n/a" for none). Statements a merge or a transfer brought over come where it put them.
      */
     static List<String> statementLinesOf(Connection c, long personId) throws SQLException {
         List<String> list = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT taken_on, due_total FROM statement WHERE person_id = ? ORDER BY taken_on, id")) {
+                "SELECT taken_on, due_total FROM statement WHERE person_id = ? ORDER BY id")) {
             ps.setLong(1, personId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

@@ -119,6 +119,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+            config.routes.get("/api/sheets/{id}/my-role", SettingsController::myRole);
             config.routes.post("/api/sheets/{id}/delegations", Delegations::delegate);
             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);

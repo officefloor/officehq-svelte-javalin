@@ -191,3 +191,8 @@ export function isPolicyDate(text: string): boolean {
 export function isLimit(text: string): boolean {
   return /^\d{1,13}(\.\d{1,2})?$/.test(text.trim());
 }
+
+/** The role the signed-in user acts in on the sheet (under an as-of date, the one they had then). */
+export function loadMyRole(sheetId: string): Promise<{ role: RoleName }> {
+  return getJson<{ role: RoleName }>(`/api/sheets/${encodeURIComponent(sheetId)}/my-role`);
+}
