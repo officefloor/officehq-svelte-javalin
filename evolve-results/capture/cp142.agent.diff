@@ -1,0 +1,108 @@
+diff --git a/src/main/frontend/src/api/plans.ts b/src/main/frontend/src/api/plans.ts
+index da0e7a0..3203ac8 100644
+--- a/src/main/frontend/src/api/plans.ts
++++ b/src/main/frontend/src/api/plans.ts
+@@ -14,6 +14,8 @@ export interface Plan {
+   end: string;
+   /** How many claims the plan has made so far. */
+   generated: number;
++  /** The first five plan dates after the sheet's today and on or before the end, in date order. */
++  nextDates: string[];
+ }
+ 
+ /** What a plan form submits; blank fields are sent as typed, for the server to refuse. */
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 21abd87..9e1e4b5 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -89,7 +89,8 @@
+           {/if}
+           from <span data-testid="plan-start">{plan.start}</span>
+           to <span data-testid="plan-end">{plan.end}</span>,
+-          made <span data-testid="plan-generated">{plan.generated}</span>
++          made <span data-testid="plan-generated">{plan.generated}</span>;
++          next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>
+         </li>
+       {/each}
+     </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 30629d6..5ed4e37 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -38,9 +38,39 @@ public final class PlanController {
+     private PlanController() {
+     }
+ 
+-    /** A plan as the screen shows it; {@code generated} is how many claims it has made so far. */
++    /**
++     * A plan as the screen shows it; {@code generated} is how many claims it has made so far, and
++     * {@code nextDates} its first five plan dates after the sheet's today and on or before its end.
++     */
+     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+-            int generated) {
++            int generated, List<String> nextDates) {
++    }
++
++    /** How many of a plan's next dates are shown. */
++    private static final int NEXT_DATES = 5;
++
++    /** A plan's first five dates after {@code today} and on or before its end, in date order. */
++    static List<String> nextDates(LocalDate start, Integer every, Integer day, LocalDate end, LocalDate today) {
++        List<String> out = new ArrayList<>();
++        if (day == null) {
++            LocalDate d = start;
++            if (!d.isAfter(today)) {
++                long steps = (today.toEpochDay() - start.toEpochDay()) / every + 1;
++                d = start.plusDays(steps * every);
++            }
++            for (; !d.isAfter(end) && out.size() < NEXT_DATES; d = d.plusDays(every)) {
++                out.add(d.toString());
++            }
++            return out;
++        }
++        YearMonth m = YearMonth.from(start.isAfter(today) ? start : today);
++        for (; !m.atDay(1).isAfter(end) && out.size() < NEXT_DATES; m = m.plusMonths(1)) {
++            LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
++            if (!d.isBefore(start) && d.isAfter(today) && !d.isAfter(end)) {
++                out.add(d.toString());
++            }
++        }
++        return out;
+     }
+ 
+     /** Body of POST /api/sheets/{id}/people/{personId}/plans. */
+@@ -107,8 +137,9 @@ public final class PlanController {
+                 Audit.commitAndRecord(c, Audit.entry("PLAN_ADDED", sheet, user, "name=" + name,
+                         "amount=" + amount.toPlainString(), "start=" + start,
+                         monthly ? "day=" + day : "every=" + every, "end=" + end));
++                LocalDate today = SheetController.today(c, sheet);
+                 ctx.status(201).json(new Plan(id, personId, amount.toPlainString(), start.toString(), every, day,
+-                        end.toString(), 0));
++                        end.toString(), 0, nextDates(start, every, day, end, today)));
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+                 throw e;
+@@ -257,6 +288,7 @@ public final class PlanController {
+ 
+     /** Every plan on the sheet, in the order added, with how many claims each has made. */
+     static List<Plan> plans(Connection c, String sheet) throws SQLException {
++        LocalDate today = SheetController.today(c, sheet);
+         List<Plan> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT pl.id, pl.person_id, pl.amount, pl.start_date, pl.every_days, pl.month_day, pl.end_date, "
+@@ -265,9 +297,13 @@ public final class PlanController {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
++                    LocalDate start = rs.getDate(4).toLocalDate();
++                    Integer every = rs.getObject(5, Integer.class);
++                    Integer day = rs.getObject(6, Integer.class);
++                    LocalDate end = rs.getDate(7).toLocalDate();
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
+-                            rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8)));
++                            start.toString(), every, day, end.toString(), rs.getInt(8),
++                            nextDates(start, every, day, end, today)));
+                 }
+             }
+         }
