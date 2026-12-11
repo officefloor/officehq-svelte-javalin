@@ -423,6 +423,23 @@
   }
 
   /**
+   * A person's carried figure for a period: the dues (as they are now) of their claims that count,
+   * belonging to a period that ends before this one starts, and still OPEN or PENDING at this
+   * period's end by the status log.
+   */
+  function personPeriodCarriedCents(person: Person, period: Period): number {
+    let sum = 0;
+    for (const claim of claimsByPerson.get(person.id) ?? []) {
+      const own = periodOn(periods, claim.dueBy);
+      if (!own || own.to >= period.from) continue;
+      const status = statusOn(claim, period.to);
+      if ((status !== 'OPEN' && status !== 'PENDING') || !countsAtEnd(claim, period.to)) continue;
+      sum += claimDueCents(claim, person) ?? 0;
+    }
+    return sum;
+  }
+
+  /**
    * A period's classic due-total: once it is closed or soft-closed, the figure fixed then; otherwise
    * the dues (as they are now) of the claims due by a day in it whose status now is OPEN, PENDING or
    * SETTLED, leaving out an open one held out (dated within a hold of its person's, or of a person
@@ -1817,7 +1834,7 @@
             </td>
             <td>
               {#each sortedPeriods as period (period.id)}
-                <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(formatCents(personPeriodDueCents(person, period)))}</span></span>
+                <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(formatCents(personPeriodDueCents(person, period)))}</span> carried <span data-testid="person-period-{period.name}-carried">{fig(formatCents(personPeriodCarriedCents(person, period)))}</span></span>
               {/each}
             </td>
             <td>
