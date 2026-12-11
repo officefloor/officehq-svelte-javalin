@@ -1,0 +1,64 @@
+{
+  "checkpoint": 215,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp215_sheet-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fc9245d3187b65e2212225459dfcd332379e215f",
+  "reset_sha": "",
+  "preagent_sha": "63795fe3dbfce3c5767b8152b3e59c7d520065bb",
+  "prev_sha": "63795fe3dbfce3c5767b8152b3e59c7d520065bb",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6018176000000001,
+    "input_tokens": 36,
+    "output_tokens": 7213,
+    "cache_read_tokens": 619348,
+    "cache_creation_tokens": 41693,
+    "num_turns": 18,
+    "duration_ms": 191031,
+    "duration_api_ms": 68574,
+    "model": "claude-opus-5-5",
+    "session_id": "228a0fe2-73d0-4964-b45c-cf4873b25ff5",
+    "stop_reason": "success",
+    "result_text": "Sheet comparison is in, and `bin/e2e` passes all 4 tests: the new comparison test and the three existing scenarios.\n\n**How it works:** the Summary section now has a sheet-id field and a Compare button below the summary tables. Pressing Compare shows one line per grade (A, B, C), for example `A 2.00 1.00`. The first figure is this sheet's summary due-total for that grade. The second is the other sheet's, or `0.00` if no one on the other sheet is on that grade. If the other sheet doesn't exist, no lines appear. Checking a sheet id never creates that sheet. Pressing Compare clears the old lines straight away, and if the request fails an error shows.\n\n**Where the two figures come from:**\n- **This sheet:** the figure already shown in the Summary table, so the two always match. For example, a retired person drops out of both.\n- **The other sheet:** a new endpoint, `GET /api/sheets/{id}/grade-dues` in `CompareController.java`. It reuses the per-grade due-total calculation that the descendants figures already use in `ConsolidatedController`. To allow that, I made two of its members package-private: `addGradeDues` and `GRADES`.\n\n**One limitation:** the other sheet is always read as it is now. If you set an as-of date on this sheet, it doesn't apply to the comparison.\n\n**Files changed:**\n- New: `CompareController.java`\n- Changed: `ConsolidatedController.java`, `Application.java` (route), `api/sheets.ts` (`loadGradeDues`), `components/Summary.svelte`\n\nNo database changes and no audit records, since comparing only reads data.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6018176000000001,
+        "num_turns": 18,
+        "duration_ms": 191031,
+        "duration_api_ms": 68574,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp215.agent.jsonl",
+  "agent_diff_file": "cp215.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

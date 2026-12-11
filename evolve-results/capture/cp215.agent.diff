@@ -1,0 +1,193 @@
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 5a9c463..47de359 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -122,3 +122,15 @@ export interface DuplicateClaims {
+ export function listDuplicates(id: string): Promise<DuplicateClaims[]> {
+   return getJson<DuplicateClaims[]>(`/api/sheets/${encodeURIComponent(id)}/duplicates`);
+ }
++
++/** A sheet's summary due-total per grade (two decimals), as that sheet's summary shows it;
++ *  `exists` is false (and no figures) for a sheet that was never started. */
++export interface GradeDues {
++  exists: boolean;
++  gradeDueTotals: Record<string, string>;
++}
++
++/** A sheet's summary due-total per grade, read without starting the sheet. */
++export function loadGradeDues(id: string): Promise<GradeDues> {
++  return getJson<GradeDues>(`/api/sheets/${encodeURIComponent(id)}/grade-dues`);
++}
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 11e3ee2..d0d5d5e 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -5,6 +5,7 @@
+   import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
+   import type { Period } from '../api/periods';
+   import type { VoidReason } from '../api/voidReasons';
++  import { loadGradeDues } from '../api/sheets';
+ 
+   // The sheet's summary: per grade, the people on it today (retired people excluded) and their
+   // due-totals added up; per period, its due-total and its change from the period before it; per status, how many claims have it. Every
+@@ -54,6 +55,38 @@
+     return by;
+   });
+ 
++  // Sheet comparison: the id typed, and the other sheet's due-total per grade once read (null while
++  // nothing is compared, or the other sheet does not exist: then no lines show).
++  let compareId = $state('');
++  let compareError = $state('');
++  let otherDues = $state<Record<string, string> | null>(null);
++  let compareSeq = 0;
++
++  async function compare() {
++    const seq = ++compareSeq;
++    otherDues = null;
++    compareError = '';
++    const id = compareId.trim();
++    if (id === '') return;
++    try {
++      const got = await loadGradeDues(id);
++      if (seq !== compareSeq) return;
++      otherDues = got.exists ? got.gradeDueTotals : null;
++    } catch (e) {
++      if (seq !== compareSeq) return;
++      compareError = e instanceof Error ? e.message : String(e);
++    }
++  }
++
++  // One line per grade of this sheet: this sheet's summary due-total, then the other sheet's.
++  const compareLines = $derived(
++    otherDues === null
++      ? []
++      : GRADES.map(
++          (g) => `${g} ${fig(formatCents(byGrade.get(g)?.cents ?? 0))} ${fig(otherDues?.[g] ?? '0.00')}`,
++        ),
++  );
++
+   // Every status is counted; one no claim has shows 0.
+   const byStatus = $derived(countByStatus(claims));
+ 
+@@ -112,6 +145,22 @@
+       </tr>
+     </tbody>
+   </table>
++  <h4>Compare with another sheet</h4>
++  <form
++    onsubmit={(e) => {
++      e.preventDefault();
++      compare();
++    }}
++  >
++    <input data-testid="compare-sheet" placeholder="Sheet id" bind:value={compareId} oninput={() => (compareError = '')} />
++    <button type="submit" data-testid="compare">Compare</button>
++  </form>
++  {#if compareError}<p class="error" data-testid="compare-error">{compareError}</p>{/if}
++  <ul>
++    {#each compareLines as line (line)}
++      <li data-testid="compare-line">{line}</li>
++    {/each}
++  </ul>
+   <h4>Classic summary</h4>
+   <table data-testid="classic-summary">
+     <thead><tr><th>Period</th><th>Due</th></tr></thead>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 32f88cf..624fd1d 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -64,6 +64,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
+             config.routes.get("/api/sheets/{id}/descendants", ConsolidatedController::descendants);
++            config.routes.get("/api/sheets/{id}/grade-dues", CompareController::gradeDues);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/duplicates", DuplicatesController::list);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/CompareController.java b/src/main/java/net/officefloor/hq/app/CompareController.java
+new file mode 100644
+index 0000000..bbb978f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/CompareController.java
+@@ -0,0 +1,59 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * Sheet comparison: the screen compares the loaded sheet's summary with another sheet's. It works
++ * out the loaded sheet's figures itself; this gives the other sheet's part: per grade, the due-totals
++ * of its people on that grade at its today (retired people left out), added up, as that sheet's
++ * summary shows them. Reading it never starts the other sheet.
++ */
++final class CompareController {
++
++    private CompareController() {
++    }
++
++    /** The other sheet's figures: whether it exists, and per grade its due-total (two decimals). */
++    record Figures(boolean exists, Map<String, String> gradeDueTotals) {
++    }
++
++    /** GET /api/sheets/{id}/grade-dues — a sheet's summary due-total per grade, if the sheet exists. */
++    static void gradeDues(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        Map<String, String> totals = new LinkedHashMap<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (!exists(c, sheet)) {
++                ctx.json(new Figures(false, totals));
++                return;
++            }
++            Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
++            for (String g : ConsolidatedController.GRADES) {
++                gradeDue.put(g, BigDecimal.ZERO.setScale(2));
++            }
++            ConsolidatedController.addGradeDues(c, sheet, Rollup.take(c, sheet), gradeDue);
++            gradeDue.forEach((g, v) -> totals.put(g, v.toPlainString()));
++        }
++        ctx.json(new Figures(true, totals));
++    }
++
++    private static boolean exists(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 96b0897..51585b2 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -54,7 +54,7 @@ final class ConsolidatedController {
+     }
+ 
+     /** The grades a person can be on. */
+-    private static final List<String> GRADES = List.of("A", "B", "C");
++    static final List<String> GRADES = List.of("A", "B", "C");
+ 
+     /** The statuses a claim can be in. */
+     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+@@ -108,7 +108,7 @@ final class ConsolidatedController {
+      * Adds each of the sheet's people's due-total (as the sheet shows it; n/a counts as nothing) to
+      * the grade they are on at the sheet's today; retired people are left out.
+      */
+-    private static void addGradeDues(Connection c, String sheet, Rollup.Snapshot at, Map<String, BigDecimal> gradeDue)
++    static void addGradeDues(Connection c, String sheet, Rollup.Snapshot at, Map<String, BigDecimal> gradeDue)
+             throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);
+         Map<Long, NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);
