@@ -122,3 +122,15 @@ export interface DuplicateClaims {
 export function listDuplicates(id: string): Promise<DuplicateClaims[]> {
   return getJson<DuplicateClaims[]>(`/api/sheets/${encodeURIComponent(id)}/duplicates`);
 }
+
+/** A sheet's summary due-total per grade (two decimals), as that sheet's summary shows it;
+ *  `exists` is false (and no figures) for a sheet that was never started. */
+export interface GradeDues {
+  exists: boolean;
+  gradeDueTotals: Record<string, string>;
+}
+
+/** A sheet's summary due-total per grade, read without starting the sheet. */
+export function loadGradeDues(id: string): Promise<GradeDues> {
+  return getJson<GradeDues>(`/api/sheets/${encodeURIComponent(id)}/grade-dues`);
+}

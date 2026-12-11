@@ -54,7 +54,7 @@ final class ConsolidatedController {
     }
 
     /** The grades a person can be on. */
-    private static final List<String> GRADES = List.of("A", "B", "C");
+    static final List<String> GRADES = List.of("A", "B", "C");
 
     /** The statuses a claim can be in. */
     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
@@ -108,7 +108,7 @@ final class ConsolidatedController {
      * Adds each of the sheet's people's due-total (as the sheet shows it; n/a counts as nothing) to
      * the grade they are on at the sheet's today; retired people are left out.
      */
-    private static void addGradeDues(Connection c, String sheet, Rollup.Snapshot at, Map<String, BigDecimal> gradeDue)
+    static void addGradeDues(Connection c, String sheet, Rollup.Snapshot at, Map<String, BigDecimal> gradeDue)
             throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, NavigableMap<LocalDate, String>> grades = Grades.dated(c, sheet);

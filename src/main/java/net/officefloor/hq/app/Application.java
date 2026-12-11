@@ -64,6 +64,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
             config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/descendants", ConsolidatedController::descendants);
+            config.routes.get("/api/sheets/{id}/grade-dues", CompareController::gradeDues);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/duplicates", DuplicatesController::list);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);

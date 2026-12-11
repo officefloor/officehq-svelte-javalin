@@ -5,6 +5,7 @@
   import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
   import type { VoidReason } from '../api/voidReasons';
+  import { loadGradeDues } from '../api/sheets';
 
   // The sheet's summary: per grade, the people on it today (retired people excluded) and their
   // due-totals added up; per period, its due-total and its change from the period before it; per status, how many claims have it. Every
@@ -53,6 +54,38 @@
     }
     return by;
   });
+
+  // Sheet comparison: the id typed, and the other sheet's due-total per grade once read (null while
+  // nothing is compared, or the other sheet does not exist: then no lines show).
+  let compareId = $state('');
+  let compareError = $state('');
+  let otherDues = $state<Record<string, string> | null>(null);
+  let compareSeq = 0;
+
+  async function compare() {
+    const seq = ++compareSeq;
+    otherDues = null;
+    compareError = '';
+    const id = compareId.trim();
+    if (id === '') return;
+    try {
+      const got = await loadGradeDues(id);
+      if (seq !== compareSeq) return;
+      otherDues = got.exists ? got.gradeDueTotals : null;
+    } catch (e) {
+      if (seq !== compareSeq) return;
+      compareError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  // One line per grade of this sheet: this sheet's summary due-total, then the other sheet's.
+  const compareLines = $derived(
+    otherDues === null
+      ? []
+      : GRADES.map(
+          (g) => `${g} ${fig(formatCents(byGrade.get(g)?.cents ?? 0))} ${fig(otherDues?.[g] ?? '0.00')}`,
+        ),
+  );
 
   // Every status is counted; one no claim has shows 0.
   const byStatus = $derived(countByStatus(claims));
@@ -112,6 +145,22 @@
       </tr>
     </tbody>
   </table>
+  <h4>Compare with another sheet</h4>
+  <form
+    onsubmit={(e) => {
+      e.preventDefault();
+      compare();
+    }}
+  >
+    <input data-testid="compare-sheet" placeholder="Sheet id" bind:value={compareId} oninput={() => (compareError = '')} />
+    <button type="submit" data-testid="compare">Compare</button>
+  </form>
+  {#if compareError}<p class="error" data-testid="compare-error">{compareError}</p>{/if}
+  <ul>
+    {#each compareLines as line (line)}
+      <li data-testid="compare-line">{line}</li>
+    {/each}
+  </ul>
   <h4>Classic summary</h4>
   <table data-testid="classic-summary">
     <thead><tr><th>Period</th><th>Due</th></tr></thead>
