@@ -33,7 +33,7 @@ final class History {
     private static final List<String> TABLES = List.of("person", "setting_value", "rate", "period", "claim",
             "statement", "person_patron", "person_watch", "person_grade", "person_terms", "person_hold", "person_retirement", "period_person_total",
             "claim_log", "holiday", "void_reason", "claim_comment", "person_alias", "claim_template", "pool", "pool_member", "plan", "plan_claim", "plan_pause", "plan_change",
-            "crew", "crew_member", "period_opening", "sheet_role", "sheet_delegation");
+            "crew", "crew_member", "period_opening", "sheet_role", "sheet_delegation", "grade_retired");
 
     /** Each table's key columns, where it is not its id. */
     private static final Map<String, List<String>> KEYS = Map.of(
@@ -232,6 +232,7 @@ final class History {
         try {
             for (String sql : List.of(
                     "DELETE FROM sheet_delegation WHERE sheet_id = ?",
+                    "DELETE FROM grade_retired WHERE sheet_id = ?",
                     "DELETE FROM sheet_role WHERE sheet_id = ?",
                     "DELETE FROM period_opening WHERE sheet_id = ?",
                     "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE sheet_id = ?)",

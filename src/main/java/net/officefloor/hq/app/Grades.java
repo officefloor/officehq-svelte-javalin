@@ -103,4 +103,37 @@ final class Grades {
             ps.executeUpdate();
         }
     }
+
+    /** The sheet's retired grades. */
+    static java.util.Set<String> retired(Connection c, String sheet) throws SQLException {
+        java.util.Set<String> set = new java.util.TreeSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade FROM grade_retired WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    set.add(rs.getString(1));
+                }
+            }
+        }
+        return set;
+    }
+
+    /** Whether the grade is retired on the sheet. */
+    static boolean isRetired(Connection c, String sheet, String grade) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM grade_retired WHERE sheet_id = ? AND grade = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** Refuses a choice of a retired grade (a 409, so the caller's transaction must be rolled back). */
+    static void refuseRetired(Connection c, String sheet, String grade) throws SQLException {
+        if (grade != null && isRetired(c, sheet, grade)) {
+            throw new io.javalin.http.ConflictResponse("The grade " + grade + " is retired");
+        }
+    }
 }

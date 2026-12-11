@@ -69,6 +69,10 @@ public final class ImportPeopleController {
                 for (PersonController.PersonRequest line : lines) {
                     Long id = PersonController.findByNameOrAlias(c, sheet, line.name());
                     PersonController.Person current = id == null ? null : PersonController.lockPerson(c, sheet, id);
+                    // a retired grade is refused, unless it is the grade an updated person already shows
+                    if (current == null || !line.grade().equals(current.grade())) {
+                        Grades.refuseRetired(c, sheet, line.grade());
+                    }
                     if (current == null) {
                         PersonController.refuseNameInUse(c, sheet, line.name(), null);
                         PersonController.refuseContactInUse(c, sheet, line.contactKey(), null);

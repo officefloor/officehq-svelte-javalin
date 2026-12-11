@@ -217,6 +217,12 @@ public final class PersonController {
             Rollup.lockSheet(c, sheet);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             SheetController.today(c, sheet); // refuses an unknown sheet
+            try {
+                Grades.refuseRetired(c, sheet, body.grade());
+            } catch (ConflictResponse e) {
+                c.rollback();
+                throw e;
+            }
             refuseNameInUse(c, sheet, body.name(), null);
             refuseContactInUse(c, sheet, body.contactKey(), null);
             try (PreparedStatement ps = c.prepareStatement(
@@ -293,6 +299,10 @@ public final class PersonController {
                 return;
             }
             try {
+                // a grade left as the row showed it, with no from-date given, is not a choice of it
+                if (gradeFrom(body) != null || !body.grade().equals(current.grade())) {
+                    Grades.refuseRetired(c, sheet, body.grade());
+                }
                 refuseNameInUse(c, sheet, body.name(), id);
                 for (String alias : current.aliases()) {
                     if (usedInTree(c, sheet, alias)) {
@@ -408,6 +418,11 @@ public final class PersonController {
                 if (current == null) {
                     c.rollback();
                     throw new NotFoundResponse("No such person");
+                }
+                if ((given != null || !body.grade().equals(current.grade()))
+                        && Grades.isRetired(c, sheet, body.grade())) {
+                    c.rollback();
+                    throw new ConflictResponse("The grade " + body.grade() + " is retired");
                 }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {

@@ -66,6 +66,7 @@ public final class QuickAddController {
                     personName = found.name();
                     PersonController.refuseIfRetired(c, sheet, personId, date);
                 } else {
+                    Grades.refuseRetired(c, sheet, person.grade());
                     PersonController.refuseNameInTree(c, sheet, person.name());
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO person (sheet_id, name, grade, list_pos) VALUES (?, ?, ?, "

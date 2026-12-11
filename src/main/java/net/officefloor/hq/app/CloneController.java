@@ -104,7 +104,7 @@ public final class CloneController {
         }
     }
 
-    /** Copies the sheet-wide rows: settings, roles, permissions, rates, holidays, void reasons, templates, periods, tags. */
+    /** Copies the sheet-wide rows: settings, roles, permissions, rates, holidays, retired grades, void reasons, templates, periods, tags. */
     private static void copySheetData(Connection c, String sheet, String target) throws SQLException {
         for (String sql : List.of(
                 "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting_value) "
@@ -121,6 +121,8 @@ public final class CloneController {
                         + "ORDER BY grade, from_key, version",
                 "INSERT INTO holiday (sheet_id, holiday_date) "
                         + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id",
+                "INSERT INTO grade_retired (sheet_id, grade) "
+                        + "SELECT ?, grade FROM grade_retired WHERE sheet_id = ? ORDER BY grade",
                 "INSERT INTO void_reason (sheet_id, reason) "
                         + "SELECT ?, reason FROM void_reason WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO claim_template (sheet_id, name, amount, note) "

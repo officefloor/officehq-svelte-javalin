@@ -939,7 +939,9 @@ public final class SettingsController {
      * Not dated.
      */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
-        return Objects.requireNonNullElse(defaultGradeSet(c, sheet), "A");
+        String grade = defaultGradeSet(c, sheet);
+        // a retired default grade is not chosen: a person added without a grade gets A
+        return grade == null || Grades.isRetired(c, sheet, grade) ? "A" : grade;
     }
 
     /** The sheet's grace days; null when blank (off). */
