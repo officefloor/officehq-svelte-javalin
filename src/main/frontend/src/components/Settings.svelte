@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
-  import { getSettings, isLimit, isPolicyDate, isTerms, isRole, saveSettings, setRole, settingOn, type DatedKey, type Role } from '../api/settings';
+  import { getSettings, isLimit, isPermRoles, isPolicyDate, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
   import { GRADES, type Grade } from '../api/people';
   import { session } from '../session.svelte';
 
@@ -58,9 +58,22 @@
   let capTyped = $state(false);
   let proofThresholdInput = $state('');
   let proofThresholdTyped = $state(false);
+  // The permission matrix: the entries in force (blank: the standing rule) and as typed, by action.
+  const emptyPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
+  const noneTyped = (): Record<PermAction, boolean> => ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  let permsNow = $state<Record<PermAction, string>>(emptyPerms());
+  let permInput = $state<Record<PermAction, string>>(emptyPerms());
+  let permTyped = $state<Record<PermAction, boolean>>(noneTyped());
+  const STANDING: Record<PermAction, string> = {
+    open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+    reassign: 'steward', reopen: 'steward',
+  };
+  function showPerms(set: Partial<Record<PermAction, string>>): void {
+    for (const a of PERM_ACTIONS) permsNow[a] = set[a] ?? '';
+  }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'cap' | 'proof-threshold' | `terms-${Grade}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'cap' | 'proof-threshold' | `terms-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -85,6 +98,8 @@
       numberingFrom = s.periodNumberingFrom;
       capInput = s.cap;
       proofThresholdInput = s.proofThreshold;
+      showPerms(s.permissions);
+      for (const a of PERM_ACTIONS) permInput[a] = s.permissions[a] ?? '';
       for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
     } catch {
       loadError = 'Could not load the settings.';
@@ -99,7 +114,7 @@
     const floor = floorInput.trim();
     const terms = termsInput.trim();
     const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || capTyped
-      || proofThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]);
+      || proofThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -114,8 +129,10 @@
     const proofThreshold = proofThresholdInput.trim();
     const sendProofThreshold = proofThresholdTyped || touched('proof-threshold');
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
+    const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendCap && !sendProofThreshold && sendGrades.length === 0);
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendCap && !sendProofThreshold && sendGrades.length === 0
+        && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
       return;
@@ -140,6 +157,12 @@
       const t = gradeTermsInput[g].trim();
       if (t !== '' && !isTerms(t)) {
         settingsError = `Terms of grade ${g} are a whole number of days, 0 or more, or blank for the sheet's terms.`;
+        return;
+      }
+    }
+    for (const a of sendPerms) {
+      if (!isPermRoles(permInput[a])) {
+        settingsError = `Who may ${a} is a comma separated list of clerk and steward, or blank for the standing rule.`;
         return;
       }
     }
@@ -187,12 +210,17 @@
         ...(sendGrades.length > 0
           ? { gradeTerms: Object.fromEntries(sendGrades.map((g) => [g, gradeTermsInput[g].trim()])) }
           : {}),
+        ...(sendPerms.length > 0
+          ? { permissions: Object.fromEntries(sendPerms.map((a) => [a, permInput[a].trim()])) }
+          : {}),
         ...(Object.keys(from).length > 0 ? { from } : {}),
       });
       session.dated = s.dated;
       session.policyDate = s.policyDate;
       numberingFrom = s.periodNumberingFrom;
       roles = s.roles;
+      showPerms(s.permissions);
+      for (const a of sendPerms) permTyped[a] = false;
       for (const key of sendKeys) fromInput[key] = '';
       for (const g of sendGrades) gradeTermsTyped[g] = false;
       if (sendLimit) limitTyped = false;
@@ -461,6 +489,24 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-proof-threshold-current">{proofThresholdNow}</strong></span>
+    <h4>Permissions</h4>
+    <p>Who may take each action: a comma separated list of roles; blank keeps the standing rule.</p>
+    {#each PERM_ACTIONS as a (a)}
+      <label>
+        Who may {a}
+        <input
+          data-testid="setting-perm-{a}"
+          placeholder={STANDING[a]}
+          bind:value={permInput[a]}
+          onfocus={() => (lastFocused = `perm-${a}`)}
+          oninput={() => {
+            settingsError = '';
+            permTyped[a] = true;
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-perm-{a}-current">{permsNow[a]}</strong></span>
+    {/each}
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}
       <p role="alert" data-testid="settings-error">{settingsError}</p>

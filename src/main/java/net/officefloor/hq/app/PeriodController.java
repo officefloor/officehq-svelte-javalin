@@ -164,6 +164,10 @@ public final class PeriodController {
                     period = periodOf(rs);
                 }
             }
+            if (!SettingsController.allowed(c, sheet, user, "close")) {
+                c.rollback();
+                throw new ForbiddenResponse("Your role may not close a period");
+            }
             if (period.closed()) {
                 c.rollback();
                 throw new ConflictResponse("Period " + period.name() + " is already closed");
@@ -222,9 +226,9 @@ public final class PeriodController {
                     period = periodOf(rs);
                 }
             }
-            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            if (!SettingsController.allowed(c, sheet, user, "reopen")) {
                 c.rollback();
-                throw new ForbiddenResponse("Only a steward can reopen a period");
+                throw new ForbiddenResponse("Your role may not reopen a period");
             }
             if (!period.closed()) {
                 c.rollback();

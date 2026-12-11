@@ -206,7 +206,7 @@ final class Rollup {
             return true;
         }
         return isOpen(claim)
-                && (boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
+                && (!isOpen(claim) || boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
     }
 
     /**
@@ -233,8 +233,8 @@ final class Rollup {
     /**
      * Whether the claim counts in a period's totals, given its status at the end of the period's
      * last day ({@code statusAtEnd}, null when it did not exist then): it does when that status was
-     * OPEN, PENDING or SETTLED, except that a claim deferred now does not, and one open then dated
-     * within one of its person's holds does not unless a statement binds it.
+     * OPEN, PENDING or SETTLED, except that a claim deferred now does not, and one open then and
+     * still open now, dated within one of its person's holds, does not unless a statement binds it.
      */
     static boolean countsAtEnd(ClaimController.Claim claim, String statusAtEnd, List<Holds.Hold> personHolds,
             LocalDate today) {
@@ -245,7 +245,7 @@ final class Rollup {
             return true;
         }
         return (statusAtEnd.equals("OPEN") || statusAtEnd.equals("PENDING"))
-                && (boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
+                && (!isOpen(claim) || boundByStatement(claim) || !Holds.covers(personHolds, LocalDate.parse(claim.date())));
     }
 
     /** Whether the claim is overdue: open, with its due-by before the sheet's today (as the screen has it). */

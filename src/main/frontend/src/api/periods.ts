@@ -43,7 +43,7 @@ export function closePeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/close`, {});
 }
 
-/** Reopen a closed period, by a steward only (403 otherwise); refused (409) when it is open. */
+/** Reopen a closed period, by the roles the permission matrix allows (steward unless set; 403 otherwise); refused (409) when it is open. */
 export function reopenPeriod(sheetId: string, id: number): Promise<Period> {
   return postJson<Period>(`${base(sheetId)}/${id}/reopen`, {});
 }

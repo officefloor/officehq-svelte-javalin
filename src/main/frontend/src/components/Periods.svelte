@@ -43,7 +43,9 @@
       onsaved(await closePeriod(sheetId, period.id));
     } catch (e) {
       periodErrors[period.id] =
-        e instanceof HttpError && e.status === 409
+        e instanceof HttpError && e.status === 403
+          ? 'Your role may not close a period on this sheet.'
+          : e instanceof HttpError && e.status === 409
           ? `Period ${period.name} is already closed.`
           : 'Could not close this period.';
     } finally {
@@ -64,7 +66,7 @@
     } catch (e) {
       periodErrors[period.id] =
         e instanceof HttpError && e.status === 403
-          ? 'Only a steward can reopen a period.'
+          ? 'Your role may not reopen a period on this sheet.'
           : e instanceof HttpError && e.status === 409
             ? `Period ${period.name} is not closed.`
             : 'Could not reopen this period.';

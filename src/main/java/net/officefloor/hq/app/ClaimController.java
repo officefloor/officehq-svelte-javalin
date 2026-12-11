@@ -243,9 +243,9 @@ public final class ClaimController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             Rollup.Snapshot before = Rollup.take(c, sheet);
-            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            if (!SettingsController.allowed(c, sheet, user, "reassign")) {
                 c.rollback();
-                throw new ForbiddenResponse("Only a steward can move a claim to another person");
+                throw new ForbiddenResponse("Your role may not move a claim to another person");
             }
             Claim claim;
             try (PreparedStatement ps = c.prepareStatement(
@@ -450,6 +450,14 @@ public final class ClaimController {
             if (t.to().equals("SETTLED") && Rollup.deferred(claim, SheetController.today(c, sheet))) {
                 c.rollback();
                 throw new ConflictResponse("This claim is deferred until " + claim.deferredUntil());
+            }
+            // The permission matrix decides which roles may open, settle or void a claim.
+            String action = t.event().equals("CLAIM_OPENED") ? "open"
+                    : t.event().equals("CLAIM_SETTLED") ? "settle"
+                    : t.event().equals("CLAIM_VOIDED") ? "void" : null;
+            if (action != null && !SettingsController.allowed(c, sheet, user, action)) {
+                c.rollback();
+                throw new ForbiddenResponse("Your role may not " + action + " a claim");
             }
             boolean approving = t.event().equals("CLAIM_APPROVED");
             // Four eyes: whoever opened a claim may not settle or approve it.

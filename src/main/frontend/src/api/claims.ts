@@ -156,7 +156,7 @@ export function addClaimProof(sheetId: string, id: number): Promise<Claim> {
 }
 
 /**
- * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only): it keeps its
+ * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (by the roles the permission matrix allows: steward unless set): it keeps its
  * number and date and loses any figure a statement bound it to. The store refuses (403) anyone but a
  * steward, (409) a settled or voided claim, one dated in a closed period or after the new person's
  * retirement, and (400) a move to the claim's own person.

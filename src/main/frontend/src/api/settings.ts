@@ -60,10 +60,22 @@ export interface Settings {
   cap: string;
   /** The proof threshold with two decimals in force on the sheet's today; blank: none. */
   proofThreshold: string;
+  /** The permission matrix: the roles (comma separated) set for an action, by action; an action not set keeps the standing rule. */
+  permissions: Partial<Record<PermAction, string>>;
   /** Every value recorded for the dated settings, by key. */
   dated: DatedValues;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
+}
+
+/** The actions of the permission matrix, in its order. */
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export type PermAction = (typeof PERM_ACTIONS)[number];
+
+/** A permission entry: a comma separated list of roles (clerk, steward), or blank for the standing rule. */
+export function isPermRoles(text: string): boolean {
+  const t = text.trim();
+  return t === '' || t.split(',').every((r) => isRole(r.trim()));
 }
 
 function base(sheetId: string): string {
@@ -78,7 +90,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
  * Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit.
  * `from` is each dated setting's from-date by key; absent or blank: the sheet's today.
  */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>>; from?: Partial<Record<DatedKey, string>> }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 

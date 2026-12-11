@@ -106,6 +106,8 @@
           ? `Whoever opened a claim cannot ${action} it; another user must.`
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
           ? 'Only a steward can approve or reject a pending claim.'
+          : e instanceof HttpError && e.status === 403
+          ? `Your role may not ${action} a claim on this sheet.`
           : e instanceof HttpError && e.status === 409 && closedOn(claim.date)
           ? CLOSED
           : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && claim.proofs === 0
@@ -238,7 +240,7 @@
     } catch (e) {
       claimErrors[claim.id] =
         e instanceof HttpError && e.status === 403
-          ? 'Only a steward can move a claim to another person.'
+          ? 'Your role may not move a claim to another person on this sheet.'
           : e instanceof HttpError && e.status === 409
           ? 'This claim cannot be moved to that person (its status, a closed period or their retirement forbids it).'
           : 'Could not move this claim.';

@@ -205,15 +205,15 @@
 
   /**
    * Whether the claim counts in a period's totals: by the status it had at the end of the period's
-   * last day, OPEN, PENDING or SETTLED; not when it is deferred now, nor when it was open then,
-   * is dated within one of its person's holds and no statement binds it.
+   * last day, OPEN, PENDING or SETTLED; not when it is deferred now, nor when it was open then and
+   * is still open now, is dated within one of its person's holds and no statement binds it.
    */
   function countsAtEnd(claim: Claim, end: string): boolean {
     const status = statusOn(claim, end);
     if (status === null || isDeferred(claim, session.today)) return false;
     if (status === 'SETTLED') return true;
     if (status !== 'OPEN' && status !== 'PENDING') return false;
-    if (boundByStatement(claim)) return true;
+    if (!isOpen(claim) || boundByStatement(claim)) return true;
     return !(holdsById.get(claim.personId) ?? []).some((h) => holdCovers(h, claim.date));
   }
 
