@@ -32,6 +32,11 @@ export interface Claim {
   corrects: string | null;
   /** The due-by (YYYY-MM-DD): fixed when the claim was created, its date plus the terms of its person's grade then. */
   dueBy: string;
+  /**
+   * The claim's status log, oldest first: one line per status it has had, as
+   * "<STATUS> by <user> on <date> due=<due>" (the sheet's today and the claim's due at that moment).
+   */
+  log: string[];
 }
 
 /**

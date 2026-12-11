@@ -104,13 +104,14 @@ public final class QuickAddController {
                         claimId = keys.getLong(1);
                     }
                 }
+                ClaimLog.append(c, sheet, claimId, user);
                 lines.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, personName, claim.amount(),
                         today, null));
                 lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 Audit.commitAndRecord(c, lines);
                 ctx.status(201).json(new QuickAdded(added, new ClaimController.Claim(claimId, personId,
                         claim.amount().toPlainString(), today.toString(), claim.note(), "DRAFT", null, null, null,
-                        false, null, null, dueBy.toString())));
+                        false, null, null, dueBy.toString(), ClaimLog.of(c, claimId))));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;

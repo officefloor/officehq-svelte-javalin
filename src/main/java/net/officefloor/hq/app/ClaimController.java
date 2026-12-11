@@ -38,7 +38,13 @@ public final class ClaimController {
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String dueBy) {
+            String dueBy, List<String> log) {
+
+        /** This claim with the given status log (oldest first). */
+        Claim withLog(List<String> lines) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, List.copyOf(lines));
+        }
 
         /** Whether this claim is a correction: its amount is negative. */
         boolean correction() {
@@ -56,7 +62,7 @@ public final class ClaimController {
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), plain(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 plain(rs.getBigDecimal(11)), rs.getString(12),
-                rs.getDate(13).toLocalDate().toString());
+                rs.getDate(13).toLocalDate().toString(), List.of());
     }
 
     /**
@@ -104,6 +110,7 @@ public final class ClaimController {
                     claims.add(claimOf(rs));
                 }
             }
+            claims = ClaimLog.attach(c, sheet, claims);
         }
         ctx.json(claims);
     }
@@ -141,12 +148,13 @@ public final class ClaimController {
                     keys.next();
                     id = keys.getLong(1);
                 }
+                ClaimLog.append(c, sheet, id, user);
                 Audit.commitAndRecord(c, auditEntry("CLAIM_ADDED", sheet, user, personName, body.amount(), date,
                         null),
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 ctx.status(201).json(new Claim(id, personId, body.amount().toPlainString(),
                         date.toString(), body.note(), "DRAFT", null, null, null, false, null, body.corrects(),
-                        dueBy.toString()));
+                        dueBy.toString(), ClaimLog.of(c, id)));
             }
         }
     }
@@ -203,7 +211,7 @@ public final class ClaimController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(id, personId, body.amount().toPlainString(), date.toString(), body.note(),
                     was.status(), number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(),
-                    body.corrects(), was.dueBy()));
+                    body.corrects(), was.dueBy(), ClaimLog.of(c, id)));
         }
     }
 
@@ -281,7 +289,8 @@ public final class ClaimController {
                     date, claim.number()) + " from=" + fromName + " to=" + toName;
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             ctx.json(new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
-                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy()));
+                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+                    ClaimLog.of(c, id)));
         }
     }
 
@@ -465,6 +474,7 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim's status changed meanwhile");
                 }
             }
+            ClaimLog.append(c, sheet, id, user);
             String entry = auditEntry(event, sheet, user, personName(c, sheet, claim.personId()),
                     new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number);
             if (to.equals("SETTLED")) {
@@ -477,7 +487,7 @@ public final class ClaimController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                     newNumber, plain(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(),
-                    claim.dueBy());
+                    claim.dueBy(), ClaimLog.of(c, id));
         }
     }
 

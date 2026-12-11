@@ -252,7 +252,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th>Corrects</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Period</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Status</th><th>Corrects</th><th>Log</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -308,6 +308,13 @@
               {/if}
             </td>
             <td data-testid="claim-corrects">{claim.corrects ?? ''}</td>
+            <td>
+              <ol data-testid="claim-log">
+                {#each claim.log ?? [] as line, i (i)}
+                  <li data-testid="claim-log-line">{line}</li>
+                {/each}
+              </ol>
+            </td>
             <td>
               {#if editingId === claim.id}
                 <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>

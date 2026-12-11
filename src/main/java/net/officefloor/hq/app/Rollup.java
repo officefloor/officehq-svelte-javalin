@@ -143,10 +143,10 @@ final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ClaimController.Claim claim = ClaimController.claimOf(rs);
-                    if (!countsLive(claim, rs.getBoolean(14))) {
+                    if (!countsLive(claim, rs.getBoolean(15))) {
                         continue;
                     }
-                    String grade = Grades.on(rs.getString(13), grades.get(claim.personId()),
+                    String grade = Grades.on(rs.getString(14), grades.get(claim.personId()),
                             LocalDate.parse(claim.date()));
                     BigDecimal figure = due(claim, grade, rates, floor, late);
                     if (figure != null) {
@@ -215,6 +215,29 @@ final class Rollup {
                     "due-total=" + after.dueTotal().toPlainString()));
         }
         return lines;
+    }
+
+    /**
+     * The claim's due as the screen shows it now: its figure (at its person's grade in force on the
+     * claim's date) plus the late charge on it; null for n/a.
+     */
+    static BigDecimal dueOf(Connection c, String sheet, ClaimController.Claim claim) throws SQLException {
+        String grade = null;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + Grades.onSql("p", "?") + " FROM person p WHERE p.id = ? AND p.sheet_id = ?")) {
+            ps.setDate(1, Date.valueOf(LocalDate.parse(claim.date())));
+            ps.setLong(2, claim.personId());
+            ps.setString(3, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    grade = rs.getString(1);
+                }
+            }
+        }
+        if (grade == null) {
+            return null;
+        }
+        return due(claim, grade, rates(c, sheet), SettingsController.floor(c, sheet), Late.of(c, sheet));
     }
 
     /** A counting claim's due: its figure, plus the late charge on it when it is overdue; null for n/a. */
