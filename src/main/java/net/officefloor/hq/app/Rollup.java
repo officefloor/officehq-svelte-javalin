@@ -153,7 +153,8 @@ final class Rollup {
                             continue;
                         }
                         due = due.add(figure);
-                        if (claim.status().equals("SETTLED")) {
+                        // a correction is left out of the score's settled figures
+                        if (claim.status().equals("SETTLED") && claim.corrects() == null) {
                             settled = settled.add(figure);
                         }
                         if (late.overdue(claim)) {
@@ -576,7 +577,7 @@ final class Rollup {
         return lines;
     }
 
-    /** A score: the settled dues over 100, minus 5 per overdue claim, rounded half to even. */
+    /** A score: the settled dues (corrections left out) over 100, minus 5 per overdue claim, rounded half to even. */
     static int score(BigDecimal settled, int overdueCount) {
         return settled.subtract(BigDecimal.valueOf(500L * overdueCount))
                 .divide(BigDecimal.valueOf(100))

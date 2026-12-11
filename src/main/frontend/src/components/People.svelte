@@ -321,15 +321,18 @@
   /**
    * A person's due-total split by status, before the cap: the dues of their SETTLED claims that count
    * (at their frozen figures) and of their OPEN and PENDING ones that count, in cents; a claim with no
-   * figure adds nothing. The two add up to their uncapped due-total.
+   * figure adds nothing. The two add up to their uncapped due-total. `scored` is the settled
+   * part less corrections: the dues of their SETTLED claims that count and correct nothing.
    */
-  function splitCents(person: Person): { settled: number; open: number } {
-    const split = { settled: 0, open: 0 };
+  function splitCents(person: Person): { settled: number; open: number; scored: number } {
+    const split = { settled: 0, open: 0, scored: 0 };
     for (const claim of claimsByPerson.get(person.id) ?? []) {
       if (!countsLive(claim)) continue;
       const due = claimDueCents(claim, person) ?? 0;
-      if (claim.status === 'SETTLED') split.settled += due;
-      else if (isOpen(claim)) split.open += due;
+      if (claim.status === 'SETTLED') {
+        split.settled += due;
+        if (!claim.corrects) split.scored += due;
+      } else if (isOpen(claim)) split.open += due;
     }
     return split;
   }
@@ -540,7 +543,8 @@
   }
 
   /**
-   * A person's score: their settled figures (the dues of their SETTLED claims that count) divided
+   * A person's score: their settled figures (the dues of their SETTLED claims that count and correct
+   * nothing) divided
    * by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even.
    */
   function scoreOf(settledCents: number, overdueCount: number): number {
@@ -2325,8 +2329,8 @@
               settled <span data-testid="person-settled-total">{fig(formatCents(split.settled))}</span>
               open <span data-testid="person-open-total">{fig(formatCents(split.open))}</span>
               cut <span data-testid="person-cut-total">{fig(formatCents(cutCentsById.get(person.id) ?? 0))}</span>
-              score <span data-testid="person-score">{String(scoreOf(split.settled, personOverdue.count) || 0)}</span>
-              band <span data-testid="person-band">{bandOf(scoreOf(split.settled, personOverdue.count) || 0)}</span>
+              score <span data-testid="person-score">{String(scoreOf(split.scored, personOverdue.count) || 0)}</span>
+              band <span data-testid="person-band">{bandOf(scoreOf(split.scored, personOverdue.count) || 0)}</span>
             </td>
             <td>
               {#each sortedPeriods as period (period.id)}
