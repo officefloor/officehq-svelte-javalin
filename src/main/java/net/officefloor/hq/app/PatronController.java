@@ -13,7 +13,9 @@ import java.util.List;
 
 /**
  * A person's patrons: other people on the same sheet the person names, one at a time, never
- * themselves and never the same person twice. The screen derives each person's backing from them.
+ * themselves and never the same person twice, listed in the order named. That order gives each
+ * patron their share (100.00 split equally, the remainder to the first named), and the screen
+ * derives each person's backing from the patrons' figures weighted by those shares.
  */
 public final class PatronController {
 

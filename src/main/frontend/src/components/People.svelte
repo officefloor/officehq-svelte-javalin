@@ -483,30 +483,58 @@
     return by;
   });
 
-  /** A person's patrons' names, sorted, comma and space separated. */
+  /**
+   * Each patron's share of a person, in hundredths: 100.00 split equally among the patrons in the
+   * order they were named, each rounded half to even to two decimals, with the remainder (100.00
+   * minus the shares added up) given to the first-named patron.
+   */
+  function patronShares(personId: number): { id: number; share: number }[] {
+    const ids = patronIdsOf.get(personId) ?? [];
+    const n = ids.length;
+    if (n === 0) return [];
+    const whole = 10000;
+    let each = Math.floor(whole / n);
+    const rest = whole - each * n;
+    if (2 * rest > n || (2 * rest === n && each % 2 === 1)) each += 1;
+    const shares = ids.map((id) => ({ id, share: each }));
+    shares[0].share += whole - each * n;
+    return shares;
+  }
+
+  /** A person's patrons as `<name> <share>`, sorted by name, comma and space separated. */
   function patronNames(personId: number): string {
-    return (patronIdsOf.get(personId) ?? [])
-      .map((id) => nameOf.get(id) ?? '')
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    return patronShares(personId)
+      .map(({ id, share }) => ({ name: nameOf.get(id) ?? '', share }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map(({ name, share }) => `${name} ${formatCents(share)}`)
       .join(', ');
   }
 
   /**
-   * A person's backing: the sum of their patrons' settled figures over their SETTLED claims dated
-   * within the 90 days up to and including the sheet's today, each at its frozen figure; 0 with none.
+   * A person's backing: the sum over their patrons of the patron's settled figures over their
+   * SETTLED claims dated within the 90 days up to and including the sheet's today, each at its
+   * frozen figure, times the patron's share divided by 100, rounded half to even; 0 with none.
    */
   function backingCents(personId: number): number {
     const from = addDays(session.today, -89);
+    // cents times hundredths of a percent, so 10000 of them make a cent
     let sum = 0;
-    for (const id of patronIdsOf.get(personId) ?? []) {
+    for (const { id, share } of patronShares(personId)) {
       const patron = personById.get(id);
       if (patron === undefined) continue;
+      let figure = 0;
       for (const claim of claimsByPerson.get(id) ?? []) {
         if (claim.status !== 'SETTLED' || claim.date < from || claim.date > session.today) continue;
-        sum += claimDueCents(claim, patron) ?? 0;
+        figure += claimDueCents(claim, patron) ?? 0;
       }
+      sum += figure * share;
     }
-    return sum;
+    const sign = sum < 0 ? -1 : 1;
+    const abs = Math.abs(sum);
+    let cents = Math.floor(abs / 10000);
+    const rest = abs - cents * 10000;
+    if (rest > 5000 || (rest === 5000 && cents % 2 === 1)) cents += 1;
+    return sign * cents;
   }
 
   // The patron chosen on each person's row, and the error of the last add refused there.
