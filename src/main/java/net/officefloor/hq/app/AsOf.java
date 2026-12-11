@@ -102,7 +102,8 @@ final class AsOf {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")) {
+        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
+                || path.endsWith("/people/grade")) {
             return;
         }
         if (of(ctx) != null) {

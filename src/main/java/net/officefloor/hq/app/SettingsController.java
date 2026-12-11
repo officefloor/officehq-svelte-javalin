@@ -75,7 +75,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate,
             List<Role> roles, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
-            String graceDays, List<Delegations.Delegation> delegations, String noteThreshold) {
+            String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate) {
     }
 
     /**
@@ -89,7 +89,8 @@ public final class SettingsController {
      */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
+            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+            String entryDate) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -226,6 +227,18 @@ public final class SettingsController {
                 graceDays = Integer.parseInt(text);
             }
         }
+        boolean setEntry = body != null && body.entryDate() != null;
+        java.time.LocalDate entryDate = null;
+        if (setEntry) {
+            String text = body.entryDate().trim();
+            if (!text.isEmpty()) {
+                try {
+                    entryDate = java.time.LocalDate.parse(text);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new BadRequestResponse("An entry date is YYYY-MM-DD, or blank for off");
+                }
+            }
+        }
         // Each dated value's from-date: the one given, else (blank) the sheet's today.
         Map<String, java.time.LocalDate> given = new LinkedHashMap<>();
         for (String key : dated.keySet()) {
@@ -316,6 +329,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=grace-days",
                         "value=" + (graceDays == null ? "" : graceDays.toString())));
+            }
+            if (setEntry) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                    ps.setObject(1, entryDate == null ? null : java.sql.Date.valueOf(entryDate), java.sql.Types.DATE);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=entry-date",
+                        "value=" + (entryDate == null ? "" : entryDate.toString())));
             }
             lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             Audit.commitAndRecord(c, lines);
@@ -475,6 +497,20 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's entry date; null when blank (off). */
+    static java.time.LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                java.sql.Date d = rs.getDate(1);
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -506,7 +542,8 @@ public final class SettingsController {
                 cap == null ? "" : cap.toPlainString(), dated.history(),
                 proofThreshold == null ? "" : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet) == null ? "" : String.valueOf(graceDays(c, sheet)),
-                Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString());
+                Delegations.list(c, sheet), noteThreshold == null ? "" : noteThreshold.toPlainString(),
+                entryDate(c, sheet) == null ? "" : entryDate(c, sheet).toString());
     }
 
     private static String sheetId(Context ctx) {

@@ -167,7 +167,8 @@ public final class SheetController {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")) {
+        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
+                || path.endsWith("/people/grade")) {
             return;
         }
         try (Connection c = Database.dataSource().getConnection()) {
@@ -188,6 +189,13 @@ public final class SheetController {
                 return rs.getDate(1).toLocalDate();
             }
         }
+    }
+
+    /** A new claim's default date: the sheet's entry date while it is set, else the sheet's today. */
+    static LocalDate entryDefault(Connection c, String sheetId) throws SQLException {
+        LocalDate today = today(c, sheetId); // refuses an unknown sheet
+        LocalDate entry = SettingsController.entryDate(c, sheetId);
+        return entry != null ? entry : today;
     }
 
     private static String sheetId(Context ctx) {
@@ -218,7 +226,8 @@ public final class SheetController {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")) {
+        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
+                || path.endsWith("/people/grade")) {
             return;
         }
         String user = ctx.header(USER_HEADER);

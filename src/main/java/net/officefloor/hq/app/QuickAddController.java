@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * The quick-add bar: a name and an amount make a DRAFT claim with that amount, dated the sheet's
- * today, with an empty note, for the person of that name (matched as the person form matches names:
+ * today (its entry date while set), with an empty note, for the person of that name (matched as the person form matches names:
  * without surrounding spaces, regardless of case). A name not on the sheet adds the person first,
  * with grade A. The person form's and the claim form's rules apply, and the whole quick-add is one
  * change: a refusal stores nothing and writes no audit record.
@@ -54,8 +54,8 @@ public final class QuickAddController {
             try {
                 Rollup.lockSheet(c, sheet);
                 Rollup.Snapshot before = Rollup.take(c, sheet);
-                LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
-                PeriodController.refuseIfClosed(c, sheet, today);
+                LocalDate date = SheetController.entryDefault(c, sheet); // refuses an unknown sheet
+                PeriodController.refuseIfClosed(c, sheet, date);
                 List<String> lines = new ArrayList<>();
                 PersonController.Person found = find(c, sheet, person.name());
                 PersonController.Person added = null;
@@ -64,7 +64,7 @@ public final class QuickAddController {
                 if (found != null) {
                     personId = found.id();
                     personName = found.name();
-                    PersonController.refuseIfRetired(c, sheet, personId, today);
+                    PersonController.refuseIfRetired(c, sheet, personId, date);
                 } else {
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -88,14 +88,14 @@ public final class QuickAddController {
                     before = mid;
                 }
                 long claimId;
-                LocalDate dueBy = ClaimController.dueBy(c, sheet, personId, today);
+                LocalDate dueBy = ClaimController.dueBy(c, sheet, personId, date);
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
                     ps.setBigDecimal(3, claim.amount());
-                    ps.setDate(4, Date.valueOf(today));
+                    ps.setDate(4, Date.valueOf(date));
                     ps.setString(5, claim.note());
                     ps.setDate(6, Date.valueOf(dueBy));
                     ps.executeUpdate();
@@ -105,17 +105,17 @@ public final class QuickAddController {
                     }
                 }
                 ClaimLog.append(c, sheet, claimId, user);
-                boolean late = ClaimController.markLate(c, sheet, claimId, today);
+                boolean late = ClaimController.markLate(c, sheet, claimId, date);
                 lines.add(ClaimController.auditEntry("CLAIM_ADDED", sheet, user, personName, claim.amount(),
-                        today, null));
+                        date, null));
                 if (late) {
                     lines.add(ClaimController.auditEntry("LATE_ENTRY", sheet, user, personName, claim.amount(),
-                            today, null));
+                            date, null));
                 }
                 lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
                 Audit.commitAndRecord(c, lines);
                 ctx.status(201).json(new QuickAdded(added, new ClaimController.Claim(claimId, personId,
-                        claim.amount().toPlainString(), today.toString(), claim.note(), "DRAFT", null, null, null,
+                        claim.amount().toPlainString(), date.toString(), claim.note(), "DRAFT", null, null, null,
                         false, null, null, dueBy.toString(), ClaimLog.of(c, claimId), null, 0, null).late(late)));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();

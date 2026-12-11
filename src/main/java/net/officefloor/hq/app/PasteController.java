@@ -15,7 +15,7 @@ import java.util.List;
 
 /**
  * The paste box: lines of {@code name,amount,date,note} (the note may hold commas and may be absent;
- * a blank date is the sheet's today) each add a DRAFT claim, in order, for the person of that name
+ * a blank date is the sheet's entry date while set, else its today) each add a DRAFT claim, in order, for the person of that name
  * (matched as the person form matches names: without surrounding spaces, regardless of case). Every
  * line is checked first with the claim form's rules; if any fails nothing is stored and no audit
  * record is written.
@@ -53,7 +53,7 @@ public final class PasteController {
             try {
                 Rollup.lockSheet(c, sheet);
                 Rollup.Snapshot before = Rollup.take(c, sheet);
-                LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+                LocalDate entry = SheetController.entryDefault(c, sheet); // refuses an unknown sheet
                 // Check every line before adding any.
                 List<Target> targets = new ArrayList<>();
                 for (Line line : lines) {
@@ -62,7 +62,7 @@ public final class PasteController {
                         throw new ConflictResponse("No one named " + line.name() + " is on the sheet");
                     }
                     long personId = (Long) found[0];
-                    LocalDate date = line.claim().date() != null ? line.claim().date() : today;
+                    LocalDate date = line.claim().date() != null ? line.claim().date() : entry;
                     PeriodController.refuseIfClosed(c, sheet, date);
                     PersonController.refuseIfRetired(c, sheet, personId, date);
                     ClaimController.refuseIfNotCorrecting(c, sheet, personId, line.claim());

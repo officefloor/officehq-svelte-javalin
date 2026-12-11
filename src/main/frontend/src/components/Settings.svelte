@@ -14,7 +14,8 @@
   // force on its date needs a proof before it is settled or approved; blank: none), the note threshold (a claim due above
   // the one in force on its date cannot be opened with an empty note; blank: none) — the figures' ones shared through the session so
   // the figures follow them —, the grace days (blank: off; a change of today closes a period once
-  // it is past its to-date plus them) and the role each user name has (clerk
+  // it is past its to-date plus them), the entry date (blank: off; while set, a new claim's default
+  // date in place of the sheet's today) and the role each user name has (clerk
   // unless set).
   // The settings that carry a figure (the clerk limit, the floor, the terms — the sheet's and each
   // grade's —, the late percent and the cap) are dated: a save records the value from the from-date
@@ -61,6 +62,10 @@
   let graceInput = $state('');
   let graceNow = $state('');
   let graceTyped = $state(false);
+  // The entry date (blank: off), as typed and as in force; not dated.
+  let entryInput = $state('');
+  let entryNow = $state('');
+  let entryTyped = $state(false);
   let capInput = $state('');
   let capTyped = $state(false);
   let proofThresholdInput = $state('');
@@ -82,7 +87,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'entry' | 'cap' | 'proof-threshold' | 'note-threshold' | `terms-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -115,6 +120,8 @@
       numberingFrom = s.periodNumberingFrom;
       graceInput = s.graceDays;
       graceNow = s.graceDays;
+      entryInput = s.entryDate;
+      entryNow = s.entryDate;
       capInput = s.cap;
       proofThresholdInput = s.proofThreshold;
       noteThresholdInput = s.noteThreshold;
@@ -133,7 +140,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || entryTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || GRADES.some((g) => gradeTermsTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -146,6 +153,8 @@
     const sendNumbering = numberingTyped || touched('numbering');
     const grace = graceInput.trim();
     const sendGrace = graceTyped || touched('grace');
+    const entry = entryInput.trim();
+    const sendEntry = entryTyped || touched('entry');
     const cap = capInput.trim();
     const sendCap = capTyped || touched('cap');
     const proofThreshold = proofThresholdInput.trim();
@@ -155,7 +164,7 @@
     const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEntry && !sendCap && !sendProofThreshold && !sendNoteThreshold && sendGrades.length === 0
         && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -210,6 +219,10 @@
       settingsError = 'Grace days are a whole number of days, 0 or more, or blank for off.';
       return;
     }
+    if (sendEntry && !isPolicyDate(entry)) {
+      settingsError = 'An entry date is YYYY-MM-DD, or blank for off.';
+      return;
+    }
     const sendKeys: DatedKey[] = [
       ...(sendLimit ? (['clerk-limit'] as const) : []),
       ...(sendFloor ? (['floor'] as const) : []),
@@ -239,6 +252,7 @@
         ...(sendPolicy ? { policyDate: policy } : {}),
         ...(sendNumbering ? { periodNumberingFrom: numbering } : {}),
         ...(sendGrace ? { graceDays: grace } : {}),
+        ...(sendEntry ? { entryDate: entry } : {}),
         ...(sendCap ? { cap } : {}),
         ...(sendProofThreshold ? { proofThreshold } : {}),
         ...(sendNoteThreshold ? { noteThreshold } : {}),
@@ -254,6 +268,7 @@
       session.policyDate = s.policyDate;
       numberingFrom = s.periodNumberingFrom;
       graceNow = s.graceDays;
+      entryNow = s.entryDate;
       roles = s.roles;
       showPerms(s.permissions);
       for (const a of sendPerms) permTyped[a] = false;
@@ -266,6 +281,7 @@
       if (sendPolicy) policyTyped = false;
       if (sendNumbering) numberingTyped = false;
       if (sendGrace) graceTyped = false;
+      if (sendEntry) entryTyped = false;
       if (sendCap) capTyped = false;
       if (sendProofThreshold) proofThresholdTyped = false;
       if (sendNoteThreshold) noteThresholdTyped = false;
@@ -526,6 +542,20 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-grace-days-current">{graceNow}</strong></span>
+    <label>
+      Entry date
+      <input
+        data-testid="setting-entry-date"
+        placeholder="off"
+        bind:value={entryInput}
+        onfocus={() => (lastFocused = 'entry')}
+        oninput={() => {
+          settingsError = '';
+          entryTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-entry-date-current">{entryNow}</strong></span>
     <label>
       Cap
       <input

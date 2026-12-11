@@ -157,7 +157,7 @@ public final class ClaimController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             Rollup.Snapshot before = Rollup.take(c, sheet);
-            LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
+            LocalDate date = body.date() != null ? body.date() : SheetController.entryDefault(c, sheet);
             String personName = personName(c, sheet, personId);
             PeriodController.refuseIfClosed(c, sheet, date);
             PersonController.refuseIfRetired(c, sheet, personId, date);
@@ -206,7 +206,7 @@ public final class ClaimController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             Rollup.Snapshot before = Rollup.take(c, sheet);
-            LocalDate date = body.date() != null ? body.date() : SheetController.today(c, sheet);
+            LocalDate date = body.date() != null ? body.date() : SheetController.entryDefault(c, sheet);
             Claim was;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {

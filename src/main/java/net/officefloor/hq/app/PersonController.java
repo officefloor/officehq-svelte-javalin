@@ -230,6 +230,15 @@ public final class PersonController {
         List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(body.ids())); // list order: by id
         List<Person> people = new ArrayList<>();
         List<String> lines = new ArrayList<>();
+        // A viewer, anyone on an archived sheet, or a screen shown as of a date changes nothing: the
+        // bulk goes through with no one changed (as a bulk open or settle does).
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.of(ctx) != null) {
+                ctx.json(new BulkGraded(0, List.of()));
+                return;
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
@@ -248,7 +257,10 @@ public final class PersonController {
                     ps.setString(3, sheet);
                     ps.executeUpdate();
                 }
-                Grades.record(c, id, from, body.grade());
+                // As the person form: a grade left as the row showed it, with no from-date given, records nothing.
+                if (given != null || !body.grade().equals(current.grade())) {
+                    Grades.record(c, id, from, body.grade());
+                }
                 Person saved = lockPerson(c, sheet, id);
                 people.add(saved);
                 lines.add(Audit.entry("PERSON_EDITED", sheet, user, "name=" + saved.name(), "grade=" + saved.grade()));
