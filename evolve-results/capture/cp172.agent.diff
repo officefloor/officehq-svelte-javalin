@@ -1,0 +1,60 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index e3e145b..1c10366 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -137,11 +137,11 @@ export function counts(claim: Claim): boolean {
+ }
+ 
+ /**
+- * Whether a claim shows and totals the figure its last statement bound it to: a stated claim,
+- * except while PENDING (it then shows its live figure; rejected, it is bound again).
++ * Whether a claim shows and totals the figure its last statement bound it to: a stated claim
++ * (PENDING ones included).
+  */
+ export function boundByStatement(claim: Claim): boolean {
+-  return claim.stated && claim.status !== 'PENDING';
++  return claim.stated;
+ }
+ 
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 19c8d73..77eb191 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1222,7 +1222,7 @@ public final class ClaimController {
+             // (which takes the sheet's next batch number with the first claim it settles), else none.
+             boolean rebatch = t.event().equals("CLAIM_SETTLED") || t.event().equals("CLAIM_REJECTED");
+             // Settling (or approving) fixes the claim's due: the figure as it shows now — the one its
+-            // statement bound it to, else (and always while PENDING) its amount at its person's grade's
++            // statement bound it to, else its amount at its person's grade's
+             // rate in force on the claim's date — plus the late charge on it now. Later rate, late
+             // percent and today changes leave it be.
+             String event = toReview ? CLAIM_REVIEW : reviewing ? "CLAIM_OPENED" : t.event();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8ebd1c6..44cb52f 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -404,11 +404,11 @@ final class Rollup {
+     }
+ 
+     /**
+-     * Whether the claim shows and totals the figure its last statement bound it to: a stated claim,
+-     * except while PENDING (then it shows its live figure; rejected, it is bound again).
++     * Whether the claim shows and totals the figure its last statement bound it to: a stated claim
++     * (PENDING ones included).
+      */
+     static boolean boundByStatement(ClaimController.Claim claim) {
+-        return claim.stated() && !claim.status().equals("PENDING");
++        return claim.stated();
+     }
+ 
+     /** The sheet's rates (level 0), then those of its ancestors up to {@link Parents#LEVELS} levels up. */
+@@ -538,7 +538,7 @@ final class Rollup {
+     }
+ 
+     /**
+-     * A counting claim's figure: its settled due, else its stated figure (not while PENDING), else its
++     * A counting claim's figure: its settled due, else its stated figure, else its
+      * amount at its rate (before any late charge or floor).
+      */
+     private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,

@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0e0e6a329f7df4b54efb1619a8201f72babfb7f6",
+  "reset_sha": "",
+  "preagent_sha": "cf9b0e23d846660756ea5e3a03db23f9e03bdda1",
+  "prev_sha": "cf9b0e23d846660756ea5e3a03db23f9e03bdda1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7854074,
+    "input_tokens": 48,
+    "output_tokens": 8372,
+    "cache_read_tokens": 1009757,
+    "cache_creation_tokens": 51978,
+    "num_turns": 25,
+    "duration_ms": 437334,
+    "duration_api_ms": 85671,
+    "model": "claude-opus-5-5",
+    "session_id": "0f3b2bbf-65ab-4fd4-9171-17588617cb5b",
+    "stop_reason": "success",
+    "result_text": "The change is in, but `bin/e2e` does not fully pass as delivered: 3 of 4 tests pass. The fourth (\"scenario 1\") fails at `acceptance.spec.ts:322`, which checks `rate-current-C`. That failure already happens without my change, and it comes from the real date, not from pending claims.\n\n**The change:** a PENDING claim that a statement binds now shows and totals its bound figure, like any other counting claim. Before, it showed its live figure until it was approved or rejected. The rule lived in one function on each side, and I removed the PENDING exception from both:\n- **Server:** `Rollup.boundByStatement` (`Rollup.java:410`) now just returns whether the claim is stated. Everything that uses it picks this up: claim due, person and sheet totals, overdue and hold exclusions, the rate preview, and the figure fixed when a claim is settled or approved.\n- **Front end:** the matching `boundByStatement` in `src/main/frontend/src/api/claims.ts` makes the same check.\n- I updated the related comments in `Rollup.java` and `ClaimController.java`. No schema or audit changes were needed.\n\n**Why scenario 1 fails:**\n- When a sheet is created, its \"today\" is set from the real date (`SheetController.java:86`, `LocalDate.now()`), which here is 2026-12-12.\n- The test never sets \"today\" on the parent sheet, so the parent's rates are dated 2026-12-12 in the change history.\n- The test then views the child sheet as of 2026-04-02. That view rebuilds the parent as it stood on that date, which is before its rates existed. So grade C shows `n/a` instead of the inherited `5.00`.\n\nTo confirm, I ran the suite once with my change reverted: scenario 1 failed at the same line. Then I ran it once with the creation date temporarily fixed at 2026-03-01, and all 4 tests passed. I put the line back to `LocalDate.now()` afterwards.\n\nI didn't change how a new sheet's date is chosen, because that's outside this request and would affect every sheet. The test assumes it runs on or before 2026-04-02. If you want it to pass now, the options are to run it with the system clock set earlier, or to make a deliberate app change to how a new sheet's date is set. Tell me which you prefer.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7854074,
+        "num_turns": 25,
+        "duration_ms": 437334,
+        "duration_api_ms": 85671,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
