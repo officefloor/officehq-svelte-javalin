@@ -53,6 +53,15 @@
     return cents === null ? 'n/a' : formatCents(cents);
   }
 
+  /**
+   * A claim's due: the due fixed when it was settled, when it has one; otherwise its amount at its
+   * person's grade's rate now (null when the grade has no rate).
+   */
+  function claimDueCents(claim: Claim, grade: Grade): number | null {
+    if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
+    return dueCents(toCents(claim.amount), grade);
+  }
+
   /** A person's due-total: their claimed at their grade's rate; null when the grade has no rate. */
   function personDueCents(person: Person): number | null {
     return dueCents(claimedCents(person.id), person.grade);
@@ -181,7 +190,7 @@
                 {sheetId}
                 personId={person.id}
                 claims={claimsByPerson.get(person.id) ?? []}
-                due={(claim) => formatDue(dueCents(toCents(claim.amount), person.grade))}
+                due={(claim) => formatDue(claimDueCents(claim, person.grade))}
                 onsaved={claimSaved}
               />
             </td>
