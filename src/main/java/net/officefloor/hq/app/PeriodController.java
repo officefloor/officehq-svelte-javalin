@@ -56,7 +56,7 @@ public final class PeriodController {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         List<Period> periods = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = AsOf.connection(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT " + PERIOD_COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
             ps.setString(1, sheet);

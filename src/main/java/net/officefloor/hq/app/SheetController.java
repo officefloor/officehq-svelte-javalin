@@ -73,6 +73,9 @@ public final class SheetController {
             } catch (SQLIntegrityConstraintViolationException alreadyStarted) {
                 // Another user started the same sheet at the same moment: it exists now, as wanted.
             }
+        }
+        // The sheet as the user's screen shows it: as it stands now, or as of the screen's as-of date.
+        try (Connection c = AsOf.connection(ctx, id)) {
             ctx.json(sheet(c, id));
         }
     }

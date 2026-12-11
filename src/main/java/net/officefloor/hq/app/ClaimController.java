@@ -133,7 +133,7 @@ public final class ClaimController {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         List<Claim> claims = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = AsOf.connection(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
             ps.setString(1, sheet);
@@ -540,9 +540,10 @@ public final class ClaimController {
             }
         }
         List<Claim> changed = new ArrayList<>();
-        // A viewer, or anyone on an archived sheet, changes nothing: the bulk goes through with every selected claim refused.
+        // A viewer, anyone on an archived sheet, or a screen shown as of a date changes nothing: the bulk goes through with every selected claim refused.
         try (Connection c = Database.dataSource().getConnection()) {
-            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.of(ctx) != null) {
                 return new Bulk(changed, selected.size());
             }
         }

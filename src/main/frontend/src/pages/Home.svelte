@@ -25,6 +25,11 @@
   let archived = $state(false);
   let archiving = $state(false);
 
+  // The as-of date typed in, and why setting it was refused; the date in force is session.asOf.
+  let asOfInput = $state('');
+  let asOfError = $state('');
+  let settingAsOf = $state(false);
+
   function signIn(event: SubmitEvent): void {
     event.preventDefault();
     const name = signinName.trim();
@@ -36,12 +41,14 @@
     session.user = name;
     session.sheetId = '';
     session.today = '';
+    session.asOf = '';
   }
 
   function signOut(): void {
     session.user = '';
     session.sheetId = '';
     session.today = '';
+    session.asOf = '';
     signinName = '';
   }
 
@@ -55,20 +62,56 @@
     }
     loading = true;
     try {
-      const sheet = await loadSheet(id);
-      session.sheetId = sheet.id;
-      session.today = sheet.today;
-      session.policyDate = sheet.policyDate;
-      session.dated = sheet.dated;
-      archived = sheet.archived;
-      loads += 1;
-      todayInput = sheet.today;
-      sheetActionError = '';
+      await show(id);
     } catch {
       sheetError = `Could not load sheet ${id}.`;
     } finally {
       loading = false;
     }
+  }
+
+  /** Loads the sheet and shows it, as of the screen's as-of date when one is set. */
+  async function show(id: string): Promise<void> {
+    const sheet = await loadSheet(id);
+    session.sheetId = sheet.id;
+    session.today = sheet.today;
+    session.policyDate = sheet.policyDate;
+    session.dated = sheet.dated;
+    archived = sheet.archived;
+    loads += 1;
+    todayInput = sheet.today;
+    sheetActionError = '';
+  }
+
+  /** Shows the sheet as of a date (blank: as it stands now), on this user's screen only. */
+  async function changeAsOf(date: string): Promise<void> {
+    if (settingAsOf) return;
+    asOfError = '';
+    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      asOfError = 'Type an as-of date as YYYY-MM-DD.';
+      return;
+    }
+    const was = session.asOf;
+    settingAsOf = true;
+    session.asOf = date;
+    try {
+      await show(session.sheetId);
+    } catch {
+      session.asOf = was;
+      asOfError = date === '' ? 'Could not clear the as-of date.' : `Could not show the sheet as of ${date}.`;
+    } finally {
+      settingAsOf = false;
+    }
+  }
+
+  function setAsOf(event: SubmitEvent): void {
+    event.preventDefault();
+    void changeAsOf(asOfInput.trim());
+  }
+
+  function clearAsOf(): void {
+    asOfInput = '';
+    void changeAsOf('');
   }
 
   async function archive(): Promise<void> {
@@ -160,6 +203,18 @@
           Archive sheet
         </button>
       </p>
+      <form data-testid="asof-form" onsubmit={setAsOf}>
+        <span>As of <strong data-testid="sheet-asof">{session.asOf}</strong></span>
+        <label>
+          Show as of
+          <input type="date" data-testid="asof-date" bind:value={asOfInput} oninput={() => (asOfError = '')} />
+        </label>
+        <button type="submit" data-testid="asof-set" disabled={settingAsOf}>Set as-of</button>
+        <button type="button" data-testid="asof-clear" disabled={settingAsOf} onclick={clearAsOf}>Clear</button>
+        {#if asOfError}
+          <p role="alert" data-testid="asof-error">{asOfError}</p>
+        {/if}
+      </form>
       {#if sheetActionError}
         <p role="alert" data-testid="sheet-error">{sheetActionError}</p>
       {/if}

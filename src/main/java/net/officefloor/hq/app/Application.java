@@ -39,6 +39,9 @@ public class Application {
             // An archived sheet may not be changed: every change to it is refused.
             config.routes.before("/api/sheets/{id}/*", SheetController::refuseArchived);
 
+            // A screen shown as of a date may change nothing: every change is refused while it is set.
+            config.routes.before("/api/sheets/{id}/*", AsOf::refuseChange);
+
             // Whom a user acting under a steward's delegation acts for, for their audit lines.
             config.routes.before("/api/sheets/{id}/*", Delegations::bind);
             config.routes.after("/api/sheets/{id}/*", Delegations::unbind);

@@ -100,7 +100,7 @@ public final class SettingsController {
     public static void get(Context ctx) throws SQLException {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
-        try (Connection c = Database.dataSource().getConnection()) {
+        try (Connection c = AsOf.connection(ctx, sheet)) {
             ctx.json(settings(c, sheet));
         }
     }

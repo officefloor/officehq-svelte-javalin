@@ -92,7 +92,7 @@ public final class PersonController {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         List<Person> people = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = AsOf.connection(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      PERSON_SELECT + "WHERE p.sheet_id = ? ORDER BY p.id")) {
             ps.setString(1, sheet);

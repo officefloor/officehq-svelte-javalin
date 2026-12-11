@@ -33,7 +33,7 @@ public final class PatronController {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         List<Patron> patrons = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = AsOf.connection(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);

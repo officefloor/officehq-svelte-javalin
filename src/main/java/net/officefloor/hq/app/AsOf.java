@@ -1,0 +1,112 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
+import io.javalin.http.Context;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+
+/**
+ * The as-of view: a signed-in user's screen may show a sheet as it stood at the end of a date. The
+ * SPA then sends that date on every request ({@link #HEADER}); every read of the sheet is answered
+ * from the sheet as {@link History#restore} rebuilds it for that date (with the date as the sheet's
+ * today), and every change is refused, writing nothing.
+ *
+ * <p>A read handler obtains its connection with {@link #connection(Context, String)} in place of
+ * {@code Database.dataSource().getConnection()}: without an as-of date it is that plain connection;
+ * with one, the sheet is restored in a transaction that is rolled back when the connection is closed.
+ */
+final class AsOf {
+
+    /** The as-of date (YYYY-MM-DD) the SPA sends on every request while one is set. */
+    static final String HEADER = "X-As-Of";
+
+    private AsOf() {
+    }
+
+    /** The as-of date the request carries; null when none is set. */
+    static LocalDate of(Context ctx) {
+        String text = ctx.header(HEADER);
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("An as-of date is a date as YYYY-MM-DD");
+        }
+    }
+
+    /**
+     * A connection to read the sheet through: the store as it is now, or, when the request carries
+     * an as-of date, the sheet as it stood then. Close it (try-with-resources) as usual.
+     */
+    static Connection connection(Context ctx, String sheet) throws SQLException {
+        LocalDate asOf = of(ctx);
+        Connection c = Database.dataSource().getConnection();
+        if (asOf == null) {
+            return c;
+        }
+        try {
+            c.setAutoCommit(false);
+            History.restore(c, sheet, asOf);
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            c.setAutoCommit(true);
+            c.close();
+            throw e;
+        }
+        return view(c);
+    }
+
+    /** The restored connection: nothing made through it is ever committed; closing it rolls back. */
+    private static Connection view(Connection c) {
+        InvocationHandler handler = (proxy, method, args) -> {
+            switch (method.getName()) {
+                case "close":
+                    try {
+                        c.rollback();
+                        c.setAutoCommit(true);
+                    } finally {
+                        c.close();
+                    }
+                    return null;
+                case "commit":
+                case "setAutoCommit":
+                    return null; // the view stays one transaction, rolled back at close
+                default:
+                    try {
+                        return method.invoke(c, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+            }
+        };
+        return (Connection) Proxy.newProxyInstance(AsOf.class.getClassLoader(), new Class<?>[] {Connection.class},
+                handler);
+    }
+
+    /**
+     * Before every change to a sheet: while an as-of date is set the screen shows the past, so every
+     * form submission or action is refused, writing nothing. Loading a sheet is not a change; the
+     * bulk status changes go through with every selected claim refused (see ClaimController).
+     */
+    static void refuseChange(Context ctx) {
+        String method = ctx.method().name();
+        if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS")) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")) {
+            return;
+        }
+        if (of(ctx) != null) {
+            throw new ConflictResponse("The sheet is shown as of a date: it can not be changed");
+        }
+    }
+}

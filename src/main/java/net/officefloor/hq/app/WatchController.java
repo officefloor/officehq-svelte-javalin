@@ -33,7 +33,7 @@ public final class WatchController {
         String user = SheetController.user(ctx);
         String sheet = sheetId(ctx);
         List<Long> ids = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = AsOf.connection(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? ORDER BY id")) {
             ps.setString(1, sheet);

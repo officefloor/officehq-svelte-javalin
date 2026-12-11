@@ -9,7 +9,10 @@
 //                     // date with settingOn (api/settings.ts)
 //   session.policyDate // the loaded sheet's policy date (YYYY-MM-DD), '' for the sheet's today: a
 //                     // claim dated before it rounds half up, on or after it half to even
+//   session.asOf      // the as-of date (YYYY-MM-DD) this user's screen shows the sheet at, '' for
+//                     // none: while set, every read is of the sheet as it stood then (and today
+//                     // is that date), and every change is refused
 
 import type { DatedValues } from './api/settings';
 
-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues });
+export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '' });

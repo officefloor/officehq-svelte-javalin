@@ -490,10 +490,11 @@
       const i = people.findIndex((p) => p.id === taken.person.id);
       if (i >= 0) people[i] = taken.person;
       for (const claim of taken.claims) claimSaved(claim);
-      delete statementAsOfs[person.id];
     } catch {
       personErrors[person.id] = 'Could not take a statement for this person.';
     } finally {
+      // The date typed is for this submission only: it never carries into the next one.
+      delete statementAsOfs[person.id];
       stating = null;
     }
   }

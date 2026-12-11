@@ -17,6 +17,7 @@ export class HttpError extends Error {
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (session.user) headers.set('X-User', session.user);
+  if (session.asOf) headers.set('X-As-Of', session.asOf);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => undefined);
