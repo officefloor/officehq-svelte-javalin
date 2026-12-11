@@ -49,6 +49,9 @@
   // The as-of date typed in, and why setting it was refused; the date in force is session.asOf.
   let asOfInput = $state('');
   let asOfError = $state('');
+  // The as-of date the shown sheet was read as of: it changes once the sheet has been re-read for
+  // the new date, so what the screen shows (and exports) is the sheet as of the date it shows.
+  let shownAsOf = $state('');
   let settingAsOf = $state(false);
 
   function signIn(event: SubmitEvent): void {
@@ -63,6 +66,7 @@
     session.sheetId = '';
     session.today = '';
     session.asOf = '';
+    shownAsOf = '';
     session.locale = 'en';
     localeInput = 'en';
     shownId = '';
@@ -106,6 +110,7 @@
     session.sheetId = '';
     session.today = '';
     session.asOf = '';
+    shownAsOf = '';
     session.locale = 'en';
     resetColumns();
     shownId = '';
@@ -142,6 +147,7 @@
     session.parent = sheet.parent;
     session.fiscalStartMonth = sheet.fiscalStartMonth;
     loads += 1;
+    shownAsOf = session.asOf;
     todayInput = sheet.today;
     sheetActionError = '';
     clonedTo = '';
@@ -314,7 +320,7 @@
       </form>
       <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
       <form data-testid="asof-form" onsubmit={setAsOf}>
-        <span>As of <strong data-testid="sheet-asof">{session.asOf}</strong></span>
+        <span>As of <strong data-testid="sheet-asof">{shownAsOf}</strong></span>
         <label>
           Show as of
           <input type="date" data-testid="asof-date" bind:value={asOfInput} oninput={() => (asOfError = '')} />

@@ -1014,8 +1014,10 @@
     return a < b ? -1 : 1;
   }
 
-  /** Download the people as CSV: everyone in list order, retired people included, as the list shows them today. */
-  function exportPeople(): void {
+  /** Download the people as CSV: everyone in list order, retired people included, as the list shows
+   *  them today — the as-of date's figures while one is set. */
+  async function exportPeople(): Promise<void> {
+    await loaded;
     const rows = people.map((person) => [
       person.name,
       gradeOn(person, session.today),
@@ -1026,8 +1028,10 @@
   }
 
   /** Download the claims as CSV: people in list order (retired people included), each person's
-   *  claims oldest first, with the figures as the claim list shows them. */
-  function exportClaims(): void {
+   *  claims oldest first, with the figures as the claim list shows them (as of the as-of date while
+   *  one is set). */
+  async function exportClaims(): Promise<void> {
+    await loaded;
     const rows = people.flatMap((person) =>
       [...(claimsByPerson.get(person.id) ?? [])].reverse().map((claim) => [
         person.name,
@@ -1339,6 +1343,11 @@
   let formError = $state('');
   let saving = $state(false);
 
+  // Settled once the sheet's contents are first read (as of the screen's as-of date when one is
+  // set), so an export taken straight after a load lists them, not the screen before it.
+  let markLoaded = (): void => {};
+  const loaded = new Promise<void>((resolve) => (markLoaded = resolve));
+
   onMount(async () => {
     try {
       let watchIds: number[];
@@ -1360,6 +1369,7 @@
     } catch {
       listError = 'Could not load the people on this sheet.';
     }
+    markLoaded();
     await tick();
     onready?.(sheetId);
   });
