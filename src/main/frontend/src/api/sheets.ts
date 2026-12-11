@@ -10,6 +10,8 @@ export interface Sheet {
   terms: number;
   /** The sheet's late percent (two decimals). */
   latePct: string;
+  /** The sheet's policy date (YYYY-MM-DD); blank for the sheet's today. */
+  policyDate: string;
 }
 
 /** Load the sheet with this id; a never-used id starts an empty sheet. */

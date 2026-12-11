@@ -33,7 +33,7 @@ public final class SheetController {
      * {@code terms} the days after its date by which a claim is due, and {@code latePct} the late
      * percent.
      */
-    public record Sheet(String id, String today, String floor, int terms, String latePct) {
+    public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate) {
     }
 
     /** Body of POST /api/sheets/{id}/today. */
@@ -57,7 +57,8 @@ public final class SheetController {
                 // Another user started the same sheet at the same moment: it exists now, as wanted.
             }
             ctx.json(new Sheet(id, today(c, id).toString(), SettingsController.floor(c, id).toPlainString(),
-                    SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString()));
+                    SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString(),
+                    SettingsController.policyDate(c, id)));
         }
     }
 
@@ -86,7 +87,8 @@ public final class SheetController {
             // No record of its own: only the figures it moves, if any.
             Audit.commitAndRecord(c, Rollup.lines(before, Rollup.take(c, id), id, user));
             ctx.json(new Sheet(id, today.toString(), SettingsController.floor(c, id).toPlainString(),
-                    SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString()));
+                    SettingsController.terms(c, id), SettingsController.latePct(c, id).toPlainString(),
+                    SettingsController.policyDate(c, id)));
         }
     }
 

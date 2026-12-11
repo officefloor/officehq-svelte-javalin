@@ -8,5 +8,7 @@
 //   session.terms     // the loaded sheet's terms: days after its date by which a claim is due
 //   session.latePct   // the loaded sheet's late percent (two decimals): what an overdue claim's due
 //                     // gains of its figure for every full 30 days it is overdue
+//   session.policyDate // the loaded sheet's policy date (YYYY-MM-DD), '' for the sheet's today: a
+//                     // claim dated before it rounds half up, on or after it half to even
 
-export const session = $state({ user: '', sheetId: '', today: '', floor: '1.00', terms: 14, latePct: '0.00' });
+export const session = $state({ user: '', sheetId: '', today: '', floor: '1.00', terms: 14, latePct: '0.00', policyDate: '' });

@@ -229,7 +229,7 @@ public final class PersonController {
                     BigDecimal figure = null;
                     if (counts) {
                         counted++;
-                        figure = figureOf(c, sheet, claim);
+                        figure = figureOf(c, sheet, claim, late.rounding());
                         if (figure != null) {
                             // the statement binds the figure; the late charge keeps following today
                             sum = sum.add(figure).add(late.charge(claim, figure));
@@ -249,7 +249,7 @@ public final class PersonController {
             }
             // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
             BigDecimal dueTotal = anyFigure
-                    || ClaimController.dueNow(c, sheet, id, BigDecimal.ZERO, today) != null ? sum : null;
+                    || ClaimController.dueNow(c, sheet, id, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by) "
                             + "VALUES (?, ?, ?, ?, ?, ?)")) {
@@ -395,7 +395,8 @@ public final class PersonController {
      * figure its last statement bound it to; else its amount at its person's grade's rate in force
      * on its date. Null when it has none (n/a).
      */
-    private static BigDecimal figureOf(Connection c, String sheet, ClaimController.Claim claim) throws SQLException {
+    private static BigDecimal figureOf(Connection c, String sheet, ClaimController.Claim claim, Rounding rounding)
+            throws SQLException {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
@@ -403,7 +404,7 @@ public final class PersonController {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         return ClaimController.dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
-                LocalDate.parse(claim.date()));
+                LocalDate.parse(claim.date()), rounding.modeOf(claim));
     }
 
     /** The person as stored, locked for update until the transaction ends; null when there is none. */

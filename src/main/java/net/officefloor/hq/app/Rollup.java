@@ -2,7 +2,6 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -205,7 +204,7 @@ final class Rollup {
     /** A counting claim's due: its figure, plus the late charge on it when it is overdue; null for n/a. */
     private static BigDecimal due(ClaimController.Claim claim, String grade, List<RateRow> rates,
             BigDecimal floor, Late late) {
-        BigDecimal figure = figure(claim, grade, rates, floor);
+        BigDecimal figure = figure(claim, grade, rates, floor, late.rounding());
         return figure == null ? null : figure.add(late.charge(claim, figure));
     }
 
@@ -214,7 +213,7 @@ final class Rollup {
      * least the sheet's floor).
      */
     private static BigDecimal figure(ClaimController.Claim claim, String grade, List<RateRow> rates,
-            BigDecimal floor) {
+            BigDecimal floor, Rounding rounding) {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
@@ -226,7 +225,7 @@ final class Rollup {
             return null;
         }
         BigDecimal due = new BigDecimal(claim.amount()).multiply(rate.pct()).movePointLeft(2)
-                .setScale(2, RoundingMode.HALF_EVEN);
+                .setScale(2, rounding.modeOf(claim));
         // a correction (a negative amount) has no floor
         return claim.correction() ? due : ClaimController.floored(due, floor);
     }

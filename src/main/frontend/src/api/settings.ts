@@ -18,6 +18,8 @@ export interface Settings {
   terms: number;
   /** The late percent with two decimals: what an overdue claim's due gains of its figure per full 30 days overdue. */
   latePct: string;
+  /** The policy date (YYYY-MM-DD); blank for the sheet's today. */
+  policyDate: string;
   /** The roles set on the sheet, by user name. */
   roles: Role[];
 }
@@ -31,7 +33,7 @@ export function getSettings(sheetId: string): Promise<Settings> {
 }
 
 /** Save the settings sent (an absent one is left as it is); a blank clerk limit means no limit. */
-export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string }): Promise<Settings> {
+export function saveSettings(sheetId: string, input: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<Settings> {
   return postJson<Settings>(`${base(sheetId)}/settings`, input);
 }
 
@@ -47,6 +49,15 @@ export function isRole(text: string): text is RoleName {
 /** Terms: a whole number of days, 0 or more. */
 export function isTerms(text: string): boolean {
   return /^\d{1,4}$/.test(text.trim());
+}
+
+/** A policy date: YYYY-MM-DD, or blank for the sheet's today. */
+export function isPolicyDate(text: string): boolean {
+  const t = text.trim();
+  if (t === '') return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return false;
+  const d = new Date(`${t}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 }
 
 /** An amount of 0.00 or more with at most two decimals. */

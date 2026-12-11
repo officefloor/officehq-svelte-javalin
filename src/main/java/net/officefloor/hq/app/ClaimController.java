@@ -244,7 +244,7 @@ public final class ClaimController {
             if (t.to().equals("SETTLED")) {
                 BigDecimal figure = claim.stated() && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
                         : dueNow(c, sheet, claim.personId(), new BigDecimal(claim.amount()),
-                                LocalDate.parse(claim.date()));
+                                LocalDate.parse(claim.date()), Rounding.of(c, sheet).modeOf(claim));
                 settledDue = figure == null ? null : figure.add(Late.of(c, sheet).charge(claim, figure));
                 SettingsController.refuseIfOverClerkLimit(c, sheet, user, settledDue);
             }
@@ -300,12 +300,12 @@ public final class ClaimController {
     /**
      * {@code amount} at the rate of the person's grade in force on {@code date} (the one with the
      * latest from-date on or before it; a rate with no from-date applies from the beginning of
-     * time), rounded half to even to cents, and at least the sheet's floor (a correction, with a
+     * time), rounded to cents by {@code mode}, and at least the sheet's floor (a correction, with a
      * negative amount, has no floor); null when no rate of
      * the grade applies on that date.
      */
     static BigDecimal dueNow(Connection c, String sheet, long personId, BigDecimal amount,
-            LocalDate date) throws SQLException {
+            LocalDate date, RoundingMode mode) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = "
                         + Grades.onSql("p", "?") + " "
@@ -320,7 +320,7 @@ public final class ClaimController {
                     return null;
                 }
                 BigDecimal due = amount.multiply(rs.getBigDecimal(1)).movePointLeft(2)
-                        .setScale(2, RoundingMode.HALF_EVEN);
+                        .setScale(2, mode);
                 return amount.signum() < 0 ? due : floored(due, SettingsController.floor(c, sheet));
             }
         }

@@ -59,14 +59,30 @@
 
   const floorCents = $derived(toCents(session.floor));
 
+  /** The policy date in force: the one set, else the sheet's today. */
+  const policyDate = $derived(session.policyDate || session.today);
+
+  /**
+   * Whether the claim's live figures round half up: it (or, for a correction, the claim it
+   * corrects) is dated before the policy date. Otherwise they round half to even.
+   */
+  function roundsHalfUp(claim: Claim): boolean {
+    let date = claim.date;
+    if (isCorrection(claim.amount) && claim.corrects !== null) {
+      const corrected = (claimsByPerson.get(claim.personId) ?? []).find((c) => c.number === claim.corrects);
+      if (corrected) date = corrected.date;
+    }
+    return date < policyDate;
+  }
+
   /**
    * `cents` at the rate for `grade` in force on `date`, in cents, and at least the sheet's floor
    * (a correction, with negative cents, has no floor); null when no rate applies.
    */
-  function dueCents(cents: number, grade: Grade, date: string): number | null {
+  function dueCents(cents: number, grade: Grade, date: string, halfUp: boolean): number | null {
     const rate = rateOn(rates, grade, date);
     if (rate === undefined) return null;
-    const due = applyRate(cents, toCents(rate.pct));
+    const due = applyRate(cents, toCents(rate.pct), halfUp);
     return cents < 0 ? due : Math.max(due, floorCents);
   }
 
@@ -82,7 +98,7 @@
   function claimFigureCents(claim: Claim, person: Person): number | null {
     if (claim.status === 'SETTLED' && claim.settledDue !== null) return toCents(claim.settledDue);
     if (claim.stated) return claim.statedDue === null ? null : toCents(claim.statedDue);
-    return dueCents(toCents(claim.amount), gradeOn(person, claim.date), claim.date);
+    return dueCents(toCents(claim.amount), gradeOn(person, claim.date), claim.date, roundsHalfUp(claim));
   }
 
   /** Whole days from `from` to `to` (both YYYY-MM-DD). */
@@ -98,7 +114,7 @@
   function lateCents(claim: Claim, figure: number): number {
     if (!overdue(claim) || isCorrection(claim.amount)) return 0; // a correction has no late charge
     const periods = Math.floor(daysBetween(dueBy(claim), session.today) / 30);
-    return periods === 0 ? 0 : applyRate(figure, toCents(session.latePct) * periods);
+    return periods === 0 ? 0 : applyRate(figure, toCents(session.latePct) * periods, roundsHalfUp(claim));
   }
 
   /** A claim's due: its figure, plus the late charge on it when it is overdue (null when n/a). */
