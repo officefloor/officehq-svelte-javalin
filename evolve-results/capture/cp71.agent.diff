@@ -1,0 +1,181 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index cb883af..61bd359 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -121,6 +121,11 @@ export function takeStatement(sheetId: string, id: number): Promise<StatementTak
+   return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, {});
+ }
+ 
++/** Cancel the person's last statement (a steward only); the claims it bound are live again. */
++export function cancelStatement(sheetId: string, id: number): Promise<StatementTaken> {
++  return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement/cancel`, {});
++}
++
+ /** Retire the person from `from` (YYYY-MM-DD; blank for the sheet's today). */
+ export function retirePerson(sheetId: string, id: number, from: string): Promise<Person> {
+   return postJson<Person>(`${base(sheetId)}/${id}/retire`, { from });
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9386b50..a101738 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -14,7 +14,7 @@
+   import { downloadCsv, toCsv } from '../csv';
+   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { listWatches, setWatch } from '../api/watches';
+-  import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
++  import { GRADES, StaleEditError, addPerson, gradeOn, holdCovers, holdPerson, listPeople, quickAdd, retirePerson, takeStatement, cancelStatement, updatePerson, type Grade, type Person } from '../api/people';
+ 
+   // The people on one loaded sheet. The parent re-mounts this for every sheet load, so the list is
+   // re-read from the store each time.
+@@ -474,6 +474,26 @@
+     }
+   }
+ 
++  let unstating = $state<number | null>(null);
++
++  /** Cancel the person's last statement: the row shows the one before it (or none). */
++  async function unstate(person: Person): Promise<void> {
++    if (unstating === person.id) return; // a second press before the first has answered
++    delete personErrors[person.id];
++    delete patronErrors[person.id];
++    unstating = person.id;
++    try {
++      const done = await cancelStatement(sheetId, person.id);
++      const i = people.findIndex((p) => p.id === done.person.id);
++      if (i >= 0) people[i] = done.person;
++      for (const claim of done.claims) claimSaved(claim);
++    } catch {
++      personErrors[person.id] = 'Could not cancel the last statement for this person.';
++    } finally {
++      unstating = null;
++    }
++  }
++
+   // The people the signed-in user watches, by id, and the person whose watch toggle is being saved.
+   let watched = $state<Record<number, boolean>>({});
+   let watching = $state<number | null>(null);
+@@ -880,6 +900,8 @@
+               on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>
+               <button type="button" data-testid="person-statement" disabled={stating === person.id}
+                 onclick={() => statement(person)}>Statement</button>
++              <button type="button" data-testid="person-unstate" disabled={unstating === person.id}
++                onclick={() => unstate(person)}>Cancel statement</button>
+               {#if personErrors[person.id]}
+                 <p role="alert" data-testid="person-error">{personErrors[person.id]}</p>
+               {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index fab28b6..6230a1c 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -53,6 +53,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/paste-claims", PasteController::paste);
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
++            config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", PersonController::cancelStatement);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+             config.routes.get("/api/sheets/{id}/patrons", PatronController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 2a656c1..215f218 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -327,7 +327,7 @@ public final class PeriodController {
+     }
+ 
+     /**
+-     * When the sheet's today is changed to {@code today}: with grace days set, closes every open
++     * When the sheet's today is changed to {@code today}: with grace days set, closes every open (not soft-closed)
+      * period whose to-date plus the grace days is before it, in order of their to-dates, as a close
+      * by hand would. Within the caller's transaction, after the new today is set; returns the
+      * PERIOD_CLOSED lines (auto=yes), in order.
+@@ -340,7 +340,7 @@ public final class PeriodController {
+         }
+         List<Period> due = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement("SELECT " + PERIOD_COLUMNS
+-                + " FROM period WHERE sheet_id = ? AND NOT closed AND to_date < ? ORDER BY to_date, id")) {
++                + " FROM period WHERE sheet_id = ? AND NOT closed AND NOT soft AND to_date < ? ORDER BY to_date, id")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(today.minusDays(grace)));
+             try (ResultSet rs = ps.executeQuery()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 5ba6d78..179d823 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -294,6 +294,77 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/statement/cancel — a steward cancels the person's last
++     * statement: it is removed, and the claims it bound are live again (a figure an earlier statement
++     * bound is not restored). Anyone else is refused (403), as is a person with no statement (409).
++     */
++    public static void cancelStatement(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        long id = ctx.pathParamAsClass("personId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup.lockSheet(c, sheet);
++            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                c.rollback();
++                throw new io.javalin.http.ForbiddenResponse("Only a steward can cancel a statement");
++            }
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            Person person = lockPerson(c, sheet, id);
++            if (person == null) {
++                c.rollback();
++                throw new NotFoundResponse("No such person");
++            }
++            long statementId;
++            BigDecimal dueTotal;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
++                            + "ORDER BY id DESC LIMIT 1")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        c.rollback();
++                        throw new io.javalin.http.ConflictResponse("The person has no statement");
++                    }
++                    statementId = rs.getLong(1);
++                    dueTotal = rs.getBigDecimal(2);
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
++                ps.setLong(1, statementId);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND person_id = ?")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                ps.executeUpdate();
++            }
++            List<ClaimController.Claim> claims = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement("SELECT " + ClaimController.CLAIM_COLUMNS
++                    + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq DESC")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        claims.add(ClaimController.claimOf(rs));
++                    }
++                }
++            }
++            List<ClaimController.Claim> withLogs = new ArrayList<>();
++            for (ClaimController.Claim claim : claims) {
++                withLogs.add(claim.withLog(ClaimLog.of(c, claim.id())));
++            }
++            Person now = lockPerson(c, sheet, id);
++            Audit.commitAndRecord(c, Audit.entry("STATEMENT_CANCELLED", sheet, user, "name=" + person.name(),
++                    "due-total=" + (dueTotal == null ? "n/a" : dueTotal.setScale(2).toPlainString())),
++                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
++            ctx.json(new StatementTaken(now, withLogs));
++        }
++    }
++
+     /** Body of POST /api/sheets/{id}/people/{personId}/retire; a blank date is the sheet's today. */
+     public record RetireRequest(String from) {
+     }
