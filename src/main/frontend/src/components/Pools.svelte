@@ -21,6 +21,16 @@
     }
   });
 
+  /** Re-read every pool: a member added to one changes the pots, and so the cuts, of the pools below it. */
+  async function reload(): Promise<void> {
+    try {
+      pools = await listPools(sheetId);
+      listError = '';
+    } catch {
+      listError = 'Could not load the pools on this sheet.';
+    }
+  }
+
   function replace(pool: Pool): void {
     const i = pools.findIndex((p) => p.id === pool.id);
     if (i >= 0) pools[i] = pool;
@@ -69,7 +79,7 @@
   {/if}
   <ul data-testid="pool-list">
     {#each pools as pool (pool.id)}
-      <PoolRow {sheetId} {pool} {people} onchanged={replace} />
+      <PoolRow {sheetId} {pool} {pools} {people} onchanged={reload} />
     {/each}
   </ul>
 </section>

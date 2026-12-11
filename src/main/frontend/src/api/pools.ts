@@ -1,9 +1,11 @@
 import { getJson, postJson } from './http';
 
-/** A member of a pool: the person, their name, their share (two decimals), whether retired, and
- *  their cut of the sheet's pot (two decimals; blank when the pool is unbalanced or there is no pot). */
+/** A member of a pool: the person (or, for a pool that is a member, null and that pool's id), the
+ *  name, the share (two decimals), whether retired, and the cut of the pool's pot (two decimals;
+ *  blank when the pool is unbalanced or it has no pot). */
 export interface PoolMember {
-  personId: number;
+  personId: number | null;
+  poolId: number | null;
   name: string;
   share: string;
   retired: boolean;
@@ -34,9 +36,14 @@ export function addPool(sheetId: string, name: string): Promise<Pool> {
   return postJson<Pool>(base(sheetId), { name });
 }
 
-/** Add a person to a pool with a share; refused when already in it or the share is bad. Answers the pool. */
-export function addPoolMember(sheetId: string, poolId: number, personId: number, share: string): Promise<Pool> {
-  return postJson<Pool>(`${base(sheetId)}/${poolId}/members`, { personId, share });
+/** What joins a pool: a person, or another pool. */
+export type MemberRef = { personId: number } | { poolId: number };
+
+/** Add a person or another pool to a pool with a share; refused when already in it, the share is
+ *  bad, or (for a pool) it is already a member of a pool, would contain itself, or the chain of
+ *  pools would be more than three deep. Answers the pool. */
+export function addPoolMember(sheetId: string, poolId: number, member: MemberRef, share: string): Promise<Pool> {
+  return postJson<Pool>(`${base(sheetId)}/${poolId}/members`, { ...member, share });
 }
 
 /** Hundredths of a percent from a share with at most two decimals, more than 0.00 and at most

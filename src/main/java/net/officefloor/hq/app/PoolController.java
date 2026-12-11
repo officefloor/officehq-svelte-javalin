@@ -28,6 +28,12 @@ import java.util.regex.Pattern;
  * is 0.00. The remainder (the pot minus the cuts added up) goes to the member, not retired, with the
  * largest share (the earliest added on a tie), so the cuts total exactly the pot. An unbalanced pool,
  * or a sheet without a pot, has no cuts (blank).
+ *
+ * <p>A member may also be another pool, with a share like a person's (never retired). A pool is a
+ * member of at most one pool, never contains itself through any chain, and a chain of pools is at
+ * most {@value #DEPTH_MAX} deep. A pool that is a member of another has no pot of its own: its pot is
+ * its cut in the pool above (so an unbalanced pool above, or none, leaves it without cuts). The
+ * sheet's pot is the pot of each pool that is a member of none.
  */
 public final class PoolController {
 
@@ -36,13 +42,17 @@ public final class PoolController {
 
     static final int NAME_MAX = 200;
 
+    /** How many pools deep a chain of pools may be. */
+    static final int DEPTH_MAX = 3;
+
     private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
 
     /**
-     * A member of a pool: the person, their name, share (two decimals), whether they are retired,
-     * and their cut of the pot (two decimals; blank when the pool is unbalanced or there is no pot).
+     * A member of a pool: the person (or, for a pool that is a member, null and the member pool's
+     * id), the name, share (two decimals), whether they are retired, and their cut of the pot (two
+     * decimals; blank when the pool is unbalanced or there is no pot).
      */
-    public record Member(long personId, String name, String share, boolean retired, String cut) {
+    public record Member(Long personId, Long poolId, String name, String share, boolean retired, String cut) {
     }
 
     /** A pool, its members in the order they were added, its total share and whether it is balanced. */
@@ -54,7 +64,7 @@ public final class PoolController {
     }
 
     /** Body of POST /api/sheets/{id}/pools/{poolId}/members. */
-    public record MemberRequest(Long personId, String share) {
+    public record MemberRequest(Long personId, Long poolId, String share) {
     }
 
     /** GET /api/sheets/{id}/pools — the sheet's pools in the order they were added. */
@@ -119,8 +129,8 @@ public final class PoolController {
             throw new NotFoundResponse("No such pool");
         }
         MemberRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(MemberRequest.class);
-        if (body == null || body.personId() == null) {
-            throw new BadRequestResponse("Choose a person to add to the pool");
+        if (body == null || (body.personId() == null) == (body.poolId() == null)) {
+            throw new BadRequestResponse("Choose a person or a pool to add to the pool");
         }
         String text = body.share() == null ? "" : body.share().strip();
         if (!SHARE.matcher(text).matches()) {
@@ -145,40 +155,76 @@ public final class PoolController {
                     pool = rs.getString(1);
                 }
             }
-            String person;
-            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
-                ps.setLong(1, body.personId());
-                ps.setString(2, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        c.rollback();
-                        throw new NotFoundResponse("No such person");
+            String member;
+            if (body.personId() != null) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, body.personId());
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            throw new NotFoundResponse("No such person");
+                        }
+                        member = rs.getString(1);
                     }
-                    person = rs.getString(1);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT 1 FROM pool_member WHERE pool_id = ? AND person_id = ?")) {
+                    ps.setLong(1, poolId);
+                    ps.setLong(2, body.personId());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            c.rollback();
+                            throw new ConflictResponse(member + " is already in pool " + pool);
+                        }
+                    }
+                }
+            } else {
+                long child = body.poolId();
+                try (PreparedStatement ps = c.prepareStatement("SELECT name FROM pool WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, child);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            throw new NotFoundResponse("No such pool");
+                        }
+                        member = rs.getString(1);
+                    }
+                }
+                Map<Long, Long> parents = parents(c, sheet);
+                if (parents.containsKey(child)) {
+                    c.rollback();
+                    throw new ConflictResponse("Pool " + member + " is already a member of a pool");
+                }
+                int above = 0;
+                for (Long p = poolId; p != null; p = parents.get(p)) {
+                    if (p == child) {
+                        c.rollback();
+                        throw new ConflictResponse("Pool " + pool + " would contain itself");
+                    }
+                    if (++above > DEPTH_MAX) {
+                        break;
+                    }
+                }
+                if (above + height(parents, child) > DEPTH_MAX) {
+                    c.rollback();
+                    throw new ConflictResponse("A chain of pools is at most " + DEPTH_MAX + " deep");
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM pool_member WHERE pool_id = ? AND person_id = ?")) {
-                ps.setLong(1, poolId);
-                ps.setLong(2, body.personId());
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        c.rollback();
-                        throw new ConflictResponse(person + " is already in pool " + pool);
-                    }
-                }
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
-                ps.setLong(3, body.personId());
-                ps.setInt(4, share);
+                ps.setObject(3, body.personId());
+                ps.setObject(4, body.poolId());
+                ps.setInt(5, share);
                 ps.executeUpdate();
             }
             Pool result = pools(c, sheet).stream().filter(p -> p.id() == poolId).findFirst().orElseThrow();
             Audit.commitAndRecord(c, Audit.entry("POOL_MEMBER_ADDED", sheet, user,
-                    "pool=" + pool + " name=" + person + " share=" + format(share)));
+                    "pool=" + pool + " name=" + member + " share=" + format(share)));
             ctx.status(201).json(result);
         }
     }
@@ -199,8 +245,10 @@ public final class PoolController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from IS NOT NULL "
-                        + "FROM pool_member m JOIN person p ON p.id = m.person_id "
+                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share, "
+                        + "COALESCE(p.retired_from IS NOT NULL, FALSE) "
+                        + "FROM pool_member m LEFT JOIN person p ON p.id = m.person_id "
+                        + "LEFT JOIN pool q ON q.id = m.member_pool_id "
                         + "WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -209,27 +257,81 @@ public final class PoolController {
                     if (!members.containsKey(pool)) {
                         continue;
                     }
-                    int share = rs.getInt(4);
-                    boolean retired = rs.getBoolean(5);
-                    members.get(pool).add(new Member(rs.getLong(2), rs.getString(3), format(share), retired, ""));
+                    Long personId = rs.getObject(2, Long.class);
+                    Long memberPool = rs.getObject(3, Long.class);
+                    int share = rs.getInt(5);
+                    boolean retired = rs.getBoolean(6);
+                    members.get(pool).add(new Member(personId, memberPool, rs.getString(4), format(share), retired, ""));
                     if (!retired) {
                         totals.merge(pool, share, Integer::sum);
                     }
                 }
             }
         }
-        BigDecimal pot = SettingsController.pot(c, sheet);
+        // Each pool's pot: the sheet's for a pool that is a member of none, else its cut in the pool
+        // above; worked out from the top down.
+        Map<Long, Long> parents = new LinkedHashMap<>();
+        members.forEach((pool, list) -> list.stream().filter(m -> m.poolId() != null)
+                .forEach(m -> parents.put(m.poolId(), pool)));
+        BigDecimal sheetPot = SettingsController.pot(c, sheet);
+        Map<Long, BigDecimal> pots = new LinkedHashMap<>();
+        Map<Long, List<Member>> cut = new LinkedHashMap<>();
+        List<Long> todo = new ArrayList<>();
+        for (Long id : names.keySet()) {
+            if (!parents.containsKey(id)) {
+                todo.add(id);
+                pots.put(id, sheetPot);
+            }
+        }
+        for (int i = 0; i < todo.size(); i++) {
+            long id = todo.get(i);
+            BigDecimal pot = pots.get(id);
+            List<Member> list = members.get(id);
+            if (totals.get(id) == 10000 && pot != null) {
+                list = withCuts(list, pot);
+            }
+            cut.put(id, list);
+            for (Member m : list) {
+                if (m.poolId() != null && names.containsKey(m.poolId()) && !cut.containsKey(m.poolId())
+                        && !todo.contains(m.poolId())) {
+                    pots.put(m.poolId(), m.cut().isEmpty() ? null : new BigDecimal(m.cut()));
+                    todo.add(m.poolId());
+                }
+            }
+        }
         List<Pool> out = new ArrayList<>();
         for (Map.Entry<Long, String> e : names.entrySet()) {
             int total = totals.get(e.getKey());
-            boolean balanced = total == 10000;
-            List<Member> list = members.get(e.getKey());
-            if (balanced && pot != null) {
-                list = withCuts(list, pot);
-            }
-            out.add(new Pool(e.getKey(), e.getValue(), list, format(total), balanced));
+            List<Member> list = cut.getOrDefault(e.getKey(), members.get(e.getKey()));
+            out.add(new Pool(e.getKey(), e.getValue(), list, format(total), total == 10000));
         }
         return out;
+    }
+
+    /** Each pool that is a member of another, to the pool it is a member of. */
+    private static Map<Long, Long> parents(Connection c, String sheet) throws SQLException {
+        Map<Long, Long> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT member_pool_id, pool_id FROM pool_member WHERE sheet_id = ? AND member_pool_id IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getLong(1), rs.getLong(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** How many pools deep the chain below a pool goes, counting the pool itself. */
+    private static int height(Map<Long, Long> parents, long pool) {
+        int most = 0;
+        for (Map.Entry<Long, Long> e : parents.entrySet()) {
+            if (e.getValue() == pool && e.getKey() != pool) {
+                most = Math.max(most, height(parents, e.getKey()));
+            }
+        }
+        return 1 + most;
     }
 
     /** The members of a balanced pool with their cuts of the pot, the remainder to the largest share. */
@@ -257,7 +359,7 @@ public final class PoolController {
         List<Member> out = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
             Member m = members.get(i);
-            out.add(new Member(m.personId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString()));
+            out.add(new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString()));
         }
         return out;
     }
