@@ -444,7 +444,16 @@ public final class ClaimController {
         if (body == null || body.personId() == null) {
             throw new BadRequestResponse("A person to move the claim to is required");
         }
-        long to = body.personId();
+        ctx.json(move(sheet, user, id, body.personId(), false));
+    }
+
+    /**
+     * Moves one claim to a person in its own transaction, with its own audit records, by the rules
+     * of {@link #reassign}; a move that is not allowed is refused (an HTTP response exception) and
+     * writes nothing. A bulk move ({@code sameAllowed}) also takes a claim already its person's: it
+     * is listed as their newest claim.
+     */
+    private static Claim move(String sheet, String user, long id, long to, boolean sameAllowed) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
@@ -470,7 +479,7 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot be moved to another person");
             }
-            if (claim.personId() == to) {
+            if (claim.personId() == to && !sameAllowed) {
                 c.rollback();
                 throw new BadRequestResponse("The claim is already this person's");
             }
@@ -495,10 +504,80 @@ public final class ClaimController {
             String entry = auditEntry("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()),
                     date, claim.number()) + " from=" + fromName + " to=" + toName;
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-            ctx.json(new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
+            return new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
-                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()));
+                    ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy());
         }
+    }
+
+    /** Body of POST /api/sheets/{id}/claims-reassign: the ids of the claims selected and the person to move them to. */
+    public record BulkReassignRequest(List<Long> ids, Long personId) {
+    }
+
+    /** What a bulk move did: how many it moved and refused, and every claim it moved, as it now is. */
+    public record BulkReassignResult(int reassigned, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims-reassign — move each selected claim to the chosen person by the
+     * rules of moving one, in list order (people in list order, newest claim first within a person),
+     * each in its own transaction with its own records; each that cannot be moved is left as it is
+     * and counted as refused.
+     */
+    public static void bulkReassign(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkReassignRequest body = ctx.bodyAsClass(BulkReassignRequest.class);
+        if (body == null || body.personId() == null) {
+            throw new BadRequestResponse("A person to move the claims to is required");
+        }
+        long to = body.personId();
+        java.util.Set<Long> selected = new java.util.HashSet<>();
+        if (body.ids() != null) {
+            for (Long id : body.ids()) {
+                if (id != null) {
+                    selected.add(id);
+                }
+            }
+        }
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, to);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new BadRequestResponse("No such person to move the claims to");
+                    }
+                }
+            }
+            // A viewer, anyone on an archived sheet, or a screen shown as of a date moves nothing.
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.of(ctx) != null) {
+                ctx.json(new BulkReassignResult(0, selected.size(), List.of()));
+                return;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (selected.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+        }
+        List<Claim> moved = new ArrayList<>();
+        for (long id : ordered) {
+            try {
+                moved.add(move(sheet, user, id, to, true));
+            } catch (io.javalin.http.HttpResponseException refused) {
+                // left as it is
+            }
+        }
+        ctx.json(new BulkReassignResult(moved.size(), selected.size() - moved.size(), moved));
     }
 
     /** A status change: the action's name, the statuses it may start from, the status it ends in. */

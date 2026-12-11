@@ -275,6 +275,21 @@ export function bulkSettleClaims(sheetId: string, ids: number[]): Promise<BulkSe
   return postJson<BulkSettleResult>(`${sheetBase(sheetId)}/claims-settle`, { ids });
 }
 
+/** What a bulk move did: how many claims it moved and refused, and the claims it moved. */
+export interface BulkReassignResult {
+  reassigned: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/**
+ * Move the selected claims to one person together, each by the rules of moving one, in list order
+ * (people in list order, newest claim first within a person); each that cannot be moved is left as it is.
+ */
+export function bulkReassignClaims(sheetId: string, ids: number[], personId: number): Promise<BulkReassignResult> {
+  return postJson<BulkReassignResult>(`${sheetBase(sheetId)}/claims-reassign`, { ids, personId });
+}
+
 /** An amount with at most two decimals; a negative one is a correction. */
 export function isAmount(text: string): boolean {
   return /^-?\d+(\.\d{1,2})?$/.test(text.trim());

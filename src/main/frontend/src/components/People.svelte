@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { HttpError } from '../api/http';
-  import { boundByStatement, bulkOpenClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, bulkReassignClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import { listComments } from '../api/comments';
   import Rates from './Rates.svelte';
@@ -527,6 +527,7 @@
     else delete selectedClaims[id];
     bulkOpenError = '';
     bulkSettleError = '';
+    bulkReassignError = '';
   }
 
   // The last bulk open's result: how many it opened and refused; null while none is shown.
@@ -572,6 +573,40 @@
       bulkSettleError = 'Could not settle the selected claims.';
     } finally {
       bulkSettling = false;
+    }
+  }
+
+  // The person the selected claims are moved to ('' for none), and the last bulk move's result.
+  let bulkReassignTo = $state('');
+  let bulkReassignResult = $state<{ reassigned: number; refused: number } | null>(null);
+  let bulkReassignError = $state('');
+  let bulkReassigning = $state(false);
+
+  async function bulkReassign(): Promise<void> {
+    if (bulkReassigning) return; // a second press before the first has answered
+    bulkReassignResult = null;
+    bulkReassignError = '';
+    const to = Number(bulkReassignTo);
+    if (!to) {
+      bulkReassignError = 'Choose the person to move the selected claims to.';
+      return;
+    }
+    const ids = Object.keys(selectedClaims).map(Number);
+    bulkReassigning = true;
+    try {
+      const done = await bulkReassignClaims(sheetId, ids, to);
+      for (const moved of done.claims) {
+        // each moved claim is listed as its person's newest claim
+        const i = claims.findIndex((c) => c.id === moved.id);
+        if (i >= 0) claims.splice(i, 1);
+        claims.unshift(moved);
+      }
+      selectedClaims = {};
+      bulkReassignResult = { reassigned: done.reassigned, refused: done.refused };
+    } catch {
+      bulkReassignError = 'Could not move the selected claims.';
+    } finally {
+      bulkReassigning = false;
     }
   }
 
@@ -1046,6 +1081,26 @@
     {/if}
     {#if bulkSettleError}
       <p role="alert" data-testid="bulk-settle-error">{bulkSettleError}</p>
+    {/if}
+  </div>
+
+  <div data-testid="bulk-reassign-bar">
+    <label>
+      Move selected claims to
+      <select data-testid="bulk-reassign-to" bind:value={bulkReassignTo} onchange={() => (bulkReassignError = '')}>
+        <option value="">Choose a person…</option>
+        {#each people as p (p.id)}
+          <option value={String(p.id)}>{p.name}</option>
+        {/each}
+      </select>
+    </label>
+    <button type="button" data-testid="bulk-reassign" disabled={bulkReassigning} onclick={bulkReassign}>Move selected claims</button>
+    {#if bulkReassignResult}
+      <span>Moved <strong data-testid="bulk-reassigned">{bulkReassignResult.reassigned}</strong>,
+        refused <strong data-testid="bulk-reassign-refused">{bulkReassignResult.refused}</strong></span>
+    {/if}
+    {#if bulkReassignError}
+      <p role="alert" data-testid="bulk-reassign-error">{bulkReassignError}</p>
     {/if}
   </div>
 
