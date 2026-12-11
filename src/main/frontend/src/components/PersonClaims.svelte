@@ -113,6 +113,8 @@
     approve: 'approved',
     reject: 'rejected',
     void: 'voided',
+    delete: 'deleted',
+    restore: 'restored',
   };
 
   async function changeStatus(claim: Claim, action: ClaimAction): Promise<void> {
@@ -162,6 +164,8 @@
           ? 'This claim is due above the note threshold; add a note before it can be opened.'
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)
           ? `This claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
+          : e instanceof HttpError && e.status === 409 && action === 'restore' && claim.status === 'DELETED'
+          ? 'A deleted claim can be restored only on the day it was deleted.'
           : e instanceof HttpError && e.status === 409 && action === 'void' && claim.status === 'SETTLED'
           ? 'A settled claim can be voided only within 7 days of its settlement.'
           : e instanceof HttpError && e.status === 409
@@ -782,6 +786,10 @@
                 onclick={() => redate(claim)}>Re-date</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
+              <button type="button" data-testid="claim-delete" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'delete')}>Delete</button>
+              <button type="button" data-testid="claim-restore" disabled={changing === claim.id}
+                onclick={() => changeStatus(claim, 'restore')}>Restore</button>
               {#if voidReasons.length > 0}
                 <select data-testid="claim-void-reason" aria-label="Reason to void"
                   value={voidChoices[claim.id] ?? ''}

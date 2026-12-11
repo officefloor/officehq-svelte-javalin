@@ -75,10 +75,12 @@ export interface Claim {
  * DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. A clerk settling above the clerk limit leaves
  * the claim PENDING: a steward approves it (SETTLED) or rejects it (back to OPEN); it may be voided.
  * VOID is final; a steward may void a SETTLED claim within 7 days of its settlement.
+ * A DRAFT may be deleted (DELETED counts nowhere, not even in the status counts); on the same
+ * sheet-today it was deleted it may be restored to a DRAFT.
  */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
-/** Every status a claim can have, in the order they are counted and shown. */
+/** Every status a claim is counted by, in the order they are counted and shown (DELETED counts nowhere). */
 export const CLAIM_STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
 /** How many of these claims have each status; a status no claim has counts 0. */
@@ -88,7 +90,7 @@ export function countByStatus(claims: Claim[]): Map<ClaimStatus, number> {
   return by;
 }
 
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
 
 /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled as open everywhere). */
 export function isOpen(claim: Claim): boolean {

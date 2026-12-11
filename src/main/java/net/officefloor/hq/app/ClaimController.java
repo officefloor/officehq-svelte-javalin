@@ -631,7 +631,9 @@ public final class ClaimController {
             "settle", new Transition("CLAIM_SETTLED", List.of("OPEN"), "SETTLED"),
             "approve", new Transition("CLAIM_APPROVED", List.of("PENDING"), "SETTLED"),
             "reject", new Transition("CLAIM_REJECTED", List.of("PENDING"), "OPEN"),
-            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID"));
+            "void", new Transition("CLAIM_VOIDED", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID"),
+            "delete", new Transition("CLAIM_DELETED", List.of("DRAFT"), "DELETED"),
+            "restore", new Transition("CLAIM_RESTORED", List.of("DELETED"), "DRAFT"));
 
     /** How many days after its settlement (the status log's SETTLED date) a steward may still void a settled claim. */
     static final int VOID_SETTLED_DAYS = 7;
@@ -646,8 +648,9 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, approve, reject or void a
-     * claim. A change the claim's current status does not allow is refused (409) and writes nothing.
+     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, approve, reject, void, delete
+     * or restore a claim. Only a DRAFT is deleted (DELETED counts nowhere); a DELETED claim is
+     * restored to a DRAFT only on the sheet-today it was deleted. A change the claim's current status does not allow is refused (409) and writes nothing.
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -896,6 +899,14 @@ public final class ClaimController {
             if (!t.from().contains(claim.status())) {
                 c.rollback();
                 throw new ConflictResponse("A " + claim.status() + " claim cannot be changed to " + t.to());
+            }
+            // A deleted claim is restored only on the same sheet-today it was deleted.
+            if (t.event().equals("CLAIM_RESTORED")) {
+                LocalDate deletedOn = ClaimLog.lastOn(c, id, "DELETED");
+                if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
+                    c.rollback();
+                    throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
+                }
             }
             // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
             if (t.to().equals("SETTLED") && Rollup.deferred(claim, SheetController.today(c, sheet))) {
