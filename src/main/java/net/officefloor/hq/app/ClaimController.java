@@ -467,7 +467,8 @@ public final class ClaimController {
 
     /**
      * PUT /api/sheets/{id}/claims/{claimId}/person — a steward moves a DRAFT, OPEN or PENDING claim to
-     * another person on the sheet. It keeps its number and date, loses any figure a statement bound
+     * another person on the sheet. It keeps its date and, if numbered, takes the next number in its
+     * sequence (its old number is never used again), loses any figure a statement bound
      * it to (it is live again until its new person's next statement) and is listed as its new
      * person's newest claim. A settled or voided claim, a non-steward, the same person, a claim dated
      * in a closed period or after the new person's retirement is refused and writes nothing.
@@ -524,24 +525,29 @@ public final class ClaimController {
             LocalDate date = LocalDate.parse(claim.date());
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
             PersonController.refuseIfRetired(c, sheet, to, date);
+            // A numbered claim takes the next number in the sequence it is numbered in (see
+            // nextNumber); its old number is never used again. A draft has none and gets none.
+            String number = claim.number() == null ? null
+                    : nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, number = ?, "
                             + "list_seq = NEXT VALUE FOR claim_list_seq "
                             + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setLong(1, to);
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
-                ps.setString(4, claim.status());
+                ps.setString(2, number);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
+                ps.setString(5, claim.status());
                 if (ps.executeUpdate() == 0) {
                     c.rollback();
                     throw new ConflictResponse("The claim's status changed meanwhile");
                 }
             }
             String entry = auditEntry("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()),
-                    date, claim.number()) + " from=" + fromName + " to=" + toName;
+                    date, number) + " from=" + fromName + " to=" + toName;
             Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             return new Claim(claim.id(), to, claim.amount(), claim.date(), claim.note(), claim.status(),
-                    claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+                    number, claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
                     ClaimLog.of(c, id), claim.deferredUntil(), claim.proofs(), claim.splitFrom()).late(claim.lateEntry()).withReminded(claim.reminded()).withRef(claim.ref()).withTags(claim.tags()).withEditedBy(claim.editedBy()).withBatch(claim.batch());
         }
     }
