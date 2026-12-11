@@ -30,7 +30,8 @@ export interface Person {
   statementCount: number;
   /** The last statement's due-total (two decimals, or "n/a"); null before the first statement. */
   statedTotal: string | null;
-  /** The sheet's today (YYYY-MM-DD) when the last statement was taken; null before the first. */
+  /** The last statement's date (YYYY-MM-DD): the date it was taken as of, else the sheet's today
+   *  when it was taken; null before the first. */
   statementDate: string | null;
   /** The date (YYYY-MM-DD) the person is retired from; null when not retired. A person with one
    *  set counts as retired at once, whatever the date; from the day it is reached (the sheet's
@@ -117,9 +118,12 @@ export interface StatementTaken {
   claims: Claim[];
 }
 
-/** Take a statement for the person, binding their counting claims to their figures now. */
-export function takeStatement(sheetId: string, id: number): Promise<StatementTaken> {
-  return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, {});
+/**
+ * Take a statement for the person, binding their counting claims to their figures now, or, given
+ * `asOf` (YYYY-MM-DD, on or before the sheet's today), to their figures as they stood at its end.
+ */
+export function takeStatement(sheetId: string, id: number, asOf = ''): Promise<StatementTaken> {
+  return postJson<StatementTaken>(`${base(sheetId)}/${id}/statement`, asOf === '' ? {} : { asOf });
 }
 
 /** Cancel the person's last statement (a steward only); the claims it bound are live again. */

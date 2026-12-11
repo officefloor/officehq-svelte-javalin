@@ -472,16 +472,25 @@
   let personErrors = $state<Record<number, string>>({});
   let stating = $state<number | null>(null);
 
+  // The date typed beside each person's statement button, by person id; blank takes it now.
+  let statementAsOfs = $state<Record<number, string>>({});
+
   async function statement(person: Person): Promise<void> {
     if (stating === person.id) return; // a second press before the first has answered
     delete personErrors[person.id];
     delete patronErrors[person.id];
+    const asOf = (statementAsOfs[person.id] ?? '').trim();
+    if (asOf !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+      personErrors[person.id] = 'Type a statement date as YYYY-MM-DD.';
+      return;
+    }
     stating = person.id;
     try {
-      const taken = await takeStatement(sheetId, person.id);
+      const taken = await takeStatement(sheetId, person.id, asOf);
       const i = people.findIndex((p) => p.id === taken.person.id);
       if (i >= 0) people[i] = taken.person;
       for (const claim of taken.claims) claimSaved(claim);
+      delete statementAsOfs[person.id];
     } catch {
       personErrors[person.id] = 'Could not take a statement for this person.';
     } finally {
@@ -913,6 +922,8 @@
               <span data-testid="person-statement-count">{person.statementCount}</span>
               last <span data-testid="person-stated-total">{person.statementCount > 0 ? (person.statedTotal ?? 'n/a') : ''}</span>
               on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span>
+              <input type="date" data-testid="person-statement-asof" aria-label="Statement as of"
+                bind:value={statementAsOfs[person.id]} oninput={() => delete personErrors[person.id]} />
               <button type="button" data-testid="person-statement" disabled={stating === person.id}
                 onclick={() => statement(person)}>Statement</button>
               <button type="button" data-testid="person-unstate" disabled={unstating === person.id}
