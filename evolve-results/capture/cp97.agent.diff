@@ -1,0 +1,46 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ede562d..d6c19ce 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -443,6 +443,21 @@
+     return by;
+   });
+ 
++  // Per calendar month (yyyy-mm) any claim on the sheet is dated in, oldest first, the dues of the
++  // claims dated in it that count, in cents; a claim with no figure adds nothing.
++  const monthDue = $derived.by(() => {
++    const by = new Map<string, number>();
++    for (const month of [...new Set(claims.map((c) => c.date.slice(0, 7)))].sort()) by.set(month, 0);
++    for (const claim of claims) {
++      if (!countsLive(claim)) continue;
++      const person = personById.get(claim.personId);
++      const due = person === undefined ? 0 : (claimDueCents(claim, person) ?? 0);
++      const month = claim.date.slice(0, 7);
++      by.set(month, (by.get(month) ?? 0) + due);
++    }
++    return by;
++  });
++
+   // Who names whom as a patron on this sheet.
+   let patrons = $state<Patron[]>([]);
+ 
+@@ -1282,6 +1297,19 @@
+     Overdue <strong data-testid="rollup-overdue-count">{sheetOverdue.count}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{formatCents(sheetOverdue.cents)}</strong>
+   </p>
++  {#if monthDue.size > 0}
++    <table data-testid="month-totals">
++      <thead><tr><th>Month</th><th>Due</th></tr></thead>
++      <tbody>
++        {#each [...monthDue] as [month, cents] (month)}
++          <tr>
++            <td>{month}</td>
++            <td data-testid="month-{month}-due-total">{formatCents(cents)}</td>
++          </tr>
++        {/each}
++      </tbody>
++    </table>
++  {/if}
+   {#if sheetTags.length > 0}
+     <table data-testid="tag-totals">
+       <thead><tr><th>Tag</th><th>Due</th></tr></thead>
