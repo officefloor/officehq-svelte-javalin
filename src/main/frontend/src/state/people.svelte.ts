@@ -3,6 +3,7 @@ import { getJson, postJson, HttpError } from '../api/http';
 import { claims, fetchClaims, type Claim } from './claims.svelte';
 import { rates, fetchRates } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
+import { settings, fetchSettings, fetchRoles } from './settings.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -59,16 +60,23 @@ export async function loadPeople(sheet: string): Promise<void> {
   rates.list = [];
   periods.sheet = sheet;
   periods.list = [];
-  const [list, claimList, rateList, periodList] = await Promise.all([
+  settings.sheet = sheet;
+  settings.values = {};
+  settings.roles = [];
+  const [list, claimList, rateList, periodList, settingValues, roleList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
     fetchPeriods(sheet),
+    fetchSettings(sheet),
+    fetchRoles(sheet),
   ]);
   if (people.sheet !== sheet) return;
   claims.list = claimList;
   rates.list = rateList;
   periods.list = periodList;
+  settings.values = settingValues;
+  settings.roles = roleList;
   people.list = list;
 }
 

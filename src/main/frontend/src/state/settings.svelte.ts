@@ -1,0 +1,45 @@
+// The active sheet's settings (the clerk limit) and the roles it assigns to user names.
+// Loaded with the sheet's people (people.svelte.ts).
+import { getJson, postJson } from '../api/http';
+
+export type RoleName = 'clerk' | 'steward';
+
+export interface Role {
+  user: string;
+  role: RoleName;
+}
+
+export const ROLES: RoleName[] = ['clerk', 'steward'];
+
+/** `values` holds each setting by key; '' when it is blank. */
+export const settings = $state({ sheet: '', values: {} as Record<string, string>, roles: [] as Role[] });
+
+/** A clerk limit the server accepts: 0 or more, up to two decimals; blank for no limit. */
+export const LIMIT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+
+function base(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}`;
+}
+
+export function fetchSettings(sheet: string): Promise<Record<string, string>> {
+  return getJson<Record<string, string>>(`${base(sheet)}/settings`);
+}
+
+export function fetchRoles(sheet: string): Promise<Role[]> {
+  return getJson<Role[]>(`${base(sheet)}/roles`);
+}
+
+export async function saveSetting(key: string, value: string): Promise<void> {
+  const sheet = settings.sheet;
+  const saved = await postJson<{ key: string; value: string }>(`${base(sheet)}/settings`, { key, value });
+  if (settings.sheet === sheet) settings.values[saved.key] = saved.value;
+}
+
+export async function setRole(user: string, role: string): Promise<void> {
+  const sheet = settings.sheet;
+  const saved = await postJson<Role>(`${base(sheet)}/roles`, { user, role });
+  if (settings.sheet !== sheet) return;
+  const i = settings.roles.findIndex((r) => r.user === saved.user);
+  if (i >= 0) settings.roles[i] = saved;
+  else settings.roles.push(saved);
+}

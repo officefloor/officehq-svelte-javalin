@@ -3,6 +3,7 @@
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
+  import Settings from '../components/Settings.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -102,6 +103,7 @@
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
 
+    <Settings />
     <Rates />
     <Periods />
     <People />

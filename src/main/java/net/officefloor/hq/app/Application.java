@@ -50,6 +50,10 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+            config.routes.get("/api/sheets/{id}/roles", RoleController::list);
+            config.routes.post("/api/sheets/{id}/roles", RoleController::set);
+            config.routes.get("/api/sheets/{id}/settings", SettingController::list);
+            config.routes.post("/api/sheets/{id}/settings", SettingController::set);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
