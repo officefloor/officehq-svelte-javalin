@@ -1,0 +1,180 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 446291d..a776d04 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -39,6 +39,20 @@ public final class Audit {
+         }
+     }
+ 
++    /**
++     * Append one change record: the event, then {@code sheet=<id>} and {@code by=<user>}, then the
++     * given fields (each already {@code key=value}), separated by single spaces.
++     */
++    public static void change(String event, String sheet, String user, String... fields) {
++        StringBuilder line = new StringBuilder(event)
++                .append(" sheet=").append(sheet)
++                .append(" by=").append(user);
++        for (String field : fields) {
++            line.append(' ').append(field);
++        }
++        record(line.toString());
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 04312fb..4eebc3b 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -54,8 +54,10 @@ public final class ClaimController {
+     public static void add(Context ctx) throws SQLException {
+         String sheet = sheet(ctx);
+         long personId = id(ctx.pathParam("personId"), "No such person");
++        String user = text(ctx.header("X-User"));
+         try (Connection c = Database.dataSource().getConnection()) {
+-            requirePerson(c, sheet, personId);
++            c.setAutoCommit(false);
++            String personName = personName(c, sheet, personId);
+             Fields f = fields(ctx, c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+@@ -66,10 +68,15 @@ public final class ClaimController {
+                 ps.setDate(4, Date.valueOf(f.date));
+                 ps.setString(5, f.note);
+                 ps.executeUpdate();
++                long id;
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+-                    ctx.json(claim(keys.getLong(1), personId, f.amount, f.date, f.note));
++                    id = keys.getLong(1);
+                 }
++                // Written only once the change has been accepted; committed after the record is kept.
++                audit("CLAIM_ADDED", sheet, user, personName, f);
++                c.commit();
++                ctx.json(claim(id, personId, f.amount, f.date, f.note));
+             }
+         }
+     }
+@@ -78,10 +85,14 @@ public final class ClaimController {
+     public static void update(Context ctx) throws SQLException {
+         String sheet = sheet(ctx);
+         long claimId = id(ctx.pathParam("claimId"), "No such claim");
++        String user = text(ctx.header("X-User"));
+         try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
+             long personId;
++            String personName;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    "SELECT cl.person_id, p.name FROM claim cl JOIN person p ON p.id = cl.person_id "
++                            + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
+                 ps.setLong(1, claimId);
+                 ps.setString(2, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+@@ -89,6 +100,7 @@ public final class ClaimController {
+                         throw new NotFoundResponse("No such claim");
+                     }
+                     personId = rs.getLong(1);
++                    personName = rs.getString(2);
+                 }
+             }
+             Fields f = fields(ctx, c, sheet);
+@@ -103,6 +115,8 @@ public final class ClaimController {
+                     throw new NotFoundResponse("No such claim");
+                 }
+             }
++            audit("CLAIM_EDITED", sheet, user, personName, f);
++            c.commit();
+             ctx.json(claim(claimId, personId, f.amount, f.date, f.note));
+         }
+     }
+@@ -141,18 +155,25 @@ public final class ClaimController {
+         return new Fields(amount, date, note);
+     }
+ 
+-    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
+-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
++    /** The name of a person on the sheet; refuses a person not on it. */
++    private static String personName(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, personId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (!rs.next()) {
+                     throw new NotFoundResponse("No such person");
+                 }
++                return rs.getString(1);
+             }
+         }
+     }
+ 
++    private static void audit(String event, String sheet, String user, String person, Fields f) {
++        Audit.change(event, sheet, user, "person=" + person,
++                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date);
++    }
++
+     private static long id(String value, String missing) {
+         try {
+             return Long.parseLong(value);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 883b2b5..2c467b0 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -44,6 +44,7 @@ public final class PersonController {
+     public static void add(Context ctx) throws SQLException {
+         String sheet = sheet(ctx);
+         Fields f = fields(ctx);
++        String user = text(ctx.header("X-User"));
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+@@ -51,16 +52,22 @@ public final class PersonController {
+             ps.setString(1, sheet);
+             ps.setString(2, f.name);
+             ps.setString(3, f.grade);
++            c.setAutoCommit(false);
+             requireUniqueName(c, sheet, f.name, null);
+             try {
+                 ps.executeUpdate();
+             } catch (SQLException e) {
+                 throw failure(e, "Load the sheet first");
+             }
++            long id;
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+-                ctx.json(person(keys.getLong(1), f.name, f.grade));
++                id = keys.getLong(1);
+             }
++            // Written only once the change has been accepted; committed after the record is kept.
++            Audit.change("PERSON_ADDED", sheet, user, "name=" + f.name, "grade=" + f.grade);
++            c.commit();
++            ctx.json(person(id, f.name, f.grade));
+         }
+     }
+ 
+@@ -74,6 +81,7 @@ public final class PersonController {
+             throw new NotFoundResponse("No such person");
+         }
+         Fields f = fields(ctx);
++        String user = text(ctx.header("X-User"));
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+                         "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+@@ -81,6 +89,7 @@ public final class PersonController {
+             ps.setString(2, f.grade);
+             ps.setLong(3, personId);
+             ps.setString(4, sheet);
++            c.setAutoCommit(false);
+             requireUniqueName(c, sheet, f.name, personId);
+             int updated;
+             try {
+@@ -91,6 +100,8 @@ public final class PersonController {
+             if (updated == 0) {
+                 throw new NotFoundResponse("No such person");
+             }
++            Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + f.grade);
++            c.commit();
+         }
+         ctx.json(person(personId, f.name, f.grade));
+     }
