@@ -12,7 +12,7 @@
   import { loadPeriods } from '../periods.svelte';
   import Settings from './Settings.svelte';
   import Summary from './Summary.svelte';
-  import { sheetDueTotal, sheetOverdue } from '../totals.svelte';
+  import { sheetDueTotal, sheetOverdue, sheetSettledOpen } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
 
   // Retired people have no row unless "show retired" is on; once their retirement date is reached
@@ -25,6 +25,7 @@
   // The sheet's totals, the same figures the header repeats.
   const dueTotal = $derived(sheetDueTotal());
   const overdue = $derived(sheetOverdue());
+  const settledOpen = $derived(sheetSettledOpen());
 
   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
   // a quote or a line break.
@@ -341,6 +342,8 @@
 
   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+  <p>Settled total: <strong data-testid="rollup-settled-total">{settledOpen.settled}</strong></p>
+  <p>Open total: <strong data-testid="rollup-open-total">{settledOpen.open}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
     totalling <strong data-testid="rollup-overdue-total">{overdue.total}</strong></p>
 

@@ -238,3 +238,16 @@ export function agedOf(list: Claim[], person: Person): { upTo30: bigint; upTo60:
   }
   return aged;
 }
+
+/** A person's settled-total and open-total, in cents: the dues of their SETTLED claims that count
+ *  (their frozen figures, corrections included), and of their OPEN and PENDING claims that count
+ *  (from `list`, see liveClaims). Untrimmed and before the cap, so the two add up to the sum of the
+ *  person's figures; a due that is n/a adds nothing. */
+export function settledOpenOf(list: Claim[], person: Person): { settled: bigint; open: bigint } {
+  const totals = { settled: 0n, open: 0n };
+  for (const c of list) {
+    if (c.status === 'SETTLED') totals.settled += claimDueCents(c, person) ?? 0n;
+    else if (c.status === 'OPEN' || c.status === 'PENDING') totals.open += claimDueCents(c, person) ?? 0n;
+  }
+  return totals;
+}

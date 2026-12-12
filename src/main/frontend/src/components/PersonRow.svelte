@@ -11,7 +11,7 @@
   import { session } from '../session.svelte';
   import { settings } from '../settings.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, NA } from '../rates.svelte';
+  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -25,6 +25,8 @@
   const overdue = $derived(overdueOf(live, person));
   // The dues of the counting OPEN and PENDING claims, by the claim's age on the sheet's today.
   const aged = $derived(agedOf(live, person));
+  // The dues of the counting SETTLED claims, and of the counting OPEN and PENDING ones (before the cap).
+  const settledOpen = $derived(settledOpenOf(live, person));
 
   // The people this person names as patrons, by name; backing is the frozen figures of their SETTLED
   // claims dated within the BACKING_DAYS days up to and including the sheet's today, added up.
@@ -610,6 +612,8 @@
     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+    <span>Settled <span data-testid="person-settled-total">{showHundredths(settledOpen.settled)}</span></span>
+    <span>Open <span data-testid="person-open-total">{showHundredths(settledOpen.open)}</span></span>
     {#each periods.list as period (period.id)}
       <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{showHundredths(personPeriodDueCents(period, person))}</span></span>
     {/each}

@@ -2,7 +2,7 @@
 // computed once here so every place that repeats one shows the same value.
 import { people, liveClaims } from './people.svelte';
 import { claims, claimsOf, type ClaimStatus } from './claims.svelte';
-import { personDueCents, showDue, showHundredths, overdueOf } from './rates.svelte';
+import { personDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
@@ -49,4 +49,16 @@ export function sheetOverdue(): { count: number; total: string } {
     figures.push(o.cents);
   }
   return { count, total: showHundredths(trimmedSum(figures)) };
+}
+
+/** Everyone's settled-total and open-total, each simply added up (not trimmed). */
+export function sheetSettledOpen(): { settled: string; open: string } {
+  let settled = 0n;
+  let open = 0n;
+  for (const p of people.list) {
+    const t = settledOpenOf(liveClaims(p, claimsOf(p.id)), p);
+    settled += t.settled;
+    open += t.open;
+  }
+  return { settled: showHundredths(settled), open: showHundredths(open) };
 }
