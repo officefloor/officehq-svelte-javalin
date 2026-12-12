@@ -36,7 +36,7 @@ public final class SheetHistory {
             "sheet_permission", "person_alias");
 
     /** Columns never put back: keys, and what decides no figure (and must stay unique). */
-    private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY");
+    private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY", "PARENT_ID");
     private static final Set<String> PERSON_KEEP = Set.of("ID", "SHEET_ID", "NAME", "NAME_KEY");
     private static final Set<String> ROW_KEEP = Set.of("ID");
     /** Columns the database computes itself: never written back. */
@@ -133,6 +133,7 @@ public final class SheetHistory {
         }
         for (Long id : gone) {
             exec(c, "DELETE FROM person_alias WHERE person_id = ?", id);
+            exec(c, "DELETE FROM pool_member WHERE person_id = ?", id);
             exec(c, "DELETE FROM person WHERE id = ?", id);
         }
     }

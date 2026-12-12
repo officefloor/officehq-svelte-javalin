@@ -140,10 +140,11 @@ public final class StatementController {
     private static Figures figures(Connection c, String sheet, long personId) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         PersonController.Person person = PersonController.person(c, sheet, personId);
-        BigDecimal todayRate = rateOn(c, sheet, person.grade(), today);
+        RateController.Chain rates = RateController.chain(c, sheet);
+        BigDecimal todayRate = rates.on(person.grade(), today);
         // The grade's rate ran out by today (its to-date): a claim's due at a rate it had before
         // is a figure of its own.
-        boolean ended = todayRate == null && hasRateFrom(c, sheet, person.grade(), today);
+        boolean ended = rates.ended(person.grade(), today);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
 
         BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -173,7 +174,7 @@ public final class StatementController {
             } else {
                 String grade = person.gradeOn(LocalDate.parse(claim.date()));
                 figure = ClaimController.liveDue(new BigDecimal(claim.amount()),
-                        rateOn(c, sheet, grade, LocalDate.parse(claim.date())),
+                        rates.on(grade, LocalDate.parse(claim.date())),
                         late.mode(ClaimController.roundingDate(c, sheet, personId, LocalDate.parse(claim.date()),
                                 claim.corrects())));
                 // A due at another grade (the one in force on the claim's date) is a figure of its own.
@@ -261,40 +262,5 @@ public final class StatementController {
             }
         }
         return out;
-    }
-
-    /** Whether the grade has a rate whose from-date is on or before {@code date} (or none), ended or not. */
-    private static boolean hasRateFrom(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)")) {
-            ps.setString(1, sheet);
-            ps.setString(2, grade);
-            ps.setDate(3, Date.valueOf(date));
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
-    }
-
-    /**
-     * The sheet's rate for the grade in force on {@code date} (the latest from-date on or before it,
-     * unless its to-date is before {@code date}); null when there is none.
-     */
-    private static BigDecimal rateOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
-                        + " ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
-            ps.setString(1, sheet);
-            ps.setString(2, grade);
-            ps.setDate(3, Date.valueOf(date));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-                // A rate applies through its to-date: after it the grade has no rate.
-                Date to = rs.getDate(2);
-                return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
-            }
-        }
     }
 }

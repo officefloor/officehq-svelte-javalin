@@ -68,6 +68,10 @@ public final class AsOfController {
             c = Database.pooled();
             c.setAutoCommit(false);
             SheetHistory.view(c, sheet, asOf);
+            // The rates the sheet takes from its parent sheets are theirs as of the same date.
+            for (String ancestor : RateController.ancestors(c, sheet, RateController.LEVELS)) {
+                SheetHistory.view(c, ancestor, asOf);
+            }
             Database.beginView(c);
             ctx.attribute(LOCK, lock);
         } catch (SQLException | RuntimeException e) {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../state/session.svelte';
   import { view } from '../state/view.svelte';
+  import { settings } from '../state/settings.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -143,6 +144,7 @@
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
     </p>
+    <p>Parent sheet: <strong data-testid="sheet-parent">{settings.values['parent'] ?? ''}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
       <label>

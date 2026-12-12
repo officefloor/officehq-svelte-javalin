@@ -111,9 +111,6 @@ public final class Rollup {
         return take(c, sheet);
     }
 
-    private record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
-    }
-
     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
             BigDecimal statedDue, String corrects, LocalDate dueBy) {
     }
@@ -154,13 +151,13 @@ public final class Rollup {
      * A counted claim's figure: its settled due (late charge frozen in), or its stated due or its due
      * at the rate on its date, with its late charge on top when overdue, then raised to the sheet's floor.
      */
-    private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
+    private static BigDecimal figure(Counted cl, RateController.Chain rates, List<PersonController.GradeFrom> grades,
             ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
-                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()),
+                : ClaimController.liveDue(cl.amount(), rates.on(PersonController.gradeOn(grades, cl.date()), cl.date()),
                         late.mode(roundingDate(cl, numbered)));
         return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId());
     }
@@ -181,7 +178,7 @@ public final class Rollup {
                 }
             }
         }
-        List<Rate> rates = rates(c, sheet);
+        RateController.Chain rates = RateController.chain(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
@@ -220,7 +217,7 @@ public final class Rollup {
                     return null;
                 }
                 Counted cl = counted(rs);
-                return figure(cl, rates(c, sheet),
+                return figure(cl, RateController.chain(c, sheet),
                         PersonController.grades(c, sheet).getOrDefault(cl.personId(), List.of()),
                         ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
             }
@@ -238,14 +235,8 @@ public final class Rollup {
      * statement, or with a settled due, keeps its figure. Reads only.
      */
     static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
-        List<Rate> rates = rates(c, sheet);
-        List<Rate> candidate = new ArrayList<>();
-        for (Rate r : rates) {
-            if (!Objects.equals(r.grade(), grade)) {
-                candidate.add(r);
-            }
-        }
-        candidate.add(new Rate(grade, pct, null, null));
+        RateController.Chain rates = RateController.chain(c, sheet);
+        RateController.Chain candidate = rates.withOwn(grade, pct);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
@@ -279,25 +270,9 @@ public final class Rollup {
         return new Preview(count, money(diff));
     }
 
-    private static List<Rate> rates(Connection c, String sheet) throws SQLException {
-        List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
-                }
-            }
-        }
-        return rates;
-    }
-
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
-        List<Rate> rates = rates(c, sheet);
+        RateController.Chain rates = RateController.chain(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
@@ -332,7 +307,7 @@ public final class Rollup {
                     String gradeToday = PersonController.gradeOn(personGrades, today);
                     // A grade whose rate ran out by today: a claim's due at a rate it had before is a
                     // figure of its own.
-                    boolean ended = rateEnded(rates, gradeToday, today);
+                    boolean ended = rates.ended(gradeToday, today);
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         claimed = claimed.add(cl.amount());
@@ -350,7 +325,7 @@ public final class Rollup {
                         }
                     }
                     overdueFigures.add(overdue);
-                    boolean na = rateOn(rates, gradeToday, today) == null && !kept;
+                    boolean na = rates.on(gradeToday, today) == null && !kept;
                     due = SettingController.capped(due, cap);
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {
@@ -380,36 +355,6 @@ public final class Rollup {
             sum = sum.subtract(lo).subtract(hi);
         }
         return sum;
-    }
-
-    /**
-     * The grade's rate in force on {@code date}: the one with the latest from-date on or before it,
-     * unless its to-date is before {@code date}; null when none.
-     */
-    private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
-        Rate best = latest(rates, grade, date);
-        return best == null || (best.to() != null && best.to().isBefore(date)) ? null : best.pct();
-    }
-
-    /** Whether the grade's rate that would apply on {@code date} ended (its to-date) before it. */
-    private static boolean rateEnded(List<Rate> rates, String grade, LocalDate date) {
-        Rate best = latest(rates, grade, date);
-        return best != null && best.to() != null && best.to().isBefore(date);
-    }
-
-    /** The grade's rate with the latest from-date on or before {@code date}; null when none. */
-    private static Rate latest(List<Rate> rates, String grade, LocalDate date) {
-        Rate best = null;
-        for (Rate r : rates) {
-            if (!Objects.equals(r.grade(), grade) || (r.from() != null && r.from().isAfter(date))) {
-                continue;
-            }
-            if (best == null || (best.from() == null && r.from() != null)
-                    || (best.from() != null && r.from() != null && r.from().isAfter(best.from()))) {
-                best = r;
-            }
-        }
-        return best;
     }
 
     private static String money(BigDecimal v) {

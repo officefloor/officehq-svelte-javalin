@@ -1,7 +1,7 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson, HttpError } from '../api/http';
 import { claims, claimSelection, fetchClaims, fetchClaimLocks, usedTags, fetchUsedTags, type Claim } from './claims.svelte';
-import { rates, fetchRates } from './rates.svelte';
+import { rates, fetchRates, fetchInherited } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { holidays, fetchHolidays } from './holidays.svelte';
 import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
@@ -122,6 +122,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   personSelection.ids = [];
   rates.sheet = sheet;
   rates.list = [];
+  rates.inherited = [];
   periods.sheet = sheet;
   periods.list = [];
   holidays.sheet = sheet;
@@ -140,7 +141,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.delegations = [];
   watches.sheet = '';
   watches.ids = [];
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -155,12 +156,14 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchVoidReasons(sheet),
     fetchTemplates(sheet),
     fetchPools(sheet),
+    fetchInherited(sheet),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
   claims.locks = lockList;
   usedTags.list = tagList;
   rates.list = rateList;
+  rates.inherited = inheritedList;
   periods.list = periodList;
   holidays.list = holidayList;
   voidReasons.list = voidReasonList;

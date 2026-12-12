@@ -1,5 +1,7 @@
 // The active sheet's rates for each grade (a percent, two decimals, each in force from its
-// from-date through its to-date, when it has one), and the dues they give.
+// from-date through its to-date, when it has one), its ancestors' rates (a grade with no rate in
+// force on a date takes its parent sheet's, then the parent's parent's, up to three levels up), and
+// the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, type Claim } from './claims.svelte';
@@ -17,7 +19,8 @@ export interface Rate {
   to: string | null;
 }
 
-export const rates = $state({ sheet: '', list: [] as Rate[] });
+/** `list` the sheet's own rates; `inherited` its ancestors' rates, one list per level, nearest first. */
+export const rates = $state({ sheet: '', list: [] as Rate[], inherited: [] as Rate[][] });
 
 /** A percent the server accepts: 0 or more, up to two decimals. */
 export const PCT = /^(\d{1,7}(\.\d{1,2})?|\.\d{1,2})$/;
@@ -31,6 +34,18 @@ function base(sheet: string): string {
 
 export function fetchRates(sheet: string): Promise<Rate[]> {
   return getJson<Rate[]>(base(sheet));
+}
+
+/** The rates of the sheet's ancestors, one list per level, nearest first. */
+export function fetchInherited(sheet: string): Promise<Rate[][]> {
+  return getJson<Rate[][]>(`${base(sheet)}/inherited`);
+}
+
+/** Re-reads the active sheet's ancestors' rates (after its parent changes). */
+export async function reloadInherited(): Promise<void> {
+  const sheet = rates.sheet;
+  const inherited = await fetchInherited(sheet);
+  if (rates.sheet === sheet) rates.inherited = inherited;
 }
 
 /** Sets a grade's rate from a from-date (blank: from the beginning of time) through a to-date
@@ -57,29 +72,38 @@ export function previewRate(grade: Grade, pct: string): Promise<RatePreview> {
   return getJson<RatePreview>(`${base(rates.sheet)}/preview?${q}`);
 }
 
-/** The grade's rate whose from-date is the latest on or before `date` (a rate with no from-date
- *  applies from the beginning of time), whether or not it has ended; null when there is none. */
-function latestRate(grade: Grade, date: string): Rate | null {
+/** Of one level's rates, the grade's rate whose from-date is the latest on or before `date` (a
+ *  rate with no from-date applies from the beginning of time), whether or not it has ended; null
+ *  when there is none. */
+function latestRate(list: Rate[], grade: Grade, date: string): Rate | null {
   let best: Rate | null = null;
-  for (const r of rates.list) {
+  for (const r of list) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
   }
   return best;
 }
 
-/** Whether the grade's rate that would apply on `date` ended (its to-date) before it. */
-function rateEnded(grade: Grade, date: string): boolean {
-  const best = latestRate(grade, date);
-  return best !== null && best.to !== null && best.to < date;
+/** The sheet's own rates, then each ancestor's, nearest first. */
+function levels(): Rate[][] {
+  return [rates.list, ...rates.inherited];
 }
 
-/** The grade's rate in force on `date`: the one whose from-date is the latest on or before it,
- *  unless its to-date is before `date`; null when there is none. */
+/** The grade's rate in force on `date`: on the sheet, the one whose from-date is the latest on or
+ *  before it, unless its to-date is before `date`; with none, the nearest ancestor's; null when no
+ *  level has one. */
 export function rateOn(grade: Grade, date: string): string | null {
-  const best = latestRate(grade, date);
-  if (best === null || (best.to !== null && best.to < date)) return null;
-  return best.pct;
+  for (const list of levels()) {
+    const best = latestRate(list, grade, date);
+    if (best !== null && (best.to === null || best.to >= date)) return best.pct;
+  }
+  return null;
+}
+
+/** Whether the grade has no rate in force on `date` because a rate that would apply then (on some
+ *  level) ended (its to-date) before it. */
+function rateEnded(grade: Grade, date: string): boolean {
+  return rateOn(grade, date) === null && levels().some((list) => latestRate(list, grade, date) !== null);
 }
 
 /** The grade's rate in force on the sheet's today. */

@@ -11,7 +11,9 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -19,13 +21,164 @@ import java.util.regex.Pattern;
  * The sheet's rates for each grade: a percent (0.00 or more, up to two decimals), in force from its
  * from-date (or, with none, from the beginning of time) until the grade's next from-date, and
  * through its to-date when it has one (after it, with no later from-date, the grade has no rate).
+ * <p>
+ * A sheet may name a parent sheet: when a grade has no rate in force on a date on this sheet, the
+ * parent's rate for that grade and date is used, then the parent's parent's, up to
+ * {@value #LEVELS} levels up ({@link Chain}).
  */
 public final class RateController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
 
+    /** How many levels of parent sheets a rate is looked up through. */
+    static final int LEVELS = 3;
+
     private RateController() {
+    }
+
+    /** One rate record of a sheet: {@code from} null from the beginning of time, {@code to} null no end. */
+    record Entry(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    }
+
+    /**
+     * The rates a sheet's figures take: its own, then its parent's, its parent's parent's ... up to
+     * {@value #LEVELS} levels up. On a date a grade takes the first level's rate in force then.
+     */
+    static final class Chain {
+        private final List<List<Entry>> levels;
+
+        Chain(List<List<Entry>> levels) {
+            this.levels = levels;
+        }
+
+        /** The grade's rate in force on {@code date}: the sheet's own, else the nearest ancestor's;
+         *  null when no level has one. */
+        BigDecimal on(String grade, LocalDate date) {
+            for (List<Entry> level : levels) {
+                Entry best = latest(level, grade, date);
+                if (best != null && (best.to() == null || !best.to().isBefore(date))) {
+                    return best.pct();
+                }
+            }
+            return null;
+        }
+
+        /** Whether the grade has no rate in force on {@code date} because a rate that would apply
+         *  then (on some level) ended (its to-date) before it. */
+        boolean ended(String grade, LocalDate date) {
+            if (on(grade, date) != null) {
+                return false;
+            }
+            for (List<Entry> level : levels) {
+                if (latest(level, grade, date) != null) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** This chain with {@code pct} the sheet's own rate for {@code grade} on every date. */
+        Chain withOwn(String grade, BigDecimal pct) {
+            List<Entry> own = new ArrayList<>();
+            for (Entry e : levels.get(0)) {
+                if (!Objects.equals(e.grade(), grade)) {
+                    own.add(e);
+                }
+            }
+            own.add(new Entry(grade, pct, null, null));
+            List<List<Entry>> out = new ArrayList<>(levels);
+            out.set(0, own);
+            return new Chain(out);
+        }
+
+        /** The grade's rate on one level with the latest from-date on or before {@code date}; null when none. */
+        private static Entry latest(List<Entry> level, String grade, LocalDate date) {
+            Entry best = null;
+            for (Entry r : level) {
+                if (!Objects.equals(r.grade(), grade) || (r.from() != null && r.from().isAfter(date))) {
+                    continue;
+                }
+                if (best == null || (best.from() == null && r.from() != null)
+                        || (best.from() != null && r.from() != null && r.from().isAfter(best.from()))) {
+                    best = r;
+                }
+            }
+            return best;
+        }
+    }
+
+    /** The sheet's parent sheet's id; null when it has none (or there is no such sheet). */
+    static String parent(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The sheet's ancestors, nearest first, at most {@code max} of them. */
+    static List<String> ancestors(Connection c, String sheet, int max) throws SQLException {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>(Set.of(sheet));
+        String at = sheet;
+        while (out.size() < max) {
+            at = parent(c, at);
+            if (at == null || !seen.add(at)) {
+                break;
+            }
+            out.add(at);
+        }
+        return out;
+    }
+
+    /** One sheet's own rate records. */
+    static List<Entry> entries(Connection c, String sheet) throws SQLException {
+        List<Entry> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
+                    out.add(new Entry(rs.getString(1), rs.getBigDecimal(2),
+                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The rates the sheet's figures take: its own, then its ancestors'. */
+    static Chain chain(Connection c, String sheet) throws SQLException {
+        List<List<Entry>> levels = new ArrayList<>();
+        levels.add(entries(c, sheet));
+        for (String a : ancestors(c, sheet, LEVELS)) {
+            levels.add(entries(c, a));
+        }
+        return new Chain(levels);
+    }
+
+    /**
+     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, one list per level,
+     * nearest first (at most {@value #LEVELS}); empty when it has no parent.
+     */
+    public static void inherited(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        List<List<Rate>> out = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            for (String a : ancestors(c, sheet, LEVELS)) {
+                List<Rate> level = new ArrayList<>();
+                for (Entry e : entries(c, a)) {
+                    level.add(new Rate(e.grade(), e.pct().setScale(2).toPlainString(),
+                            e.from() == null ? null : e.from().toString(), e.to() == null ? null : e.to().toString()));
+                }
+                out.add(level);
+            }
+        }
+        ctx.json(out);
     }
 
     public record RateInput(String grade, String pct, String from, String to) {
