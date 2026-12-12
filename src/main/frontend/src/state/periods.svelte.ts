@@ -25,6 +25,8 @@ export interface Period {
   // Each person's opening balances pasted for it, summed, by person id (a person missing: none);
   // they add to the live carried figure.
   openings: Record<string, string>;
+  // Locked by a steward: a locked period cannot be reopened.
+  locked: boolean;
 }
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -98,6 +100,16 @@ export async function reopenPeriod(name: string): Promise<void> {
   if (periods.sheet !== sheet) return;
   const i = periods.list.findIndex((p) => p.name === name);
   if (i >= 0) periods.list[i] = reopened;
+}
+
+/** Lock (or unlock) a period (a steward only); rejects when refused, or when it already is (is not) locked. */
+export async function setPeriodLocked(name: string, locked: boolean): Promise<void> {
+  const sheet = periods.sheet;
+  const action = locked ? 'lock' : 'unlock';
+  const changed = await postJson<Period>(`${base(sheet)}/${encodeURIComponent(name)}/${action}`, {});
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((p) => p.name === name);
+  if (i >= 0) periods.list[i] = changed;
 }
 
 /** The period whose dates contain `date`; null when there is none. */

@@ -142,6 +142,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/periods/{name}/soft-close", PeriodController::softClose);
             config.routes.post("/api/sheets/{id}/periods/{name}/reopen", PeriodController::reopen);
+            config.routes.post("/api/sheets/{id}/periods/{name}/lock", PeriodController::lock);
+            config.routes.post("/api/sheets/{id}/periods/{name}/unlock", PeriodController::unlock);
         }).start(port);
     }
 

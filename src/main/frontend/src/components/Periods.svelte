@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
   import { fiscalYear } from '../state/settings.svelte';
 
@@ -52,6 +52,21 @@
       await reopenPeriod(name);
     } catch {
       rowErrors[name] = 'Could not reopen the period: only a closed or soft-closed period, and only by a role allowed to reopen.';
+    } finally {
+      closing.delete(name);
+    }
+  }
+
+  async function lock(name: string, locked: boolean): Promise<void> {
+    if (closing.has(name)) return;
+    closing.add(name);
+    delete rowErrors[name];
+    try {
+      await setPeriodLocked(name, locked);
+    } catch {
+      rowErrors[name] = locked
+        ? 'Could not lock the period: it is already locked, or only a steward may lock one.'
+        : 'Could not unlock the period: it is not locked, or only a steward may unlock one.';
     } finally {
       closing.delete(name);
     }
@@ -195,7 +210,7 @@
   </form>
 
   <table data-testid="period-list">
-    <thead><tr><th>Period</th><th>From</th><th>To</th><th>FY</th><th>Cap</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
+    <thead><tr><th>Period</th><th>From</th><th>To</th><th>FY</th><th>Cap</th><th>Due-total</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
     <tbody>
       {#each sorted as p (p.name)}
         <tr data-testid="period-row-{p.name}">
@@ -206,12 +221,15 @@
           <td data-testid="period-cap">{figure(p.cap ?? '')}</td>
           <td data-testid="period-due-total">{figure(periodDue(p, people.list))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
+          <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p.name)}>Close</button>
               <button type="button" data-testid="period-soft-close" onclick={() => softClose(p.name)}>Soft-close</button>
             {/if}
             <button type="button" data-testid="period-reopen" onclick={() => reopen(p.name)}>Reopen</button>
+            <button type="button" data-testid="period-lock" onclick={() => lock(p.name, true)}>Lock</button>
+            <button type="button" data-testid="period-unlock" onclick={() => lock(p.name, false)}>Unlock</button>
             {#if rowErrors[p.name]}<p data-testid="period-error" role="alert">{rowErrors[p.name]}</p>{/if}
           </td>
         </tr>
