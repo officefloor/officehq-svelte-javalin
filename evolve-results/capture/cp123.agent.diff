@@ -1,0 +1,194 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 237de5f..7c5b392 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -22,6 +22,7 @@
+     personSelection,
+     setPersonSelected,
+     bulkGradePeople,
++    bulkRetirePeople,
+     StaleEdit,
+     GRADES,
+     type Grade,
+@@ -353,6 +354,7 @@
+     if (bulkGradeBusy) return;
+     gradedCount = null;
+     bulkGradeError = '';
++    bulkRetireError = '';
+     rowError = null;
+     patronError = null;
+     const ids = [...personSelection.ids];
+@@ -377,6 +379,42 @@
+     }
+   }
+ 
++  // The bulk retire's date, and the last one's count (cleared while the next one runs).
++  let bulkRetireDate = $state('');
++  let retiredCount = $state<number | null>(null);
++  let bulkRetireError = $state('');
++  let bulkRetireBusy = false;
++
++  /** Retires every ticked person from the date (blank: the sheet's today). */
++  async function bulkRetire(): Promise<void> {
++    if (bulkRetireBusy) return;
++    retiredCount = null;
++    bulkRetireError = '';
++    bulkGradeError = '';
++    rowError = null;
++    patronError = null;
++    const ids = [...personSelection.ids];
++    if (ids.length === 0) {
++      bulkRetireError = 'Tick the people to retire.';
++      return;
++    }
++    const date = bulkRetireDate.trim();
++    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      bulkRetireError = 'Type a date (yyyy-mm-dd), or leave it blank for today.';
++      return;
++    }
++    bulkRetireBusy = true;
++    try {
++      retiredCount = await bulkRetirePeople(ids, date);
++      personSelection.ids = [];
++      bulkRetireDate = '';
++    } catch {
++      bulkRetireError = 'Could not retire the people.';
++    } finally {
++      bulkRetireBusy = false;
++    }
++  }
++
+   // Retired people are listed only when "show retired" is on; every total still counts them.
+   const shown = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+ 
+@@ -673,6 +711,18 @@
+     {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+   </div>
+ 
++  <div data-testid="bulk-retire-bar">
++    <label>
++      Retire selected from
++      <input type="date" data-testid="bulk-retire-date" bind:value={bulkRetireDate} oninput={() => (bulkRetireError = '')} />
++    </label>
++    <button type="button" data-testid="bulk-retire" onclick={bulkRetire}>Retire selected people</button>
++    {#if retiredCount !== null}
++      <span>Retired <strong data-testid="bulk-retired">{retiredCount}</strong></span>
++    {/if}
++    {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
++  </div>
++
+   <table data-testid="people-list">
+     <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 7b3f648..ccd3ae3 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -265,6 +265,18 @@ export async function bulkGradePeople(ids: number[], grade: Grade, from: string)
+   return done.graded;
+ }
+ 
++/** Retires every given person from `date` (blank: the sheet's today), each as the row's retire
++ *  would, in list order; resolves to how many were retired. */
++export async function bulkRetirePeople(ids: number[], date: string): Promise<number> {
++  const sheet = people.sheet;
++  const done = await postJson<{ retired: number; people: Person[] }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/people-bulk/retire`,
++    { ids, date },
++  );
++  if (people.sheet === sheet) done.people.forEach(replace);
++  return done.retired;
++}
++
+ /** Retires the person from `date` (blank: the sheet's today). */
+ export async function retirePerson(id: number, date: string): Promise<void> {
+   const sheet = people.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 1120439..18a9f7a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -53,6 +53,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people-bulk/grade", PersonController::bulkGrade);
++            config.routes.post("/api/sheets/{id}/people-bulk/retire", PersonController::bulkRetire);
+             config.routes.post("/api/sheets/{id}/people-import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index e4931a6..a297eb1 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -424,6 +424,72 @@ public final class PersonController {
+         ctx.json(result);
+     }
+ 
++    /** The body of a bulk retire: the selected people and the date they are retired from (blank: the sheet's today). */
++    public record BulkRetireInput(List<Long> ids, String date) {
++    }
++
++    /** What a bulk retire did: how many people it retired, and those people as stored now. */
++    public record BulkRetireResult(int retired, List<Person> people) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people-bulk/retire — retires every selected person from the date
++     * (blank: the sheet's today), each in list order exactly as the row's retire would, with its own
++     * PERSON_RETIRED and rollup lines. Refused (400) when no one is selected or the date is not
++     * yyyy-mm-dd; 404 when a selected person is not on the sheet. A refusal stores nothing.
++     */
++    public static void bulkRetire(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        BulkRetireInput body = ctx.bodyAsClass(BulkRetireInput.class);
++        Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
++        wanted.remove(null);
++        if (wanted.isEmpty()) {
++            throw new BadRequestResponse("Select the people to retire");
++        }
++        String date = body.date() == null ? "" : body.date().trim();
++        LocalDate givenFrom;
++        try {
++            givenFrom = date.isEmpty() ? null : LocalDate.parse(date);
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("The date must be yyyy-mm-dd");
++        }
++        if (RoleController.viewer(ctx)) {
++            // a viewer's bulk change goes through with nothing done
++            ctx.json(new BulkRetireResult(0, List.of()));
++            return;
++        }
++        BulkRetireResult result = Database.transaction(c -> {
++            List<Long> ordered = new ArrayList<>();
++            for (Person p : people(c, sheet)) {
++                if (wanted.contains(p.id())) {
++                    ordered.add(p.id());
++                }
++            }
++            if (ordered.size() != wanted.size()) {
++                throw new NotFoundResponse("No such person");
++            }
++            LocalDate from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
++            List<Person> changed = new ArrayList<>();
++            for (long personId : ordered) {
++                Rollup.Snapshot before = Rollup.before(c, sheet);
++                Person current = person(c, sheet, personId);
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
++                    ps.setDate(1, Date.valueOf(from));
++                    ps.setLong(2, personId);
++                    ps.setString(3, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("PERSON_RETIRED", sheet, by, "name=" + current.name(), "from=" + from);
++                before.audit(c, by);
++                changed.add(person(c, sheet, personId));
++            }
++            return new BulkRetireResult(changed.size(), changed);
++        });
++        ctx.json(result);
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/retire — retires the person from a date (blank: the
+      * sheet's today). A person with a retirement date counts as retired at once, whatever the date.
