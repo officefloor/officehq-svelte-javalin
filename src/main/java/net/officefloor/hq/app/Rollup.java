@@ -122,6 +122,13 @@ public final class Rollup {
         }
     }
 
+    /** Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}. */
+    public static void snapshot(String sheet, String user, Snapshot at) {
+        for (Figures f : at.people.values()) {
+            Audit.change("SNAPSHOT", sheet, user, "name=" + f.name, "due-total=" + show(f.due));
+        }
+    }
+
     private static boolean same(BigDecimal a, BigDecimal b) {
         return a == null || b == null ? Objects.equals(a, b) : a.compareTo(b) == 0;
     }

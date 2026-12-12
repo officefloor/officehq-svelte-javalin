@@ -112,8 +112,9 @@ public final class SheetController {
             c.setAutoCommit(false);
             // Setting today has no audit line of its own; the figures it moves are told.
             Rollup.Snapshot before = Rollup.before(c, id);
+            boolean changed = !date.equals(today(c, id));
             // A change of today releases every claim lock on the sheet (open editors are closed).
-            if (!date.equals(today(c, id))) {
+            if (changed) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
                     ps.setString(1, id);
                     ps.executeUpdate();
@@ -125,6 +126,11 @@ public final class SheetController {
                 if (ps.executeUpdate() == 0) {
                     throw new BadRequestResponse("Load the sheet first");
                 }
+            }
+            // Each person's due-total as it stood on the day being left (taken before the change), told
+            // before any period closes and before the figures the change moves.
+            if (changed) {
+                Rollup.snapshot(id, user, before);
             }
             // Periods past their grace days close now, before the figures the change moves are told.
             PeriodController.autoClose(c, id, user, date);
