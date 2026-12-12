@@ -59,6 +59,24 @@ export async function setRate(grade: Grade, pct: string, from: string, to: strin
   else rates.list.push(saved);
 }
 
+/** Imports lines of grade,rate,from,to: every line is checked first and, when all pass, each is
+ *  set in order as the rate form sets it. Resolves to how many were set. */
+export async function importRates(text: string): Promise<number> {
+  const sheet = rates.sheet;
+  const done = await postJson<{ set: number; rates: Rate[] }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/rates-import`,
+    { text },
+  );
+  if (rates.sheet === sheet) {
+    for (const saved of done.rates) {
+      const i = rates.list.findIndex((r) => r.grade === saved.grade && r.from === saved.from);
+      if (i >= 0) rates.list[i] = saved;
+      else rates.list.push(saved);
+    }
+  }
+  return done.set;
+}
+
 /** What a candidate rate for a grade would move: how many OPEN and PENDING claims would show a
  *  different due, and the sum of new due minus current due (two decimals). */
 export interface RatePreview {

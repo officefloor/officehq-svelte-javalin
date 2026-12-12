@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { rates, setRate, rateOf, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
+  import { rates, setRate, importRates, rateOf, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let grade = $state<Grade>('A');
@@ -36,6 +36,32 @@
       if (run === previewRun) preview = result;
     } catch {
       if (run === previewRun) previewError = 'Could not preview the rate.';
+    }
+  }
+
+  // The rate import box: the last import's count, cleared while the next one runs.
+  let importText = $state('');
+  let importError = $state('');
+  let importSet = $state<number | null>(null);
+  let importBusy = false;
+
+  async function submitImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importBusy) return;
+    importError = '';
+    importSet = null;
+    if (!importText.trim()) {
+      importError = 'Paste lines of grade,rate,from,to.';
+      return;
+    }
+    importBusy = true;
+    try {
+      importSet = await importRates(importText);
+      importText = '';
+    } catch {
+      importError = 'Could not import the rates: check every line.';
+    } finally {
+      importBusy = false;
     }
   }
 
@@ -107,6 +133,18 @@
     </label>
     <button type="submit" data-testid="rate-form-submit">Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="import-rates-form" onsubmit={submitImport}>
+    <label>
+      Import rates (grade,rate,from,to — one per line)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit">Import rates</button>
+    {#if importSet !== null}
+      <span>Set <strong data-testid="import-rates-set">{importSet}</strong></span>
+    {/if}
+    {#if importError}<p data-testid="import-rates-error" role="alert">{importError}</p>{/if}
   </form>
 
   <div data-testid="rate-preview-form">

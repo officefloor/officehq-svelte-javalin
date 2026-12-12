@@ -50,7 +50,25 @@ public final class SessionController {
             ps.setString(1, id);
             ps.executeUpdate();
             ctx.json(Map.of("id", id, "today", SheetController.today(c, id).toString(),
-                    "archived", SheetController.archived(c, id), "lastBatch", ClaimController.lastBatch(c, id)));
+                    "archived", SheetController.archived(c, id), "lastBatch", lastBatch(ctx, id)));
+        }
+    }
+
+    /** The sheet's last settle batch: with an as-of date, as it stood at the end of that date. */
+    private static int lastBatch(Context ctx, String id) throws SQLException {
+        java.time.LocalDate asOf = AsOfController.asOf(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (asOf == null) {
+                return ClaimController.lastBatch(c, id);
+            }
+            c.setAutoCommit(false);
+            try {
+                SheetHistory.view(c, id, asOf);
+                return ClaimController.lastBatch(c, id);
+            } finally {
+                c.rollback();
+                c.setAutoCommit(true);
+            }
         }
     }
 }

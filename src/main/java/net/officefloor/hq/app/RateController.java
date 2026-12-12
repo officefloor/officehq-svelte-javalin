@@ -214,18 +214,16 @@ public final class RateController {
         ctx.json(out);
     }
 
-    /**
-     * POST /api/sheets/{id}/rates — sets the rate for a grade from a from-date (blank: from the
-     * beginning of time) through an optional to-date (not before the from-date), replacing the rate the grade already has for that from-date.
-     */
-    public static void set(Context ctx) throws SQLException {
-        String sheet = ctx.pathParam("id").trim();
-        String by = SessionController.user(ctx);
-        RateInput body = ctx.bodyAsClass(RateInput.class);
-        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
-        String raw = body == null || body.pct() == null ? "" : body.pct().trim();
-        String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
-        String rawTo = body == null || body.to() == null ? "" : body.to().trim();
+    /** A rate input that passed the rate form's rules. */
+    record Valid(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    }
+
+    /** Checks a rate input with the rate form's rules; a refusal is a 400. */
+    static Valid check(String rawGrade, String rawPct, String rawFrom, String rawTo) {
+        String grade = rawGrade == null ? "" : rawGrade.trim();
+        String raw = rawPct == null ? "" : rawPct.trim();
+        String f = rawFrom == null ? "" : rawFrom.trim();
+        String t = rawTo == null ? "" : rawTo.trim();
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
@@ -234,54 +232,113 @@ public final class RateController {
         }
         LocalDate from;
         try {
-            from = rawFrom.isEmpty() ? null : LocalDate.parse(rawFrom);
+            from = f.isEmpty() ? null : LocalDate.parse(f);
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("The from-date must be yyyy-mm-dd");
         }
         LocalDate to;
         try {
-            to = rawTo.isEmpty() ? null : LocalDate.parse(rawTo);
+            to = t.isEmpty() ? null : LocalDate.parse(t);
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("The to-date must be yyyy-mm-dd");
         }
         if (to != null && from != null && to.isBefore(from)) {
             throw new BadRequestResponse("The to-date cannot be before the from-date");
         }
-        BigDecimal pct = new BigDecimal(raw).setScale(2);
-        Rate saved = Database.transaction(c -> {
-            // Locks the sheet's row (404 when there is none), so two sets of the same rate at once
-            // cannot both insert.
-            Rollup.Snapshot before = Rollup.before(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
-                ps.setString(1, sheet);
-                ps.setString(2, grade);
-                ps.setDate(3, from == null ? null : Date.valueOf(from));
-                ps.executeUpdate();
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
-                ps.setString(1, sheet);
-                ps.setString(2, grade);
-                ps.setBigDecimal(3, pct);
-                ps.setDate(4, from == null ? null : Date.valueOf(from));
-                ps.setDate(5, to == null ? null : Date.valueOf(to));
-                ps.executeUpdate();
-            }
-            Rate r = new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
-                    to == null ? null : to.toString());
-            List<String> fields = new ArrayList<>(List.of("grade=" + r.grade(), "rate=" + r.pct()));
-            if (r.from() != null) {
-                fields.add("from=" + r.from());
-            }
-            if (r.to() != null) {
-                fields.add("to=" + r.to());
-            }
-            Audit.change("RATE_SET", sheet, by, fields.toArray(String[]::new));
-            before.audit(c, by);
-            return r;
-        });
+        return new Valid(grade, new BigDecimal(raw).setScale(2), from, to);
+    }
+
+    /**
+     * Sets a checked rate inside a transaction, replacing the grade's rate for the same from-date,
+     * and writes RATE_SET then the figures it moved.
+     */
+    static Rate apply(Connection c, String sheet, String by, Valid v) throws SQLException {
+        // Locks the sheet's row (404 when there is none), so two sets of the same rate at once
+        // cannot both insert.
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, v.grade());
+            ps.setDate(3, v.from() == null ? null : Date.valueOf(v.from()));
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, v.grade());
+            ps.setBigDecimal(3, v.pct());
+            ps.setDate(4, v.from() == null ? null : Date.valueOf(v.from()));
+            ps.setDate(5, v.to() == null ? null : Date.valueOf(v.to()));
+            ps.executeUpdate();
+        }
+        Rate r = new Rate(v.grade(), v.pct().toPlainString(), v.from() == null ? null : v.from().toString(),
+                v.to() == null ? null : v.to().toString());
+        List<String> fields = new ArrayList<>(List.of("grade=" + r.grade(), "rate=" + r.pct()));
+        if (r.from() != null) {
+            fields.add("from=" + r.from());
+        }
+        if (r.to() != null) {
+            fields.add("to=" + r.to());
+        }
+        Audit.change("RATE_SET", sheet, by, fields.toArray(String[]::new));
+        before.audit(c, by);
+        return r;
+    }
+
+    /**
+     * POST /api/sheets/{id}/rates — sets the rate for a grade from a from-date (blank: from the
+     * beginning of time) through an optional to-date (not before the from-date), replacing the rate the grade already has for that from-date.
+     */
+    public static void set(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        RateInput body = ctx.bodyAsClass(RateInput.class);
+        Valid v = body == null ? check(null, null, null, null)
+                : check(body.grade(), body.pct(), body.from(), body.to());
+        Rate saved = Database.transaction(c -> apply(c, sheet, by, v));
         ctx.json(saved);
+    }
+
+    public record ImportInput(String text) {
+    }
+
+    /** The rates set by an import, in the order of their lines. */
+    public record Imported(int set, List<Rate> rates) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/rates-import — lines of {@code grade,rate,from,to} (from and to may be
+     * absent or blank; blank lines are skipped). Every line is checked first with the rate form's
+     * rules; when any fails nothing is set. Otherwise each line is set in order as the form sets it.
+     */
+    public static void importRates(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        ImportInput body = ctx.bodyAsClass(ImportInput.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        List<Valid> lines = new ArrayList<>();
+        for (String raw : text.split("\\r?\\n")) {
+            if (raw.isBlank()) {
+                continue;
+            }
+            String[] parts = raw.split(",", -1);
+            if (parts.length < 2 || parts.length > 4) {
+                throw new BadRequestResponse("Each line must be grade,rate,from,to");
+            }
+            lines.add(check(parts[0], parts[1], parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : ""));
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one line of grade,rate,from,to");
+        }
+        Imported done = Database.transaction(c -> {
+            List<Rate> out = new ArrayList<>();
+            for (Valid v : lines) {
+                out.add(apply(c, sheet, by, v));
+            }
+            return new Imported(out.size(), out);
+        });
+        ctx.json(done);
     }
 
     /**
