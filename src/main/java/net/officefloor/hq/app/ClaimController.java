@@ -523,8 +523,14 @@ public final class ClaimController {
                 throw new BadRequestResponse("A rejection needs a reason");
             }
         }
+        String voidReason = null;
+        if ("CLAIM_VOIDED".equals(t.event())) {
+            RejectInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RejectInput.class);
+            voidReason = body == null || body.reason() == null ? "" : body.reason().trim();
+        }
         String why = reason;
-        Claim saved = Database.transaction(c -> transition(c, sheet, by, claimId, t, why));
+        String voidWhy = voidReason;
+        Claim saved = Database.transaction(c -> transition(c, sheet, by, claimId, t, why, voidWhy));
         ctx.json(saved);
     }
 
@@ -596,7 +602,7 @@ public final class ClaimController {
         List<Claim> changed = new ArrayList<>();
         for (long claimId : ordered) {
             try {
-                changed.add(Database.transaction(c -> transition(c, sheet, by, claimId, t, null)));
+                changed.add(Database.transaction(c -> transition(c, sheet, by, claimId, t, null, null)));
             } catch (HttpResponseException refused) {
                 // Left as it is: the refusal rolled back its own transaction only.
             }
@@ -609,13 +615,25 @@ public final class ClaimController {
      * audit lines; refused (404/409) before anything is written.
      */
     private static Claim transition(Connection c, String sheet, String by, long claimId, Transition t,
-            String reason) throws SQLException {
+            String reason, String voidReason) throws SQLException {
         Rollup.Snapshot before = Rollup.before(c, sheet);
         Stored stored = stored(c, sheet, claimId);
         Claim was = stored.claim();
         PeriodController.requireOpen(c, sheet, LocalDate.parse(was.dueBy()));
         if (!t.from().contains(was.status())) {
             throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
+        }
+        // While the sheet has void reasons, a void needs one chosen from the list; with none, a void
+        // carries no reason.
+        String voidedWith = null;
+        if ("VOID".equals(t.to())) {
+            List<String> voidReasons = VoidReasonController.reasons(c, sheet);
+            if (!voidReasons.isEmpty()) {
+                if (voidReason == null || !voidReasons.contains(voidReason)) {
+                    throw new ConflictResponse("A void needs a reason chosen from the sheet's list");
+                }
+                voidedWith = voidReason;
+            }
         }
         // A SETTLED claim is voided only by a steward, within VOID_SETTLED_DAYS of its settlement by
         // the sheet's today (its period open, checked above); its frozen figure is kept on the claim
@@ -723,7 +741,8 @@ public final class ClaimController {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET status = ?, claim_label = ?, settled_due = ?, opened_by = ?,"
-                        + " claim_number = CASE WHEN ? THEN ? ELSE claim_number END"
+                        + " claim_number = CASE WHEN ? THEN ? ELSE claim_number END,"
+                        + " void_reason = CASE WHEN ? THEN ? ELSE void_reason END"
                         + " WHERE id = ? AND sheet_id = ? AND status = ?")) {
             ps.setString(1, to);
             ps.setString(2, number);
@@ -731,9 +750,11 @@ public final class ClaimController {
             ps.setString(4, openedBy);
             ps.setBoolean(5, opening);
             ps.setObject(6, sheetNumber, java.sql.Types.INTEGER);
-            ps.setLong(7, claimId);
-            ps.setString(8, sheet);
-            ps.setString(9, was.status());
+            ps.setBoolean(7, "VOID".equals(to));
+            ps.setString(8, voidedWith);
+            ps.setLong(9, claimId);
+            ps.setString(10, sheet);
+            ps.setString(11, was.status());
             if (ps.executeUpdate() == 0) {
                 throw new ConflictResponse("The claim was changed by someone else");
             }
@@ -755,6 +776,17 @@ public final class ClaimController {
                 fields.add("number=" + auditNumber);
             }
             fields.add("reversed=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
+            if (voidedWith != null) {
+                fields.add("reason=" + voidedWith);
+            }
+            Audit.change(event, sheet, by, fields.toArray(String[]::new));
+        } else if (voidedWith != null) {
+            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
+                    "date=" + claim.date()));
+            if (auditNumber != null) {
+                fields.add("number=" + auditNumber);
+            }
+            fields.add("reason=" + voidedWith);
             Audit.change(event, sheet, by, fields.toArray(String[]::new));
         } else if (reason != null) {
             Audit.change(event, sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),

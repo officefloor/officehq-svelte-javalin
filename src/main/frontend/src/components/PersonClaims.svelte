@@ -29,6 +29,7 @@
   import { people, type Person } from '../state/people.svelte';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
+  import { voidReasons, refreshVoidReasons } from '../state/voidReasons.svelte';
 
   let { person }: { person: Person } = $props();
   const personId = $derived(person.id);
@@ -57,6 +58,8 @@
 
   // The reason typed for rejecting each pending claim, by claim id.
   let rejectReasons = $state<Record<number, string>>({});
+  // The void reason chosen for each claim from the sheet's list, by claim id.
+  let voidChoices = $state<Record<number, string>>({});
 
   function refusal(claim: Claim, action: ClaimAction): string {
     if (action === 'settle' && claim.status === 'OPEN' && isDeferred(claim))
@@ -81,9 +84,18 @@
       actionError = { id: claim.id, message: 'Type a reason for rejecting the claim.' };
       return;
     }
+    const voidReason = voidChoices[claim.id] ?? '';
+    if (action === 'void' && voidReasons.list.length > 0 && !voidReasons.list.some((r) => r.reason === voidReason)) {
+      actionError = { id: claim.id, message: 'Choose a reason for voiding the claim.' };
+      return;
+    }
     try {
-      await changeClaimStatus(claim.id, action, reason);
+      await changeClaimStatus(claim.id, action, action === 'void' ? voidReason : reason);
       if (action === 'reject') delete rejectReasons[claim.id];
+      if (action === 'void') {
+        delete voidChoices[claim.id];
+        if (voidReason) void refreshVoidReasons().catch(() => undefined);
+      }
     } catch {
       actionError = { id: claim.id, message: refusal(claim, action) };
     }
@@ -437,6 +449,20 @@
           {#each ACTIONS as { action, label } (action)}
             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
           {/each}
+          <select
+            data-testid="claim-void-reason"
+            aria-label="Reason for voiding"
+            value={voidChoices[claim.id] ?? ''}
+            onchange={(e) => {
+              voidChoices[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          >
+            <option value="">No reason</option>
+            {#each voidReasons.list as r (r.reason)}
+              <option value={r.reason}>{r.reason}</option>
+            {/each}
+          </select>
           <button type="button" data-testid="claim-resettle" onclick={() => resettle(claim)}>Re-settle</button>
           <input
             data-testid="claim-reject-reason"

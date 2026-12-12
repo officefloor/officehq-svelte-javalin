@@ -6,6 +6,7 @@
   import { periods, periodDue } from '../state/periods.svelte';
   import { dueTotal, tagDueTotal } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
+  import { voidReasons } from '../state/voidReasons.svelte';
 
   // Per grade: the people on it today, retired people left out, and how many of them are active.
   const byGrade = $derived(
@@ -66,4 +67,17 @@
       {/each}
     </tbody>
   </table>
+  {#if voidReasons.list.length > 0}
+    <table>
+      <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+      <tbody>
+        {#each voidReasons.list as r (r.reason)}
+          <tr>
+            <td>{r.reason}</td>
+            <td data-testid="summary-void-{r.reason}-count">{r.count}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </section>

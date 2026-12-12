@@ -262,7 +262,7 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<void> 
  *  change. */
 export async function changeClaimStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
   const sheet = claims.sheet;
-  const body = action === 'reject' ? { reason: reason ?? '' } : {};
+  const body = action === 'reject' || action === 'void' ? { reason: reason ?? '' } : {};
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/${action}`, body);
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
