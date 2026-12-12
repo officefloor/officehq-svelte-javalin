@@ -1,0 +1,154 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 81b8f96..98b5779 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -3,7 +3,7 @@
+   // worked out by the same function: the status counts are the summary's, the totals the rollup's.
+   import { people } from '../state/people.svelte';
+   import { statusCounts } from '../state/claims.svelte';
+-  import { dueTotal, overdueTotal } from '../state/rates.svelte';
++  import { sheetDueTotal, sheetOverdueTotal } from '../state/rates.svelte';
+ 
+   const byStatus = $derived(statusCounts());
+ </script>
+@@ -13,8 +13,8 @@
+   {#each byStatus as s (s.status)}
+     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
+   {/each}
+-  <span>Due-total <strong data-testid="header-due-total">{dueTotal(people.list)}</strong></span>
+-  <span>Overdue-total <strong data-testid="header-overdue-total">{overdueTotal(people.list)}</strong></span>
++  <span>Due-total <strong data-testid="header-due-total">{sheetDueTotal(people.list)}</strong></span>
++  <span>Overdue-total <strong data-testid="header-overdue-total">{sheetOverdueTotal(people.list)}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9d27814..8b05595 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -22,11 +22,11 @@
+     personDue,
+     personBacking,
+     personExcess,
+-    dueTotal,
++    sheetDueTotal,
+     personOverdueCount,
+     personOverdueTotal,
+     overdueCount,
+-    overdueTotal,
++    sheetOverdueTotal,
+   } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+   import { periods, personPeriodDue } from '../state/periods.svelte';
+@@ -463,10 +463,10 @@
+       <tr>
+         <th colspan="2">Claimed total</th>
+         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
+-        <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
++        <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
+         <td></td>
+         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
+-        <td data-testid="rollup-overdue-total">{overdueTotal(people.list)}</td>
++        <td data-testid="rollup-overdue-total">{sheetOverdueTotal(people.list)}</td>
+         <td colspan={11 + periods.list.length}></td>
+       </tr>
+     </tfoot>
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index da33d75..e7c42bd 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -265,3 +265,28 @@ export function overdueCount(people: Person[]): number {
+ export function overdueTotal(people: Person[]): string {
+   return shown(people.reduce((sum, p) => sum + overdueOf(p).cents, 0n));
+ }
++
++/** Adds up figures, leaving out the single highest and single lowest when there are three or more. */
++function trimmedSum(figures: bigint[]): bigint {
++  const sum = figures.reduce((a, b) => a + b, 0n);
++  if (figures.length < 3) return sum;
++  let lo = figures[0];
++  let hi = figures[0];
++  for (const f of figures) {
++    if (f < lo) lo = f;
++    if (f > hi) hi = f;
++  }
++  return sum - lo - hi;
++}
++
++/** The sheet's due-total: every person's due-total added up (n/a skipped, it is no figure), less
++ *  the highest and the lowest when three or more people have one. */
++export function sheetDueTotal(people: Person[]): string {
++  return shown(trimmedSum(people.map(personDueCents).filter((c): c is bigint => c !== null)));
++}
++
++/** The sheet's overdue-total: every person's overdue-total added up, less the highest and the
++ *  lowest when there are three or more people. */
++export function sheetOverdueTotal(people: Person[]): string {
++  return shown(trimmedSum(people.map((p) => overdueOf(p).cents)));
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 1461a0b..f470348 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -17,7 +17,8 @@ import java.util.Objects;
+ 
+ /**
+  * The sheet's figures as the screen shows them — each person's claimed, due-total and overdue-total,
+- * and the sheet's claimed-total, due-total and overdue-total — worked out on the server, so a change can audit the figures it moved.
++ * and the sheet's claimed-total, due-total and overdue-total (the sheet's due- and overdue-totals
++ * leave out the highest and lowest person's figure when three or more have one) — worked out on the server, so a change can audit the figures it moved.
+  *
+  * <p>A change takes a {@link #before} snapshot first (which locks the sheet's row, so changes to a
+  * sheet are rolled up one at a time), makes its change and writes its own audit lines, then calls
+@@ -257,8 +258,8 @@ public final class Rollup {
+         }
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
++        List<BigDecimal> dueFigures = new ArrayList<>();
++        List<BigDecimal> overdueFigures = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+@@ -289,18 +290,37 @@ public final class Rollup {
+                             }
+                         }
+                     }
+-                    overdueTotal = overdueTotal.add(overdue);
++                    overdueFigures.add(overdue);
+                     boolean na = rateOn(rates, gradeToday, today) == null && !kept;
+                     due = SettingController.capped(due, cap);
+                     claimedTotal = claimedTotal.add(claimed);
+                     if (!na) {
+-                        dueTotal = dueTotal.add(due);
++                        dueFigures.add(due);
+                     }
+                     people.put(id, new Figures(rs.getString(2), money(claimed), na ? NA : money(due), money(overdue)));
+                 }
+             }
+         }
+-        return new Snapshot(sheet, people, money(claimedTotal), money(dueTotal), money(overdueTotal));
++        return new Snapshot(sheet, people, money(claimedTotal), money(trimmedSum(dueFigures)),
++                money(trimmedSum(overdueFigures)));
++    }
++
++    /** Figures added up, leaving out the single highest and single lowest when there are three or more. */
++    static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        BigDecimal sum = BigDecimal.ZERO.setScale(2);
++        for (BigDecimal f : figures) {
++            sum = sum.add(f);
++        }
++        if (figures.size() >= 3) {
++            BigDecimal lo = figures.get(0);
++            BigDecimal hi = figures.get(0);
++            for (BigDecimal f : figures) {
++                lo = f.compareTo(lo) < 0 ? f : lo;
++                hi = f.compareTo(hi) > 0 ? f : hi;
++            }
++            sum = sum.subtract(lo).subtract(hi);
++        }
++        return sum;
+     }
+ 
+     /**
