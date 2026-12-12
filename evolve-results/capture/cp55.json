@@ -1,0 +1,64 @@
+{
+  "checkpoint": 55,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp55_auto-close",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has grace days (settings, a whole number, blank means off, not dated; SETTING_CHANGED\nkey=grace-days value=<days>). When the sheet's today is changed, every open period whose to-date\nplus the grace days is before the new today is closed, in order of their to-dates, exactly as a\nclose by hand would, each writing PERIOD_CLOSED with auto=yes at its end; these lines come after\nthe new today is set and before the rollup lines of the today change.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has grace days (settings, a whole number, blank means off, not dated; SETTING_CHANGED\nkey=grace-days value=<days>). When the sheet's today is changed, every open period whose to-date\nplus the grace days is before the new today is closed, in order of their to-dates, exactly as a\nclose by hand would, each writing PERIOD_CLOSED with auto=yes at its end; these lines come after\nthe new today is set and before the rollup lines of the today change.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0fdcf23e0408a9d81cc7c2e228982107bc37c786",
+  "reset_sha": "",
+  "preagent_sha": "5297d25f4c855634df7cf544e1da8ef1b2eea64d",
+  "prev_sha": "5297d25f4c855634df7cf544e1da8ef1b2eea64d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8340506000000001,
+    "input_tokens": 40,
+    "output_tokens": 9166,
+    "cache_read_tokens": 936613,
+    "cache_creation_tokens": 57906,
+    "num_turns": 21,
+    "duration_ms": 191248,
+    "duration_api_ms": 79131,
+    "model": "claude-opus-5-5",
+    "session_id": "61d288b3-847d-4938-91a3-257f554eb34e",
+    "stop_reason": "success",
+    "result_text": "I added the grace-days setting and the auto-close on a today change. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Setting:** grace days is a whole number of days, or blank to turn it off. It isn't dated. A new migration, `V40__sheet_grace_days.sql`, adds a `sheet.grace_days` column. Saving it writes `SETTING_CHANGED key=grace-days value=<days>` (blank when off). The settings screen has a new field, `setting-grace-days`, with its current value shown in `setting-grace-days-current`.\n- **Auto-close:** when the sheet's today changes, the new today is saved first. Then every open period whose to-date plus the grace days is before the new today is closed, in to-date order. Each writes `PERIOD_CLOSED \u2026 auto=yes`, and the rollup lines come after these.\n- **Same as a close by hand:** I moved the closing logic out of the manual close into one shared method in `PeriodController`, and both paths use it. A manual close still writes its audit line without the `auto` field.\n- **Screen:** after a today change, the screen now re-fetches the periods, so auto-closed ones show as closed without reloading the sheet.\n\n**Decision for you:** an auto-close does not check whether the person changing today has the \"close\" permission. A manual close does check it. I read the auto-close as something the sheet does, not an action by that person; the request doesn't say and the tests don't cover it. If it should check, there are two options:\n- refuse the whole today change, or\n- skip the auto-close for that person.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8340506000000001,
+        "num_turns": 21,
+        "duration_ms": 191248,
+        "duration_api_ms": 79131,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp55.agent.jsonl",
+  "agent_diff_file": "cp55.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
