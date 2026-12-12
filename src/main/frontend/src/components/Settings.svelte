@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, POT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, FISCAL_START_MONTH, POT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
   import { HttpError } from '../api/http';
@@ -12,6 +12,7 @@
   let periodNumberingFrom = $state('');
   let entryDate = $state('');
   let graceDays = $state('');
+  let fiscalStart = $state('');
   let pot = $state('');
   let parent = $state('');
   let cap = $state('');
@@ -27,7 +28,7 @@
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, pot: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, fiscalStart: false, pot: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -60,6 +61,7 @@
     const pn = periodNumberingFrom.trim();
     const ed = entryDate.trim();
     const gd = graceDays.trim();
+    const fs = fiscalStart.trim();
     const pt0 = pot.trim();
     const par = parent.trim();
     const cp = cap.trim();
@@ -95,6 +97,10 @@
     }
     if (changed.graceDays && !GRACE_DAYS.test(gd)) {
       settingsError = 'Type grace days as 0 or more whole days, or leave it blank to close periods only by hand.';
+      return;
+    }
+    if (changed.fiscalStart && !FISCAL_START_MONTH.test(fs)) {
+      settingsError = 'Type the fiscal year start month as a month number, 1 to 12.';
       return;
     }
     if (changed.pot && !POT.test(pt0)) {
@@ -205,6 +211,10 @@
       if (changed.graceDays) {
         await saveSetting('grace-days', gd);
         changed.graceDays = false;
+      }
+      if (changed.fiscalStart) {
+        await saveSetting('fiscal-start-month', fs);
+        changed.fiscalStart = false;
       }
       if (changed.pot) {
         await saveSetting('pot', pt0);
@@ -573,6 +583,20 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-grace-days-current">{settings.values['grace-days'] ?? ''}</strong></span>
+    <label>
+      Fiscal year start month
+      <input
+        data-testid="setting-fiscal-start-month"
+        inputmode="numeric"
+        placeholder="1"
+        bind:value={fiscalStart}
+        oninput={() => {
+          settingsError = '';
+          changed.fiscalStart = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-fiscal-start-month-current">{settings.values['fiscal-start-month'] ?? '1'}</strong></span>
     <label>
       Pot
       <input

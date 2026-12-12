@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { periods, addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
+  import { fiscalYear } from '../state/settings.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -82,6 +83,28 @@
     }
   }
 
+  let fyYear = $state('');
+
+  async function generateFy(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = fyYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Type the fiscal year as yyyy.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generateFiscalYear(y);
+    } catch {
+      genError = 'Could not generate the fiscal year\'s periods.';
+    } finally {
+      generating = false;
+    }
+  }
+
   const sorted = $derived([...periods.list].sort((a, b) => a.from.localeCompare(b.from)));
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -151,14 +174,23 @@
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>
 
+  <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
+    <label>
+      Fiscal year
+      <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="yyyy" bind:value={fyYear} oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
   <table data-testid="period-list">
-    <thead><tr><th>Period</th><th>From</th><th>To</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
+    <thead><tr><th>Period</th><th>From</th><th>To</th><th>FY</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each sorted as p (p.name)}
         <tr data-testid="period-row-{p.name}">
           <td data-testid="period-name">{p.name}</td>
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
+          <td data-testid="period-fy">{fiscalYear(p.from)}</td>
           <td data-testid="period-due-total">{periodDue(p, people.list)}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td>

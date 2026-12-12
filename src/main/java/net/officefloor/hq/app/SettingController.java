@@ -45,7 +45,8 @@ import java.util.regex.Pattern;
  * to-date plus the grace days is before the new today is closed;
  * {@code pot}, two decimals or blank (none), not dated: shared out as cuts among a balanced pool's members;
  * {@code parent}, a sheet id or blank (none), not dated: the sheet whose rates (then its parent's, up to
- * three levels up) a grade takes on a date it has no rate of its own ({@link RateController.Chain}).
+ * three levels up) a grade takes on a date it has no rate of its own ({@link RateController.Chain});
+ * {@code fiscal-start-month}, 1 to 12 (1 to start), not dated: the month a fiscal year starts in.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
@@ -76,6 +77,9 @@ public final class SettingController {
     /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
      *  blank (the start) means none. Not dated. */
     public static final String PARENT = "parent";
+    /** The fiscal year start month: 1 to 12 (1 to start). Not dated. */
+    public static final String FISCAL_START_MONTH = "fiscal-start-month";
+    private static final Pattern MONTH = Pattern.compile("0?[1-9]|1[0-2]");
     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
      *  before it is settled or approved; blank (the start) means none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
@@ -258,6 +262,7 @@ public final class SettingController {
             out.put(POT, pot == null ? "" : pot.toPlainString());
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
+            out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
             for (String action : RoleController.STANDING.keySet()) {
                 out.put(PERM + action, RoleController.permission(c, sheet, action));
             }
@@ -333,6 +338,26 @@ public final class SettingController {
             Database.transaction(c -> {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, pot);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                return null;
+            });
+            ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (FISCAL_START_MONTH.equals(key)) {
+            if (!MONTH.matcher(raw).matches()) {
+                throw new BadRequestResponse("The fiscal year start month must be a month number, 1 to 12");
+            }
+            int month = Integer.parseInt(raw);
+            String shown = Integer.toString(month);
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                    ps.setInt(1, month);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("No such sheet");
@@ -587,6 +612,19 @@ public final class SettingController {
                 }
                 int d = rs.getInt(1);
                 return rs.wasNull() ? null : d;
+            }
+        }
+    }
+
+    /** The sheet's fiscal year start month, 1 to 12. */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                return rs.getInt(1);
             }
         }
     }

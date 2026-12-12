@@ -136,6 +136,21 @@ export const PERIOD_NUMBERING_FROM = /^(\d{4}-\d{2}-\d{2})?$/;
  *  sheet's today). */
 export const ENTRY_DATE = /^(\d{4}-\d{2}-\d{2})?$/;
 
+/** A fiscal year start month the server accepts: a month number, 1 to 12. */
+export const FISCAL_START_MONTH = /^(0?[1-9]|1[0-2])$/;
+
+/** The month the sheet's fiscal year starts in, 1 to 12 (1 unless set). */
+export function fiscalStartMonth(): number {
+  return Number(settings.values['fiscal-start-month'] || '1');
+}
+
+/** The fiscal year `date` (yyyy-mm-dd) falls in, FY<yyyy>: named by the calendar year its first day falls in. */
+export function fiscalYear(date: string): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return `FY${month >= fiscalStartMonth() ? year : year - 1}`;
+}
+
 /** Grace days the server accepts: 0 or more whole days, or blank for off. */
 export const GRACE_DAYS = /^(\d{1,4})?$/;
 

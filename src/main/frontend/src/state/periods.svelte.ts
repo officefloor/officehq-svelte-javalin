@@ -44,6 +44,15 @@ export async function generatePeriods(from: string, to: string): Promise<number>
   return res.made;
 }
 
+/** Generate the twelve monthly periods of fiscal year `year` (yyyy) as generatePeriods does; resolves
+ *  to how many were made; rejects when refused. */
+export async function generateFiscalYear(year: string): Promise<number> {
+  const sheet = periods.sheet;
+  const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-fy`, { year });
+  if (periods.sheet === sheet) periods.list.push(...res.periods);
+  return res.made;
+}
+
 /** Close a period, fixing its due-total; rejects when the store refuses it. */
 export async function closePeriod(name: string): Promise<void> {
   const sheet = periods.sheet;
