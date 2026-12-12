@@ -40,6 +40,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact, trimmed and lower-cased; null: none. */
   contact: string | null;
+  /** The person's aliases, sorted as names are compared (ignoring case and surrounding spaces). */
+  aliases: string[];
 }
 
 export interface Hold {
@@ -243,6 +245,14 @@ export async function holdPerson(id: number, from: string, to: string): Promise<
 export async function addPatron(id: number, patronId: number): Promise<void> {
   const sheet = people.sheet;
   const saved = await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patron: patronId });
+  if (people.sheet === sheet) replace(saved);
+}
+
+/** Gives the person an alias; refused when blank or equal, as names are compared, to any name or
+ *  alias on the sheet. */
+export async function addAlias(id: number, alias: string): Promise<void> {
+  const sheet = people.sheet;
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias });
   if (people.sheet === sheet) replace(saved);
 }
 

@@ -76,16 +76,21 @@ public final class PersonController {
      */
     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
             String statedOn, String retiredFrom, boolean held, List<Long> patrons, List<GradeFrom> grades,
-            List<Hold> holds, Integer terms, String contact) {
+            List<Hold> holds, Integer terms, String contact, List<String> aliases) {
 
         Person(long id, String name, int version, String retiredFrom, Integer terms, String contact) {
             this(id, name, null, version, 0, null, null, retiredFrom, false, List.of(), List.of(), List.of(), terms,
-                    contact);
+                    contact, List.of());
+        }
+
+        Person withAliases(List<String> all) {
+            return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
+                    patrons, grades, holds, terms, contact, List.copyOf(all));
         }
 
         Person withHolds(List<Hold> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, !all.isEmpty(),
-                    patrons, grades, List.copyOf(all), terms, contact);
+                    patrons, grades, List.copyOf(all), terms, contact, aliases);
         }
 
         /** Whether {@code date} is within one of the person's holds. */
@@ -95,17 +100,17 @@ public final class PersonController {
 
         Person withStatements(Statements s) {
             return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held,
-                    patrons, grades, holds, terms, contact);
+                    patrons, grades, holds, terms, contact, aliases);
         }
 
         Person withPatrons(List<Long> ids) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    List.copyOf(ids), grades, holds, terms, contact);
+                    List.copyOf(ids), grades, holds, terms, contact, aliases);
         }
 
         Person withGrades(List<GradeFrom> all, LocalDate today) {
             return new Person(id, name, PersonController.gradeOn(all, today), version, statements, statedTotal, statedOn,
-                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact);
+                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases);
         }
 
         /** The person's grade in force on {@code date}. */
@@ -422,6 +427,44 @@ public final class PersonController {
         ctx.json(saved);
     }
 
+    /** The body of an add-alias: the alias, trimmed before it is stored. */
+    public record AliasInput(String alias) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/aliases — gives the person an alias. An alias shares the
+     * names' uniqueness: refused (400) when blank, (409) when it equals, as names are compared, any
+     * name or alias on the sheet; 404 when the person is not on the sheet.
+     */
+    public static void addAlias(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
+        AliasInput body = ctx.bodyAsClass(AliasInput.class);
+        String alias = body == null || body.alias() == null ? "" : body.alias().trim();
+        if (alias.isEmpty()) {
+            throw new BadRequestResponse("An alias is required");
+        }
+        if (alias.length() > 500) {
+            throw new BadRequestResponse("The alias is too long");
+        }
+        Person saved = Database.transaction(c -> {
+            Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it while the alias is checked
+            Person current = person(c, sheet, personId);
+            requireUniqueName(c, sheet, alias, null);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setString(3, alias);
+                executeUnique(ps);
+            }
+            Audit.change("PERSON_ALIAS_ADDED", sheet, by, "name=" + current.name(), "alias=" + alias);
+            return person(c, sheet, personId);
+        });
+        ctx.json(saved);
+    }
+
     /**
      * Refuses (409) a claim dated after the person's retirement date; claims on or before it are
      * allowed. 404 when there is no such person.
@@ -488,12 +531,15 @@ public final class PersonController {
         }
     }
 
-    /** The person on the sheet with this name (ignoring case and surrounding spaces), or null. */
+    /** The person on the sheet with this name or alias (ignoring case and surrounding spaces), or null. */
     static Person byName(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))")) {
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
+                        + " UNION ALL SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(TRIM(?))")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
+            ps.setString(3, sheet);
+            ps.setString(4, name);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? person(c, sheet, rs.getLong(1)) : null;
             }
@@ -505,7 +551,8 @@ public final class PersonController {
         return lockedPerson(c, sheet, personId)
                 .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE))
                 .withPatrons(patrons(c, sheet).getOrDefault(personId, List.of()))
-                .withHolds(holds(c, sheet).getOrDefault(personId, List.of()));
+                .withHolds(holds(c, sheet).getOrDefault(personId, List.of()))
+                .withAliases(aliases(c, sheet).getOrDefault(personId, List.of()));
     }
 
     /**
@@ -638,6 +685,36 @@ public final class PersonController {
                 }
             }
         }
+        requireNotAlias(c, sheet, name);
+    }
+
+    /** Refuses (409) a name or alias equal, as names are compared, to an alias on the sheet. */
+    private static void requireNotAlias(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(TRIM(?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw nameInUse();
+                }
+            }
+        }
+    }
+
+    /** The aliases of every person on the sheet who has any, by person id, sorted as names are compared. */
+    private static Map<Long, List<String>> aliases(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY person_id, alias_key")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return out;
     }
 
     /** Refuses (409) a contact (null: none) already given to someone on the sheet other than {@code self}. */
@@ -703,9 +780,11 @@ public final class PersonController {
         Map<Long, Statements> statements = statements(c, sheet);
         Map<Long, List<Long>> patrons = patrons(c, sheet);
         Map<Long, List<Hold>> holds = holds(c, sheet);
+        Map<Long, List<String>> aliases = aliases(c, sheet);
         out.replaceAll(p -> p.withStatements(statements.getOrDefault(p.id(), Statements.NONE))
                 .withPatrons(patrons.getOrDefault(p.id(), List.of()))
-                .withHolds(holds.getOrDefault(p.id(), List.of())));
+                .withHolds(holds.getOrDefault(p.id(), List.of()))
+                .withAliases(aliases.getOrDefault(p.id(), List.of())));
         return out;
     }
 

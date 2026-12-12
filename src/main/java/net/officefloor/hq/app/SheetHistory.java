@@ -130,6 +130,7 @@ public final class SheetHistory {
             }
         }
         for (Long id : gone) {
+            exec(c, "DELETE FROM person_alias WHERE person_id = ?", id);
             exec(c, "DELETE FROM person WHERE id = ?", id);
         }
     }

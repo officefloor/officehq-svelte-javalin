@@ -12,6 +12,7 @@
     watchPerson,
     isWatched,
     addPatron,
+    addAlias,
     isRetired,
     personSelection,
     setPersonSelected,
@@ -114,6 +115,36 @@
       patronError = { id: person.id, message: 'Could not add the patron.' };
     } finally {
       patronAdding.delete(person.id);
+    }
+  }
+
+  // People whose add-alias is waiting for its answer: another press meanwhile is ignored.
+  const aliasAdding = new Set<number>();
+  // The alias typed on each row, not yet added.
+  let aliasInputs = $state<Record<number, string>>({});
+
+  async function addAliasTo(person: Person): Promise<void> {
+    if (aliasAdding.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    const alias = (aliasInputs[person.id] ?? '').trim();
+    if (alias === '') {
+      rowError = { id: person.id, message: 'Type an alias.' };
+      return;
+    }
+    aliasAdding.add(person.id);
+    try {
+      await addAlias(person.id, alias);
+      aliasInputs[person.id] = '';
+    } catch (e) {
+      rowError = {
+        id: person.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'That name or alias is already in use on this sheet.'
+          : 'Could not add the alias.',
+      };
+    } finally {
+      aliasAdding.delete(person.id);
     }
   }
 
@@ -393,7 +424,13 @@
       return;
     }
     const key = trimmed.toLowerCase();
-    if (people.list.some((p) => p.id !== editingId && p.name.trim().toLowerCase() === key)) {
+    if (
+      people.list.some(
+        (p) =>
+          (p.id !== editingId && p.name.trim().toLowerCase() === key) ||
+          p.aliases.some((alias) => alias.trim().toLowerCase() === key),
+      )
+    ) {
       refuse('That name is already in use on this sheet.');
       return;
     }
@@ -536,7 +573,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -550,6 +587,7 @@
             />
           </td>
           <td data-testid="person-name">{person.name}</td>
+          <td data-testid="person-aliases">{person.aliases.join(', ')}</td>
           <td data-testid="person-grade">{gradeNow(person)}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-contact">{person.contact ?? ''}</td>
@@ -608,6 +646,15 @@
             {#if patronError?.id === person.id}
               <p data-testid="person-patron-error" role="alert">{patronError.message}</p>
             {/if}
+            <input
+              data-testid="person-alias-input"
+              aria-label="Alias"
+              bind:value={aliasInputs[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <button type="button" data-testid="person-alias-add" onclick={() => addAliasTo(person)}>Add alias</button>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <input
               type="date"
@@ -659,7 +706,7 @@
     </tbody>
     <tfoot>
       <tr>
-        <th colspan="4">Claimed total</th>
+        <th colspan="5">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
         <td></td>
