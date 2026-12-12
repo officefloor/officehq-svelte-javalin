@@ -798,26 +798,82 @@ public final class PersonController {
         HoldInput body = ctx.bodyAsClass(HoldInput.class);
         LocalDate givenFrom = holdDate(body == null ? null : body.from(), "from-date");
         LocalDate to = holdDate(body == null ? null : body.to(), "to-date");
-        Person saved = Database.transaction(c -> {
-            Rollup.Snapshot before = Rollup.before(c, sheet);
-            Person current = person(c, sheet, personId);
-            LocalDate from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
-            if (to != null && to.isBefore(from)) {
-                throw new BadRequestResponse("The to-date must not be before the from-date");
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
-                ps.setString(1, sheet);
-                ps.setLong(2, personId);
-                ps.setDate(3, Date.valueOf(from));
-                ps.setDate(4, to == null ? null : Date.valueOf(to));
-                ps.executeUpdate();
-            }
-            Audit.change("PERSON_HELD", sheet, by, "name=" + current.name(), "from=" + from);
-            before.audit(c, by);
-            return person(c, sheet, personId);
-        });
+        Person saved = Database.transaction(c -> addHold(c, sheet, by, personId, givenFrom, to));
         ctx.json(saved);
+    }
+
+    /**
+     * Adds a hold to the person, from {@code givenFrom} (null: the sheet's today) to {@code to}
+     * (null: open-ended), with its PERSON_HELD and rollup lines; answers the person as stored now.
+     */
+    private static Person addHold(Connection c, String sheet, String by, long personId, LocalDate givenFrom, LocalDate to)
+            throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        Person current = person(c, sheet, personId);
+        LocalDate from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
+        if (to != null && to.isBefore(from)) {
+            throw new BadRequestResponse("The to-date must not be before the from-date");
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setDate(3, Date.valueOf(from));
+            ps.setDate(4, to == null ? null : Date.valueOf(to));
+            ps.executeUpdate();
+        }
+        Audit.change("PERSON_HELD", sheet, by, "name=" + current.name(), "from=" + from);
+        before.audit(c, by);
+        return person(c, sheet, personId);
+    }
+
+    /** The body of a bulk hold: the selected people, the from-date (blank: the sheet's today) and the to-date (blank: open-ended). */
+    public record BulkHoldInput(List<Long> ids, String from, String to) {
+    }
+
+    /** What a bulk hold did: how many people it held, and those people as stored now. */
+    public record BulkHoldResult(int held, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people-bulk/hold — adds the hold to every selected person, each in list
+     * order exactly as the row's hold would, with its own PERSON_HELD and rollup lines. Refused (400)
+     * when no one is selected, a date is not yyyy-mm-dd or the to-date is before the from-date; 404
+     * when a selected person is not on the sheet. A refusal stores nothing.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        BulkHoldInput body = ctx.bodyAsClass(BulkHoldInput.class);
+        Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
+        wanted.remove(null);
+        if (wanted.isEmpty()) {
+            throw new BadRequestResponse("Select the people to hold");
+        }
+        LocalDate givenFrom = holdDate(body.from(), "from-date");
+        LocalDate to = holdDate(body.to(), "to-date");
+        if (RoleController.viewer(ctx)) {
+            // a viewer's bulk change goes through with nothing done
+            ctx.json(new BulkHoldResult(0, List.of()));
+            return;
+        }
+        BulkHoldResult result = Database.transaction(c -> {
+            List<Long> ordered = new ArrayList<>();
+            for (Person p : people(c, sheet)) {
+                if (wanted.contains(p.id())) {
+                    ordered.add(p.id());
+                }
+            }
+            if (ordered.size() != wanted.size()) {
+                throw new NotFoundResponse("No such person");
+            }
+            List<Person> changed = new ArrayList<>();
+            for (long personId : ordered) {
+                changed.add(addHold(c, sheet, by, personId, givenFrom, to));
+            }
+            return new BulkHoldResult(changed.size(), changed);
+        });
+        ctx.json(result);
     }
 
     /** The body of a move: {@code up} or {@code down} the list. */

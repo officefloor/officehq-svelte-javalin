@@ -35,6 +35,7 @@
     bulkGradePeople,
     gradePerson,
     bulkRetirePeople,
+    bulkHoldPeople,
     StaleEdit,
     GRADES,
     type Grade,
@@ -512,6 +513,7 @@
     gradedCount = null;
     bulkGradeError = '';
     bulkRetireError = '';
+    bulkHoldError = '';
     rowError = null;
     patronError = null;
     const ids = [...personSelection.ids];
@@ -548,6 +550,7 @@
     retiredCount = null;
     bulkRetireError = '';
     bulkGradeError = '';
+    bulkHoldError = '';
     rowError = null;
     patronError = null;
     const ids = [...personSelection.ids];
@@ -569,6 +572,46 @@
       bulkRetireError = 'Could not retire the people.';
     } finally {
       bulkRetireBusy = false;
+    }
+  }
+
+  // The bulk hold's dates, and the last one's count (cleared while the next one runs).
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let heldCount = $state<number | null>(null);
+  let bulkHoldError = $state('');
+  let bulkHoldBusy = false;
+
+  /** Holds every ticked person from the from-date (blank: the sheet's today) to the to-date (blank: open-ended). */
+  async function bulkHold(): Promise<void> {
+    if (bulkHoldBusy) return;
+    heldCount = null;
+    bulkHoldError = '';
+    bulkGradeError = '';
+    bulkRetireError = '';
+    rowError = null;
+    patronError = null;
+    const ids = [...personSelection.ids];
+    if (ids.length === 0) {
+      bulkHoldError = 'Tick the people to hold.';
+      return;
+    }
+    const from = bulkHoldFrom.trim();
+    const to = bulkHoldTo.trim();
+    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      bulkHoldError = 'Type dates as yyyy-mm-dd, or leave them blank.';
+      return;
+    }
+    bulkHoldBusy = true;
+    try {
+      heldCount = await bulkHoldPeople(ids, from, to);
+      personSelection.ids = [];
+      bulkHoldFrom = '';
+      bulkHoldTo = '';
+    } catch {
+      bulkHoldError = 'Could not hold the people.';
+    } finally {
+      bulkHoldBusy = false;
     }
   }
 
@@ -1068,6 +1111,22 @@
       <span>Retired <strong data-testid="bulk-retired">{retiredCount}</strong></span>
     {/if}
     {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-hold-bar">
+    <label>
+      Hold selected from
+      <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
+    </label>
+    <label>
+      To
+      <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-hold" onclick={bulkHold}>Hold selected people</button>
+    {#if heldCount !== null}
+      <span>Held <strong data-testid="bulk-held">{heldCount}</strong></span>
+    {/if}
+    {#if bulkHoldError}<p data-testid="person-error" role="alert">{bulkHoldError}</p>{/if}
   </div>
 
   <table data-testid="people-list">

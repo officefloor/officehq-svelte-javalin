@@ -405,6 +405,18 @@ export async function bulkRetirePeople(ids: number[], date: string): Promise<num
   return done.retired;
 }
 
+/** Adds the hold from `from` (blank: the sheet's today) to `to` (blank: open-ended) to every given
+ *  person, each as the row's hold would, in list order; resolves to how many were held. */
+export async function bulkHoldPeople(ids: number[], from: string, to: string): Promise<number> {
+  const sheet = people.sheet;
+  const done = await postJson<{ held: number; people: Person[] }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/people-bulk/hold`,
+    { ids, from, to },
+  );
+  if (people.sheet === sheet) done.people.forEach(replace);
+  return done.held;
+}
+
 /** Records `grade` for the person from the sheet's today, as the person form's save would. */
 export async function gradePerson(id: number, grade: Grade): Promise<void> {
   const sheet = people.sheet;
