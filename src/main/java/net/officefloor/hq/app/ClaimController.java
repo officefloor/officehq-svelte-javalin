@@ -1057,6 +1057,10 @@ public final class ClaimController {
             throw new ConflictResponse("Only a steward can review a claim");
         }
         boolean opening = "OPEN".equals(t.to()) && "DRAFT".equals(was.status());
+        // While its person's flag is in force, only a steward opens a claim of theirs.
+        if (opening && !steward && FlagController.flagged(c, sheet, was.personId())) {
+            throw new ConflictResponse("Only a steward can open a claim of a flagged person");
+        }
         String openedBy = opening ? by : was.openedBy();
         Late late = Late.of(c, sheet);
         // A claim whose due is above the review threshold in force on its date goes to REVIEW when

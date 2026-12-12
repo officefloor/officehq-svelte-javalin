@@ -67,6 +67,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::watch);
             config.routes.get("/api/sheets/{id}/watches", WatchController::list);
+            config.routes.get("/api/sheets/{id}/flags", FlagController::list);
+            config.routes.post("/api/sheets/{id}/people/{personId}/flag", FlagController::flag);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);

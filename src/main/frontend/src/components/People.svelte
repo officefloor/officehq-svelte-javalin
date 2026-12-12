@@ -18,6 +18,8 @@
     holdPerson,
     watchPerson,
     isWatched,
+    flagPerson,
+    flagReason,
     addPatron,
     addAlias,
     mergePerson,
@@ -111,6 +113,10 @@
   // The hold dates typed on each row, not yet added: blank from is the sheet's today, blank to is open-ended.
   let holdFroms = $state<Record<number, string>>({});
   let holdTos = $state<Record<number, string>>({});
+  // The flag entries typed on each row, and the rows whose flag is waiting for its answer.
+  let flagReasons = $state<Record<number, string>>({});
+  let flagUntils = $state<Record<number, string>>({});
+  const flagging = new Set<number>();
   // People whose add-patron is waiting for its answer: another press meanwhile is ignored.
   const patronAdding = new Set<number>();
   // The patron chosen on each row (a person id), not yet added.
@@ -619,6 +625,35 @@
     }
   }
 
+  async function flag(person: Person): Promise<void> {
+    if (flagging.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    const reason = (flagReasons[person.id] ?? '').trim();
+    const until = (flagUntils[person.id] ?? '').trim();
+    if (reason === '') {
+      rowError = { id: person.id, message: 'Type a reason for the flag.' };
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      rowError = { id: person.id, message: 'Type the date the flag runs until (yyyy-mm-dd).' };
+      return;
+    }
+    flagging.add(person.id);
+    try {
+      await flagPerson(person.id, reason, until);
+      flagReasons[person.id] = '';
+      flagUntils[person.id] = '';
+    } catch (e) {
+      rowError = {
+        id: person.id,
+        message: e instanceof HttpError && e.status === 409 ? 'Only a steward can flag a person.' : 'Could not flag the person.',
+      };
+    } finally {
+      flagging.delete(person.id);
+    }
+  }
+
   async function toggleWatch(person: Person): Promise<void> {
     if (watching.has(person.id)) return;
     rowError = null;
@@ -914,7 +949,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -995,6 +1030,27 @@
             <button type="button" data-testid="person-watch" onclick={() => toggleWatch(person)}>
               {isWatched(person) ? 'Unwatch' : 'Watch'}
             </button>
+          </td>
+          <td>
+            <span data-testid="person-flag-shown">{flagReason(person)}</span>
+            <input
+              data-testid="person-flag-reason"
+              aria-label="Flag reason"
+              bind:value={flagReasons[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <input
+              type="date"
+              data-testid="person-flag-until"
+              aria-label="Flag until"
+              bind:value={flagUntils[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <button type="button" data-testid="person-flag" onclick={() => flag(person)}>Flag</button>
           </td>
           {#if showsColumn('patrons')}<td data-testid="person-patrons">{patronNames(person)}</td>{/if}
           {#if showsColumn('backing')}<td data-testid="person-backing">{figure(personBacking(person, people.list))}</td>{/if}
