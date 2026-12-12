@@ -32,6 +32,9 @@ export interface Person {
   statedTotal: string | null;
   /** The sheet's today when the last statement was taken; null before the first statement. */
   statedOn: string | null;
+  /** Every statement still standing, oldest first by date (then in the order taken): its date
+   *  and due-total ("n/a" when it had none). A merge or transfer brings the other's in among them. */
+  statementLines: { on: string; dueTotal: string }[];
   /** The date the person is retired from; null when not retired. A person with a date counts as
    *  retired at once, whatever the date. */
   retiredFrom: string | null;
