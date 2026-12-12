@@ -13,7 +13,9 @@ export interface Plan {
   day: number | null; // day of the month (1 to 31) for a monthly plan, else null
   end: string;
   generated: number; // claims made so far
-  next: string[]; // first five plan dates after the sheet's today, on or before the end
+  next: string[]; // first five plan dates after the sheet's today, on or before the end, not paused
+  paused: boolean; // paused and not yet resumed
+  pauses: { from: string; to: string | null }[]; // dates from `from` up to (not on) `to` are skipped
 }
 
 export interface PlanInput {
@@ -56,4 +58,13 @@ export async function generatePlans(): Promise<number> {
     for (const c of res.claims) claims.list.unshift(c);
   }
   return res.made;
+}
+
+/** Pause (true) or resume (false) a plan; rejects when refused. */
+export async function setPlanPaused(planId: number, on: boolean): Promise<void> {
+  const sheet = plans.sheet;
+  const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/${on ? 'pause' : 'resume'}`, {});
+  if (plans.sheet !== sheet) return;
+  const i = plans.list.findIndex((p) => p.id === planId);
+  if (i >= 0) plans.list[i] = updated;
 }

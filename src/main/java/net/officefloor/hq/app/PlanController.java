@@ -17,7 +17,9 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -27,7 +29,10 @@ import java.util.regex.Pattern;
  * before the start left out. Generating makes, for every plan on the sheet in the order they were added, a DRAFT claim
  * with the plan's amount for every plan date (the start, then every N days) up to the end and the
  * sheet's today that has none yet, dated that day with an empty note, by every rule of the claim
- * form. A date the claim form refuses is skipped, and tried again by the next generate.
+ * form. A date the claim form refuses is skipped, and tried again by the next generate. A plan can
+ * be paused and resumed: a plan date on or after the day it was paused and before the day it was
+ * resumed is skipped (not postponed) — generate makes nothing for it and it is left out of the next
+ * dates.
  */
 public final class PlanController {
 
@@ -46,36 +51,47 @@ public final class PlanController {
      * first five dates after the sheet's today and on or before its end, in order.
      */
     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated, List<String> next) {
+            int generated, List<String> next, boolean paused, List<Pause> pauses) {
 
         /** This plan with {@code next} worked out for the sheet's {@code today}. */
         Plan withNext(LocalDate today) {
             List<String> out = new ArrayList<>();
-            LocalDate first = LocalDate.parse(start);
-            LocalDate last = LocalDate.parse(end);
-            if (day == null) {
-                LocalDate d = first;
-                if (!d.isAfter(today)) {
-                    long steps = (today.toEpochDay() - first.toEpochDay()) / every + 1;
-                    d = first.plusDays(steps * every);
-                }
-                for (; !d.isAfter(last) && out.size() < 5; d = d.plusDays(every)) {
-                    out.add(d.toString());
-                }
-            } else {
-                for (YearMonth m = YearMonth.from(first.isAfter(today) ? first : today);
-                        !m.atDay(1).isAfter(last) && out.size() < 5; m = m.plusMonths(1)) {
-                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
-                    if (!d.isBefore(first) && d.isAfter(today) && !d.isAfter(last)) {
+            if (!paused) {
+                for (LocalDate d : dates(LocalDate.parse(end))) {
+                    if (out.size() >= 5) {
+                        break;
+                    }
+                    if (d.isAfter(today)) {
                         out.add(d.toString());
                     }
                 }
             }
-            return new Plan(id, personId, amount, start, every, day, end, generated, List.copyOf(out));
+            return new Plan(id, personId, amount, start, every, day, end, generated, List.copyOf(out), paused, pauses);
+        }
+
+        /** Whether {@code d} falls in one of the plan's pauses, and so is skipped. */
+        boolean skipped(LocalDate d) {
+            for (Pause p : pauses) {
+                if (!d.isBefore(LocalDate.parse(p.from())) && (p.to() == null || d.isBefore(LocalDate.parse(p.to())))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** The plan's dates from its start up to {@code last}, in order, leaving out paused ones. */
+        List<LocalDate> dates(LocalDate last) {
+            List<LocalDate> out = new ArrayList<>();
+            for (LocalDate d : allDates(last)) {
+                if (!skipped(d)) {
+                    out.add(d);
+                }
+            }
+            return out;
         }
 
         /** The plan's dates from its start up to {@code last}, in order. */
-        List<LocalDate> dates(LocalDate last) {
+        private List<LocalDate> allDates(LocalDate last) {
             List<LocalDate> out = new ArrayList<>();
             LocalDate first = LocalDate.parse(start);
             if (day == null) {
@@ -92,6 +108,10 @@ public final class PlanController {
             }
             return out;
         }
+    }
+
+    /** A pause of a plan: from the day it was paused to the day it was resumed (null while paused). */
+    public record Pause(String from, String to) {
     }
 
     /** How many claims a generate made, and the claims themselves in the order made. */
@@ -167,7 +187,7 @@ public final class PlanController {
                 }
             }
             Plan plan = new Plan(id, personId, ClaimController.money(value), start.toString(), everyDays, monthDay,
-                    end.toString(), 0, List.of()).withNext(SheetController.today(c, sheet));
+                    end.toString(), 0, List.of(), false, List.of()).withNext(SheetController.today(c, sheet));
             String recurs = monthDay != null ? "day=" + monthDay : "every=" + everyDays;
             Audit.change("PLAN_ADDED", sheet, by, "name=" + name, "amount=" + plan.amount(),
                     "start=" + plan.start(), recurs, "end=" + plan.end());
@@ -210,6 +230,56 @@ public final class PlanController {
             return new Generated(made.size(), made, plans(c, sheet));
         }));
         ctx.status(201).json(generated);
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/pause — pauses the plan from the sheet's today; refused
+     * (400) when it is already paused.
+     */
+    public static void pause(Context ctx) throws SQLException {
+        setPaused(ctx, true);
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/resume — resumes the plan from the sheet's today; refused
+     * (400) when it is not paused.
+     */
+    public static void resume(Context ctx) throws SQLException {
+        setPaused(ctx, false);
+    }
+
+    private static void setPaused(Context ctx, boolean on) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Plan plan = Database.transaction(c -> {
+            Rollup.before(c, sheet); // 404 when there is no sheet; locks it
+            LocalDate today = SheetController.today(c, sheet);
+            Plan found = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
+                    .orElseThrow(() -> new NotFoundResponse("No such plan"));
+            if (found.paused() == on) {
+                throw new BadRequestResponse(on ? "The plan is already paused" : "The plan is not paused");
+            }
+            if (on) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO plan_pause (plan_id, paused_on) VALUES (?, ?)")) {
+                    ps.setLong(1, planId);
+                    ps.setDate(2, Date.valueOf(today));
+                    ps.executeUpdate();
+                }
+            } else {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL")) {
+                    ps.setDate(1, Date.valueOf(today));
+                    ps.setLong(2, planId);
+                    ps.executeUpdate();
+                }
+            }
+            String name = personName(c, sheet, found.personId());
+            Audit.change(on ? "PLAN_PAUSED" : "PLAN_RESUMED", sheet, by, "name=" + name, "start=" + found.start());
+            return plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
+        });
+        ctx.json(plan);
     }
 
     /** Adds the plan's claim for {@code d} by the claim form's rules; null (and nothing kept) when refused. */
@@ -259,12 +329,31 @@ public final class PlanController {
                 while (rs.next()) {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), List.of()));
+                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), List.of(), false, List.of()));
                 }
             }
             if (out.isEmpty()) {
                 return out;
             }
+            Map<Long, List<Pause>> pauses = new HashMap<>();
+            try (PreparedStatement pp = c.prepareStatement(
+                    "SELECT pp.plan_id, pp.paused_on, pp.resumed_on FROM plan_pause pp JOIN plan p ON p.id = pp.plan_id"
+                            + " WHERE p.sheet_id = ? ORDER BY pp.id")) {
+                pp.setString(1, sheet);
+                try (ResultSet rs = pp.executeQuery()) {
+                    while (rs.next()) {
+                        Date to = rs.getDate(3);
+                        pauses.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                                .add(new Pause(rs.getDate(2).toLocalDate().toString(), to == null ? null : to.toLocalDate().toString()));
+                    }
+                }
+            }
+            out.replaceAll(p -> {
+                List<Pause> list = List.copyOf(pauses.getOrDefault(p.id(), List.of()));
+                boolean paused = !list.isEmpty() && list.get(list.size() - 1).to() == null;
+                return new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
+                        p.generated(), p.next(), paused, list);
+            });
             LocalDate today = SheetController.today(c, sheet);
             out.replaceAll(p -> p.withNext(today));
             return out;

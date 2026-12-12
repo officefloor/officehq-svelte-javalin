@@ -1,7 +1,7 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
   import { HttpError } from '../api/http';
-  import { plansOf, addPlan } from '../state/plans.svelte';
+  import { plansOf, addPlan, setPlanPaused } from '../state/plans.svelte';
   import type { Person } from '../state/people.svelte';
 
   let { person }: { person: Person } = $props();
@@ -19,6 +19,24 @@
   let busy = false;
 
   const list = $derived(plansOf(person.id));
+
+  // The error of the last pause/resume, per plan; cleared when the next one on that plan is taken.
+  let rowErrors = $state<Record<number, string>>({});
+  let rowBusy = false;
+
+  async function togglePause(planId: number, on: boolean): Promise<void> {
+    if (rowBusy) return;
+    delete rowErrors[planId];
+    rowBusy = true;
+    try {
+      await setPlanPaused(planId, on);
+    } catch (err) {
+      const title = err instanceof HttpError ? (err.body as { title?: string } | null)?.title : undefined;
+      rowErrors[planId] = `Could not ${on ? 'pause' : 'resume'} the plan${title ? `: ${title}` : '.'}`;
+    } finally {
+      rowBusy = false;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -86,6 +104,12 @@
           <td>to <span data-testid="plan-end">{plan.end}</span></td>
           <td>made <span data-testid="plan-generated">{plan.generated}</span></td>
           <td>next <span data-testid="plan-next-dates">{plan.next.join(', ')}</span></td>
+          <td>paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span></td>
+          <td>
+            <button type="button" data-testid="plan-pause" onclick={() => togglePause(plan.id, true)}>Pause</button>
+            <button type="button" data-testid="plan-resume" onclick={() => togglePause(plan.id, false)}>Resume</button>
+            {#if rowErrors[plan.id]}<p data-testid="plan-error" role="alert">{rowErrors[plan.id]}</p>{/if}
+          </td>
         </tr>
       {/each}
     </tbody>
