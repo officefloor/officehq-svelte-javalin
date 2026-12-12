@@ -48,16 +48,29 @@ public final class PersonController {
         String sheet = sheet(ctx);
         Fields f = fields(ctx);
         String user = text(ctx.header("X-User"));
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
-                        Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, sheet);
-            ps.setString(2, f.name);
-            ps.setString(3, f.grade);
+        try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            requireUniqueName(c, sheet, f.name, null);
+            Map<String, Object> person = insert(c, sheet, user, f.name, f.grade);
+            Rollup.audit(c, sheet, user, before);
+            c.commit();
+            ctx.json(person);
+        }
+    }
+
+    /**
+     * Adds a person inside the caller's transaction and writes its PERSON_ADDED line (the caller
+     * follows it with the rollup); refuses a name already in use on the sheet.
+     */
+    static Map<String, Object> insert(Connection c, String sheet, String user, String name, String grade)
+            throws SQLException {
+        requireUniqueName(c, sheet, name, null);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setString(3, grade);
             try {
                 ps.executeUpdate();
             } catch (SQLException e) {
@@ -69,10 +82,20 @@ public final class PersonController {
                 id = keys.getLong(1);
             }
             // Written only once the change has been accepted; committed after the record is kept.
-            Audit.change("PERSON_ADDED", sheet, user, "name=" + f.name, "grade=" + f.grade);
-            Rollup.audit(c, sheet, user, before);
-            c.commit();
-            ctx.json(person(id, f.name, f.grade, 1, 0, null, null));
+            Audit.change("PERSON_ADDED", sheet, user, "name=" + name, "grade=" + grade);
+            return person(id, name, grade, 1, 0, null, null);
+        }
+    }
+
+    /** The person on the sheet with this name, ignoring case and surrounding spaces; null if none. */
+    static Map<String, Object> findByName(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? person(rs) : null;
+            }
         }
     }
 

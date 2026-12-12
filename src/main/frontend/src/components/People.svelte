@@ -2,9 +2,9 @@
   import { HttpError } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, loadPeople, addPerson, updatePerson, StalePersonError, GRADES, type Grade, type Person,
+    people, loadPeople, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
   } from '../people.svelte';
-  import { claims, loadClaims, claimsOf, sumAmounts } from '../claims.svelte';
+  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
@@ -36,9 +36,47 @@
     void session.loadCount;
     const sheet = session.sheet;
     reset();
+    quickName = '';
+    quickAmount = '';
+    quickError = '';
     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet)])
       .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
+
+  let quickName = $state('');
+  let quickAmount = $state('');
+  let quickError = $state('');
+  let quickSubmitting = false;
+
+  async function submitQuick(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (quickSubmitting) return;
+    quickError = '';
+    if (!quickName.trim()) {
+      quickError = 'A name is required.';
+      return;
+    }
+    const amount = quickAmount.trim();
+    if (!amount) {
+      quickError = 'An amount is required.';
+      return;
+    }
+    if (!AMOUNT.test(amount)) {
+      quickError = 'The amount must be 0.00 or more, with up to two decimals.';
+      return;
+    }
+    quickSubmitting = true;
+    try {
+      await quickAdd(quickName, amount);
+      quickName = '';
+      quickAmount = '';
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      quickError = message ? `${message}.` : 'Could not add the claim.';
+    } finally {
+      quickSubmitting = false;
+    }
+  }
 
   function reset(): void {
     editingId = null;
@@ -109,6 +147,13 @@
       <button type="button" data-testid="person-form-cancel" onclick={reset}>Cancel</button>
     {/if}
     {#if formError}<p data-testid="person-form-error" role="alert">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="quick-add" onsubmit={submitQuick} oninput={() => (quickError = '')}>
+    <label>Name <input data-testid="quick-name" bind:value={quickName} /></label>
+    <label>Amount <input data-testid="quick-amount" inputmode="decimal" bind:value={quickAmount} /></label>
+    <button type="submit" data-testid="quick-submit">Quick add</button>
+    {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
 
   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>

@@ -78,3 +78,17 @@ export async function takeStatement(id: number): Promise<Person> {
   }
   return r.person;
 }
+
+/** The quick-add bar: a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the
+ *  person named `name` (ignoring case and surrounding spaces); the store adds the person first, with
+ *  grade A, when the name is not on the sheet. One change: a refusal writes nothing. */
+export async function quickAdd(name: string, amount: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const r = await postJson<{ person: Person; claim: Claim; created: boolean }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name, amount }, session.user);
+  if (session.sheet === sheet) {
+    if (!people.list.some((x) => x.id === r.person.id)) people.list.push(r.person);
+    if (!claims.list.some((x) => x.id === r.claim.id)) claims.list.unshift(r.claim);
+  }
+  return r.claim;
+}

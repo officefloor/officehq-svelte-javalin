@@ -81,26 +81,36 @@ public final class ClaimController {
             String personName = personName(c, sheet, personId);
             Fields f = fields(ctx, c, sheet);
             PeriodController.refuseIfClosed(c, sheet, f.date);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setLong(2, personId);
-                ps.setBigDecimal(3, f.amount);
-                ps.setDate(4, Date.valueOf(f.date));
-                ps.setString(5, f.note);
-                ps.executeUpdate();
-                long id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    id = keys.getLong(1);
-                }
-                // Written only once the change has been accepted; committed after the record is kept.
-                audit("CLAIM_ADDED", sheet, user, personName, f);
-                Rollup.audit(c, sheet, user, before);
-                c.commit();
-                ctx.json(withStated(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null), false, null));
+            Map<String, Object> claim = insert(c, sheet, user, personId, personName, f);
+            Rollup.audit(c, sheet, user, before);
+            c.commit();
+            ctx.json(claim);
+        }
+    }
+
+    /**
+     * Adds a DRAFT claim inside the caller's transaction and writes its CLAIM_ADDED line (the caller
+     * follows it with the rollup). The fields must already be checked, the closed periods included.
+     */
+    static Map<String, Object> insert(Connection c, String sheet, String user, long personId, String personName,
+            Fields f) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, f.amount);
+            ps.setDate(4, Date.valueOf(f.date));
+            ps.setString(5, f.note);
+            ps.executeUpdate();
+            long id;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                id = keys.getLong(1);
             }
+            // Written only once the change has been accepted; committed after the record is kept.
+            audit("CLAIM_ADDED", sheet, user, personName, f);
+            return withStated(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null), false, null);
         }
     }
 
@@ -309,11 +319,15 @@ public final class ClaimController {
         }
     }
 
-    private record Fields(BigDecimal amount, LocalDate date, String note) {
+    record Fields(BigDecimal amount, LocalDate date, String note) {
     }
 
     private static Fields fields(Context ctx, Connection c, String sheet) throws SQLException {
-        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        return fields(ctx.bodyAsClass(Map.class), c, sheet);
+    }
+
+    /** A claim's amount, date and note as given; a blank date is the sheet's today. Refuses bad values. */
+    static Fields fields(Map<?, ?> body, Connection c, String sheet) throws SQLException {
         String amountText = text(body.get("amount"));
         if (amountText.isEmpty()) {
             throw new BadRequestResponse("An amount is required");
