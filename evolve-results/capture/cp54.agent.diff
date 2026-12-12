@@ -1,0 +1,179 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index a425cb3..9e4faae 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -173,7 +173,7 @@
+       return;
+     }
+     if (!(ROLES as string[]).includes(r)) {
+-      roleError = `The role must be ${ROLES.join(' or ')}.`;
++      roleError = `The role must be ${ROLES.slice(0, -1).join(', ')} or ${ROLES[ROLES.length - 1]}.`;
+       return;
+     }
+     roleBusy = true;
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index 0e1a845..f30e68d 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -3,14 +3,18 @@
+ import { getJson, postJson } from '../api/http';
+ import { session } from './session.svelte';
+ 
+-export type RoleName = 'clerk' | 'steward';
++/** A viewer sees every screen and figure and may change nothing. */
++export type RoleName = 'clerk' | 'steward' | 'viewer';
+ 
+ export interface Role {
+   user: string;
+   role: RoleName;
+ }
+ 
+-export const ROLES: RoleName[] = ['clerk', 'steward'];
++export const ROLES: RoleName[] = ['clerk', 'steward', 'viewer'];
++
++/** The roles a permission entry may list: a viewer takes no action. */
++export const ACTING_ROLES: RoleName[] = ['clerk', 'steward'];
+ 
+ /** A dated setting's record: its value ('' when blank), in force from `from` (yyyy-mm-dd). */
+ export interface Dated {
+@@ -111,7 +115,7 @@ export function validRoles(raw: string): boolean {
+   return raw
+     .split(',')
+     .map((r) => r.trim())
+-    .every((r) => r === '' || (ROLES as string[]).includes(r));
++    .every((r) => r === '' || (ACTING_ROLES as string[]).includes(r));
+ }
+ 
+ function base(sheet: string): string {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2682e08..9f60342 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -33,6 +33,9 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
++            // A viewer changes nothing on a sheet.
++            config.routes.before("/api/sheets/{id}/*", RoleController::refuseViewer);
++
+             // REST endpoints.
+             config.routes.post("/api/signin", SessionController::signIn);
+             config.routes.post("/api/sheets/{id}/load", SessionController::loadSheet);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4adc8f6..56e3ac2 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -385,6 +385,9 @@ public final class ClaimController {
+         BulkInput body = ctx.bodyAsClass(BulkInput.class);
+         Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
+         wanted.remove(null);
++        if (RoleController.viewer(ctx)) {
++            return new Bulk(List.of(), wanted.size()); // a viewer's bulk change does nothing
++        }
+         List<Long> ordered = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/RoleController.java b/src/main/java/net/officefloor/hq/app/RoleController.java
+index bb94f2d..927e807 100644
+--- a/src/main/java/net/officefloor/hq/app/RoleController.java
++++ b/src/main/java/net/officefloor/hq/app/RoleController.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import java.sql.Connection;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+@@ -13,12 +14,16 @@ import java.util.Map;
+ import java.util.List;
+ import java.util.Set;
+ 
+-/** The roles a sheet assigns to user names: {@code clerk} (the default for any name) or {@code steward}. */
++/** The roles a sheet assigns to user names: {@code clerk} (the default for any name), {@code steward}
++ *  or {@code viewer} (sees everything, changes nothing). */
+ public final class RoleController {
+ 
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
+-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    public static final String VIEWER = "viewer";
++    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
++    /** The roles a permission entry may list: a viewer takes no action. */
++    private static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
+ 
+     private RoleController() {
+     }
+@@ -54,7 +59,7 @@ public final class RoleController {
+             throw new BadRequestResponse("A user name is required");
+         }
+         if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("The role must be clerk or steward");
++            throw new BadRequestResponse("The role must be clerk, steward or viewer");
+         }
+         Role saved = Database.transaction(c -> {
+             SheetController.today(c, sheet); // 404 when the sheet does not exist
+@@ -91,7 +96,7 @@ public final class RoleController {
+             if (r.isEmpty()) {
+                 continue;
+             }
+-            if (!ROLES.contains(r)) {
++            if (!ACTING_ROLES.contains(r)) {
+                 throw new BadRequestResponse("A permission lists roles from clerk and steward, comma separated, or is blank");
+             }
+             roles.add(r);
+@@ -130,6 +135,38 @@ public final class RoleController {
+         return roles.contains(roleOf(c, sheet, user));
+     }
+ 
++    /** Whether the user is a viewer on the sheet. */
++    static boolean viewer(Connection c, String sheet, String user) throws SQLException {
++        return VIEWER.equals(roleOf(c, sheet, user));
++    }
++
++    /** Whether the signed-in user of the request is a viewer on the request's sheet. */
++    static boolean viewer(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = SessionController.user(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            return viewer(c, sheet, user);
++        }
++    }
++
++    /**
++     * Before every change to a sheet: a viewer is refused (403) and nothing is written. Loading a
++     * sheet is not a change; a bulk change by a viewer goes through with nothing done (each bulk
++     * handler counts every selected claim as refused).
++     */
++    public static void refuseViewer(Context ctx) throws SQLException {
++        if (!"POST".equals(ctx.method().name())) {
++            return;
++        }
++        String path = ctx.path();
++        if (path.endsWith("/load") || path.contains("/claims-bulk/")) {
++            return;
++        }
++        if (viewer(ctx)) {
++            throw new ForbiddenResponse("A viewer may not change the sheet");
++        }
++    }
++
+     /** The user's role on the sheet: {@code clerk} unless one was assigned. */
+     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/resources/db/migration/V39__role_viewer.sql b/src/main/resources/db/migration/V39__role_viewer.sql
+new file mode 100644
+index 0000000..3ee4981
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__role_viewer.sql
+@@ -0,0 +1,10 @@
++-- A third role, VIEWER: sees everything on the sheet and may change nothing.
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
