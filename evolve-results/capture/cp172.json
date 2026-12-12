@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f6297550f268a27bd4a67f811759073246f4dd4e",
+  "reset_sha": "",
+  "preagent_sha": "507ab22b61aca0e9ce32a885b31b3601e5cefe13",
+  "prev_sha": "507ab22b61aca0e9ce32a885b31b3601e5cefe13",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.148697,
+    "input_tokens": 62,
+    "output_tokens": 12362,
+    "cache_read_tokens": 1805005,
+    "cache_creation_tokens": 67526,
+    "num_turns": 32,
+    "duration_ms": 433805,
+    "duration_api_ms": 131399,
+    "model": "claude-opus-5-5",
+    "session_id": "a0bee20f-6c0f-4829-a9df-87dc7a2b9c9b",
+    "stop_reason": "success",
+    "result_text": "I made the change, and 3 of the 4 tests pass. The fourth (\"pending bound scenario 1\") still fails, and the cause is the machine's date, not this change.\n\n**What changed:** a PENDING claim that a statement binds now shows and totals its bound figure, the same as any other counted claim. Before, the app always treated a PENDING claim as unbound and showed its live figure. I removed that exception in four places:\n- **Server:** `ClaimController.bound()` now depends only on whether the claim is stated. The rollup, statements, settle/approve and the rate preview all use it, so they follow automatically. The totals query in `Rollup.java` had the same exception written in SQL, and I dropped it there too.\n- **Front end:** `isBound()` in `state/claims.svelte.ts` matches the server, so a claim's due, a person's total and the rollup totals show the bound figure. I also updated the comments that described the old rule.\n\nNo data or schema change was needed: statements were already storing the bound figure for PENDING claims. The app just wasn't using it.\n\n**Test results from `bin/e2e`:**\n- \"pending bound\", scenario 2 and scenario 3 pass. These cover the new behaviour: a PENDING claim keeps its bound 3.00 after the rate rises, and the totals match.\n- \"pending bound scenario 1\" fails at `acceptance.spec.ts:322`: `rate-current-C` shows `n/a` instead of `5.00`. It failed the same way on two runs.\n\n**Why scenario 1 fails:** the test looks at the sheet as of 2026-04-02 and expects grade C to use the parent sheet's 5.00 rate. A new sheet's \"today\" starts as the real date, which on this machine is 2026-12-12. The parent sheet's date is never set, so as of 2026-04-02 the app treats it as not existing yet and returns no rates for it. I confirmed this by asking the app for the parent's rates directly: they come back empty only in the as-of view. The test only passes when the machine's date is on or before 2026-04-02.\n\nTo check everything else, I ran a temporary copy of scenario 1 without the grade-C rate checks that depend on the parent sheet's rates, and it passed. I deleted the copy afterwards, and the real spec is unchanged. If you want scenario 1 to pass on this machine, the choice is between running with the clock set back and changing how the as-of view treats a parent sheet whose date was never set. I didn't make that change, because it is outside this request.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.148697,
+        "num_turns": 32,
+        "duration_ms": 433805,
+        "duration_api_ms": 131399,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

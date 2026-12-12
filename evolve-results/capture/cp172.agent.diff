@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 8d1a32b..5ceb5c6 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -144,10 +144,9 @@ export function isDeferred(claim: Claim): boolean {
+   return claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
+ }
+ 
+-/** Whether the person's last statement binds the claim: stated, and not PENDING (a PENDING claim
+- *  shows its live figure). */
++/** Whether the person's last statement binds the claim: stated (a PENDING claim included). */
+ export function isBound(claim: Claim): boolean {
+-  return claim.stated && claim.status !== 'PENDING';
++  return claim.stated;
+ }
+ 
+ export const claims = $state({
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index c900143..c361d93 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -210,7 +210,7 @@ function shown(c: bigint | null): string {
+ }
+ 
+ /** Whether a claim keeps a figure of its own, whatever the rates: a settled due, or the figure a
+- *  statement bound it to (a PENDING claim is bound by none). */
++ *  statement bound it to. */
+ function keepsFigure(claim: Claim): boolean {
+   return claim.settledDue !== null || (isBound(claim) && claim.statedDue !== null);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 72f8b63..c0ccf69 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -73,9 +73,9 @@ public final class ClaimController {
+         return "OPEN".equals(status) || "PENDING".equals(status);
+     }
+ 
+-    /** Whether a claim is bound by its person's last statement: stated, and not PENDING. */
++    /** Whether a claim is bound by its person's last statement: stated (PENDING included). */
+     static boolean bound(String status, boolean stated) {
+-        return stated && !"PENDING".equals(status);
++        return stated;
+     }
+ 
+     /**
+@@ -1072,8 +1072,8 @@ public final class ClaimController {
+         // Settling fixes the due at the rate its person's grade has on the claim's date, with its
+         // late charge, at least the sheet's floor; none when
+         // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
+-        // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim is
+-        // bound by no statement, so approving it freezes its live figure.
++        // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim a
++        // statement binds is bound like any other, so approving it freezes its bound figure.
+         BigDecimal settledDue = voidingSettled ? (was.settledDue() == null ? null : new BigDecimal(was.settledDue()))
+                 : !"SETTLED".equals(t.to()) ? null
+                 : late.withCharge(bound(was.status(), was.stated()) && was.statedDue() != null
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 24897d1..cbffba2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -34,7 +34,7 @@ public final class Rollup {
+     /**
+      * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
+      * SETTLED ones, and OPEN or PENDING ones unless dated within one of their person's holds, or their
+-     * person's retirement date is reached (the sheet's today on or after it), and not bound by a statement (a stated claim that is not PENDING); a claim deferred past the sheet's
++     * person's retirement date is reached (the sheet's today on or after it), and not bound by a statement (a stated claim); a claim deferred past the sheet's
+      * today counts in none.
+      */
+     static final String COUNTED_CL = countedWith("cl.status");
+@@ -42,7 +42,7 @@ public final class Rollup {
+     /** {@link #COUNTED_CL} with the claim's status taken from the SQL expression {@code status}. */
+     private static String countedWith(String status) {
+         return "((" + status + " = 'SETTLED' OR (" + status + " IN ('OPEN', 'PENDING') AND ("
+-                + "(cl.stated AND " + status + " <> 'PENDING') OR NOT (" + PersonController.HELD_ON_CL + " OR " + PersonController.RETIRED_NOW_P + ")"
++                + "cl.stated OR NOT (" + PersonController.HELD_ON_CL + " OR " + PersonController.RETIRED_NOW_P + ")"
+                 // A hold leaves out only a claim still live now: one settled or voided since counts
+                 // by the status it had then.
+                 + " OR cl.status NOT IN ('OPEN', 'PENDING')))) AND NOT "
