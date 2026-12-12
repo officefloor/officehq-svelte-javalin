@@ -4,6 +4,7 @@
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
   import Settings from '../components/Settings.svelte';
+  import Summary from '../components/Summary.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -107,6 +108,7 @@
     <Rates />
     <Periods />
     <People />
+    <Summary />
   {:else}
     <p data-testid="home-empty">No sheet loaded yet.</p>
   {/if}
