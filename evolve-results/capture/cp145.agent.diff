@@ -1,0 +1,270 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d826009..28318bf 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -34,7 +34,7 @@
+     type Grade,
+     type Person,
+   } from '../state/people.svelte';
+-  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, personTagsOf } from '../state/claims.svelte';
++  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, personTagsOf } from '../state/claims.svelte';
+   import {
+     personDue,
+     personDueCents,
+@@ -360,6 +360,39 @@
+     }
+   }
+ 
++  // The bulk re-date's date, and the last one's counts; cleared while the next one runs.
++  let redateDate = $state('');
++  let redateResult = $state<{ redated: number; refused: number } | null>(null);
++  let redateError = $state('');
++  let redateBusy = false;
++
++  /** Re-dates every ticked claim that can be re-dated to the chosen date; the rest are left as they are. */
++  async function bulkRedate(): Promise<void> {
++    if (redateBusy) return;
++    redateResult = null;
++    redateError = '';
++    const ids = [...claimSelection.ids];
++    if (ids.length === 0) {
++      redateError = 'Tick the claims to re-date.';
++      return;
++    }
++    const date = redateDate.trim();
++    if (!date) {
++      redateError = 'Choose the new date.';
++      return;
++    }
++    redateBusy = true;
++    try {
++      const { redated, refused } = await bulkRedateClaims(ids, date);
++      claimSelection.ids = [];
++      redateResult = { redated, refused };
++    } catch {
++      redateError = 'Could not re-date the claims.';
++    } finally {
++      redateBusy = false;
++    }
++  }
++
+   // The bulk grade's choices, and the last one's count (cleared while the next one runs).
+   let bulkGradeChoice = $state<Grade>('A');
+   let bulkGradeFrom = $state('');
+@@ -792,6 +825,22 @@
+     {#if reassignError}<p data-testid="bulk-reassign-error" role="alert">{reassignError}</p>{/if}
+   </div>
+ 
++  <div data-testid="bulk-redate-bar">
++    <input
++      type="date"
++      data-testid="bulk-redate-date"
++      aria-label="Re-date selected claims to"
++      bind:value={redateDate}
++      oninput={() => (redateError = '')}
++    />
++    <button type="button" data-testid="bulk-redate" onclick={bulkRedate}>Re-date selected claims</button>
++    {#if redateResult}
++      <span>Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
++        refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
++    {/if}
++    {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
++  </div>
++
+   <div data-testid="bulk-grade-bar">
+     <label>
+       Grade selected
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index f1d56bb..d998dc7 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -480,6 +480,29 @@ export async function bulkReassignClaims(ids: number[], personId: number): Promi
+   return result;
+ }
+ 
++export interface BulkRedateResult {
++  redated: number;
++  refused: number;
++  claims: Claim[];
++}
++
++/** Re-dates every given claim that can be re-dated to `date`, by the single re-date's rules, in
++ *  list order; the rest are left as they are. Puts the re-dated claims on the list. */
++export async function bulkRedateClaims(ids: number[], date: string): Promise<BulkRedateResult> {
++  const sheet = claims.sheet;
++  const result = await postJson<BulkRedateResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-bulk/redate`, {
++    ids,
++    date,
++  });
++  if (claims.sheet === sheet) {
++    for (const saved of result.claims) {
++      const i = claims.list.findIndex((c) => c.id === saved.id);
++      if (i >= 0) claims.list[i] = saved;
++    }
++  }
++  return result;
++}
++
+ export interface PasteResult {
+   added: number;
+   claims: Claim[];
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6a6e04b..c07a1fd 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -83,6 +83,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims-bulk/open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims-bulk/reassign", ClaimController::bulkReassign);
++            config.routes.post("/api/sheets/{id}/claims-bulk/redate", ClaimController::bulkRedate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f89be32..a169b44 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1349,54 +1349,101 @@ public final class ClaimController {
+         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+         String by = SessionController.user(ctx);
+         RedateInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RedateInput.class);
+-        String raw = body == null || body.date() == null ? "" : body.date().trim();
+-        LocalDate to;
++        LocalDate to = redateTo(body == null ? null : body.date());
++        Claim saved = Database.transaction(c -> redate(c, sheet, by, claimId, to));
++        ctx.json(saved);
++    }
++
++    /** Parses a new claim date (yyyy-mm-dd); 400 when it is not one. */
++    private static LocalDate redateTo(String date) {
++        String raw = date == null ? "" : date.trim();
+         try {
+-            to = LocalDate.parse(raw);
++            return LocalDate.parse(raw);
+         } catch (DateTimeParseException e) {
+             throw new BadRequestResponse("The new date must be yyyy-mm-dd");
+         }
+-        Claim saved = Database.transaction(c -> {
+-            Rollup.Snapshot before = Rollup.before(c, sheet);
+-            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+-                throw new ConflictResponse("Only a steward can re-date a claim");
+-            }
+-            Stored stored = stored(c, sheet, claimId);
+-            Claim was = stored.claim();
+-            if (!REDATABLE.contains(was.status())) {
+-                throw new ConflictResponse("A " + was.status() + " claim cannot be re-dated");
+-            }
+-            LocalDate from = LocalDate.parse(was.date());
+-            // The due-by stays as it was fixed, so the claim keeps its period and its number.
+-            PeriodController.requireOpen(c, sheet, LocalDate.parse(was.dueBy()));
+-            PersonController.requireNotRetiredOn(c, sheet, was.personId(), to);
+-            String number = was.number();
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status = ? AND claim_date = ?")) {
+-                ps.setDate(1, Date.valueOf(to));
+-                ps.setLong(2, claimId);
+-                ps.setString(3, sheet);
+-                ps.setString(4, was.status());
+-                ps.setDate(5, Date.valueOf(from));
+-                if (ps.executeUpdate() == 0) {
+-                    throw new ConflictResponse("The claim was changed by someone else");
+-                }
++    }
++
++    /**
++     * Re-dates one claim by the rules of the single re-date, writing its audit lines; refused
++     * (404/409) before anything is written.
++     */
++    private static Claim redate(Connection c, String sheet, String by, long claimId, LocalDate to) throws SQLException {
++        Rollup.Snapshot before = Rollup.before(c, sheet);
++        if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
++            throw new ConflictResponse("Only a steward can re-date a claim");
++        }
++        Stored stored = stored(c, sheet, claimId);
++        Claim was = stored.claim();
++        if (!REDATABLE.contains(was.status())) {
++            throw new ConflictResponse("A " + was.status() + " claim cannot be re-dated");
++        }
++        LocalDate from = LocalDate.parse(was.date());
++        // The due-by stays as it was fixed, so the claim keeps its period and its number.
++        PeriodController.requireOpen(c, sheet, LocalDate.parse(was.dueBy()));
++        PersonController.requireNotRetiredOn(c, sheet, was.personId(), to);
++        String number = was.number();
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status = ? AND claim_date = ?")) {
++            ps.setDate(1, Date.valueOf(to));
++            ps.setLong(2, claimId);
++            ps.setString(3, sheet);
++            ps.setString(4, was.status());
++            ps.setDate(5, Date.valueOf(from));
++            if (ps.executeUpdate() == 0) {
++                throw new ConflictResponse("The claim was changed by someone else");
+             }
+-            Claim claim = new Claim(was.id(), was.personId(), was.amount(), to.toString(), was.note(), was.status(),
+-                    number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
+-                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
+-            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
+-                    "date=" + claim.date()));
+-            if (claim.number() != null) {
+-                fields.add("number=" + claim.number());
++        }
++        Claim claim = new Claim(was.id(), was.personId(), was.amount(), to.toString(), was.note(), was.status(),
++                number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
++                was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
++        List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
++                "date=" + claim.date()));
++        if (claim.number() != null) {
++            fields.add("number=" + claim.number());
++        }
++        fields.add("old=" + from);
++        fields.add("new=" + to);
++        Audit.change("CLAIM_REDATED", sheet, by, fields.toArray(String[]::new));
++        before.audit(c, by);
++        return withLog(c, sheet, claim);
++    }
++
++    /** The claims to re-date together, and their new date. */
++    public record BulkRedateInput(List<Long> ids, String date) {
++    }
++
++    /** What a bulk re-date did: how many it re-dated, how many it refused, and the claims it re-dated. */
++    public record BulkRedateResult(int redated, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims-bulk/redate — re-dates every selected claim to the given date, each
++     * on its own by the rules of the single re-date, in list order (people in the order they were
++     * added, newest claim first within a person). A claim that cannot be re-dated (or is not on the
++     * sheet) is left as it is and counted as refused.
++     */
++    public static void bulkRedate(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        BulkRedateInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkRedateInput.class);
++        LocalDate to = redateTo(body == null ? null : body.date());
++        Set<Long> wanted = new java.util.LinkedHashSet<>(body.ids() == null ? List.of() : body.ids());
++        wanted.remove(null);
++        if (RoleController.viewer(ctx) || SheetController.archived(ctx)) {
++            ctx.json(new BulkRedateResult(0, wanted.size(), List.of()));
++            return;
++        }
++        List<Long> ordered = listOrder(sheet, wanted);
++        List<Claim> redated = new ArrayList<>();
++        for (long claimId : ordered) {
++            try {
++                redated.add(Database.transaction(c -> redate(c, sheet, by, claimId, to)));
++            } catch (HttpResponseException refused) {
++                // Left as it is: the refusal rolled back its own transaction only.
+             }
+-            fields.add("old=" + from);
+-            fields.add("new=" + to);
+-            Audit.change("CLAIM_REDATED", sheet, by, fields.toArray(String[]::new));
+-            before.audit(c, by);
+-            return withLog(c, sheet, claim);
+-        });
+-        ctx.json(saved);
++        }
++        ctx.json(new BulkRedateResult(redated.size(), wanted.size() - redated.size(), redated));
+     }
+ 
+     /** The person a claim is moved to. */
