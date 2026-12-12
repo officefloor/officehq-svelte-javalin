@@ -1,15 +1,24 @@
 // The session: who is signed in and which sheet is active. Shared reactive state.
 import { postJson } from './api/http';
 
-export const session = $state({ user: '', sheet: '' });
+export const session = $state({ user: '', sheet: '', today: '' });
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ user: string }>('/api/signin', { name });
   session.user = res.user;
   session.sheet = '';
+  session.today = '';
 }
 
 export async function loadSheet(id: string): Promise<void> {
-  const res = await postJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {}, session.user);
+  const res = await postJson<{ id: string; today: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {}, session.user);
   session.sheet = res.id;
+  session.today = res.today;
+}
+
+/** Change the active sheet's today: the date every decision and default on the sheet uses. */
+export async function setToday(date: string): Promise<void> {
+  const res = await postJson<{ id: string; today: string }>(
+    `/api/sheets/${encodeURIComponent(session.sheet)}/today`, { today: date }, session.user);
+  if (res.id === session.sheet) session.today = res.today;
 }

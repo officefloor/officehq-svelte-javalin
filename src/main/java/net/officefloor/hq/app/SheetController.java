@@ -4,7 +4,13 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.Date;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Map;
 
 /** Sign-in and sheet loading. The signed-in user is sent by the client in the X-User header. */
@@ -37,8 +43,57 @@ public final class SheetController {
             ps.setString(2, user);
             ps.setString(3, id);
             ps.executeUpdate();
+            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
         }
-        ctx.json(Map.of("id", id));
+    }
+
+    /** POST /api/sheets/{id}/today {today} — sets the sheet's today (yyyy-MM-dd). */
+    public static void setToday(Context ctx) throws SQLException {
+        String id = ctx.pathParam("id").trim();
+        String user = text(ctx.header("X-User"));
+        if (id.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        LocalDate date = parseDate(text(ctx.bodyAsClass(Map.class).get("today")));
+        if (date == null) {
+            throw new BadRequestResponse("Today must be a date as yyyy-mm-dd");
+        }
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setString(2, id);
+            if (ps.executeUpdate() == 0) {
+                throw new BadRequestResponse("Load the sheet first");
+            }
+        }
+        ctx.json(Map.of("id", id, "today", date.toString()));
+    }
+
+    /**
+     * The sheet's today: the date set on the sheet, or the real date when none has been set.
+     * Every date decision and default date on a sheet must use this, never the real clock.
+     */
+    public static LocalDate today(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getDate(1) != null) {
+                    return rs.getDate(1).toLocalDate();
+                }
+            }
+        }
+        return LocalDate.now();
+    }
+
+    private static final DateTimeFormatter ISO_DATE =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
+
+    private static LocalDate parseDate(String value) {
+        try {
+            return LocalDate.parse(value, ISO_DATE);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     private static String text(Object value) {
