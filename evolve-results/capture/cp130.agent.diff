@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index dacaed4..6bbf4bb 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -3,7 +3,7 @@
+   // functions the lists use, so every figure agrees with them.
+   import { people, isRetired, GRADES } from '../state/people.svelte';
+   import { statusCounts, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
+-  import { periods, periodDue } from '../state/periods.svelte';
++  import { periods, periodDue, periodChange } from '../state/periods.svelte';
+   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+   import { voidReasons } from '../state/voidReasons.svelte';
+@@ -35,12 +35,13 @@
+     </tbody>
+   </table>
+   <table>
+-    <thead><tr><th>Period</th><th>Due-total</th></tr></thead>
++    <thead><tr><th>Period</th><th>Due-total</th><th>Change</th></tr></thead>
+     <tbody>
+       {#each periods.list as p (p.name)}
+         <tr>
+           <td>{p.name}</td>
+           <td data-testid="summary-period-{p.name}-due-total">{periodDue(p, people.list)}</td>
++          <td data-testid="summary-period-{p.name}-change">{periodChange(p, people.list)}</td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/state/periods.svelte.ts b/src/main/frontend/src/state/periods.svelte.ts
+index 626b64a..698d57f 100644
+--- a/src/main/frontend/src/state/periods.svelte.ts
++++ b/src/main/frontend/src/state/periods.svelte.ts
+@@ -121,7 +121,21 @@ export function personPeriodDue(period: Period, person: Person): string {
+ 
+ /** A period's due-total: the sum of the people's figures for it. */
+ export function periodDue(period: Period, people: Person[]): string {
++  return money(Number(periodDueCents(period, people)));
++}
++
++function periodDueCents(period: Period, people: Person[]): bigint {
+   let sum = 0n;
+   for (const person of people) sum += personPeriodDueCents(period, person);
+-  return money(Number(sum));
++  return sum;
++}
++
++/** A period's due-total minus that of the period before it by start date; '' for the earliest. */
++export function periodChange(period: Period, people: Person[]): string {
++  let previous: Period | null = null;
++  for (const p of periods.list) {
++    if (p.from < period.from && (previous === null || p.from > previous.from)) previous = p;
++  }
++  if (previous === null) return '';
++  return money(Number(periodDueCents(period, people) - periodDueCents(previous, people)));
+ }
