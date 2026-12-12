@@ -23,6 +23,7 @@
   import TreeSearch from '../components/TreeSearch.svelte';
   import UserLocale from '../components/UserLocale.svelte';
   import ColumnChooser from '../components/ColumnChooser.svelte';
+  import Duplicates from '../components/Duplicates.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -230,6 +231,7 @@
     <Pools />
     <Crews />
     <Summary />
+    <Duplicates />
     <TreeSearch />
     <AuditViewer />
     <Activity />
