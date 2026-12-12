@@ -1431,7 +1431,8 @@ public final class ClaimController {
     /**
      * A claim's figure with its late charge on top: an OPEN or PENDING claim whose due-by (fixed when it was
      * created; given here plus its grade's grace, see {@link Late#lateFrom}) is before today gains, for each full 30 days it is overdue, the late percent in force on
-     * that boundary date (the due-by plus 30, 60, 90 ... days) of the figure, each charge rounded as the
+     * that boundary date (the due-by plus 30, 60, 90 ... days) of the figure plus the charges of the boundaries
+     * before it (compounding), each charge rounded as the
      * policy date says for {@code roundDate}, and the charges added up; a boundary whose percent is 0.00
      * adds nothing. A figure that is n/a stays n/a; a correction's (at or below zero) gains no late charge.
      */
@@ -1451,7 +1452,7 @@ public final class ClaimController {
             if (pct.signum() == 0) {
                 continue;
             }
-            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+            total = total.add(total.multiply(pct).movePointLeft(2).setScale(2, mode));
         }
         return total;
     }

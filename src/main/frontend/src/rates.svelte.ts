@@ -132,7 +132,7 @@ function addDays(date: string, days: number): string {
 }
 
 /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
- *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure, each rounded
+ *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded
  *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
  *  statement: it keeps following the sheet's today until settling freezes it into the due. A correction
  *  gains none. */
@@ -140,10 +140,10 @@ function lateCents(c: Claim, person: Person, figure: bigint): bigint {
   if (!isOverdue(c, person) || figure <= 0n) return 0n;
   const from = lateFrom(c, person);
   const periods = Math.floor(daysBetween(from, session.today) / 30);
-  const amount = showHundredths(figure);
   let cents = 0n;
   for (let k = 1; k <= periods; k++) {
-    cents += dueCents(amount, latePctOn(addDays(from, 30 * k)), roundsHalfUp(c)) ?? 0n;
+    // Compounding: each boundary charges on the figure plus the charges of the boundaries before it.
+    cents += dueCents(showHundredths(figure + cents), latePctOn(addDays(from, 30 * k)), roundsHalfUp(c)) ?? 0n;
   }
   return cents;
 }
