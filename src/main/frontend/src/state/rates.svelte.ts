@@ -2,7 +2,7 @@
 // from-date through its to-date, when it has one), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, type Claim } from './claims.svelte';
+import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, type Claim } from './claims.svelte';
 import { people, type Grade, type Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { sheetToday } from './session.svelte';
@@ -229,6 +229,20 @@ export function personBacking(person: Person, everyone: Person[]): string {
         claimsOf(p.id)
           .filter((c) => c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= sheetToday())
           .reduce((s, c) => s + BigInt(cents(c.settledDue!)), sum),
+      0n,
+    ),
+  );
+}
+
+/** A tag's due-total: the figures of the claims that count which carry the tag, over everyone
+ *  given (a claim with no figure adds nothing). */
+export function tagDueTotal(tag: string, everyone: Person[]): string {
+  return shown(
+    everyone.reduce(
+      (sum, p) =>
+        claimsOf(p.id)
+          .filter((c) => counts(c) && tagsOf(c).includes(tag))
+          .reduce((s, c) => s + (claimDueCents(c, p) ?? 0n), sum),
       0n,
     ),
   );

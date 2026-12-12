@@ -27,6 +27,9 @@ export interface Claim {
   corrects: string | null;
   /** The claim's external reference, unique on the sheet without regard to case; null when none. */
   ref: string | null;
+  /** The claim's tags: trimmed, lower-cased, without repeats, sorted and comma separated (no
+   *  spaces); null when none. */
+  tags: string | null;
   /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the person's own
    *  terms, else the terms of their grade in force on that date, else the sheet's then. */
   dueBy: string;
@@ -199,6 +202,38 @@ export interface ClaimInput {
   corrects: string;
   /** The claim's external reference; blank for none. */
   ref: string;
+  /** The claim's tags, comma separated; blank for none. */
+  tags: string;
+}
+
+/** A claim's tags, sorted. */
+export function tagsOf(claim: Claim): string[] {
+  return claim.tags ? claim.tags.split(',') : [];
+}
+
+/** A claim's tags as shown: sorted, comma and space separated. */
+export function tagsShown(claim: Claim): string {
+  return tagsOf(claim).join(', ');
+}
+
+/** Every tag ever used on the active sheet (as the store keeps them), with those of the claims
+ *  loaded since. */
+export const usedTags = $state({ list: [] as string[] });
+
+export function fetchUsedTags(sheet: string): Promise<string[]> {
+  return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags`);
+}
+
+/** Keeps a saved claim's tags among the sheet's used tags. */
+function keepTags(claim: Claim): void {
+  for (const t of tagsOf(claim)) if (!usedTags.list.includes(t)) usedTags.list.push(t);
+}
+
+/** Every tag used on the sheet, sorted: those the store has kept and those on the claims. */
+export function sheetTags(): string[] {
+  const all = new Set(usedTags.list);
+  for (const c of claims.list) for (const t of tagsOf(c)) all.add(t);
+  return [...all].sort();
 }
 
 export async function addClaim(personId: number, input: ClaimInput): Promise<void> {
@@ -207,7 +242,9 @@ export async function addClaim(personId: number, input: ClaimInput): Promise<voi
     `/api/sheets/${encodeURIComponent(sheet)}/people/${personId}/claims`,
     input,
   );
-  if (claims.sheet === sheet) claims.list.unshift(added);
+  if (claims.sheet !== sheet) return;
+  claims.list.unshift(added);
+  keepTags(added);
 }
 
 export async function updateClaim(id: number, input: ClaimInput): Promise<void> {
@@ -218,6 +255,7 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<void> 
   delete claims.locks[id];
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;
+  keepTags(saved);
 }
 
 /** Changes a claim's status (a rejection carries its reason); rejects when the server refuses the

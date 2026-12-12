@@ -2,9 +2,9 @@
   // The sheet's figures gathered by grade, period and status, worked out from the same state and
   // functions the lists use, so every figure agrees with them.
   import { people, isRetired, GRADES } from '../state/people.svelte';
-  import { statusCounts, isActive } from '../state/claims.svelte';
+  import { statusCounts, isActive, sheetTags } from '../state/claims.svelte';
   import { periods, periodDue } from '../state/periods.svelte';
-  import { dueTotal } from '../state/rates.svelte';
+  import { dueTotal, tagDueTotal } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
 
   // Per grade: the people on it today, retired people left out, and how many of them are active.
@@ -40,6 +40,17 @@
         <tr>
           <td>{p.name}</td>
           <td data-testid="summary-period-{p.name}-due-total">{periodDue(p, people.list)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Tag</th><th>Due-total</th></tr></thead>
+    <tbody>
+      {#each sheetTags() as tag (tag)}
+        <tr>
+          <td>{tag}</td>
+          <td data-testid="tag-{tag}-due-total">{tagDueTotal(tag, people.list)}</td>
         </tr>
       {/each}
     </tbody>

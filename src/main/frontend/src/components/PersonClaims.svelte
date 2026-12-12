@@ -22,6 +22,7 @@
     logLine,
     type Claim,
     type ClaimAction,
+    tagsShown,
   } from '../state/claims.svelte';
   import { claimDue, dueBy, isOverdue } from '../state/rates.svelte';
   import { periodOf } from '../state/periods.svelte';
@@ -39,6 +40,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let editingId = $state<number | null>(null);
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
@@ -228,7 +230,7 @@
       return;
     }
     try {
-      await updateClaim(claim.id, { amount: a, date: claim.date, note: claim.note, corrects: k, ref: claim.ref ?? '' });
+      await updateClaim(claim.id, { amount: a, date: claim.date, note: claim.note, corrects: k, ref: claim.ref ?? '', tags: claim.tags ?? '' });
       delete inlineAmount[claim.id];
     } catch (e) {
       const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
@@ -272,6 +274,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     editingId = null;
   }
 
@@ -282,6 +285,7 @@
     note = claim.note;
     corrects = claim.corrects ?? '';
     ref = claim.ref ?? '';
+    tags = claim.tags ?? '';
   }
 
   // An editor this user held open (the claim locked by them) is open again when the sheet is loaded.
@@ -345,7 +349,7 @@
       error = 'Type a date (yyyy-mm-dd), or leave it blank for today.';
       return;
     }
-    const input = { amount: a, date: date.trim(), note: note.trim(), corrects: k, ref: ref.trim() };
+    const input = { amount: a, date: date.trim(), note: note.trim(), corrects: k, ref: ref.trim(), tags: tags.trim() };
     busy = true;
     try {
       if (editingId === null) await addClaim(personId, input);
@@ -381,6 +385,10 @@
     Reference
     <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} />
   </label>
+  <label>
+    Tags
+    <input data-testid="claim-form-tags" bind:value={tags} oninput={() => (error = '')} />
+  </label>
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>
@@ -404,6 +412,7 @@
         <td data-testid="claim-note">{claim.note}</td>
         <td data-testid="claim-corrects">{claim.corrects ?? ''}</td>
         <td data-testid="claim-ref">{claim.ref ?? ''}</td>
+        <td data-testid="claim-tags">{tagsShown(claim)}</td>
         <td data-testid="claim-due">{claimDue(claim, person)}</td>
         <td data-testid="claim-status">{claim.status}</td>
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
