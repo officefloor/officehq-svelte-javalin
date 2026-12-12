@@ -12,6 +12,11 @@
 //   session.asOf      // the as-of date (YYYY-MM-DD) this user's screen shows the sheet at, '' for
 //                     // none: while set, every read is of the sheet as it stood then (and today
 //                     // is that date), and every change is refused
+//   session.preview   // the preview date (YYYY-MM-DD) this user's screen shows figures on, '' for
+//                     // none: while set, every read is of the sheet's current records with that
+//                     // date as its today (session.today is that date); changes still use the
+//                     // sheet's real today, session.sheetToday
+//   session.sheetToday // the loaded sheet's real today (YYYY-MM-DD): the date changes use
 //   session.parent    // the loaded sheet's parent sheet id, '' for none: a grade with no rate of
 //                     // the sheet's own in force on a date takes the parent's (and so on up)
 //   session.fiscalStartMonth // the loaded sheet's fiscal year start month (1 to 12, 1 unless set):
@@ -24,4 +29,4 @@
 
 import type { DatedValues } from './api/settings';
 
-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', scoreMid: '', scoreHigh: '', proofKinds: '', locale: 'en' });
+export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', preview: '', sheetToday: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', scoreMid: '', scoreHigh: '', proofKinds: '', locale: 'en' });

@@ -30,6 +30,36 @@ final class AsOf {
     private AsOf() {
     }
 
+    /**
+     * The preview date (YYYY-MM-DD) the SPA sends on every request while its user has one set: every
+     * read is answered over the sheet's current records as if the sheet's today were that date (its
+     * {@code today} moved there in a transaction rolled back at close, so nothing that a change of
+     * today does happens); every change still uses the sheet's real today.
+     */
+    static final String PREVIEW_HEADER = "X-Preview-Date";
+
+    /** The preview date the request carries; null when none is set. */
+    static LocalDate preview(Context ctx) {
+        String text = ctx.header(PREVIEW_HEADER);
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("A preview date is a date as YYYY-MM-DD");
+        }
+    }
+
+    /** Moves the sheet's today to the preview date within the (rolled back) read transaction. */
+    private static void previewOn(Connection c, String sheet, LocalDate preview) throws SQLException {
+        try (java.sql.PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, java.sql.Date.valueOf(preview));
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+    }
+
     /** The as-of date the request carries; null when none is set. */
     static LocalDate of(Context ctx) {
         String text = ctx.header(HEADER);
@@ -49,10 +79,33 @@ final class AsOf {
      */
     static Connection connection(Context ctx, String sheet) throws SQLException {
         LocalDate asOf = of(ctx);
-        if (asOf == null) {
+        LocalDate preview = preview(ctx);
+        if (asOf == null && preview == null) {
             return Database.dataSource().getConnection();
         }
-        return restored(sheet, asOf);
+        if (asOf != null) {
+            Connection c = restored(sheet, asOf);
+            if (preview != null) {
+                try {
+                    previewOn(c, sheet, preview);
+                } catch (SQLException | RuntimeException e) {
+                    c.close();
+                    throw e;
+                }
+            }
+            return c;
+        }
+        Connection c = Database.dataSource().getConnection();
+        try {
+            c.setAutoCommit(false);
+            previewOn(c, sheet, preview);
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            c.setAutoCommit(true);
+            c.close();
+            throw e;
+        }
+        return view(c);
     }
 
     /**
@@ -96,12 +149,17 @@ final class AsOf {
      */
     static Connection treeConnection(Context ctx, String sheet) throws SQLException {
         LocalDate asOf = of(ctx);
+        LocalDate preview = preview(ctx);
         Connection c = Database.dataSource().getConnection();
-        if (asOf == null) {
+        if (asOf == null && preview == null) {
             return c;
         }
         try {
             c.setAutoCommit(false);
+            if (asOf == null) {
+                previewOn(c, sheet, preview);
+                return view(c);
+            }
             java.util.Set<String> restored = new java.util.HashSet<>();
             java.util.List<String> sheets = new java.util.ArrayList<>();
             sheets.add(sheet);
@@ -116,6 +174,9 @@ final class AsOf {
                         History.restore(c, ancestor, asOf);
                     }
                 }
+            }
+            if (preview != null) {
+                previewOn(c, sheet, preview);
             }
         } catch (SQLException | RuntimeException e) {
             c.rollback();

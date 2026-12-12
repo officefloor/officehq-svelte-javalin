@@ -622,6 +622,20 @@ public final class PersonController {
                 anyFigure = true;
             }
         }
+        // the parts of shared claims, as the totals count them: what the person gives up of their
+        // own claims shared with others, and what they take of the claims shared with them
+        Rollup.Shared shared = Rollup.shared(c, sheet);
+        for (Long claimId : figures.keySet()) {
+            BigDecimal out = shared.out().get(claimId);
+            if (out != null && figures.get(claimId) != null) {
+                sum = sum.subtract(out);
+            }
+        }
+        BigDecimal taken = shared.in().get(person.id());
+        if (taken != null) {
+            sum = sum.add(taken);
+            anyFigure = true;
+        }
         // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
         BigDecimal dueTotal = anyFigure
                 || ClaimController.dueNow(c, sheet, person.id(), null, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;

@@ -31,6 +31,8 @@ export interface Sheet {
   scoreMid: string;
   /** The high score threshold, a whole number; blank while unset. */
   scoreHigh: string;
+  /** The sheet's real today (YYYY-MM-DD): `today` is the preview date while the screen sets one. */
+  sheetToday: string;
 }
 
 /**

@@ -40,7 +40,7 @@ public final class SheetController {
      */
     public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
             Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent, int fiscalStartMonth,
-            String reviewSla, String scoreMid, String scoreHigh) {
+            String reviewSla, String scoreMid, String scoreHigh, String sheetToday) {
     }
 
     /**
@@ -48,6 +48,14 @@ public final class SheetController {
      * today, and every dated setting value recorded ({@code dated}, by key).
      */
     private static Sheet sheet(Connection c, String id) throws SQLException {
+        return sheet(c, id, null);
+    }
+
+    /**
+     * The sheet as {@link #sheet(Connection, String)}, with {@code sheetToday} the sheet's real today
+     * (null: its today as read through {@code c}).
+     */
+    private static Sheet sheet(Connection c, String id, LocalDate sheetToday) throws SQLException {
         LocalDate today = today(c, id);
         DatedSettings dated = DatedSettings.of(c, id);
         BigDecimal cap = dated.capOn(today);
@@ -57,7 +65,8 @@ public final class SheetController {
                 ClaimController.lastBatch(c, id), java.util.Objects.requireNonNullElse(Parents.parentOf(c, id), ""),
                 SettingsController.fiscalStartMonth(c, id),
                 SettingsController.reviewSla(c, id) == null ? "" : String.valueOf(SettingsController.reviewSla(c, id)),
-                SettingsController.scoreThreshold(c, id, "score_mid"), SettingsController.scoreThreshold(c, id, "score_high"));
+                SettingsController.scoreThreshold(c, id, "score_mid"), SettingsController.scoreThreshold(c, id, "score_high"),
+                (sheetToday == null ? today : sheetToday).toString());
     }
 
     /** Body of POST /api/sheets/{id}/today. */
@@ -84,12 +93,15 @@ public final class SheetController {
                 throw new BadRequestResponse("Today must be a date (YYYY-MM-DD)");
             }
         }
+        LocalDate sheetToday;
         try (Connection c = Database.dataSource().getConnection()) {
             start(c, id, user, startOn);
+            sheetToday = today(c, id);
         }
-        // The sheet as the user's screen shows it: as it stands now, or as of the screen's as-of date.
+        // The sheet as the user's screen shows it: as it stands now, or as of the screen's as-of date,
+        // its figures on the screen's preview date when one is set.
         try (Connection c = AsOf.connection(ctx, id)) {
-            ctx.json(sheet(c, id));
+            ctx.json(sheet(c, id, AsOf.of(ctx) == null ? sheetToday : null));
         }
     }
 

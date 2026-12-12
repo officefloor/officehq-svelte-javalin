@@ -134,32 +134,9 @@ final class Rollup {
         }
         // the parts of shared claims: what each holder takes of the claims that count, and what each
         // claim's own person gives up of them
-        Map<Long, BigDecimal> sharedIn = new HashMap<>();
-        Map<Long, BigDecimal> sharedOut = new HashMap<>();
-        java.util.Set<Long> onSheet = new java.util.HashSet<>();
-        for (PersonRow row : rows) {
-            onSheet.add(row.id());
-        }
-        for (PersonRow row : rows) {
-            for (ClaimController.Claim claim : claimsByPerson.getOrDefault(row.id(), List.of())) {
-                if (claim.shares().isEmpty() || !countsLive(claim, holds.get(row.id()), row.retiredFrom(), today)) {
-                    continue;
-                }
-                String grade = Grades.on(row.grade(), grades.get(row.id()), LocalDate.parse(claim.date()));
-                BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
-                if (figure == null) {
-                    continue;
-                }
-                for (ClaimController.Share share : claim.shares()) {
-                    if (!onSheet.contains(share.personId())) {
-                        continue;
-                    }
-                    BigDecimal part = sharePart(figure, share.share());
-                    sharedIn.merge(share.personId(), part, BigDecimal::add);
-                    sharedOut.merge(claim.id(), part, BigDecimal::add);
-                }
-            }
-        }
+        Shared shared = shared(rows, claimsByPerson, holds, grades, rates, floor, late, seqs, today);
+        Map<Long, BigDecimal> sharedIn = shared.in();
+        Map<Long, BigDecimal> sharedOut = shared.out();
         for (PersonRow row : rows) {
             long id = row.id();
             String first = row.grade();
@@ -227,6 +204,74 @@ final class Rollup {
         }
         return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues),
                 SettingsController.alertThreshold(c, sheet));
+    }
+
+    /**
+     * The parts of shared claims: {@code in}, what each holder (by person id) takes of the claims
+     * that count; {@code out}, what each claim's (by claim id) own person gives up of it.
+     */
+    record Shared(Map<Long, BigDecimal> in, Map<Long, BigDecimal> out) {
+    }
+
+    /** The parts of the sheet's shared claims on its today, as {@link #take} counts them. */
+    static Shared shared(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ClaimController.Claim claim = ClaimController.claimOf(rs);
+                    claimsByPerson.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
+                }
+            }
+        }
+        List<PersonRow> rows = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade, retired_from FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(new PersonRow(rs.getLong(1), rs.getString(2), rs.getString(3), localDate(rs.getDate(4))));
+                }
+            }
+        }
+        Late late = Late.of(c, sheet);
+        return shared(rows, claimsByPerson, Holds.bySheet(c, sheet), Grades.dated(c, sheet), rates(c, sheet),
+                late.settings(), late, addedSeqs(c, sheet), today);
+    }
+
+    private static Shared shared(List<PersonRow> rows, Map<Long, List<ClaimController.Claim>> claimsByPerson,
+            Map<Long, List<Holds.Hold>> holds, Map<Long, java.util.NavigableMap<LocalDate, String>> grades,
+            List<RateRow> rates, DatedSettings floor, Late late, Map<Long, Long> seqs, LocalDate today) {
+        Map<Long, BigDecimal> in = new HashMap<>();
+        Map<Long, BigDecimal> out = new HashMap<>();
+        java.util.Set<Long> onSheet = new java.util.HashSet<>();
+        for (PersonRow row : rows) {
+            onSheet.add(row.id());
+        }
+        for (PersonRow row : rows) {
+            for (ClaimController.Claim claim : claimsByPerson.getOrDefault(row.id(), List.of())) {
+                if (claim.shares().isEmpty() || !countsLive(claim, holds.get(row.id()), row.retiredFrom(), today)) {
+                    continue;
+                }
+                String grade = Grades.on(row.grade(), grades.get(row.id()), LocalDate.parse(claim.date()));
+                BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
+                if (figure == null) {
+                    continue;
+                }
+                for (ClaimController.Share share : claim.shares()) {
+                    if (!onSheet.contains(share.personId())) {
+                        continue;
+                    }
+                    BigDecimal part = sharePart(figure, share.share());
+                    in.merge(share.personId(), part, BigDecimal::add);
+                    out.merge(claim.id(), part, BigDecimal::add);
+                }
+            }
+        }
+        return new Shared(in, out);
     }
 
     /** A person as {@link #take} reads them. */

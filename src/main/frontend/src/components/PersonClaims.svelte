@@ -180,8 +180,8 @@
       return;
     }
     const settleOn = action === 'settle' ? (settleDates[claim.id] ?? '').trim() : '';
-    if (settleOn !== '' && (!/^\d{4}-\d{2}-\d{2}$/.test(settleOn) || settleOn > session.today)) {
-      claimErrors[claim.id] = `Give a date on or before the sheet's today (${session.today}) to settle this claim as of.`;
+    if (settleOn !== '' && (!/^\d{4}-\d{2}-\d{2}$/.test(settleOn) || settleOn > session.sheetToday)) {
+      claimErrors[claim.id] = `Give a date on or before the sheet's today (${session.sheetToday}) to settle this claim as of.`;
       return;
     }
     changing = claim.id;
@@ -213,13 +213,13 @@
           : e instanceof HttpError && e.status === 409 && closedOn(claim.dueBy)
           ? CLOSED
           : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && missingProofKinds(claim, session.proofKinds).length > 0
-            && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.today)
+            && (claim.status === 'OPEN' || claim.status === 'PENDING') && !isDeferred(claim, session.sheetToday)
           ? `This claim is due above the proof threshold; add ${session.proofKinds.trim() === '' ? 'a proof' : `a proof of each kind (${missingProofKinds(claim, session.proofKinds).join(', ')} missing)`} before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && capped(claim) !== null
           ? `Period ${capped(claim)} caps this person's open claims, and they already have that many in it.`
           : e instanceof HttpError && e.status === 409 && action === 'open' && claim.status === 'DRAFT' && !claim.note?.trim()
           ? 'This claim is due above the note threshold; add a note before it can be opened.'
-          : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.today)
+          : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(claim, session.sheetToday)
           ? `This claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
           : e instanceof HttpError && e.status === 409 && action === 'restore' && claim.status === 'DELETED'
           ? 'A deleted claim can be restored only on the day it was deleted.'
@@ -272,8 +272,8 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot be reminded; only an open or pending one can.`;
       return;
     }
-    if (claim.reminded === session.today) {
-      claimErrors[claim.id] = `This claim was already reminded today (${session.today}).`;
+    if (claim.reminded === session.sheetToday) {
+      claimErrors[claim.id] = `This claim was already reminded today (${session.sheetToday}).`;
       return;
     }
     changing = claim.id;
@@ -443,8 +443,8 @@
       claimErrors[claim.id] = CLOSED;
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || until <= session.today) {
-      claimErrors[claim.id] = `Give a date after the sheet's today (${session.today}) to defer this claim until.`;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || until <= session.sheetToday) {
+      claimErrors[claim.id] = `Give a date after the sheet's today (${session.sheetToday}) to defer this claim until.`;
       return;
     }
     changing = claim.id;
@@ -654,7 +654,7 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot be split; only an open one can.`;
       return;
     }
-    if (isDeferred(claim, session.today)) {
+    if (isDeferred(claim, session.sheetToday)) {
       claimErrors[claim.id] = `This claim is deferred until ${claim.deferredUntil}; it cannot be split.`;
       return;
     }
@@ -697,7 +697,7 @@
       claimErrors[claim.id] = `A ${claim.status} claim cannot be part-settled; only an open one can.`;
       return;
     }
-    if (isDeferred(claim, session.today)) {
+    if (isDeferred(claim, session.sheetToday)) {
       claimErrors[claim.id] = `This claim is deferred until ${claim.deferredUntil}; it cannot be part-settled.`;
       return;
     }

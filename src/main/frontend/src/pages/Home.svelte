@@ -58,6 +58,15 @@
   let shownAsOf = $state('');
   let settingAsOf = $state(false);
 
+  // The preview date typed in, and why setting it was refused; the date in force is session.preview.
+  // While one is set every figure on this user's screen is worked out as if the sheet's today were
+  // that date; every change still uses the sheet's real today.
+  let previewInput = $state('');
+  let previewError = $state('');
+  // The preview date the shown sheet was read on (it changes once the sheet has been re-read).
+  let shownPreview = $state('');
+  let settingPreview = $state(false);
+
   function signIn(event: SubmitEvent): void {
     event.preventDefault();
     const name = signinName.trim();
@@ -71,6 +80,8 @@
     session.today = '';
     session.asOf = '';
     shownAsOf = '';
+    session.preview = '';
+    shownPreview = '';
     session.locale = 'en';
     localeInput = 'en';
     shownId = '';
@@ -115,6 +126,8 @@
     session.today = '';
     session.asOf = '';
     shownAsOf = '';
+    session.preview = '';
+    shownPreview = '';
     session.locale = 'en';
     resetColumns();
     shownId = '';
@@ -143,10 +156,11 @@
   async function show(id: string): Promise<void> {
     // a sheet started by the load begins on the today of the sheet on screen (the real date when
     // none is, or while the screen shows an as-of date in place of its today)
-    const startOn = session.sheetId === '' || session.asOf !== '' ? '' : session.today;
+    const startOn = session.sheetId === '' || session.asOf !== '' ? '' : session.sheetToday;
     const [sheet] = await Promise.all([loadSheet(id, startOn), readLocale(), readColumns()]);
     session.sheetId = sheet.id;
     session.today = sheet.today;
+    session.sheetToday = sheet.sheetToday;
     session.policyDate = sheet.policyDate;
     session.dated = sheet.dated;
     archived = sheet.archived;
@@ -158,7 +172,8 @@
     session.scoreHigh = sheet.scoreHigh;
     loads += 1;
     shownAsOf = session.asOf;
-    todayInput = sheet.today;
+    shownPreview = session.preview;
+    todayInput = sheet.sheetToday;
     sheetActionError = '';
     clonedTo = '';
   }
@@ -192,6 +207,37 @@
   function clearAsOf(): void {
     asOfInput = '';
     void changeAsOf('');
+  }
+
+  /** Shows every figure as on a preview date (blank: on the sheet's today), on this user's screen only. */
+  async function changePreview(date: string): Promise<void> {
+    if (settingPreview) return;
+    previewError = '';
+    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      previewError = 'Type a preview date as YYYY-MM-DD.';
+      return;
+    }
+    const was = session.preview;
+    settingPreview = true;
+    session.preview = date;
+    try {
+      await show(session.sheetId);
+    } catch {
+      session.preview = was;
+      previewError = date === '' ? 'Could not clear the preview date.' : `Could not preview the sheet on ${date}.`;
+    } finally {
+      settingPreview = false;
+    }
+  }
+
+  function setPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    void changePreview(previewInput.trim());
+  }
+
+  function clearPreview(): void {
+    previewInput = '';
+    void changePreview('');
   }
 
   async function archive(): Promise<void> {
@@ -244,7 +290,11 @@
     savingToday = true;
     try {
       const sheet = await setSheetToday(sheetId, date);
-      if (session.sheetId === sheet.id) session.today = sheet.today;
+      if (session.sheetId === sheet.id) {
+        session.sheetToday = sheet.sheetToday;
+        // the figures stay on the preview date while one is set
+        if (session.preview === '') session.today = sheet.today;
+      }
     } catch {
       sheetActionError = `Could not set today to ${date}.`;
     } finally {
@@ -302,7 +352,7 @@
     <section data-testid="sheet">
       <h2>Sheet <span data-testid="sheet-current-id">{shownId}</span></h2>
       <form data-testid="sheet-today-form" onsubmit={saveToday}>
-        <span>Today <strong data-testid="sheet-today">{session.today}</strong></span>
+        <span>Today <strong data-testid="sheet-today">{session.sheetToday}</strong></span>
         <label>
           Change to
           <input
@@ -339,6 +389,18 @@
         <button type="button" data-testid="asof-clear" disabled={settingAsOf} onclick={clearAsOf}>Clear</button>
         {#if asOfError}
           <p role="alert" data-testid="asof-error">{asOfError}</p>
+        {/if}
+      </form>
+      <form data-testid="preview-form" onsubmit={setPreview}>
+        <span>Preview <strong data-testid="sheet-preview">{shownPreview}</strong></span>
+        <label>
+          Preview on
+          <input type="date" data-testid="preview-date" bind:value={previewInput} oninput={() => (previewError = '')} />
+        </label>
+        <button type="submit" data-testid="preview-set" disabled={settingPreview}>Set preview</button>
+        <button type="button" data-testid="preview-clear" disabled={settingPreview} onclick={clearPreview}>Clear</button>
+        {#if previewError}
+          <p role="alert" data-testid="preview-error">{previewError}</p>
         {/if}
       </form>
       {#if sheetActionError}
