@@ -1,0 +1,307 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 2886e67..dbf578c 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -8,6 +8,7 @@
+     claimSelection,
+     setClaimSelected,
+     AMOUNT,
++    logLine,
+     type Claim,
+     type ClaimAction,
+   } from '../state/claims.svelte';
+@@ -195,6 +196,13 @@
+         <td data-testid="claim-period">{periodOf(claim.date)?.name ?? ''}</td>
+         <td data-testid="claim-due-by">{dueBy(claim)}</td>
+         <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
++        <td>
++          <ol data-testid="claim-log">
++            {#each claim.log as entry, i (i)}
++              <li data-testid="claim-log-line">{logLine(entry)}</li>
++            {/each}
++          </ol>
++        </td>
+         <td>
+           {#each ACTIONS as { action, label } (action)}
+             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 2623268..9303ebe 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -27,6 +27,22 @@ export interface Claim {
+   /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms of its
+    *  person's grade in force on that date (the sheet's terms when the grade has none of its own). */
+   dueBy: string;
++  /** The claim's status log, oldest first: one entry per status it has had. */
++  log: ClaimLogEntry[];
++}
++
++/** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
++ *  and the claim's due as it was computed then (two decimals; null: n/a). */
++export interface ClaimLogEntry {
++  status: ClaimStatus;
++  by: string;
++  date: string;
++  due: string | null;
++}
++
++/** A status log line as shown: `<STATUS> by <user> on <date> due=<due>`. */
++export function logLine(entry: ClaimLogEntry): string {
++  return `${entry.status} by ${entry.by} on ${entry.date} due=${entry.due ?? 'n/a'}`;
+ }
+ 
+ /** DRAFT → OPEN → SETTLED; a clerk's settle above the clerk limit makes it PENDING, which a steward
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index b1e982f..e326745 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -79,7 +79,20 @@ public final class ClaimController {
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue,
+-            String corrects, String dueBy) {
++            String corrects, String dueBy, List<LogEntry> log) {
++
++        /** The claim with its status log. */
++        Claim withLog(List<LogEntry> entries) {
++            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
++                    statedDue, corrects, dueBy, entries);
++        }
++    }
++
++    /**
++     * A line of a claim's status log: the status, who changed it, the sheet's today then and the
++     * claim's due as computed then (two decimals; null: n/a).
++     */
++    public record LogEntry(String status, String by, String date, String due) {
+     }
+ 
+     /** {@code corrects} is the number of the claim a correction corrects; null for any other claim. */
+@@ -95,17 +108,72 @@ public final class ClaimController {
+     public static void list(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         List<Claim> out = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement(
+-                        "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
++        try (Connection c = Database.dataSource().getConnection()) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        out.add(row(rs));
++                    }
++                }
++            }
++            out = withLogs(c, sheet, out);
++        }
++        ctx.json(out);
++    }
++
++    /**
++     * Writes a line of the claim's status log, inside the caller's transaction once the claim holds
++     * its new status: the status, who changed it, the sheet's today and the claim's due as it is now.
++     */
++    private static void log(Connection c, String sheet, long claimId, String status, String by) throws SQLException {
++        BigDecimal due = Rollup.figureOf(c, sheet, claimId);
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, claimId);
++            ps.setString(3, status);
++            ps.setString(4, by);
++            ps.setDate(5, Date.valueOf(SheetController.today(c, sheet)));
++            ps.setBigDecimal(6, due == null ? null : due.setScale(2));
++            ps.executeUpdate();
++        }
++    }
++
++    /** The sheet's claims' status logs, by claim id, each oldest first. */
++    private static Map<Long, List<LogEntry>> logs(Connection c, String sheet, Long claimId) throws SQLException {
++        Map<Long, List<LogEntry>> out = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ?"
++                        + (claimId == null ? "" : " AND claim_id = ?") + " ORDER BY id")) {
+             ps.setString(1, sheet);
++            if (claimId != null) {
++                ps.setLong(2, claimId);
++            }
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    out.add(row(rs));
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new LogEntry(rs.getString(2),
++                            rs.getString(3), rs.getDate(4).toLocalDate().toString(), money(rs.getBigDecimal(5))));
+                 }
+             }
+         }
+-        ctx.json(out);
++        return out;
++    }
++
++    /** The claim with its status log read from the store. */
++    static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
++        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()));
++    }
++
++    /** The claims, each with its status log read from the store. */
++    static List<Claim> withLogs(Connection c, String sheet, List<Claim> claims) throws SQLException {
++        Map<Long, List<LogEntry>> all = logs(c, sheet, null);
++        List<Claim> out = new ArrayList<>();
++        for (Claim claim : claims) {
++            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of())));
++        }
++        return out;
+     }
+ 
+     /** The columns {@link #row} reads, in order. */
+@@ -117,7 +185,7 @@ public final class ClaimController {
+         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+-                money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString());
++                money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of());
+     }
+ 
+     /** POST /api/sheets/{id}/people/{personId}/claims — adds a claim; a blank date is the sheet's today. */
+@@ -157,9 +225,10 @@ public final class ClaimController {
+                 keys.next();
+                 Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null,
+                         dueBy.toString());
++                log(c, sheet, claim.id(), "DRAFT", by);
+                 audit("CLAIM_ADDED", sheet, by, person, claim);
+                 before.audit(c, by);
+-                return claim;
++                return withLog(c, sheet, claim);
+             }
+         }
+     }
+@@ -211,7 +280,7 @@ public final class ClaimController {
+                     stored.claim().statedDue(), stored.claim().dueBy());
+             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
+             before.audit(c, by);
+-            return claim;
++            return withLog(c, sheet, claim);
+         });
+         ctx.json(saved);
+     }
+@@ -375,7 +444,7 @@ public final class ClaimController {
+             }
+         }
+         Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), to, number,
+-                money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects(), was.dueBy());
++                money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects(), was.dueBy(), List.of());
+         // A numbered claim's audit line carries its number; a settled one ends with its due.
+         String auditNumber = number;
+         if ("SETTLED".equals(to)) {
+@@ -388,8 +457,9 @@ public final class ClaimController {
+         } else {
+             audit(event, sheet, by, stored.person(), claim, auditNumber);
+         }
++        log(c, sheet, claimId, to, by);
+         before.audit(c, by);
+-        return claim;
++        return withLog(c, sheet, claim);
+     }
+ 
+     /** The person a claim is moved to. */
+@@ -447,7 +517,7 @@ public final class ClaimController {
+                 }
+             }
+             Claim claim = new Claim(was.id(), toId, was.amount(), was.date(), was.note(), was.status(),
+-                    was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy());
++                    was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy(), List.of());
+             List<String> fields = new ArrayList<>(List.of("person=" + to, "amount=" + claim.amount(),
+                     "date=" + claim.date()));
+             if (claim.number() != null) {
+@@ -457,7 +527,7 @@ public final class ClaimController {
+             fields.add("to=" + to);
+             Audit.change("CLAIM_REASSIGNED", sheet, by, fields.toArray(String[]::new));
+             before.audit(c, by);
+-            return claim;
++            return withLog(c, sheet, claim);
+         });
+         ctx.json(saved);
+     }
+@@ -497,7 +567,7 @@ public final class ClaimController {
+                         rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+-                        rs.getDate(13).toLocalDate().toString());
++                        rs.getDate(13).toLocalDate().toString(), List.of());
+                 return new Stored(claim, rs.getString(6));
+             }
+         }
+@@ -586,7 +656,7 @@ public final class ClaimController {
+     private static Claim claim(long id, long personId, Valid in, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String dueBy) {
+         return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number,
+-                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy);
++                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy, List.of());
+     }
+ 
+     /** Two decimals, or null. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index ee439a5..4a291ce 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -162,6 +162,27 @@ public final class Rollup {
+         return sum;
+     }
+ 
++    /**
++     * One claim's figure as the screen works it now (whatever its status): its settled due, or its
++     * stated due or live due, with its late charge on top when overdue; null when it has none.
++     */
++    static BigDecimal figureOf(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT " + COUNTED_COLUMNS + " FROM claim cl WHERE cl.id = ? AND cl.sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                Counted cl = counted(rs);
++                return figure(cl, rates(c, sheet),
++                        PersonController.grades(c, sheet).getOrDefault(cl.personId(), List.of()),
++                        SettingController.floor(c, sheet), ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
++            }
++        }
++    }
++
+     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+         List<Rate> rates = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index df07ee2..3a7c4b5 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -115,7 +115,8 @@ public final class StatementController {
+             Audit.change("STATEMENT", sheet, by, "name=" + person.name(),
+                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted);
+             before.audit(c, by);
+-            return new Taken(PersonController.person(c, sheet, personId), claims(c, sheet, personId));
++            return new Taken(PersonController.person(c, sheet, personId),
++                    ClaimController.withLogs(c, sheet, claims(c, sheet, personId)));
+         });
+         ctx.json(taken);
+     }
+diff --git a/src/main/resources/db/migration/V30__claim_log.sql b/src/main/resources/db/migration/V30__claim_log.sql
+new file mode 100644
+index 0000000..9794824
+--- /dev/null
++++ b/src/main/resources/db/migration/V30__claim_log.sql
+@@ -0,0 +1,12 @@
++-- A claim's status log: one line per status it has had, oldest first, with who changed it, the
++-- sheet's today at that moment and the claim's due as it was computed then (null: n/a).
++CREATE TABLE claim_log (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    claim_id  BIGINT       NOT NULL REFERENCES claim (id),
++    status    VARCHAR(20)  NOT NULL,
++    by_user   VARCHAR(200) NOT NULL,
++    log_date  DATE         NOT NULL,
++    due       DECIMAL(19, 2)
++);
++CREATE INDEX claim_log_sheet ON claim_log (sheet_id, claim_id, id);
