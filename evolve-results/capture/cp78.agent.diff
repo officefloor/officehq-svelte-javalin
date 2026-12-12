@@ -1,0 +1,56 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 0bb03a0..dd2107b 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -11,7 +11,7 @@
+   import { session } from '../session.svelte';
+   import { settings } from '../settings.svelte';
+   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
+-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
++  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, NA } from '../rates.svelte';
+ 
+   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+ 
+@@ -23,6 +23,8 @@
+   const excess = $derived(showHundredths(personExcessCents(live, person)));
+   // The counting claims that are OPEN past their due-by.
+   const overdue = $derived(overdueOf(live, person));
++  // The dues of the counting OPEN and PENDING claims, by the claim's age on the sheet's today.
++  const aged = $derived(agedOf(live, person));
+ 
+   // The people this person names as patrons, by name; backing is the frozen figures of their SETTLED
+   // claims dated within the BACKING_DAYS days up to and including the sheet's today, added up.
+@@ -588,6 +590,9 @@
+     <span>Excess <span data-testid="person-excess">{excess}</span></span>
+     <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
+       totalling <span data-testid="person-overdue-total">{showHundredths(overdue.cents)}</span></span>
++    <span>Aged 0–30 <span data-testid="person-aged-0-30">{showHundredths(aged.upTo30)}</span>,
++      31–60 <span data-testid="person-aged-31-60">{showHundredths(aged.upTo60)}</span>,
++      61+ <span data-testid="person-aged-61">{showHundredths(aged.over60)}</span></span>
+     <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
+     <span>Last stated <span data-testid="person-stated-total">{person.statementCount === 0 ? '' : (person.statedTotal ?? NA)}</span>
+       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index f3607af..5dbfed1 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -222,3 +222,19 @@ export function overdueOf(list: Claim[], person: Person): { count: number; cents
+   }
+   return { count, cents };
+ }
++
++/** The dues of a person's OPEN and PENDING claims that count (from `list`, see liveClaims), split by
++ *  the claim's age on the sheet's today (days from its date): 0 to 30, 31 to 60, 61 or more. A claim
++ *  dated after today is aged 0 to 30; n/a adds nothing. */
++export function agedOf(list: Claim[], person: Person): { upTo30: bigint; upTo60: bigint; over60: bigint } {
++  const aged = { upTo30: 0n, upTo60: 0n, over60: 0n };
++  for (const c of list) {
++    if (c.status !== 'OPEN' && c.status !== 'PENDING') continue;
++    const cents = claimDueCents(c, person) ?? 0n;
++    const age = session.today ? daysBetween(c.date, session.today) : 0;
++    if (age <= 30) aged.upTo30 += cents;
++    else if (age <= 60) aged.upTo60 += cents;
++    else aged.over60 += cents;
++  }
++  return aged;
++}
