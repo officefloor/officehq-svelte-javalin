@@ -1,0 +1,319 @@
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index a638f61..60ffd71 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,6 +1,21 @@
+ <script lang="ts">
+   import { figure } from '../state/locale.svelte';
+-  import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
++  import {
++    pools,
++    addPool,
++    addPoolMember,
++    poolTotalCents,
++    allPoolCuts,
++    memberKey,
++    parentPool,
++    fetchPoolHistory,
++    periodPoolCuts,
++    type Pool,
++    type PoolMember,
++    type PeriodPools,
++  } from '../state/pools.svelte';
++  import { periods } from '../state/periods.svelte';
++  import { sheetToday } from '../state/session.svelte';
+   import { people, poolMemberRetired, poolMemberHeld } from '../state/people.svelte';
+   import { settings } from '../state/settings.svelte';
+   import { downloadCsv } from '../csv';
+@@ -11,6 +26,39 @@
+ 
+   const cutsByPool = $derived(allPoolCuts(pools.list, settings.values['pot'] ?? '', retired, poolMemberHeld));
+ 
++  // Each period ended on or before the sheet's today, with its pools' cuts as they stood at its end.
++  let history = $state<PeriodPools[]>([]);
++  const pastCuts = $derived(history.map((past) => ({ period: past.period, cuts: periodPoolCuts(past) })));
++
++  // What the history is computed from: re-read from the store whenever any of it changes here.
++  const historyKey = $derived(
++    JSON.stringify([
++      pools.sheet,
++      sheetToday(),
++      pools.list,
++      periods.list,
++      settings.values['pot'] ?? '',
++      people.list.map((p) => [p.id, p.retiredFrom, p.holds]),
++    ]),
++  );
++  let historyLoads = 0;
++  $effect(() => {
++    historyKey;
++    const sheet = pools.sheet;
++    const load = ++historyLoads;
++    if (!sheet) {
++      history = [];
++      return;
++    }
++    fetchPoolHistory(sheet)
++      .then((list) => {
++        if (load === historyLoads && pools.sheet === sheet) history = list;
++      })
++      .catch(() => {
++        if (load === historyLoads) history = [];
++      });
++  });
++
+   // Per pool: the chosen member (a person id, or pool:<name>), the typed share and the pool's error.
+   let chosen = $state<Record<string, string>>({});
+   let shares = $state<Record<string, string>>({});
+@@ -149,6 +197,10 @@
+               {memberName(m)}: <span data-testid="pool-share">{figure(m.share)}</span>{m.pool === null && retired(m) ? ' (retired)' : ''}{#if m.from || m.to}
+                 (<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>){/if}
+               — cut <span data-testid="pool-cut">{figure(cuts?.get(memberKey(m)) ?? '')}</span>
++              {#each pastCuts as past (past.period)}
++                , {past.period}
++                <span data-testid="pool-cut-{past.period}">{figure(past.cuts.get(pool.name)?.get(memberKey(m)) ?? '')}</span>
++              {/each}
+             </li>
+           {/each}
+         </ul>
+diff --git a/src/main/frontend/src/state/pools.svelte.ts b/src/main/frontend/src/state/pools.svelte.ts
+index 2fcd1dc..e0d5dd1 100644
+--- a/src/main/frontend/src/state/pools.svelte.ts
++++ b/src/main/frontend/src/state/pools.svelte.ts
+@@ -91,7 +91,13 @@ export function parentPool(list: Pool[], name: string): Pool | undefined {
+ /** Each pool's cuts by member key (see poolCuts), by pool name. A pool that is a member of none
+  *  shares out the sheet's pot; a member pool shares out its cut in the pool above, so it has no cuts
+  *  when the pool above has none. */
+-export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) => boolean, held: (m: PoolMember) => boolean = () => false): Map<string, Map<string, string> | null> {
++export function allPoolCuts(
++  list: Pool[],
++  pot: string,
++  retired: (m: PoolMember) => boolean,
++  held: (m: PoolMember) => boolean = () => false,
++  today: string = sheetToday(),
++): Map<string, Map<string, string> | null> {
+   const out = new Map<string, Map<string, string> | null>();
+   const cutsOf = (pool: Pool, seen: Set<string>): Map<string, string> | null => {
+     if (out.has(pool.name)) return out.get(pool.name)!;
+@@ -100,7 +106,7 @@ export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember)
+     const above = parentPool(list, pool.name);
+     let own: string | null = pot;
+     if (above) own = cutsOf(above, seen)?.get(`pool:${pool.name}`) ?? null;
+-    const cuts = own === null ? null : poolCuts(pool, own, retired, held);
++    const cuts = own === null ? null : poolCuts(pool, own, retired, held, today);
+     out.set(pool.name, cuts);
+     return cuts;
+   };
+@@ -128,8 +134,8 @@ export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMembe
+ 
+ /** The pool's total share in hundredths: every member's share counts as given (a retired member's
+  *  too), and a member whose dates do not include the sheet's today is left out. */
+-export function poolTotalCents(pool: Pool): number {
+-  return pool.members.reduce((sum, m) => sum + (memberCurrent(m) ? Math.round(Number(m.share) * 100) : 0), 0);
++export function poolTotalCents(pool: Pool, today: string = sheetToday()): number {
++  return pool.members.reduce((sum, m) => sum + (memberCurrent(m, today) ? Math.round(Number(m.share) * 100) : 0), 0);
+ }
+ 
+ function halfEvenDiv(n: bigint, d: bigint): bigint {
+@@ -152,11 +158,12 @@ export function poolCuts(
+   pot: string,
+   retired: (m: PoolMember) => boolean,
+   held: (m: PoolMember) => boolean = () => false,
++  today: string = sheetToday(),
+ ): Map<string, string> | null {
+-  if (pot.trim() === '' || poolTotalCents(pool) !== 10000) return null;
++  if (pot.trim() === '' || poolTotalCents(pool, today) !== 10000) return null;
+   const potCents = BigInt(Math.round(Number(pot) * 100));
+   const shareOf = (m: PoolMember): bigint => BigInt(Math.round(Number(m.share) * 100));
+-  const members = pool.members.filter((m) => memberCurrent(m));
++  const members = pool.members.filter((m) => memberCurrent(m, today));
+   const cutting = members.filter((m) => m.pool !== null || (!retired(m) && !held(m)));
+   if (cutting.length === 0 && members.every((m) => m.pool === null && retired(m))) return null;
+   const denom = cutting.reduce((sum, m) => sum + shareOf(m), 0n);
+@@ -185,3 +192,31 @@ export function poolCuts(
+   }
+   return out;
+ }
++
++/** The sheet as it stood at the end of a period whose to-date is on or before the sheet's today:
++ *  that day as the sheet's today, the pot then ('' when none), the pools and their members then,
++ *  and the people with a hold in force that day. */
++export interface PeriodPools {
++  period: string;
++  today: string;
++  pot: string;
++  pools: Pool[];
++  held: number[];
++}
++
++/** Each ended period's pools (see PeriodPools), by from-date; read from the store. */
++export function fetchPoolHistory(sheet: string): Promise<PeriodPools[]> {
++  return getJson<PeriodPools[]>(`${base(sheet)}/history`);
++}
++
++/** Each pool's cuts by member key at the end of a period, by pool name (see allPoolCuts): a
++ *  member's retirement and holds as they stood that day. */
++export function periodPoolCuts(past: PeriodPools): Map<string, Map<string, string> | null> {
++  return allPoolCuts(
++    past.pools,
++    past.pot,
++    (m) => m.pool === null && m.retired,
++    (m) => m.personId !== null && past.held.includes(m.personId),
++    past.today,
++  );
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f6d3683..83c91f8 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -130,6 +130,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/notes", NoteController::list);
+             config.routes.post("/api/sheets/{id}/notes", NoteController::add);
+             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
++            config.routes.get("/api/sheets/{id}/pools/history", PoolController::history);
+             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
+             config.routes.post("/api/sheets/{id}/pools/{name}/members", PoolController::addMember);
+             config.routes.get("/api/sheets/{id}/crews", CrewController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfController.java b/src/main/java/net/officefloor/hq/app/AsOfController.java
+index 92d1e0c..a41f0f7 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfController.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfController.java
+@@ -29,6 +29,11 @@ public final class AsOfController {
+     private AsOfController() {
+     }
+ 
++    /** The lock held while the sheet is restored to a past date on a connection, then rolled back. */
++    static ReentrantLock lock(String sheet) {
++        return SHEETS.computeIfAbsent(sheet, k -> new ReentrantLock());
++    }
++
+     /** The request's as-of date, or null when its screen shows the sheet as it stands. */
+     static LocalDate asOf(Context ctx) {
+         String raw = ctx.header(HEADER);
+@@ -61,7 +66,7 @@ public final class AsOfController {
+             return;
+         }
+         String sheet = ctx.pathParam("id").trim();
+-        ReentrantLock lock = SHEETS.computeIfAbsent(sheet, k -> new ReentrantLock());
++        ReentrantLock lock = lock(sheet);
+         lock.lock();
+         Connection c = null;
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 6aff349..9c129f7 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -61,6 +61,77 @@ public final class PoolController {
+     public record Pool(String name, List<Member> members, String total, boolean balanced, boolean crew) {
+     }
+ 
++    /**
++     * The sheet as it stood at the end of a period (its to-date as the sheet's today): the pools and
++     * their members then, the pot then (blank: none), and the people with a hold in force that day.
++     */
++    public record PeriodPools(String period, String today, String pot, List<Pool> pools, List<Long> held) {
++    }
++
++    /**
++     * GET /api/sheets/{id}/pools/history — for every period whose to-date is on or before the sheet's
++     * today, by from-date, the pools as they stood at the end of it (see {@link SheetHistory#view}),
++     * each computed on the sheet restored and then rolled back.
++     */
++    public static void history(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        java.util.concurrent.locks.ReentrantLock lock = AsOfController.lock(sheet);
++        lock.lock();
++        try (Connection c = Database.dataSource().getConnection()) {
++            boolean auto = c.getAutoCommit();
++            c.setAutoCommit(false);
++            try {
++                LocalDate today = SheetController.today(c, sheet);
++                Map<String, LocalDate> ends = new LinkedHashMap<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date")) {
++                    ps.setString(1, sheet);
++                    ps.setObject(2, today);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            ends.put(rs.getString(1), rs.getObject(2, LocalDate.class));
++                        }
++                    }
++                }
++                List<PeriodPools> out = new ArrayList<>();
++                for (Map.Entry<String, LocalDate> e : ends.entrySet()) {
++                    java.sql.Savepoint past = c.setSavepoint();
++                    try {
++                        SheetHistory.view(c, sheet, e.getValue());
++                        BigDecimal pot = SettingController.pot(c, sheet);
++                        out.add(new PeriodPools(e.getKey(), e.getValue().toString(),
++                                pot == null ? "" : pot.toPlainString(), pools(c, sheet), held(c, sheet, e.getValue())));
++                    } finally {
++                        c.rollback(past);
++                    }
++                }
++                ctx.json(out);
++            } finally {
++                c.rollback();
++                c.setAutoCommit(auto);
++            }
++        } finally {
++            lock.unlock();
++        }
++    }
++
++    /** The people of the sheet with a hold in force on {@code day}. */
++    private static List<Long> held(Connection c, String sheet, LocalDate day) throws SQLException {
++        List<Long> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT DISTINCT person_id FROM person_hold WHERE sheet_id = ?"
++                + " AND from_date <= ? AND (to_date IS NULL OR to_date >= ?)")) {
++            ps.setString(1, sheet);
++            ps.setObject(2, day);
++            ps.setObject(3, day);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getLong(1));
++                }
++            }
++        }
++        return out;
++    }
++
+     /** GET /api/sheets/{id}/pools — the sheet's pools, in the order added. */
+     public static void list(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index ba947a0..e52f5d0 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -68,6 +68,8 @@ public final class SheetHistory {
+         data.put("period", rows(c, "SELECT * FROM period WHERE sheet_id = ?", sheet));
+         data.put("period_person_due", rows(c, "SELECT d.* FROM period_person_due d JOIN period p ON p.id = d.period_id"
+                 + " WHERE p.sheet_id = ?", sheet));
++        data.put("pool_member", rows(c, "SELECT m.* FROM pool_member m JOIN pool o ON o.id = m.pool_id"
++                + " WHERE o.sheet_id = ?", sheet));
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO sheet_snapshot (sheet_id, was_today, new_today, data) VALUES (?, ?, ?, ?)")) {
+             ps.setString(1, sheet);
+@@ -177,7 +179,7 @@ public final class SheetHistory {
+             row.put("ID", sheet);
+         }
+         data.put("sheet", new ArrayList<>(fresh));
+-        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due")) {
++        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due", "pool_member")) {
+             data.put(table, List.of());
+         }
+         for (String table : REPLACED) {
+@@ -233,6 +235,13 @@ public final class SheetHistory {
+         for (Map<String, Object> row : data.get("period_person_due")) {
+             insert(c, "period_person_due", row);
+         }
++        // The pools' members as they were (kept since pools were; a pool added since has none).
++        if (data.containsKey("pool_member")) {
++            exec(c, "DELETE FROM pool_member WHERE pool_id IN (SELECT id FROM pool WHERE sheet_id = ?)", sheet);
++            for (Map<String, Object> row : data.get("pool_member")) {
++                insert(c, "pool_member", row);
++            }
++        }
+         return new Past(ids(data.get("person")), claimIds);
+     }
+ 
