@@ -1,0 +1,64 @@
+{
+  "checkpoint": 5,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp05_claims",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have claims. A claim has an amount (required; a number with up to two decimals,\n0.00 or more), a date (defaults to the sheet's today) and a note (may be empty). Claims are added\nfrom the person's row and listed under it, newest first, each showing its amount with two\ndecimals, its date and its note. A claim can be edited (amount, date, note) through the same\nform. Show each person's claimed: the sum of their claims' amounts, with two decimals. Show the\nsheet's claimed-total: everyone's claimed added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have claims. A claim has an amount (required; a number with up to two decimals,\n0.00 or more), a date (defaults to the sheet's today) and a note (may be empty). Claims are added\nfrom the person's row and listed under it, newest first, each showing its amount with two\ndecimals, its date and its note. A claim can be edited (amount, date, note) through the same\nform. Show each person's claimed: the sum of their claims' amounts, with two decimals. Show the\nsheet's claimed-total: everyone's claimed added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "08addefb9dfedcc105baa3f31b58bcf5b60e7a33",
+  "reset_sha": "",
+  "preagent_sha": "907f1b0e27d3a246e17e67fe875a01bfa0449228",
+  "prev_sha": "907f1b0e27d3a246e17e67fe875a01bfa0449228",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8211728,
+    "input_tokens": 26,
+    "output_tokens": 10721,
+    "cache_read_tokens": 596404,
+    "cache_creation_tokens": 60921,
+    "num_turns": 14,
+    "duration_ms": 139097,
+    "duration_api_ms": 86062,
+    "model": "claude-opus-5-5",
+    "session_id": "d7799f61-30b9-424a-85e1-ff08596a23e6",
+    "stop_reason": "success",
+    "result_text": "Claims are in, and all 4 tests in `bin/e2e` pass. The build gives no warnings.\n\n**Stored data:** a new migration, `V5__claim.sql`, adds a `claim` table. Each claim belongs to a sheet and a person, and holds an amount, a date and a note. The database itself refuses an amount below zero.\n\n**Server:** `ClaimController.java` has three endpoints, registered in `Application`:\n- `GET /api/sheets/{id}/claims` lists the sheet's claims, newest added first.\n- `POST /api/sheets/{id}/people/{personId}/claims` adds a claim.\n- `POST /api/sheets/{id}/claims/{claimId}` edits one.\n\nThe amount must be a whole number or have one or two decimals, and 0.00 or more, so `-1.00` and `1.234` are refused. A blank date takes the sheet's today. Amounts always come back with two decimals.\n\n**Front end:**\n- **Store:** `claims.svelte.ts` holds the claims. They are re-read every time the sheet is loaded, so another user's changes appear on reload.\n- **Person rows:** each person's row is now a `PersonRow.svelte` component. It shows the person's claimed total, the claim form (amount, date, note and its error message) and their claims, newest first.\n- **Editing:** a claim's Edit button fills the same form, and a Cancel button appears on that claim while it is being edited.\n- **Totals:** each person's claimed and the sheet's claimed-total are added up in whole cents, so decimals don't drift.\n- **Existing behaviour:** existing `data-testid`s are unchanged. Error messages clear as soon as the form is typed in or submitted again.\n\n**Choices to check:**\n- **\"Newest first\"** means most recently added, not latest claim date.\n- **No audit records:** the request and the test didn't ask for any, so claims write none.\n- **People list layout:** it changed from a table to a list, so that each person's claims can sit under their row.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8211728,
+        "num_turns": 14,
+        "duration_ms": 139097,
+        "duration_api_ms": 86062,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp05.agent.jsonl",
+  "agent_diff_file": "cp05.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
