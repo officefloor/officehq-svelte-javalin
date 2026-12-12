@@ -1,0 +1,238 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 50c4526..b7ef91e 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -250,6 +250,17 @@ export function bulkRetirePeople(sheetId: string, ids: number[], from: string):
+   return postJson<BulkRetired>(`${base(sheetId)}/retire`, { ids, from });
+ }
+ 
++/** What a bulk hold returns: how many people were held, and each as they now show. */
++export interface BulkHeld {
++  held: number;
++  people: Person[];
++}
++
++/** Hold each of the people from `from` (blank for the sheet's today) to `to` (blank for no end), in list order. */
++export function bulkHoldPeople(sheetId: string, ids: number[], from: string, to: string): Promise<BulkHeld> {
++  return postJson<BulkHeld>(`${base(sheetId)}/hold`, { ids, from, to });
++}
++
+ /** Give the person an alias: another name they go by, unique among the sheet's names and aliases. */
+ export function addAlias(sheetId: string, id: number, alias: string): Promise<Person> {
+   return postJson<Person>(`${base(sheetId)}/${id}/aliases`, { alias });
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f5d2f68..c368916 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -30,7 +30,7 @@
+   import { listTreePeople } from '../api/sheets';
+   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { listWatches, setWatch } from '../api/watches';
+-  import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
++  import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkHoldPeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+ 
+   // Every plan on the sheet, in the order added.
+   let plans = $state<Plan[]>([]);
+@@ -1675,6 +1675,7 @@
+     else delete selectedPeople[id];
+     bulkGradeError = '';
+     bulkRetireError = '';
++    bulkHoldError = '';
+     delete personErrors[id]; // the next action on the row clears its error
+   }
+ 
+@@ -1755,6 +1756,52 @@
+     }
+   }
+ 
++  // The bulk hold bar: a from-date (blank: the sheet's today), a to-date (blank: no end), and the last result.
++  let bulkHoldFrom = $state('');
++  let bulkHoldTo = $state('');
++  let bulkHeld = $state<number | null>(null);
++  let bulkHoldError = $state('');
++  let bulkHolding = $state(false);
++
++  /** Hold every selected person over the chosen dates, in list order, as each row's hold does. */
++  async function bulkHold(): Promise<void> {
++    if (bulkHolding) return; // a second press before the first has answered
++    bulkHeld = null;
++    bulkHoldError = '';
++    const ids = people.filter((p) => selectedPeople[p.id]).map((p) => p.id);
++    if (ids.length === 0) {
++      bulkHoldError = 'Select at least one person.';
++      return;
++    }
++    const from = bulkHoldFrom.trim();
++    const to = bulkHoldTo.trim();
++    const isDate = (d: string) => d === '' || /^\d{4}-\d{2}-\d{2}$/.test(d);
++    if (!isDate(from) || !isDate(to)) {
++      bulkHoldError = 'Type a hold\'s dates as YYYY-MM-DD.';
++      return;
++    }
++    if (from !== '' && to !== '' && to < from) {
++      bulkHoldError = 'A hold\'s to-date is on or after its from-date.';
++      return;
++    }
++    bulkHolding = true;
++    try {
++      const done = await bulkHoldPeople(sheetId, ids, from, to);
++      for (const saved of done.people) {
++        const i = people.findIndex((p) => p.id === saved.id);
++        if (i >= 0) people[i] = saved;
++      }
++      selectedPeople = {};
++      bulkHoldFrom = '';
++      bulkHoldTo = '';
++      bulkHeld = done.held;
++    } catch {
++      bulkHoldError = 'Could not hold the selected people.';
++    } finally {
++      bulkHolding = false;
++    }
++  }
++
+   // The one person form: adds a person, or saves the person being edited (`editingId`), as of the
+   // version of that person the editor loaded (`editingVersion`).
+   let editingId = $state<number | null>(null);
+@@ -2373,6 +2420,24 @@
+     {/if}
+   </div>
+ 
++  <div data-testid="bulk-hold-bar">
++    <label>
++      Hold selected people from
++      <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
++    </label>
++    <label>
++      To
++      <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
++    </label>
++    <button type="button" data-testid="bulk-hold" disabled={bulkHolding} onclick={bulkHold}>Hold selected</button>
++    {#if bulkHeld !== null}
++      <span>Held <strong data-testid="bulk-held">{bulkHeld}</strong></span>
++    {/if}
++    {#if bulkHoldError}
++      <p role="alert" data-testid="person-error">{bulkHoldError}</p>
++    {/if}
++  </div>
++
+   <div data-testid="plan-generate-bar">
+     <button type="button" data-testid="plan-generate" disabled={generating} onclick={generate}>Generate plans' claims</button>
+     {#if planGenerated !== null}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 304d2bf..61d1e3d 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -76,6 +76,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/import-people", ImportPeopleController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/grade", PersonController::bulkGrade);
+             config.routes.post("/api/sheets/{id}/people/retire", PersonController::bulkRetire);
++            config.routes.post("/api/sheets/{id}/people/hold", PersonController::bulkHold);
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", PersonController::cancelStatement);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 02c323d..789c10b 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -226,7 +226,7 @@ final class AsOf {
+         }
+         String path = ctx.path();
+         if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
+-                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")
++                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/people/hold") || path.endsWith("/rates/preview")
+                 || path.endsWith("/plans/generate")) {
+             return;
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 05dff39..9842743 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1135,6 +1135,65 @@ public final class PersonController {
+         }
+     }
+ 
++    /** Body of POST /api/sheets/{id}/people/hold: the people to hold, the from-date (blank: today) and to-date (blank: no end). */
++    public record BulkHoldRequest(List<Long> ids, String from, String to) {
++    }
++
++    /** What a bulk hold returns: how many people were held, and each as they now show, in list order. */
++    public record BulkHeld(int held, List<Person> people) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/hold — add the hold to each selected person, in list order, from
++     * the from-date (blank: the sheet's today) to the optional to-date, exactly as the row's hold
++     * does: each is a PERSON_HELD record followed by its rollup lines. All or nothing: an unknown
++     * person, a bad date or a to-date before the from-date refuses the lot. A viewer, anyone on an
++     * archived sheet, or a screen shown as of a date holds no one.
++     */
++    public static void bulkHold(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        BulkHoldRequest body = ctx.bodyAsClass(BulkHoldRequest.class);
++        if (body == null || body.ids() == null || body.ids().isEmpty()) {
++            throw new BadRequestResponse("Select at least one person");
++        }
++        LocalDate given = date(body.from());
++        LocalDate to = date(body.to());
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
++                    || AsOf.of(ctx) != null) {
++                ctx.json(new BulkHeld(0, List.of()));
++                return;
++            }
++        }
++        List<Person> people = new ArrayList<>();
++        List<String> lines = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup.lockSheet(c, sheet);
++            LocalDate from = given == null ? SheetController.today(c, sheet) : given;
++            if (to != null && to.isBefore(from)) {
++                c.rollback();
++                throw new BadRequestResponse("A hold's to-date is on or after its from-date");
++            }
++            List<Long> ids = inListOrder(c, sheet, new ArrayList<>(new java.util.TreeSet<>(body.ids())));
++            for (long id : ids) {
++                Rollup.Snapshot before = Rollup.take(c, sheet);
++                Person person = lockPerson(c, sheet, id);
++                if (person == null) {
++                    c.rollback();
++                    throw new NotFoundResponse("No such person");
++                }
++                Holds.add(c, id, from, to);
++                people.add(lockPerson(c, sheet, id));
++                lines.add(Audit.entry("PERSON_HELD", sheet, user, "name=" + person.name(), "from=" + from));
++                lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
++            }
++            Audit.commitAndRecord(c, lines);
++        }
++        ctx.json(new BulkHeld(people.size(), people));
++    }
++
+     /** A date the request gives; null when blank. A bad date is refused. */
+     private static LocalDate date(String value) {
+         if (value == null || value.isBlank()) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index dc195cc..30b752c 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -222,7 +222,7 @@ public final class SheetController {
+         }
+         String path = ctx.path();
+         if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
+-                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")
++                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/people/hold") || path.endsWith("/rates/preview")
+                 || path.endsWith("/plans/generate")) {
+             return;
+         }
+@@ -283,7 +283,7 @@ public final class SheetController {
+         String path = ctx.path();
+         if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
+                 || path.endsWith("/claims-void")
+-                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")
++                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/people/hold") || path.endsWith("/rates/preview")
+                 || path.endsWith("/plans/generate")) {
+             return;
+         }
