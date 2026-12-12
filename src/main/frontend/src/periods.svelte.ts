@@ -40,6 +40,16 @@ export async function addPeriod(name: string, from: string, to: string): Promise
   return p;
 }
 
+/** Generates one period per calendar month from `from`'s month to `to`'s month (blank dates are the
+ *  sheet's today), leaving out a month whose name is in use or whose days overlap a period; the store
+ *  refuses a to-date before the from-date. Re-reads the periods and answers how many were made. */
+export async function generatePeriods(from: string, to: string): Promise<number> {
+  const sheet = session.sheet;
+  const res = await postJson<{ made: number }>(`${base(sheet)}/generate`, { from, to }, session.user);
+  await loadPeriods(sheet);
+  return res.made;
+}
+
 /** Closes a period, fixing its due-total; the store refuses one already closed. */
 export async function closePeriod(id: number): Promise<Period> {
   const sheet = session.sheet;

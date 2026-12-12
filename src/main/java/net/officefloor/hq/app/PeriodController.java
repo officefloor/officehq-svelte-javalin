@@ -12,6 +12,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
@@ -148,6 +149,76 @@ public final class PeriodController {
             }
         }
         ctx.json(period(id, name, from, to, false, null));
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate {from, to} — adds one period per calendar month from the
+     * from-date's month to the to-date's month, each from the first to the last day of its month and
+     * named yyyy-mm. A month whose name is in use, or whose days overlap a period of the sheet, is left
+     * out. A blank date is the sheet's today. Refused (400) when a date is bad or to is before from.
+     * Answers {made}: how many periods were added.
+     */
+    public static void generate(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = text(ctx.header("X-User"));
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String fromText = text(body.get("from"));
+        String toText = text(body.get("to"));
+        int made = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new BadRequestResponse("Load the sheet first");
+                        }
+                    }
+                }
+                LocalDate today = SheetController.today(c, sheet);
+                LocalDate from = fromText.isEmpty() ? today : date(fromText, "from");
+                LocalDate to = toText.isEmpty() ? today : date(toText, "to");
+                if (to.isBefore(from)) {
+                    throw new BadRequestResponse("The to-date must be on or after the from-date");
+                }
+                for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+                    String name = m.toString();
+                    LocalDate first = m.atDay(1);
+                    LocalDate last = m.atEndOfMonth();
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT 1 FROM period WHERE sheet_id = ? AND (name = ? OR (from_date <= ? AND to_date >= ?))")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setDate(3, Date.valueOf(last));
+                        ps.setDate(4, Date.valueOf(first));
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (rs.next()) {
+                                continue;
+                            }
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setDate(3, Date.valueOf(first));
+                        ps.setDate(4, Date.valueOf(last));
+                        ps.executeUpdate();
+                    }
+                    Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
+                    made++;
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+        ctx.json(Map.of("made", made));
     }
 
     /**
