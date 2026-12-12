@@ -133,6 +133,14 @@ export async function watchPerson(id: number, on: boolean): Promise<void> {
  *  by loading a sheet. */
 export const peopleView = $state({ showRetired: false });
 
+/** What the people list can be sorted by on the screen; "added" is the list's own order. */
+export type PeopleSort = 'added' | 'name' | 'grade' | 'due-total';
+export const PEOPLE_SORTS: PeopleSort[] = ['added', 'name', 'grade', 'due-total'];
+
+/** Each signed-in user's choice of sort on this screen, by user name. Sorting changes only the
+ *  order the rows are shown in: positions, totals and every action in list order are unaffected. */
+export const peopleSort = $state({ byUser: {} as Record<string, PeopleSort> });
+
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }

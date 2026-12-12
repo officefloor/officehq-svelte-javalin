@@ -256,7 +256,7 @@ function capCents(): bigint | null {
 
 /** A person's due-total held to the sheet's cap: the cap when their figures add up to more (an
  *  n/a is not capped). Everything that adds up due-totals adds these. */
-function personDueCents(person: Person): bigint | null {
+export function personDueCents(person: Person): bigint | null {
   const sum = figuresCents(person);
   const cap = capCents();
   return sum === null || cap === null || sum <= cap ? sum : cap;

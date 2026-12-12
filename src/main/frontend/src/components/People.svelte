@@ -3,6 +3,9 @@
   import {
     people,
     peopleView,
+    peopleSort,
+    PEOPLE_SORTS,
+    type PeopleSort,
     addPerson,
     updatePerson,
     takeStatement,
@@ -32,6 +35,7 @@
   import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, personTagsOf } from '../state/claims.svelte';
   import {
     personDue,
+    personDueCents,
     personSettledTotal,
     personOpenTotal,
     sheetSettledTotal,
@@ -49,6 +53,7 @@
   } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
   import { pools, personCutCents } from '../state/pools.svelte';
+  import { session } from '../state/session.svelte';
   import { GRADE_TERMS, settings } from '../state/settings.svelte';
   import { periods, personPeriodDue, periodOf } from '../state/periods.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -446,7 +451,37 @@
   }
 
   // Retired people are listed only when "show retired" is on; every total still counts them.
-  const shown = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+  const listed = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+
+  // The signed-in user's sort for this screen; only the order the rows are shown in follows it.
+  const sortKey = $derived<PeopleSort>(peopleSort.byUser[session.user] ?? 'added');
+
+  function setSortKey(key: PeopleSort): void {
+    peopleSort.byUser[session.user] = key;
+  }
+
+  /** Compares two people by the sort key; 0 keeps them in list order (the sort is stable). */
+  function compareBy(key: PeopleSort, a: Person, b: Person): number {
+    if (key === 'name') {
+      const x = a.name.trim().toLowerCase();
+      const y = b.name.trim().toLowerCase();
+      return x < y ? -1 : x > y ? 1 : 0;
+    }
+    if (key === 'grade') {
+      const x = gradeNow(a);
+      const y = gradeNow(b);
+      return x < y ? -1 : x > y ? 1 : 0;
+    }
+    if (key === 'due-total') {
+      const x = personDueCents(a);
+      const y = personDueCents(b);
+      if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
+      return x < y ? -1 : x > y ? 1 : 0;
+    }
+    return 0;
+  }
+
+  const shown = $derived(sortKey === 'added' ? listed : [...listed].sort((a, b) => compareBy(sortKey, a, b)));
 
   async function unretire(person: Person): Promise<void> {
     if (retiring.has(person.id)) return;
@@ -702,6 +737,16 @@
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
     Show retired
+  </label>
+  <label>
+    Sort by
+    <select
+      data-testid="sort-by"
+      value={sortKey}
+      onchange={(e) => setSortKey((e.currentTarget as HTMLSelectElement).value as PeopleSort)}
+    >
+      {#each PEOPLE_SORTS as key (key)}<option value={key}>{key}</option>{/each}
+    </select>
   </label>
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
