@@ -3,6 +3,7 @@
     addClaim,
     updateClaim,
     changeClaimStatus,
+    reassignClaim,
     claimsOf,
     claimSelection,
     setClaimSelected,
@@ -12,7 +13,7 @@
   } from '../state/claims.svelte';
   import { claimDue, dueBy, isOverdue } from '../state/rates.svelte';
   import { periodOf } from '../state/periods.svelte';
-  import type { Person } from '../state/people.svelte';
+  import { people, type Person } from '../state/people.svelte';
 
   let { person }: { person: Person } = $props();
   const personId = $derived(person.id);
@@ -61,6 +62,30 @@
       if (action === 'reject') delete rejectReasons[claim.id];
     } catch {
       actionError = { id: claim.id, message: refusal(claim, action) };
+    }
+  }
+
+  // The person chosen to move each claim to, by claim id.
+  let reassignTo = $state<Record<number, string>>({});
+
+  async function reassign(claim: Claim): Promise<void> {
+    actionError = null;
+    const to = Number(reassignTo[claim.id] ?? '');
+    if (!to) {
+      actionError = { id: claim.id, message: 'Choose the person to move the claim to.' };
+      return;
+    }
+    try {
+      await reassignClaim(claim.id, to);
+      delete reassignTo[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status === 'SETTLED' || claim.status === 'VOID'
+            ? `A ${claim.status} claim cannot be moved.`
+            : 'Could not move the claim: only a steward can, to another person.',
+      };
     }
   }
 
@@ -185,6 +210,21 @@
             }}
           />
           <button type="button" data-testid="claim-reject" onclick={() => act(claim, 'reject')}>Reject</button>
+          <select
+            data-testid="claim-reassign-to"
+            aria-label="Move to"
+            value={reassignTo[claim.id] ?? ''}
+            onchange={(e) => {
+              reassignTo[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          >
+            <option value="">Move to…</option>
+            {#each people.list.filter((p) => p.id !== personId) as other (other.id)}
+              <option value={String(other.id)}>{other.name}</option>
+            {/each}
+          </select>
+          <button type="button" data-testid="claim-reassign" onclick={() => reassign(claim)}>Move</button>
           {#if actionError?.id === claim.id}
             <p data-testid="claim-error" role="alert">{actionError.message}</p>
           {/if}

@@ -29,7 +29,9 @@ import java.util.regex.Pattern;
  * PENDING claim can be voided (VOID). A clerk's settle of a claim whose due is above the clerk limit
  * puts it PENDING instead: a steward other than its opener approves it (SETTLED) or rejects it with a
  * reason (back to OPEN). A PENDING claim is otherwise handled like an OPEN one, except that no
- * statement binds it. SETTLED and VOID are final. Only a DRAFT can be edited; a voided claim keeps
+ * statement binds it. SETTLED and VOID are final. A steward can move a DRAFT, OPEN or PENDING claim
+ * to another person: it keeps its number and date, loses any figure a statement bound it to and is
+ * listed as its new person's newest claim. Only a DRAFT can be edited; a voided claim keeps
  * its number.
  */
 public final class ClaimController {
@@ -94,7 +96,7 @@ public final class ClaimController {
         List<Claim> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                        "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -138,7 +140,7 @@ public final class ClaimController {
         PersonController.requireNotRetiredOn(c, sheet, personId, in.date());
         requireCorrectable(c, sheet, personId, in);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -146,6 +148,7 @@ public final class ClaimController {
             ps.setDate(4, Date.valueOf(in.date()));
             ps.setString(5, in.note());
             ps.setObject(6, in.corrects());
+            ps.setLong(7, nextListed(c, sheet));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -258,7 +261,7 @@ public final class ClaimController {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, listed DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -382,6 +385,91 @@ public final class ClaimController {
         }
         before.audit(c, by);
         return claim;
+    }
+
+    /** The person a claim is moved to. */
+    public record ReassignInput(Long personId) {
+    }
+
+    /** The statuses a claim may be moved to another person from. */
+    private static final Set<String> MOVABLE = Set.of("DRAFT", "OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/reassign — a steward moves a DRAFT, OPEN or PENDING claim
+     * to another person on the sheet. The claim keeps its number and date, loses any figure a
+     * statement bound it to (it is live until its new person's next statement) and is listed as its
+     * new person's newest claim. Refused (400/404/409) before anything is written.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        ReassignInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReassignInput.class);
+        if (body == null || body.personId() == null) {
+            throw new BadRequestResponse("Choose the person to move the claim to");
+        }
+        long toId = body.personId();
+        Claim saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ConflictResponse("Only a steward can move a claim to another person");
+            }
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            if (!MOVABLE.contains(was.status())) {
+                throw new ConflictResponse("A " + was.status() + " claim cannot be moved");
+            }
+            if (was.personId() == toId) {
+                throw new ConflictResponse("The claim is already that person's");
+            }
+            String to = personName(c, sheet, toId);
+            LocalDate date = LocalDate.parse(was.date());
+            PeriodController.requireOpen(c, sheet, date);
+            PersonController.requireNotRetiredOn(c, sheet, toId, date);
+            requireCorrectable(c, sheet, toId,
+                    new Valid(new BigDecimal(was.amount()), date, was.note(), was.corrects()));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = ?"
+                            + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status = ?")) {
+                ps.setLong(1, toId);
+                ps.setLong(2, nextListed(c, sheet));
+                ps.setLong(3, claimId);
+                ps.setString(4, sheet);
+                ps.setLong(5, was.personId());
+                ps.setString(6, was.status());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
+            }
+            Claim claim = new Claim(was.id(), toId, was.amount(), was.date(), was.note(), was.status(),
+                    was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects());
+            List<String> fields = new ArrayList<>(List.of("person=" + to, "amount=" + claim.amount(),
+                    "date=" + claim.date()));
+            if (claim.number() != null) {
+                fields.add("number=" + claim.number());
+            }
+            fields.add("from=" + stored.person());
+            fields.add("to=" + to);
+            Audit.change("CLAIM_REASSIGNED", sheet, by, fields.toArray(String[]::new));
+            before.audit(c, by);
+            return claim;
+        });
+        ctx.json(saved);
+    }
+
+    /**
+     * The sheet's next place in the claim list (newest first): above every claim on it. Taken under
+     * the sheet's lock ({@link Rollup#before}), so two changes never take the same place.
+     */
+    private static long nextListed(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(MAX(listed), 0) + 1 FROM claim WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
     }
 
     private record Stored(Claim claim, String person) {

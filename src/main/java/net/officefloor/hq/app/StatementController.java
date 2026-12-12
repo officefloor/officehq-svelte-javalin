@@ -125,7 +125,7 @@ public final class StatementController {
             throws SQLException {
         List<ClaimController.Claim> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT " + ClaimController.COLUMNS
-                + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC FOR UPDATE")) {
+                + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC FOR UPDATE")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             try (ResultSet rs = ps.executeQuery()) {

@@ -135,6 +135,15 @@ export async function changeClaimStatus(id: number, action: ClaimAction, reason?
   if (i >= 0) claims.list[i] = saved;
 }
 
+/** Moves a claim to another person (a steward's DRAFT, OPEN or PENDING claim); it is listed as its
+ *  new person's newest claim. Rejects when the server refuses the move. */
+export async function reassignClaim(id: number, personId: number): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/reassign`, { personId });
+  if (claims.sheet !== sheet) return;
+  claims.list = [saved, ...claims.list.filter((c) => c.id !== id)];
+}
+
 /** The claims ticked for a bulk action, by id. */
 export const claimSelection = $state({ ids: [] as number[] });
 
