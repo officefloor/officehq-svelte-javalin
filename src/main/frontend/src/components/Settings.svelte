@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, FLOOR, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, ROLES } from '../state/settings.svelte';
 
   let clerkLimit = $state('');
   let floor = $state('');
+  let terms = $state('');
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false };
+  let changed = { clerkLimit: false, floor: false, terms: false };
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -21,12 +22,17 @@
     settingsError = '';
     const limit = clerkLimit.trim();
     const f = floor.trim();
+    const t = terms.trim();
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
       return;
     }
     if (changed.floor && !FLOOR.test(f)) {
       settingsError = 'Type a floor of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    if (changed.terms && !TERMS.test(t)) {
+      settingsError = 'Type terms of 0 or more whole days.';
       return;
     }
     settingsBusy = true;
@@ -38,6 +44,10 @@
       if (changed.floor) {
         await saveSetting('floor', f);
         changed.floor = false;
+      }
+      if (changed.terms) {
+        await saveSetting('terms', t);
+        changed.terms = false;
       }
     } catch {
       settingsError = 'Could not save the settings.';
@@ -104,6 +114,19 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-floor-current">{settings.values['floor'] ?? ''}</strong></span>
+    <label>
+      Terms (days)
+      <input
+        data-testid="setting-terms"
+        inputmode="numeric"
+        bind:value={terms}
+        oninput={() => {
+          settingsError = '';
+          changed.terms = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-terms-current">{settings.values['terms'] ?? ''}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

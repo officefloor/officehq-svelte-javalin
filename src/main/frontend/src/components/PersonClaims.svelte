@@ -8,7 +8,7 @@
     type Claim,
     type ClaimAction,
   } from '../state/claims.svelte';
-  import { claimDue } from '../state/rates.svelte';
+  import { claimDue, dueBy, isOverdue } from '../state/rates.svelte';
   import { periodOf } from '../state/periods.svelte';
   import type { Grade } from '../state/people.svelte';
 
@@ -130,6 +130,8 @@
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
         <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
         <td data-testid="claim-period">{periodOf(claim.date)?.name ?? ''}</td>
+        <td data-testid="claim-due-by">{dueBy(claim)}</td>
+        <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
         <td>
           {#each ACTIONS as { action, label } (action)}
             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>

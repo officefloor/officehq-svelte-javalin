@@ -15,7 +15,14 @@
     type Person,
   } from '../state/people.svelte';
   import { claimedBy, claimedTotal } from '../state/claims.svelte';
-  import { personDue, dueTotal } from '../state/rates.svelte';
+  import {
+    personDue,
+    dueTotal,
+    personOverdueCount,
+    personOverdueTotal,
+    overdueCount,
+    overdueTotal,
+  } from '../state/rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
 
@@ -172,7 +179,7 @@
   </label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -180,6 +187,8 @@
           <td data-testid="person-grade">{person.grade}</td>
           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
           <td data-testid="person-due-total">{personDue(person)}</td>
+          <td data-testid="person-overdue-count">{personOverdueCount(person)}</td>
+          <td data-testid="person-overdue-total">{personOverdueTotal(person)}</td>
           <td data-testid="person-statement-count">{person.statements}</td>
           <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
           <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
@@ -215,6 +224,8 @@
         <th colspan="2">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
+        <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
+        <td data-testid="rollup-overdue-total">{overdueTotal(people.list)}</td>
         <td colspan="8"></td>
       </tr>
     </tfoot>

@@ -5,7 +5,7 @@ import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { session } from './session.svelte';
-import { settings } from './settings.svelte';
+import { settings, termsDays } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -115,4 +115,42 @@ export function personDue(person: Person): string {
 /** Every person's due-total added up; a person whose due-total is n/a is skipped. */
 export function dueTotal(people: Person[]): string {
   return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
+}
+
+/** A claim's due-by: its date plus the sheet's terms in days (yyyy-mm-dd). */
+export function dueBy(claim: Claim): string {
+  const d = new Date(`${claim.date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + termsDays());
+  return d.toISOString().slice(0, 10);
+}
+
+/** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+export function isOverdue(claim: Claim): boolean {
+  return claim.status === 'OPEN' && dueBy(claim) < session.today;
+}
+
+/** A person's overdue claims that count (not on hold): how many, and their figures added up (a
+ *  claim with no figure adds nothing). */
+function overdueOf(person: Person): { count: number; cents: bigint } {
+  const overdue = claimsOf(person.id).filter((c) => counts(c) && isOverdue(c));
+  return {
+    count: overdue.length,
+    cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, person.grade) ?? 0n), 0n),
+  };
+}
+
+export function personOverdueCount(person: Person): number {
+  return overdueOf(person).count;
+}
+
+export function personOverdueTotal(person: Person): string {
+  return shown(overdueOf(person).cents);
+}
+
+export function overdueCount(people: Person[]): number {
+  return people.reduce((n, p) => n + overdueOf(p).count, 0);
+}
+
+export function overdueTotal(people: Person[]): string {
+  return shown(people.reduce((sum, p) => sum + overdueOf(p).cents, 0n));
 }
