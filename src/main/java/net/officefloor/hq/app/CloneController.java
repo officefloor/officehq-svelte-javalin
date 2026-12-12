@@ -318,11 +318,11 @@ public final class CloneController {
                     "INSERT INTO claim (sheet_id, person_id, claim_date, note, claim_number, opened_by, settled_due,"
                             + " stated, stated_due, corrects, claim_label, status, amount, listed, due_by, deferred_until,"
                             + " proofs, proof_photos, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
-                            + " settle_batch, terms_days, escalated, waived)"
+                            + " settle_batch, terms_days, escalated, waived, held)"
                             + " SELECT ?, ?, claim_date, note, ?, opened_by, settled_due,"
                             + " FALSE, NULL, ?, ?, status, amount, ?, due_by, deferred_until,"
                             + " proofs, proof_photos, ?, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
-                            + " settle_batch, terms_days, escalated, waived FROM claim WHERE id = ?",
+                            + " settle_batch, terms_days, escalated, waived, held FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, to);
                 ps.setLong(2, people.get(s.personId()));

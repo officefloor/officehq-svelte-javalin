@@ -159,7 +159,7 @@ public final class StatementController {
             if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), today)
                     || (ClaimController.isOpen(claim.status())
                     && !ClaimController.bound(claim.status(), claim.stated())
-                    && (person.heldOn(LocalDate.parse(claim.date()))
+                    && (claim.held() || person.heldOn(LocalDate.parse(claim.date()))
                             || (person.retiredFrom() != null && !LocalDate.parse(person.retiredFrom()).isAfter(today))))) {
                 continue;
             }

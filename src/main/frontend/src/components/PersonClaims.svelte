@@ -12,6 +12,7 @@
     deferClaim,
     remindClaim,
     waiveClaim,
+    holdClaim,
     claimTimeline,
     commentClaim,
     commentLine,
@@ -210,6 +211,21 @@
             : claim.waived
               ? "The claim's late charge is already waived."
               : "Could not waive the claim's late charge: only a steward can.",
+      };
+    }
+  }
+
+  async function toggleHold(claim: Claim): Promise<void> {
+    actionError = null;
+    try {
+      await holdClaim(claim.id);
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'OPEN' && claim.status !== 'PENDING'
+            ? `A ${claim.status} claim cannot be held or released.`
+            : 'Could not hold or release the claim.',
       };
     }
   }
@@ -619,6 +635,7 @@
         <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
         <td data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</td>
+        <td data-testid="claim-held">{claim.held ? 'yes' : 'no'}</td>
         <td>
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}
@@ -726,6 +743,7 @@
           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
           <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
           <button type="button" data-testid="claim-waive" onclick={() => waive(claim)}>Waive late charge</button>
+          <button type="button" data-testid="claim-hold" onclick={() => toggleHold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>
           <input
             type="date"
             data-testid="claim-date-new"

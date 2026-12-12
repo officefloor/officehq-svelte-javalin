@@ -54,6 +54,8 @@ export interface Claim {
   lateEntry: boolean;
   /** Whether a steward waived the claim's late charge: it bears none from then on, overdue or not. */
   waived: boolean;
+  /** Whether the claim is held: while OPEN or PENDING it counts in no total unless bound. */
+  held: boolean;
   /** The sheet's today (yyyy-mm-dd) the claim was last reminded on; null when never reminded. */
   remindedOn: string | null;
   /** The number of the bulk settle batch that settled the claim (or put it PENDING); null when it
@@ -214,9 +216,10 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** Whether the claim is dated within one of its person's holds, or its person's retirement date is
- *  reached (the sheet's today on or after it). */
+/** Whether the claim is held itself, dated within one of its person's holds, or its person's
+ *  retirement date is reached (the sheet's today on or after it). */
 function heldClaim(claim: Claim): boolean {
+  if (claim.held) return true;
   const person = people.list.find((p) => p.id === claim.personId);
   if (person === undefined) return false;
   return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= sheetToday());
@@ -382,6 +385,15 @@ export async function remindClaim(id: number): Promise<void> {
 export async function waiveClaim(id: number): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/waive`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Holds an OPEN or PENDING claim, or releases it when held. Rejects when the server refuses. */
+export async function holdClaim(id: number): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/hold`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

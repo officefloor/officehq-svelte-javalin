@@ -125,12 +125,13 @@ public final class ClaimController {
      * {@code comments} are the claim's comments, oldest first.
      * {@code lines} are the claim's lines, oldest first; a claim with lines has their total as its amount.
      * {@code waived} tells whether a steward waived the claim's late charge: it bears none from then on.
+     * {@code held} tells whether the claim is held: while live it then counts in no total unless bound.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
             boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments, Integer batch,
-            List<Line> lines, boolean waived, int proofPhotos) {
+            List<Line> lines, boolean waived, int proofPhotos, boolean held) {
 
         /** How many of the claim's proofs are receipts: every proof that is not a photo. */
         @com.fasterxml.jackson.annotation.JsonProperty("proofReceipts")
@@ -144,15 +145,16 @@ public final class ClaimController {
                 String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
                 boolean lateEntry) {
             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null, List.of(), null, List.of(), false, 0);
+                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null, List.of(), null, List.of(), false, 0, false);
         }
 
         /** The claim with its status log, reminded date and reference. */
         Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged,
-                List<Comment> written, Integer settleBatch, List<Line> itemised, boolean isWaived, int photos) {
+                List<Comment> written, Integer settleBatch, List<Line> itemised, boolean isWaived, int photos,
+                boolean isHeld) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded,
-                    reference, tagged, written, settleBatch, itemised, isWaived, photos);
+                    reference, tagged, written, settleBatch, itemised, isWaived, photos, isHeld);
         }
     }
 
@@ -430,8 +432,9 @@ public final class ClaimController {
         Integer settleBatch = null;
         boolean waived = false;
         int photos = 0;
+        boolean held = false;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT reminded_on, ref, tags, settle_batch, waived, proof_photos FROM claim WHERE id = ? AND sheet_id = ?")) {
+                "SELECT reminded_on, ref, tags, settle_batch, waived, proof_photos, held FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claim.id());
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -442,12 +445,13 @@ public final class ClaimController {
                     settleBatch = rs.getObject(4, Integer.class);
                     waived = rs.getBoolean(5);
                     photos = rs.getInt(6);
+                    held = rs.getBoolean(7);
                 }
             }
         }
         return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged,
                 comments(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), settleBatch,
-                lines(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), waived, photos);
+                lines(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), waived, photos, held);
     }
 
     /** The claims, each with its status log read from the store. */
@@ -459,14 +463,14 @@ public final class ClaimController {
         for (Claim claim : claims) {
             out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags(),
                     written.getOrDefault(claim.id(), List.of()), claim.batch(),
-                    itemised.getOrDefault(claim.id(), List.of()), claim.waived(), claim.proofPhotos()));
+                    itemised.getOrDefault(claim.id(), List.of()), claim.waived(), claim.proofPhotos(), claim.held()));
         }
         return out;
     }
 
     /** The columns {@link #row} reads, in order. */
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, settle_batch, waived, proof_photos";
+            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, settle_batch, waived, proof_photos, held";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim row(ResultSet rs) throws SQLException {
@@ -475,7 +479,7 @@ public final class ClaimController {
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
                 rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19), rs.getString(20), List.of(),
-                rs.getObject(21, Integer.class), List.of(), rs.getBoolean(22), rs.getInt(23));
+                rs.getObject(21, Integer.class), List.of(), rs.getBoolean(22), rs.getInt(23), rs.getBoolean(24));
     }
 
     /** A date as yyyy-mm-dd, or null. */
@@ -1526,6 +1530,42 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/hold — holds an OPEN or PENDING claim, or releases it when
+     * held: CLAIM_HELD or CLAIM_RELEASED is audited, naming the claim like every claim line. While held
+     * the claim counts in no live total unless bound by a statement. Refused (404/409) before anything
+     * is written for a claim of any other status.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Claim saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            if (!isOpen(was.status())) {
+                throw new ConflictResponse("A " + was.status() + " claim cannot be held or released");
+            }
+            boolean hold = !was.held();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? AND status = ? AND held = ?")) {
+                ps.setBoolean(1, hold);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, was.status());
+                ps.setBoolean(5, was.held());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed meanwhile");
+                }
+            }
+            audit(hold ? "CLAIM_HELD" : "CLAIM_RELEASED", sheet, by, stored.person(), was);
+            before.audit(c, by);
+            return withLog(c, sheet, was);
+        });
+        ctx.json(saved);
+    }
+
+    /**
      * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about the claim, newest first,
      * each as the audit file holds it: for a numbered claim the lines carrying {@code number=<its
      * number>}; for a claim with no number the lines without a number that name its person, amount and
@@ -1967,7 +2007,7 @@ public final class ClaimController {
     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
-                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, cl.late_entry, cl.proof_photos"
+                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, cl.late_entry, cl.proof_photos, cl.held"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -1982,7 +2022,7 @@ public final class ClaimController {
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
                         rs.getInt(15), rs.getString(16), rs.getBoolean(17), null, null, null, List.of(), null,
-                        List.of(), false, rs.getInt(18));
+                        List.of(), false, rs.getInt(18), rs.getBoolean(19));
                 return new Stored(claim, rs.getString(6));
             }
         }
