@@ -24,6 +24,7 @@
   import UserLocale from '../components/UserLocale.svelte';
   import ColumnChooser from '../components/ColumnChooser.svelte';
   import Duplicates from '../components/Duplicates.svelte';
+  import SnapshotCompare from '../components/SnapshotCompare.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -232,6 +233,7 @@
     <Crews />
     <Summary />
     <Duplicates />
+    <SnapshotCompare />
     <TreeSearch />
     <AuditViewer />
     <Activity />

@@ -202,6 +202,17 @@ public final class PersonController {
         }
     }
 
+    /**
+     * GET /api/sheets/{id}/snapshots — the snapshot lines of every person on the sheet who has any,
+     * by person id, oldest first, re-read from the store (for comparing two snapshot dates).
+     */
+    public static void snapshotList(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(snapshots(c, sheet));
+        }
+    }
+
     /** POST /api/sheets/{id}/people — adds a person. */
     public static void add(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
