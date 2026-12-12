@@ -106,6 +106,13 @@ public final class SheetController {
             c.setAutoCommit(false);
             // Setting today has no audit line of its own; the figures it moves are told.
             Rollup.Snapshot before = Rollup.before(c, id);
+            // A change of today releases every claim lock on the sheet (open editors are closed).
+            if (!date.equals(today(c, id))) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+                    ps.setString(1, id);
+                    ps.executeUpdate();
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(date));
                 ps.setString(2, id);

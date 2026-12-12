@@ -64,6 +64,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);

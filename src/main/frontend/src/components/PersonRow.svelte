@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked } from '../api/http';
+  import { untrack } from 'svelte';
   import {
     takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
+  import { settings } from '../settings.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
   import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
 
@@ -68,7 +70,13 @@
     }
   }
 
-  let editingId = $state<number | null>(null);
+  // The claim whose editor is open here: the DRAFT of this person this user holds the lock on (so
+  // the editor comes back when the sheet is re-loaded, and goes when the lock is released).
+  const editingId = $derived(claims.find((c) => c.lockedBy === session.user && c.status === 'DRAFT')?.id ?? null);
+  // The claim the form fields were last filled from (null: the form is for adding).
+  let filledFor: number | null = null;
+  // The lock request of the editor last opened, while it is waiting for its answer: true once granted.
+  let locking: Promise<boolean> | null = null;
   let amount = $state('');
   let date = $state('');
   let note = $state('');
@@ -381,9 +389,28 @@
     }
   }
 
-  function reset(): void {
-    if (rowError?.id === editingId) rowError = null;
-    editingId = null;
+  // The form follows the editor: filled from the claim when it opens, cleared when it closes.
+  $effect(() => {
+    const id = editingId;
+    untrack(() => {
+      if (id === filledFor) return;
+      const c = id === null ? undefined : claims.find((x) => x.id === id);
+      if (c) fill(c);
+      else clearForm();
+    });
+  });
+
+  function fill(c: Claim): void {
+    filledFor = c.id;
+    amount = c.amount;
+    date = c.date;
+    note = c.note;
+    corrects = c.corrects ?? '';
+    formError = '';
+  }
+
+  function clearForm(): void {
+    filledFor = null;
     amount = '';
     date = '';
     note = '';
@@ -391,15 +418,64 @@
     formError = '';
   }
 
+  /** The cancel button: closes the editor, releasing the lock. */
+  function cancel(): void {
+    const id = editingId;
+    reset();
+    if (id !== null) unlockClaim(id).catch(() => {});
+  }
+
+  function reset(): void {
+    if (rowError?.id === editingId) rowError = null;
+    filledFor = null;
+    amount = '';
+    date = '';
+    note = '';
+    corrects = '';
+    formError = '';
+  }
+
+  /** The edit button: opens the claim's editor, locking it for everyone else; a claim that cannot be
+   *  edited, or that another user has open, is refused here and takes no lock. */
   function openEditor(c: Claim): void {
     rowError = null;
     patronError = '';
-    editingId = c.id;
-    amount = c.amount;
-    date = c.date;
-    note = c.note;
-    corrects = c.corrects ?? '';
-    formError = '';
+    const refusal = settings.roles.some((r) => r.user === session.user && r.role === 'viewer')
+      ? 'A viewer may change nothing.'
+      : c.lockedBy !== null && c.lockedBy !== session.user
+      ? `${c.lockedBy} is editing this claim.`
+      : c.status !== 'DRAFT'
+      ? 'Only a DRAFT claim can be edited; void it and add a new one.'
+      : periodOf(c.date)?.closed
+      ? 'The claim is dated inside a closed period, so it cannot be edited.'
+      : null;
+    if (refusal !== null) {
+      rowError = { id: c.id, message: refusal };
+      return;
+    }
+    const previous = editingId;
+    if (previous !== null && previous !== c.id) unlockClaim(previous).catch(() => {});
+    fill(c);
+    const request = lockClaim(c.id).then(
+      () => true,
+      (e) => {
+        rowError = {
+          id: c.id,
+          message: isClaimLocked(e)
+            ? 'Someone else is editing this claim.'
+            : isPeriodClosed(e)
+            ? 'The claim is dated inside a closed period, so it cannot be edited.'
+            : isNotAllowed(e) || (e instanceof HttpError && e.status === 403)
+            ? 'Your role may not edit the claim.'
+            : e instanceof HttpError && e.status === 409
+            ? 'Only a DRAFT claim can be edited; void it and add a new one.'
+            : 'Could not open the claim\'s editor.',
+        };
+        return false;
+      },
+    );
+    locking = request;
+    request.then(() => { if (locking === request) locking = null; });
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -432,17 +508,22 @@
     }
     submitting = true;
     try {
-      if (editingId === null) {
+      // An editor just opened waits for its lock; a refused one has closed, and its error shows.
+      const editing = editingId;
+      if (editing !== null && locking !== null && !(await locking)) return;
+      if (editing === null) {
         await addClaim(person.id, input);
       } else {
-        await updateClaim(editingId, input);
+        await updateClaim(editing, input);
       }
       reset();
     } catch (e) {
       const what = editingId === null ? 'add' : 'save';
       if (editingId !== null && e instanceof HttpError && e.status === 409 && !isPersonRetired(e)) {
         // Only a DRAFT can be edited: an open claim is voided and added again instead.
-        rowError = { id: editingId, message: 'Only a DRAFT claim can be edited; void it and add a new one.' };
+        rowError = { id: editingId, message: isClaimLocked(e)
+          ? 'Someone else is editing this claim.'
+          : 'Only a DRAFT claim can be edited; void it and add a new one.' };
         return;
       }
       formError = isPersonRetired(e)
@@ -574,7 +655,7 @@
             </select>
             <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
             {#if editingId === c.id}
-              <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
+              <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
             {:else}
               <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
             {/if}

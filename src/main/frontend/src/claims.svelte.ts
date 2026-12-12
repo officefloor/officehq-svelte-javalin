@@ -13,7 +13,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** How many proofs the claim has (0 until one is added). One due above the proof threshold in force on its date cannot be settled or approved without one. */
   proofs: number;
   /** The number of the claim this one was split off (null for one that was not split off another). */
-  splitFrom: string | null };
+  splitFrom: string | null;
+  /** The user whose open editor locks the claim for everyone else (null when it is not locked). */
+  lockedBy: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
@@ -64,6 +66,38 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<Claim>
 }
 
 /** Opens, settles, voids (a steward: a SETTLED one within 7 days of its settlement), approves or rejects (with a reason) a claim, or (a steward) re-settles a SETTLED one at today's figure; the store refuses a change its status does not allow. */
+/** Open a claim's editor: the store locks the claim for everyone else, or refuses one that cannot be edited or another user holds. */
+export async function lockClaim(id: number): Promise<Claim> {
+  const sheet = session.sheet;
+  const user = session.user;
+  const was = claims.list.find((x) => x.id === id)?.lockedBy ?? null;
+  // The editor opens at once; a refusal closes it again.
+  claims.list = claims.list.map((x) => (x.id === id ? { ...x, lockedBy: user } : x));
+  try {
+    const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/lock`, {}, user);
+    if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+    return c;
+  } catch (e) {
+    if (session.sheet === sheet) {
+      claims.list = claims.list.map((x) => (x.id === id && x.lockedBy === user ? { ...x, lockedBy: was === user ? null : was } : x));
+    }
+    throw e;
+  }
+}
+
+/** Cancel a claim's editor: the user's lock on it is released (at once on screen). */
+export async function unlockClaim(id: number): Promise<void> {
+  const sheet = session.sheet;
+  claims.list = claims.list.map((x) => (x.id === id && x.lockedBy === session.user ? { ...x, lockedBy: null } : x));
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/unlock`, {}, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+}
+
+/** The sheet's today changed: the store released every lock on it. */
+export function releaseLocks(): void {
+  claims.list = claims.list.map((x) => (x.lockedBy === null ? x : { ...x, lockedBy: null }));
+}
+
 export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
   const sheet = session.sheet;
   const body = action === 'reject' ? { reason } : {};

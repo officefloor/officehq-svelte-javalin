@@ -77,3 +77,10 @@ export function isNotAllowed(e: unknown): boolean {
   const details = (e.body as { details?: { reason?: string } } | null)?.details;
   return details?.reason === 'NOT_ALLOWED';
 }
+
+/** Whether a failure is the store refusing a claim whose editor another user has open (the claim is locked). */
+export function isClaimLocked(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 409) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'CLAIM_LOCKED';
+}

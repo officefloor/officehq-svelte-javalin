@@ -2,6 +2,7 @@
   import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
+  import { releaseLocks } from '../claims.svelte';
 
   let name = $state('');
   let sheetInput = $state('');
@@ -59,7 +60,10 @@
       return;
     }
     try {
+      const was = session.today;
       await setToday(date);
+      // A new today releases every claim lock on the sheet, closing the editors open on it.
+      if (session.today !== was) releaseLocks();
     } catch {
       sheetError = 'Could not change the sheet\'s today.';
     }

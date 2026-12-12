@@ -144,7 +144,7 @@ public final class ClaimController {
             LocalDate dueBy;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT cl.person_id, p.name, cl.status, cl.number, cl.due, cl.opened_by, cl.stated, cl.stated_due, "
-                            + "cl.claim_date, cl.due_by "
+                            + "cl.claim_date, cl.due_by, cl.locked_by "
                             + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                             + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, claimId);
@@ -163,6 +163,7 @@ public final class ClaimController {
                     statedDue = rs.getBigDecimal(8);
                     dueBy = rs.getDate(10).toLocalDate();
                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(9).toLocalDate());
+                    refuseLockedByOther(rs.getString(11), user);
                 }
             }
             // Only a DRAFT can be edited: to change an open claim, void it and add a new one.
@@ -174,7 +175,7 @@ public final class ClaimController {
             PersonController.refuseIfRetired(c, sheet, personId, f.date);
             refuseBadCorrection(c, sheet, personId, f);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount);
                 ps.setDate(2, Date.valueOf(f.date));
                 ps.setString(3, f.note);
@@ -190,6 +191,78 @@ public final class ClaimController {
             c.commit();
             ctx.json(withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, status, number, due,
                     openedBy, f.corrects, dueBy), stated, statedDue)));
+        }
+    }
+
+    /** Refuses a change to a claim whose editor another user has open. */
+    private static void refuseLockedByOther(String lockedBy, String user) {
+        if (lockedBy != null && !lockedBy.equals(user)) {
+            throw new ConflictResponse("The claim is being edited by " + lockedBy, Map.of("reason", "CLAIM_LOCKED", "by", lockedBy));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/lock — opens the claim's editor for the user, locking the
+     * claim for everyone else until it is saved or cancelled or the sheet's today changes. A claim
+     * that cannot be edited (not a DRAFT, or dated in a closed period) is refused and takes no lock,
+     * as is one another user holds. Writes no audit line.
+     */
+    public static void lock(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long claimId = id(ctx.pathParam("claimId"), "No such claim");
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT status, claim_date, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    String status = rs.getString(1);
+                    if (!"DRAFT".equals(status)) {
+                        throw new ConflictResponse("A " + status + " claim cannot be edited", Map.of("reason", "NOT_EDITABLE"));
+                    }
+                    PeriodController.refuseIfClosed(c, sheet, rs.getDate(2).toLocalDate());
+                    refuseLockedByOther(rs.getString(3), user);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, user);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            c.commit();
+            ctx.json(read(c, sheet, claimId));
+        }
+    }
+
+    /** POST /api/sheets/{id}/claims/{claimId}/unlock — the user cancels the claim's editor, releasing their lock. */
+    public static void unlock(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long claimId = id(ctx.pathParam("claimId"), "No such claim");
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET locked_by = NULL WHERE id = ? AND sheet_id = ? AND locked_by = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                ps.setString(3, user);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                }
+            }
+            ctx.json(read(c, sheet, claimId));
         }
     }
 
@@ -381,7 +454,7 @@ public final class ClaimController {
                 "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, cl.person_id, cl.opened_by, "
                         + "cl.stated, cl.stated_due, cl.corrects, cl.due_by, " + Rollup.DEFERRED_SQL + " "
                         + "FROM claim cl JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -547,7 +620,7 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects "
                         + "FROM claim cl JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -614,7 +687,7 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects "
                         + "FROM claim cl JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -698,7 +771,7 @@ public final class ClaimController {
                 "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, "
                         + "cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by "
                         + "FROM claim cl JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -777,7 +850,7 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.proofs "
                         + "FROM claim cl JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -895,8 +968,9 @@ public final class ClaimController {
         Map<Long, String> deferred = new java.util.HashMap<>();
         Map<Long, Integer> proofs = new java.util.HashMap<>();
         Map<Long, String> splitFrom = new java.util.HashMap<>();
+        Map<Long, String> lockedBy = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -908,6 +982,9 @@ public final class ClaimController {
                     if (rs.getString(4) != null) {
                         splitFrom.put(rs.getLong(1), rs.getString(4));
                     }
+                    if (rs.getString(5) != null) {
+                        lockedBy.put(rs.getLong(1), rs.getString(5));
+                    }
                 }
             }
         }
@@ -916,6 +993,7 @@ public final class ClaimController {
             claim.put("deferredUntil", deferred.get((Long) claim.get("id")));
             claim.put("proofs", proofs.getOrDefault((Long) claim.get("id"), 0));
             claim.put("splitFrom", splitFrom.get((Long) claim.get("id")));
+            claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
         }
     }
 
@@ -951,7 +1029,7 @@ public final class ClaimController {
                     "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, "
                             + "cl.opened_by, cl.corrects, cl.due_by "
                             + "FROM claim cl JOIN person p ON p.id = cl.person_id "
-                            + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                            + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -1040,7 +1118,7 @@ public final class ClaimController {
                     "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, "
                             + "cl.corrects, " + Rollup.DEFERRED_SQL + " "
                             + "FROM claim cl JOIN person p ON p.id = cl.person_id "
-                            + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                            + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
