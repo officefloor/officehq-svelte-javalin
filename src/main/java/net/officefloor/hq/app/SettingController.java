@@ -46,7 +46,9 @@ import java.util.regex.Pattern;
  * {@code pot}, two decimals or blank (none), not dated: shared out as cuts among a balanced pool's members;
  * {@code parent}, a sheet id or blank (none), not dated: the sheet whose rates (then its parent's, up to
  * three levels up) a grade takes on a date it has no rate of its own ({@link RateController.Chain});
- * {@code fiscal-start-month}, 1 to 12 (1 to start), not dated: the month a fiscal year starts in.
+ * {@code fiscal-start-month}, 1 to 12 (1 to start), not dated: the month a fiscal year starts in;
+ * {@code alert-threshold}, two decimals or blank (off), not dated: a change that moves a person's
+ * due-total from at or below it (or none) to above it writes an {@code ALERT} line ({@link Rollup}).
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
@@ -74,6 +76,9 @@ public final class SettingController {
     /** The pot: two decimals, shared out as cuts among each balanced pool's members; blank (the
      *  start) means none. Not dated. */
     public static final String POT = "pot";
+    /** The alert threshold: two decimals; a person's due-total crossing above it is alerted; blank
+     *  (the start) means off. Not dated. */
+    public static final String ALERT_THRESHOLD = "alert-threshold";
     /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
      *  blank (the start) means none. Not dated. */
     public static final String PARENT = "parent";
@@ -260,6 +265,8 @@ public final class SettingController {
             out.put(GRACE_DAYS, grace == null ? "" : grace.toString());
             BigDecimal pot = pot(c, sheet);
             out.put(POT, pot == null ? "" : pot.toPlainString());
+            BigDecimal alert = alertThreshold(c, sheet);
+            out.put(ALERT_THRESHOLD, alert == null ? "" : alert.toPlainString());
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
@@ -338,6 +345,26 @@ public final class SettingController {
             Database.transaction(c -> {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, pot);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                return null;
+            });
+            ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (ALERT_THRESHOLD.equals(key)) {
+            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
+                throw new BadRequestResponse("The alert threshold must be 0.00 or more, with up to two decimals, or blank");
+            }
+            BigDecimal threshold = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
+            String shown = threshold == null ? "" : threshold.toPlainString();
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, threshold);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("No such sheet");
@@ -649,6 +676,20 @@ public final class SettingController {
                 }
                 BigDecimal pot = rs.getBigDecimal(1);
                 return pot == null ? null : pot.setScale(2);
+            }
+        }
+    }
+
+    /** The sheet's alert threshold, two decimals; null when blank (off). */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                BigDecimal threshold = rs.getBigDecimal(1);
+                return threshold == null ? null : threshold.setScale(2);
             }
         }
     }

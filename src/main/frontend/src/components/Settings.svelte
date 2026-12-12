@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, FISCAL_START_MONTH, POT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, FISCAL_START_MONTH, POT, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
   import { HttpError } from '../api/http';
@@ -14,6 +14,7 @@
   let graceDays = $state('');
   let fiscalStart = $state('');
   let pot = $state('');
+  let alertThreshold = $state('');
   let parent = $state('');
   let cap = $state('');
   let proofThreshold = $state('');
@@ -28,7 +29,7 @@
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, fiscalStart: false, pot: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, fiscalStart: false, pot: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -63,6 +64,7 @@
     const gd = graceDays.trim();
     const fs = fiscalStart.trim();
     const pt0 = pot.trim();
+    const at = alertThreshold.trim();
     const par = parent.trim();
     const cp = cap.trim();
     const pt = proofThreshold.trim();
@@ -105,6 +107,10 @@
     }
     if (changed.pot && !POT.test(pt0)) {
       settingsError = 'Type a pot of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    if (changed.alertThreshold && !ALERT_THRESHOLD.test(at)) {
+      settingsError = 'Type an alert threshold of 0.00 or more, with up to two decimals, or leave it blank for off.';
       return;
     }
     if (changed.cap && !CAP.test(cp)) {
@@ -219,6 +225,10 @@
       if (changed.pot) {
         await saveSetting('pot', pt0);
         changed.pot = false;
+      }
+      if (changed.alertThreshold) {
+        await saveSetting('alert-threshold', at);
+        changed.alertThreshold = false;
       }
       if (changed.parent) {
         await saveSetting('parent', par);
@@ -618,6 +628,27 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-pot-current">{settings.values['pot'] ?? ''}</strong></span>
+    <label>
+      Alert threshold
+      <input
+        data-testid="setting-alert-threshold"
+        inputmode="decimal"
+        placeholder="off"
+        bind:value={alertThreshold}
+        oninput={() => {
+          settingsError = '';
+          changed.alertThreshold = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, turns it off: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.alertThreshold = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-alert-threshold-current">{settings.values['alert-threshold'] ?? ''}</strong></span>
     <label>
       Parent sheet
       <input

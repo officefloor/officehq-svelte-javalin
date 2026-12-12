@@ -222,3 +222,6 @@ export async function delegate(user: string, from: string, to: string): Promise<
 
 /** A pot the server accepts: 0 or more, up to two decimals; blank for none. */
 export const POT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+
+/** An alert threshold the server accepts: 0 or more, up to two decimals; blank for off. */
+export const ALERT_THRESHOLD = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;

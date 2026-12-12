@@ -24,7 +24,8 @@ import java.util.Objects;
  * sheet are rolled up one at a time), makes its change and writes its own audit lines, then calls
  * {@link Snapshot#audit}: one {@code ROLLUP} line per person whose figures moved (people in the order
  * they were added; a new person counts as moved), then a {@code TOTALS} line when the sheet's totals
- * moved.
+ * moved, then, while the sheet has an alert threshold, an {@code ALERT} line per person (in list order)
+ * whose due-total went from at or below it (or none) to above it.
  */
 public final class Rollup {
 
@@ -105,7 +106,22 @@ public final class Rollup {
                 Audit.change("TOTALS", sheet, by, "claimed-total=" + after.claimedTotal(),
                         "due-total=" + after.dueTotal(), "overdue-total=" + after.overdueTotal());
             }
+            BigDecimal threshold = SettingController.alertThreshold(c, sheet);
+            if (threshold != null) {
+                for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+                    Figures was = people.get(e.getKey());
+                    Figures now = e.getValue();
+                    if (above(now, threshold) && (was == null || !above(was, threshold))) {
+                        Audit.change("ALERT", sheet, by, "name=" + now.name(), "due-total=" + now.dueTotal());
+                    }
+                }
+            }
         }
+    }
+
+    /** Whether a person's due-total is above the alert threshold (no due-total never is). */
+    private static boolean above(Figures f, BigDecimal threshold) {
+        return !NA.equals(f.dueTotal()) && new BigDecimal(f.dueTotal()).compareTo(threshold) > 0;
     }
 
     /** Locks the sheet's row (404 when there is none) and snapshots its figures before a change. */

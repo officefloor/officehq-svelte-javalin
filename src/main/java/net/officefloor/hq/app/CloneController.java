@@ -88,9 +88,9 @@ public final class CloneController {
     private static void copy(Connection c, String sheet, String to) throws SQLException {
         // The sheet itself: its today and the settings it keeps in its own row.
         exec(c, "INSERT INTO sheet (id, today, clerk_limit, floor_due, terms_days, late_pct, policy_date,"
-                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month)"
+                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month, alert_threshold)"
                 + " SELECT ?, today, clerk_limit, floor_due, terms_days, late_pct, policy_date,"
-                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month"
+                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month, alert_threshold"
                 + " FROM sheet WHERE id = ?", to, sheet);
         exec(c, "INSERT INTO setting_dated (sheet_id, setting_key, from_date, setting_value)"
                 + " SELECT ?, setting_key, from_date, setting_value FROM setting_dated WHERE sheet_id = ?", to, sheet);
