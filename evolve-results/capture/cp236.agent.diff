@@ -1,0 +1,127 @@
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index b278c79..24fce5e 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -177,10 +177,11 @@ export function isOpen(claim: Claim): boolean {
+   return claim.status === 'OPEN' || claim.status === 'PENDING';
+ }
+ 
+-/** Whether the claim is deferred: its deferred-until date is after the sheet's today. Until then it
+- *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
++/** Whether the claim is deferred: its deferred-until date is after the sheet's today and no statement
++ *  binds it (a bound claim's deferral takes effect once the binding ends). Until then it counts in no
++ *  total, is not overdue and cannot be settled; from that day on it is like any other. */
+ export function isDeferred(claim: Claim): boolean {
+-  return claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
++  return !claim.stated && claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
+ }
+ 
+ /** Whether the person's last statement binds the claim: stated (a PENDING claim included). */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 89604ba..ccf4ed3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -81,14 +81,19 @@ public final class ClaimController {
+ 
+     /**
+      * Whether the claim (alias {@code cl}) is deferred: its deferred-until date is after the sheet's
+-     * today. Until then it counts in no total, is not overdue, cannot be settled and no statement binds it.
++     * today and no statement binds it. Until then it counts in no total, is not overdue, cannot be
++     * settled and no statement binds it. A deferral of a bound claim takes effect only once the
++     * binding ends (the statement is cancelled, or the next statement leaves it unbound).
+      */
+-    static final String DEFERRED_CL = "(cl.deferred_until IS NOT NULL AND cl.deferred_until >"
++    static final String DEFERRED_CL = "(cl.deferred_until IS NOT NULL AND NOT cl.stated AND cl.deferred_until >"
+             + " (SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id))";
+ 
+-    /** Whether a claim deferred until {@code until} (null: never) is deferred on {@code today}. */
+-    static boolean deferred(String until, LocalDate today) {
+-        return until != null && LocalDate.parse(until).isAfter(today);
++    /**
++     * Whether a claim deferred until {@code until} (null: never) is deferred on {@code today}: not
++     * while a statement binds it ({@code stated}).
++     */
++    static boolean deferred(String until, boolean stated, LocalDate today) {
++        return !stated && until != null && LocalDate.parse(until).isAfter(today);
+     }
+ 
+     /** A rejection's reason. */
+@@ -1218,7 +1223,7 @@ public final class ClaimController {
+             throw new ConflictResponse("Your role may not " + action + " a claim");
+         }
+         // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
+-        if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), SheetController.today(c, sheet))) {
++        if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), was.stated(), SheetController.today(c, sheet))) {
+             throw new ConflictResponse("A deferred claim cannot be settled until " + was.deferredUntil());
+         }
+         Claim judged = judgedOn == null ? was : judgedOn;
+@@ -2215,7 +2220,7 @@ public final class ClaimController {
+                 throw new ConflictResponse("A " + was.status() + " claim cannot be split");
+             }
+             LocalDate today = SheetController.today(c, sheet);
+-            if (deferred(was.deferredUntil(), today)) {
++            if (deferred(was.deferredUntil(), was.stated(), today)) {
+                 throw new ConflictResponse("A deferred claim cannot be split");
+             }
+             LocalDate date = LocalDate.parse(was.date());
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 08f79d3..e63d8ba 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1088,7 +1088,8 @@ public final class PersonController {
+      * other themself, no repeats); anyone naming them as patron names the other instead (no repeats);
+      * their pool memberships move to the other (shares added where the other is already a member).
+      * Their statements count with the other's (the other's last statement stays their last; having
+-     * none, the merged person's last becomes it). Their holds, watchers and contact are dropped, and
++     * none, the merged person's last becomes it). The figures fixed for them in closed and soft-closed
++     * periods add to the other's. Their holds, watchers and contact are dropped, and
+      * they leave the sheet. Refused
+      * (409) for anyone but a steward, the same person, or when either of them is retired (or a pool
+      * share would pass 100.00); 404 when either is not on the sheet. A refusal writes nothing.
+@@ -1188,6 +1189,21 @@ public final class PersonController {
+                     + " (SELECT person_id FROM person_patron WHERE patron_id = ?))", personId, intoId, intoId);
+             update(c, "UPDATE person_patron SET patron_id = ? WHERE patron_id = ?", intoId, personId);
+ 
++            // The figures fixed for them in closed and soft-closed periods add to the other's.
++            update(c, "UPDATE period_person_due o SET"
++                    + " due = o.due + (SELECT m.due FROM period_person_due m WHERE m.period_id = o.period_id AND m.person_id = ?),"
++                    + " carried = CASE WHEN o.carried IS NULL AND (SELECT m.carried FROM period_person_due m"
++                    + " WHERE m.period_id = o.period_id AND m.person_id = ?) IS NULL THEN NULL"
++                    + " ELSE COALESCE(o.carried, 0) + COALESCE((SELECT m.carried FROM period_person_due m"
++                    + " WHERE m.period_id = o.period_id AND m.person_id = ?), 0) END"
++                    + " WHERE o.person_id = ? AND EXISTS (SELECT 1 FROM period_person_due m"
++                    + " WHERE m.period_id = o.period_id AND m.person_id = ?)",
++                    personId, personId, personId, intoId, personId);
++            update(c, "UPDATE period_person_due m SET person_id = ? WHERE m.person_id = ? AND NOT EXISTS"
++                    + " (SELECT 1 FROM period_person_due o WHERE o.period_id = m.period_id AND o.person_id = ?)",
++                    intoId, personId, intoId);
++            update(c, "DELETE FROM period_person_due WHERE person_id = ?", personId);
++
+             // Statements join the other's (whose last stays last); holds, watchers and contact are dropped.
+             StatementController.carry(c, sheet, personId, sheet, intoId);
+             update(c, "DELETE FROM statement WHERE person_id = ?", personId);
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index c481be7..14741d0 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -22,7 +22,7 @@ import java.util.Set;
+ /**
+  * A person's statements. Taking one records the person's due-total at that moment and binds every
+  * claim of theirs that counts (SETTLED, or OPEN or PENDING unless their retirement date is reached,
+- * and not deferred past today) to the figure it shows then, late charge and floor included: from then
++ * and not deferred past today unless bound already) to the figure it shows then, late charge and floor included: from then
+  * on the claim shows and totals that figure, whatever later rate or grade changes or the sheet's
+  * today would make it, until the
+  * person's next statement. A claim of theirs that does not count at a statement is left unbound.
+@@ -158,8 +158,9 @@ public final class StatementController {
+         for (ClaimController.Claim claim : claims(c, sheet, personId)) {
+             // OPEN and PENDING claims of a person whose retirement date is
+             // reached (and not already bound), count in no total, so a statement leaves them unbound.
+-            // A claim deferred past today counts in no total either, bound before or not.
+-            if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), today)
++            // A claim deferred past today counts in no total either, unless a statement still binds it
++            // (its deferral takes effect once the binding ends).
++            if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), claim.stated(), today)
+                     || (ClaimController.isOpen(claim.status())
+                     && !ClaimController.bound(claim.status(), claim.stated())
+                     && ((person.retiredFrom() != null && !LocalDate.parse(person.retiredFrom()).isAfter(today))))) {
