@@ -12,6 +12,8 @@
   // Per pool: the chosen member (a person id, or pool:<name>), the typed share and the pool's error.
   let chosen = $state<Record<string, string>>({});
   let shares = $state<Record<string, string>>({});
+  let froms = $state<Record<string, string>>({});
+  let tos = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
   const memberBusy = new Set<string>();
 
@@ -76,13 +78,26 @@
       errors[pool.name] = 'A share is more than 0.00 and at most 100.00, with at most two decimals.';
       return;
     }
+    const from = (froms[pool.name] ?? '').trim();
+    const to = (tos[pool.name] ?? '').trim();
+    const iso = /^\d{4}-\d{2}-\d{2}$/;
+    if ((from && !iso.test(from)) || (to && !iso.test(to))) {
+      errors[pool.name] = 'A from-date or to-date is yyyy-mm-dd, or blank.';
+      return;
+    }
+    if (from && to && to < from) {
+      errors[pool.name] = 'The to-date cannot be before the from-date.';
+      return;
+    }
     memberBusy.add(pool.name);
     try {
-      await addPoolMember(pool.name, member, share);
+      await addPoolMember(pool.name, member, share, from, to);
       shares[pool.name] = '';
+      froms[pool.name] = '';
+      tos[pool.name] = '';
     } catch {
       errors[pool.name] =
-        'Could not add the member: a bad share, already in the pool, already in another pool, ' +
+        'Could not add the member: a bad share or dates, already in the pool, already in another pool, ' +
         'a pool containing itself, or a chain of pools more than three deep.';
     } finally {
       memberBusy.delete(pool.name);
@@ -112,7 +127,8 @@
         <ul>
           {#each pool.members as m (memberKey(m))}
             <li data-testid="pool-member-{pool.name}-{m.pool !== null ? `pool-${m.pool}` : m.personId}">
-              {memberName(m)}: <span data-testid="pool-share">{m.share}</span>{m.pool === null && retired(m) ? ' (retired)' : ''}
+              {memberName(m)}: <span data-testid="pool-share">{m.share}</span>{m.pool === null && retired(m) ? ' (retired)' : ''}{#if m.from || m.to}
+                (<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>){/if}
               — cut <span data-testid="pool-cut">{cuts?.get(memberKey(m)) ?? ''}</span>
             </li>
           {/each}
@@ -139,6 +155,26 @@
             type="text"
             data-testid="pool-member-share"
             bind:value={shares[pool.name]}
+            oninput={() => (errors[pool.name] = '')}
+          />
+        </label>
+        <label>
+          From
+          <input
+            type="text"
+            placeholder="yyyy-mm-dd"
+            data-testid="pool-member-from"
+            bind:value={froms[pool.name]}
+            oninput={() => (errors[pool.name] = '')}
+          />
+        </label>
+        <label>
+          To
+          <input
+            type="text"
+            placeholder="yyyy-mm-dd"
+            data-testid="pool-member-to"
+            bind:value={tos[pool.name]}
             oninput={() => (errors[pool.name] = '')}
           />
         </label>
