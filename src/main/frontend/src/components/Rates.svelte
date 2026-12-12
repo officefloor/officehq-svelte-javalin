@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { rates, setRate, importRates, rateOf, rateOn, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
+  import { rates, setRate, withdrawRate, importRates, rateOf, rateOn, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { sheetToday } from '../state/session.svelte';
 
@@ -70,6 +70,22 @@
       importError = 'Could not import the rates: check every line.';
     } finally {
       importBusy = false;
+    }
+  }
+
+  // Withdrawing a rate's newest version: its refusal shows on the rate form's error.
+  let withdrawBusy = false;
+
+  async function withdraw(r: { grade: Grade; from: string | null }): Promise<void> {
+    if (withdrawBusy) return;
+    error = '';
+    withdrawBusy = true;
+    try {
+      await withdrawRate(r.grade, r.from);
+    } catch {
+      error = 'Could not withdraw the rate: only a steward can withdraw one.';
+    } finally {
+      withdrawBusy = false;
     }
   }
 
@@ -201,7 +217,7 @@
   </table>
 
   <table data-testid="rate-list">
-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th><th></th></tr></thead>
     <tbody>
       {#each sorted as r (`${r.grade}-${r.from ?? 'start'}`)}
         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
@@ -210,6 +226,7 @@
           <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{figure(r.pct)}</td>
           <td data-testid="rate-version">{r.version}</td>
+          <td><button type="button" data-testid="rate-withdraw" onclick={() => withdraw(r)}>Withdraw</button></td>
         </tr>
       {/each}
     </tbody>

@@ -99,6 +99,21 @@ export async function setRate(grade: Grade, pct: string, from: string, to: strin
   else rates.list.push(saved);
 }
 
+/** Withdraws (a steward) the newest version of a grade's rate for a from-date (null: from the
+ *  start): the version before it, when there is one, is in force again; with none the rate is gone. */
+export async function withdrawRate(grade: Grade, from: string | null): Promise<void> {
+  const sheet = rates.sheet;
+  const done = await postJson<{ rate: Rate | null }>(`${base(sheet)}/withdraw`, { grade, from: from ?? '' });
+  if (rates.sheet !== sheet) return;
+  const i = rates.list.findIndex((r) => r.grade === grade && r.from === from);
+  if (done.rate) {
+    if (i >= 0) rates.list[i] = done.rate;
+    else rates.list.push(done.rate);
+  } else if (i >= 0) {
+    rates.list.splice(i, 1);
+  }
+}
+
 /** Imports lines of grade,rate,from,to: every line is checked first and, when all pass, each is
  *  set in order as the rate form sets it. Resolves to how many were set. */
 export async function importRates(text: string): Promise<number> {
