@@ -1,0 +1,111 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9dd8530..fd42869 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
++  import { downloadCsv } from '../csv';
+   import {
+     people,
+     peopleView,
+@@ -242,12 +243,6 @@
+   // The retire date typed on each row; blank is the sheet's today.
+   let retireDates = $state<Record<number, string>>({});
+ 
+-  /** A CSV value: wrapped in double quotes (any quote inside doubled) when it holds a comma, a
+-   *  quote or a line break. */
+-  function csvValue(value: string): string {
+-    return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+-  }
+-
+   /** Downloads every person, retired ones included, in list order, as a CSV file. */
+   function exportPeople(): void {
+     const lines = [['name', 'grade', 'retired-from', 'due-total']];
+@@ -277,19 +272,6 @@
+     downloadCsv(lines, 'claims.csv');
+   }
+ 
+-  /** Downloads the lines as a CSV file of the given name, each line ending in a line feed. */
+-  function downloadCsv(lines: string[][], filename: string): void {
+-    const csv = lines.map((line) => line.map(csvValue).join(',') + '\n').join('');
+-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+-    const link = document.createElement('a');
+-    link.href = url;
+-    link.download = filename;
+-    document.body.appendChild(link);
+-    link.click();
+-    link.remove();
+-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+-  }
+-
+   // The last bulk open's counts; cleared while the next one runs.
+   let bulkResult = $state<{ opened: number; refused: number } | null>(null);
+   let bulkError = $state('');
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index bea0689..61df0c4 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -2,6 +2,7 @@
+   import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
+   import { people, poolMemberRetired, poolMemberHeld } from '../state/people.svelte';
+   import { settings } from '../state/settings.svelte';
++  import { downloadCsv } from '../csv';
+ 
+   let name = $state('');
+   let formError = $state('');
+@@ -24,6 +25,19 @@
+     return people.list.find((x) => x.id === m.personId)?.name ?? m.name;
+   }
+ 
++  /** Downloads every pool's members as a CSV file: pools in the order added, each pool's members
++   *  in the order added, with the names and cuts as the pool rows show them. */
++  function exportPools(): void {
++    const lines = [['pool', 'member', 'share', 'cut']];
++    for (const pool of pools.list) {
++      const cuts = cutsByPool.get(pool.name) ?? null;
++      for (const m of pool.members) {
++        lines.push([pool.name, memberName(m), m.share, cuts?.get(memberKey(m)) ?? '']);
++      }
++    }
++    downloadCsv(lines, 'pools.csv');
++  }
++
+   function total(pool: Pool): number {
+     return poolTotalCents(pool);
+   }
+@@ -117,6 +131,8 @@
+     {#if formError}<p data-testid="pool-form-error" role="alert">{formError}</p>{/if}
+   </form>
+ 
++  <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools CSV</button>
++
+   <ul data-testid="pool-list">
+     {#each pools.list as pool (pool.name)}
+       {@const cuts = cutsByPool.get(pool.name) ?? null}
+diff --git a/src/main/frontend/src/csv.ts b/src/main/frontend/src/csv.ts
+new file mode 100644
+index 0000000..981ce30
+--- /dev/null
++++ b/src/main/frontend/src/csv.ts
+@@ -0,0 +1,20 @@
++// Building and downloading CSV files in the browser.
++
++/** A CSV value: wrapped in double quotes (any quote inside doubled) when it holds a comma, a
++ *  quote or a line break. */
++export function csvValue(value: string): string {
++  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
++}
++
++/** Downloads the lines as a CSV file of the given name, each line ending in a line feed. */
++export function downloadCsv(lines: string[][], filename: string): void {
++  const csv = lines.map((line) => line.map(csvValue).join(',') + '\n').join('');
++  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
++  const link = document.createElement('a');
++  link.href = url;
++  link.download = filename;
++  document.body.appendChild(link);
++  link.click();
++  link.remove();
++  setTimeout(() => URL.revokeObjectURL(url), 1000);
++}
