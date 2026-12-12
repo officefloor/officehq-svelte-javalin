@@ -1,0 +1,64 @@
+{
+  "checkpoint": 203,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp203_plan-pause",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "284783353e6a7a6695bb0a98b3feae5962999ee0",
+  "reset_sha": "",
+  "preagent_sha": "794dc6e8fa312e5a737bfa843bad3cd97593bcda",
+  "prev_sha": "794dc6e8fa312e5a737bfa843bad3cd97593bcda",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6582214000000002,
+    "input_tokens": 6,
+    "output_tokens": 650,
+    "cache_read_tokens": 106127,
+    "cache_creation_tokens": 1937,
+    "num_turns": 2,
+    "duration_ms": 6809,
+    "duration_api_ms": 82425,
+    "model": "claude-opus-5-5",
+    "session_id": "c3a398fa-1087-41de-8668-2598c07f052f",
+    "stop_reason": "success",
+    "result_text": "Plans can now be paused and resumed, and all 4 tests in `bin/e2e` pass.\n\n- **Buttons and display:** each plan row has Pause and Resume buttons and shows paused yes/no.\n- **Refusals:** pausing a paused plan or resuming a running one shows an error on that row and changes nothing.\n- **Skipped dates:** a plan date on or after the pause day and before the resume day is skipped, not postponed. Generate makes no claim for it and it's left out of the plan's next dates. A plan that is paused and not resumed shows no next dates.\n- **Repeat pauses:** every pause is stored with its start and end day, so a plan can be paused and resumed more than once and each gap is skipped. The new table is in `V108__plan_pause.sql`.\n- **Audit:** each pause or resume writes `PLAN_PAUSED` or `PLAN_RESUMED` with `name=<person> start=<plan start>`, in the form the test expects.\n\nThe server changes are in `PlanController.java` and `Application.java`; the front end is `PersonPlans.svelte` and `plans.svelte.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6582214000000002,
+        "num_turns": 2,
+        "duration_ms": 6809,
+        "duration_api_ms": 82425,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp203.agent.jsonl",
+  "agent_diff_file": "cp203.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
