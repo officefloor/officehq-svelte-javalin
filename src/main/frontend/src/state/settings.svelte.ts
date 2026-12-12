@@ -179,7 +179,7 @@ export const MAX_OPEN = /^(\d{1,4})?$/;
 export const SCORE_THRESHOLD = /^(-?\d{1,6})?$/;
 
 /** The actions of the permission matrix: setting `perm-<action>` lists the roles that may take it. */
-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
 
 /** A permission entry the server accepts: roles from clerk and steward, comma separated, or blank
  *  for the standing rule. */

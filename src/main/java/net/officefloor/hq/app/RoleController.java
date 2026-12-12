@@ -90,6 +90,7 @@ public final class RoleController {
         STANDING.put("reassign", List.of(STEWARD));
         STANDING.put("close", List.of(CLERK, STEWARD));
         STANDING.put("reopen", List.of(STEWARD));
+        STANDING.put("today", List.of(CLERK, STEWARD));
     }
 
     /** A permission entry as saved: the roles of a comma separated list, trimmed, without repeats, in

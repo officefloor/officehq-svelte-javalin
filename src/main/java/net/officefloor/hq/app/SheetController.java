@@ -61,6 +61,9 @@ public final class SheetController {
             // passing its due-by, or leaving overdue); it has no audit line of
             // its own, only the rollup of the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
+            if (!RoleController.allowed(c, id, by, "today")) {
+                throw new ForbiddenResponse("Your role may not change the sheet's today");
+            }
             LocalDate was = today(c, id);
             // Each person's due-total as it stood on the day being left, before the change takes effect.
             if (!date.equals(was)) {

@@ -1223,7 +1223,7 @@
     <span>In force: <strong data-testid="setting-rounding-current">{figure(settingNow('rounding'))}</strong></span>
     {#each PERM_ACTIONS as a (a)}
       <label>
-        Who may {a}
+        Who may {a === 'today' ? "change today" : a}
         <input
           data-testid="setting-perm-{a}"
           placeholder="standing rule"
