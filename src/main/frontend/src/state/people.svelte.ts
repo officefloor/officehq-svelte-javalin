@@ -82,6 +82,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   periods.list = [];
   settings.sheet = sheet;
   settings.values = {};
+  settings.starting = {};
+  settings.dated = {};
   settings.roles = [];
   const [list, claimList, rateList, periodList, settingValues, roleList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
@@ -95,7 +97,9 @@ export async function loadPeople(sheet: string): Promise<void> {
   claims.list = claimList;
   rates.list = rateList;
   periods.list = periodList;
-  settings.values = settingValues;
+  settings.values = settingValues.values;
+  settings.starting = settingValues.starting;
+  settings.dated = settingValues.dated;
   settings.roles = roleList;
   people.list = list;
 }

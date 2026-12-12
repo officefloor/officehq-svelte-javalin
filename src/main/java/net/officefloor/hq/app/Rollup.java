@@ -125,12 +125,12 @@ public final class Rollup {
      * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
      */
     private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
-            BigDecimal floor, ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
+            ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
-                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), floor,
+                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), late.floor(cl.date()),
                         late.mode(roundingDate(cl, numbered)));
         return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy());
     }
@@ -151,7 +151,6 @@ public final class Rollup {
             }
         }
         List<Rate> rates = rates(c, sheet);
-        BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
@@ -166,7 +165,7 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Counted cl = counted(rs);
-                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), floor, late, numbered);
+                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), late, numbered);
                     if (f != null) {
                         out.merge(cl.personId(), f, BigDecimal::add);
                     }
@@ -192,7 +191,7 @@ public final class Rollup {
                 Counted cl = counted(rs);
                 return figure(cl, rates(c, sheet),
                         PersonController.grades(c, sheet).getOrDefault(cl.personId(), List.of()),
-                        SettingController.floor(c, sheet), ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
+                        ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
             }
         }
     }
@@ -216,7 +215,6 @@ public final class Rollup {
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
-        BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
@@ -255,7 +253,7 @@ public final class Rollup {
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         claimed = claimed.add(cl.amount());
-                        BigDecimal figure = figure(cl, rates, personGrades, floor, late, numbered);
+                        BigDecimal figure = figure(cl, rates, personGrades, late, numbered);
                         // A figure of its own: settled, stated, or due at another grade (the one in
                         // force on the claim's date).
                         kept |= cl.settledDue() != null || (ClaimController.bound(cl.status(), cl.stated()) && figure != null) || (figure != null

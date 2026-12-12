@@ -43,7 +43,6 @@ public final class StatementController {
             // The grade's rate ran out by today (its to-date): a claim's due at a rate it had before
             // is a figure of its own.
             boolean ended = todayRate == null && hasRateFrom(c, sheet, person.grade(), today);
-            BigDecimal floor = SettingController.floor(c, sheet);
             ClaimController.Late late = ClaimController.Late.of(c, sheet);
 
             BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -71,7 +70,7 @@ public final class StatementController {
                 } else {
                     String grade = person.gradeOn(LocalDate.parse(claim.date()));
                     figure = ClaimController.liveDue(new BigDecimal(claim.amount()),
-                            rateOn(c, sheet, grade, LocalDate.parse(claim.date())), floor,
+                            rateOn(c, sheet, grade, LocalDate.parse(claim.date())), late.floor(LocalDate.parse(claim.date())),
                             late.mode(ClaimController.roundingDate(c, sheet, personId, LocalDate.parse(claim.date()),
                                     claim.corrects())));
                     // A due at another grade (the one in force on the claim's date) is a figure of its own.

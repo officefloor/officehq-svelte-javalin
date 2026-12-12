@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, CAP, GRADE_TERMS, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, CAP, GRADE_TERMS, ROLES } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -14,6 +14,8 @@
   const gradeTermsChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
   let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, cap: false };
+  // The from-date typed for each dated key (blank: the sheet's today).
+  let froms = $state<Record<string, string>>({});
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -69,28 +71,48 @@
         return;
       }
     }
+    const pending: Record<string, boolean> = {
+      'clerk-limit': changed.clerkLimit,
+      floor: changed.floor,
+      terms: changed.terms,
+      'late-pct': changed.latePct,
+      cap: changed.cap,
+    };
+    for (const g of GRADES) pending[`terms-${g}`] = gradeTermsChanged[g];
+    for (const [key, on] of Object.entries(pending)) {
+      if (on && !FROM.test((froms[key] ?? '').trim())) {
+        settingsError = 'Type a from-date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
+        return;
+      }
+    }
+    const from = (key: string) => (froms[key] ?? '').trim();
     settingsBusy = true;
     try {
       if (changed.clerkLimit) {
-        await saveSetting('clerk-limit', limit);
+        await saveSetting('clerk-limit', limit, from('clerk-limit'));
+        froms['clerk-limit'] = '';
         changed.clerkLimit = false;
       }
       if (changed.floor) {
-        await saveSetting('floor', f);
+        await saveSetting('floor', f, from('floor'));
+        froms['floor'] = '';
         changed.floor = false;
       }
       if (changed.terms) {
-        await saveSetting('terms', t);
+        await saveSetting('terms', t, from('terms'));
+        froms['terms'] = '';
         changed.terms = false;
       }
       for (const g of GRADES) {
         if (gradeTermsChanged[g]) {
-          await saveSetting(`terms-${g}`, gradeTerms[g].trim());
+          await saveSetting(`terms-${g}`, gradeTerms[g].trim(), from(`terms-${g}`));
+          froms[`terms-${g}`] = '';
           gradeTermsChanged[g] = false;
         }
       }
       if (changed.latePct) {
-        await saveSetting('late-pct', lp);
+        await saveSetting('late-pct', lp, from('late-pct'));
+        froms['late-pct'] = '';
         changed.latePct = false;
       }
       if (changed.policyDate) {
@@ -102,7 +124,8 @@
         changed.periodNumberingFrom = false;
       }
       if (changed.cap) {
-        await saveSetting('cap', cp);
+        await saveSetting('cap', cp, from('cap'));
+        froms['cap'] = '';
         changed.cap = false;
       }
     } catch {
@@ -163,7 +186,19 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.values['clerk-limit'] ?? ''}</strong></span>
+    <label>
+      From
+      <input
+        type="date"
+        data-testid="setting-clerk-limit-from"
+        bind:value={froms['clerk-limit']}
+        oninput={() => {
+          settingsError = '';
+          changed.clerkLimit = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-clerk-limit-current">{settingNow('clerk-limit')}</strong></span>
     <label>
       Floor
       <input
@@ -176,7 +211,19 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-floor-current">{settings.values['floor'] ?? ''}</strong></span>
+    <label>
+      From
+      <input
+        type="date"
+        data-testid="setting-floor-from"
+        bind:value={froms['floor']}
+        oninput={() => {
+          settingsError = '';
+          changed.floor = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-floor-current">{settingNow('floor')}</strong></span>
     <label>
       Terms (days)
       <input
@@ -189,7 +236,19 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-terms-current">{settings.values['terms'] ?? ''}</strong></span>
+    <label>
+      From
+      <input
+        type="date"
+        data-testid="setting-terms-from"
+        bind:value={froms['terms']}
+        oninput={() => {
+          settingsError = '';
+          changed.terms = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-terms-current">{settingNow('terms')}</strong></span>
     {#each GRADES as g (g)}
       <label>
         Grade {g} terms (days)
@@ -211,7 +270,19 @@
           }}
         />
       </label>
-      <span>In force: <strong data-testid="setting-terms-{g}-current">{settings.values[`terms-${g}`] ?? ''}</strong></span>
+      <label>
+        From
+        <input
+          type="date"
+          data-testid="setting-terms-{g}-from"
+          bind:value={froms[`terms-${g}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeTermsChanged[g] = true;
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-terms-{g}-current">{settingNow(`terms-${g}`)}</strong></span>
     {/each}
     <label>
       Late percent
@@ -225,7 +296,19 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-late-pct-current">{settings.values['late-pct'] ?? ''}</strong></span>
+    <label>
+      From
+      <input
+        type="date"
+        data-testid="setting-late-pct-from"
+        bind:value={froms['late-pct']}
+        oninput={() => {
+          settingsError = '';
+          changed.latePct = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-late-pct-current">{settingNow('late-pct')}</strong></span>
     <label>
       Policy date
       <input
@@ -286,7 +369,19 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-cap-current">{settings.values['cap'] ?? ''}</strong></span>
+    <label>
+      From
+      <input
+        type="date"
+        data-testid="setting-cap-from"
+        bind:value={froms['cap']}
+        oninput={() => {
+          settingsError = '';
+          changed.cap = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-cap-current">{settingNow('cap')}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

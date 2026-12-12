@@ -436,7 +436,7 @@ public final class ClaimController {
                         ? new BigDecimal(was.statedDue())
                         : liveDue(new BigDecimal(was.amount()),
                                 rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())),
-                                SettingController.floor(c, sheet),
+                                late.floor(LocalDate.parse(was.date())),
                                 late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
                                         was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
@@ -516,7 +516,7 @@ public final class ClaimController {
             BigDecimal amount = new BigDecimal(was.amount());
             Late late = Late.of(c, sheet);
             BigDecimal settledDue = late.withCharge(
-                    liveDue(amount, rateOn(c, sheet, was.personId(), date), SettingController.floor(c, sheet),
+                    liveDue(amount, rateOn(c, sheet, was.personId(), date), late.floor(date),
                             late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
                     amount, "OPEN", date, LocalDate.parse(was.dueBy()));
             try (PreparedStatement ps = c.prepareStatement(
@@ -778,13 +778,18 @@ public final class ClaimController {
      * date (the sheet's today when blank). A claim is overdue when it is OPEN (or PENDING) and its
      * due-by (fixed when it was created) is before today.
      */
-    record Late(LocalDate today, BigDecimal pct, LocalDate policy) {
+    record Late(LocalDate today, SettingController.Values settings, LocalDate policy) {
 
         static Late of(Connection c, String sheet) throws SQLException {
             LocalDate today = SheetController.today(c, sheet);
             LocalDate policy = SettingController.policyDate(c, sheet);
-            return new Late(today, SettingController.latePct(c, sheet),
+            return new Late(today, SettingController.values(c, sheet),
                     policy == null ? today : policy);
+        }
+
+        /** The floor in force on a claim's date {@code date}. */
+        BigDecimal floor(LocalDate date) {
+            return settings.floor(date);
         }
 
         /** How a claim rounding by {@code date} rounds: half up before the policy date, half to even on or after it. */
@@ -811,6 +816,8 @@ public final class ClaimController {
                 return figure;
             }
             int n = periods(status, dueBy);
+            // The late percent in force on the claim's date.
+            BigDecimal pct = settings.latePct(date);
             if (figure == null || n == 0 || pct.signum() == 0) {
                 return figure;
             }

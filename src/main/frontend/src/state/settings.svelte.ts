@@ -12,8 +12,50 @@ export interface Role {
 
 export const ROLES: RoleName[] = ['clerk', 'steward'];
 
-/** `values` holds each setting by key; '' when it is blank. */
-export const settings = $state({ sheet: '', values: {} as Record<string, string>, roles: [] as Role[] });
+/** A dated setting's record: its value ('' when blank), in force from `from` (yyyy-mm-dd). */
+export interface Dated {
+  from: string;
+  value: string;
+}
+
+/** What the server sends for a sheet's settings. */
+export interface SettingsListing {
+  values: Record<string, string>;
+  starting: Record<string, string>;
+  dated: Record<string, Dated[]>;
+}
+
+/** `values` holds each undated setting by key ('' when it is blank); `starting` each dated key's
+ *  value before its first from-date ('' when none) and `dated` its records. */
+export const settings = $state({
+  sheet: '',
+  values: {} as Record<string, string>,
+  starting: {} as Record<string, string>,
+  dated: {} as Record<string, Dated[]>,
+  roles: [] as Role[],
+});
+
+/** The settings that carry a figure, and so are dated. */
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'];
+
+/** A from-date the server accepts: yyyy-mm-dd, or blank for the sheet's today. */
+export const FROM = /^(\d{4}-\d{2}-\d{2})?$/;
+
+/** A setting's value in force on `date` ('' when blank): for a dated key the record with the latest
+ *  from-date on or before it, else its starting value. */
+export function settingOn(key: string, date: string): string {
+  if (!DATED_KEYS.includes(key)) return settings.values[key] ?? '';
+  let best: Dated | null = null;
+  for (const r of settings.dated[key] ?? []) {
+    if (r.from <= date && (best === null || r.from > best.from)) best = r;
+  }
+  return best !== null ? best.value : (settings.starting[key] ?? '');
+}
+
+/** A setting's value in force on the sheet's today ('' when blank). */
+export function settingNow(key: string): string {
+  return settingOn(key, session.today);
+}
 
 /** A clerk limit the server accepts: 0 or more, up to two decimals; blank for no limit. */
 export const LIMIT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
@@ -34,9 +76,15 @@ export const GRADE_TERMS = /^(\d{1,4})?$/;
 /** A late percent the server accepts: 0 or more, up to two decimals. */
 export const LATE_PCT = /^(\d{1,7}(\.\d{1,2})?|\.\d{1,2})$/;
 
-/** The percent of an overdue claim's figure added per full 30 days overdue: 0.00 unless changed. */
-export function latePct(): string {
-  return settings.values['late-pct'] || '0.00';
+/** The percent of an overdue claim's figure added per full 30 days overdue, in force on a claim's
+ *  date `date`. */
+export function latePctOn(date: string): string {
+  return settingOn('late-pct', date) || '0.00';
+}
+
+/** The least a claim's live due can be, in force on a claim's date `date`. */
+export function floorOn(date: string): string {
+  return settingOn('floor', date) || '0.00';
 }
 
 /** A policy date the server accepts: yyyy-mm-dd, or blank for the sheet's today. */
@@ -55,18 +103,32 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
 }
 
-export function fetchSettings(sheet: string): Promise<Record<string, string>> {
-  return getJson<Record<string, string>>(`${base(sheet)}/settings`);
+export function fetchSettings(sheet: string): Promise<SettingsListing> {
+  return getJson<SettingsListing>(`${base(sheet)}/settings`);
 }
 
 export function fetchRoles(sheet: string): Promise<Role[]> {
   return getJson<Role[]>(`${base(sheet)}/roles`);
 }
 
-export async function saveSetting(key: string, value: string): Promise<void> {
+/** Saves a setting; a dated one from `from` (blank: the sheet's today), replacing the value
+ *  recorded for that from-date. */
+export async function saveSetting(key: string, value: string, from = ''): Promise<void> {
   const sheet = settings.sheet;
-  const saved = await postJson<{ key: string; value: string }>(`${base(sheet)}/settings`, { key, value });
-  if (settings.sheet === sheet) settings.values[saved.key] = saved.value;
+  const saved = await postJson<{ key: string; value: string; from: string | null }>(`${base(sheet)}/settings`, {
+    key,
+    value,
+    from,
+  });
+  if (settings.sheet !== sheet) return;
+  if (saved.from === null) {
+    settings.values[saved.key] = saved.value;
+    return;
+  }
+  const list = settings.dated[saved.key] ?? (settings.dated[saved.key] = []);
+  const i = list.findIndex((r) => r.from === saved.from);
+  if (i >= 0) list[i] = { from: saved.from, value: saved.value };
+  else list.push({ from: saved.from, value: saved.value });
 }
 
 export async function setRole(user: string, role: string): Promise<void> {

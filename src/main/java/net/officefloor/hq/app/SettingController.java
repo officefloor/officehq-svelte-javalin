@@ -11,7 +11,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.TreeMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -27,6 +30,12 @@ import java.util.regex.Pattern;
  * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims;
  * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
+ * <p>
+ * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
+ * limit and the cap) are dated: a save records the value from a from-date (blank: the sheet's today),
+ * kept in {@code setting_dated}. A claim takes the floor, late percent and terms in force on its date;
+ * the clerk limit and the cap are those in force on the sheet's today. Before every from-date a key
+ * has its starting value. The policy date and the period numbering date are not dated.
  */
 public final class SettingController {
 
@@ -39,7 +48,7 @@ public final class SettingController {
     public static final String CAP = "cap";
     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
     public static final String GRADE_TERMS = "terms-";
-    private static final java.util.List<String> GRADES = java.util.List.of("A", "B", "C");
+    private static final List<String> GRADES = java.util.List.of("A", "B", "C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -47,78 +56,169 @@ public final class SettingController {
     private SettingController() {
     }
 
-    public record Setting(String key, String value) {
+    /** A setting as saved: its key, its value ('' when blank) and its from-date (null: undated). */
+    public record Setting(String key, String value, String from) {
     }
 
-    /** GET /api/sheets/{id}/settings — each setting's value ('' when blank), by key. */
+    /** A dated setting's record: its value ('' when blank), in force from {@code from}. */
+    public record Dated(String from, String value) {
+    }
+
+    /** What the settings panel loads: the values in force on the sheet's today, the starting values
+     *  of the dated keys and each dated key's records, oldest first. */
+    public record Listing(Map<String, String> values, Map<String, String> starting, Map<String, List<Dated>> dated) {
+    }
+
+    /** Whether a key's value is dated: every setting that carries a figure. */
+    static boolean isDated(String key) {
+        return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
+                || CAP.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
+    }
+
+    /**
+     * A sheet's dated settings: each key's starting value (in force before every from-date; absent
+     * or '' for none) and its records by from-date.
+     */
+    static final class Values {
+        private final Map<String, String> starting;
+        private final Map<String, TreeMap<LocalDate, String>> dated;
+
+        private Values(Map<String, String> starting, Map<String, TreeMap<LocalDate, String>> dated) {
+            this.starting = starting;
+            this.dated = dated;
+        }
+
+        /** The key's value in force on {@code date}: the latest from-date on or before it, else the
+         *  starting value; null when blank. */
+        String on(String key, LocalDate date) {
+            TreeMap<LocalDate, String> records = dated.get(key);
+            Map.Entry<LocalDate, String> e = records == null ? null : records.floorEntry(date);
+            String v = e != null ? e.getValue() : starting.get(key);
+            return v == null || v.isEmpty() ? null : v;
+        }
+
+        BigDecimal money(String key, LocalDate date) {
+            String v = on(key, date);
+            return v == null ? null : new BigDecimal(v).setScale(2);
+        }
+
+        /** The floor in force on {@code date}. */
+        BigDecimal floor(LocalDate date) {
+            return money(FLOOR, date);
+        }
+
+        /** The late percent in force on {@code date}. */
+        BigDecimal latePct(LocalDate date) {
+            return money(LATE_PCT, date);
+        }
+
+        /** The terms of a claim dated {@code date} of a person of {@code grade}: the grade's own in
+         *  force then, or the sheet's in force then. */
+        int terms(String grade, LocalDate date) {
+            String own = grade == null ? null : on(GRADE_TERMS + grade, date);
+            return Integer.parseInt(own != null ? own : on(TERMS, date));
+        }
+    }
+
+    /** Loads a sheet's dated settings (404 when there is no sheet). */
+    static Values values(Connection c, String sheet) throws SQLException {
+        Map<String, String> starting = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT floor_due, late_pct, terms_days, clerk_limit, cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                starting.put(FLOOR, rs.getBigDecimal(1).setScale(2).toPlainString());
+                starting.put(LATE_PCT, rs.getBigDecimal(2).setScale(2).toPlainString());
+                starting.put(TERMS, Integer.toString(rs.getInt(3)));
+                BigDecimal limit = rs.getBigDecimal(4);
+                starting.put(CLERK_LIMIT, limit == null ? "" : limit.setScale(2).toPlainString());
+                BigDecimal cap = rs.getBigDecimal(5);
+                starting.put(CAP, cap == null ? "" : cap.setScale(2).toPlainString());
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, terms_days FROM grade_terms WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    starting.put(GRADE_TERMS + rs.getString(1), Integer.toString(rs.getInt(2)));
+                }
+            }
+        }
+        Map<String, TreeMap<LocalDate, String>> dated = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT setting_key, from_date, setting_value FROM setting_dated WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    dated.computeIfAbsent(rs.getString(1), k -> new TreeMap<>())
+                            .put(rs.getDate(2).toLocalDate(), rs.getString(3));
+                }
+            }
+        }
+        return new Values(starting, dated);
+    }
+
+    /** GET /api/sheets/{id}/settings — each setting's value in force on the sheet's today ('' when
+     *  blank), by key, with the dated keys' starting values and records. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         Map<String, String> out = new HashMap<>();
+        Map<String, List<Dated>> history = new HashMap<>();
+        Values values;
         try (Connection c = Database.dataSource().getConnection()) {
-            BigDecimal limit = clerkLimit(c, sheet);
-            out.put(CLERK_LIMIT, limit == null ? "" : limit.toPlainString());
-            out.put(FLOOR, floor(c, sheet).toPlainString());
-            out.put(TERMS, Integer.toString(terms(c, sheet)));
-            Map<String, Integer> byGrade = gradeTerms(c, sheet);
-            for (String g : GRADES) {
-                Integer t = byGrade.get(g);
-                out.put(GRADE_TERMS + g, t == null ? "" : t.toString());
+            values = values(c, sheet);
+            LocalDate today = SheetController.today(c, sheet);
+            for (String key : datedKeys()) {
+                String v = values.on(key, today);
+                out.put(key, v == null ? "" : v);
+                List<Dated> list = new ArrayList<>();
+                TreeMap<LocalDate, String> records = values.dated.get(key);
+                if (records != null) {
+                    records.forEach((d, v2) -> list.add(new Dated(d.toString(), v2)));
+                }
+                history.put(key, list);
             }
-            out.put(LATE_PCT, latePct(c, sheet).toPlainString());
             LocalDate policy = policyDate(c, sheet);
             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
             LocalDate numbering = periodNumberingFrom(c, sheet);
             out.put(PERIOD_NUMBERING_FROM, numbering == null ? "" : numbering.toString());
-            BigDecimal cap = cap(c, sheet);
-            out.put(CAP, cap == null ? "" : cap.toPlainString());
         }
-        ctx.json(out);
+        Map<String, String> starting = new HashMap<>();
+        for (String key : datedKeys()) {
+            String v = values.starting.get(key);
+            starting.put(key, v == null ? "" : v);
+        }
+        ctx.json(new Listing(out, starting, history));
     }
 
-    /** POST /api/sheets/{id}/settings — sets one setting. */
+    private static List<String> datedKeys() {
+        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP));
+        for (String g : GRADES) {
+            keys.add(GRADE_TERMS + g);
+        }
+        return keys;
+    }
+
+    /** POST /api/sheets/{id}/settings — sets one setting; a dated one from its from-date (blank: the
+     *  sheet's today), replacing the value recorded for that from-date. */
     public static void set(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String by = SessionController.user(ctx);
         Setting body = ctx.bodyAsClass(Setting.class);
         String key = body == null || body.key() == null ? "" : body.key().trim();
         String raw = body == null || body.value() == null ? "" : body.value().trim();
-        if (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length()))) {
-            ctx.json(setGradeTerms(sheet, by, key, key.substring(GRADE_TERMS.length()), raw));
+        String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
+        if (isDated(key)) {
+            ctx.json(setDated(sheet, by, key, raw, rawFrom));
             return;
         }
         String column;
-        Object stored;
-        if (TERMS.equals(key)) {
-            if (!DAYS.matcher(raw).matches()) {
-                throw new BadRequestResponse("The terms must be a whole number of days, 0 or more");
-            }
-            column = "terms_days";
-            stored = Integer.parseInt(raw);
-        } else if (CLERK_LIMIT.equals(key)) {
-            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
-                throw new BadRequestResponse("The clerk limit must be 0.00 or more, with up to two decimals, or blank");
-            }
-            column = "clerk_limit";
-            stored = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
-        } else if (CAP.equals(key)) {
-            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
-                throw new BadRequestResponse("The cap must be 0.00 or more, with up to two decimals, or blank");
-            }
-            column = "cap";
-            stored = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
-        } else if (FLOOR.equals(key)) {
-            if (!MONEY.matcher(raw).matches()) {
-                throw new BadRequestResponse("The floor must be 0.00 or more, with up to two decimals");
-            }
-            column = "floor_due";
-            stored = new BigDecimal(raw).setScale(2);
-        } else if (LATE_PCT.equals(key)) {
-            if (!PCT.matcher(raw).matches()) {
-                throw new BadRequestResponse("The late percent must be 0.00 or more, with up to two decimals");
-            }
-            column = "late_pct";
-            stored = new BigDecimal(raw).setScale(2);
-        } else if (POLICY_DATE.equals(key)) {
+        LocalDate stored;
+        if (POLICY_DATE.equals(key)) {
             LocalDate d = null;
             if (!raw.isEmpty()) {
                 try {
@@ -143,13 +243,12 @@ public final class SettingController {
         } else {
             throw new BadRequestResponse("No such setting");
         }
-        String value = stored == null ? ""
-                : stored instanceof BigDecimal d ? d.toPlainString() : stored.toString();
+        String value = stored == null ? "" : stored.toString();
         Database.transaction(c -> {
-            // The floor, the late percent and the cap move dues, so the change audits the figures it moved.
+            // The policy date moves rounding, so the change audits the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, sheet);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
-                ps.setObject(1, stored instanceof LocalDate d ? Date.valueOf(d) : stored);
+                ps.setObject(1, stored == null ? null : Date.valueOf(stored));
                 ps.setString(2, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new NotFoundResponse("No such sheet");
@@ -159,103 +258,86 @@ public final class SettingController {
             before.audit(c, by);
             return null;
         });
-        ctx.json(new Setting(key, value));
+        ctx.json(new Setting(key, value, null));
     }
 
-    /** Sets (or, blank, clears) a grade's own terms. Terms move no figures. */
-    private static Setting setGradeTerms(String sheet, String by, String key, String grade, String raw)
+    /** Records a dated setting's value from a from-date (blank: the sheet's today). */
+    private static Setting setDated(String sheet, String by, String key, String raw, String rawFrom)
             throws SQLException {
-        if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
-            throw new BadRequestResponse("A grade's terms must be a whole number of days, 0 or more, or blank");
+        String value;
+        if (TERMS.equals(key)) {
+            if (!DAYS.matcher(raw).matches()) {
+                throw new BadRequestResponse("The terms must be a whole number of days, 0 or more");
+            }
+            value = Integer.toString(Integer.parseInt(raw));
+        } else if (key.startsWith(GRADE_TERMS)) {
+            if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
+                throw new BadRequestResponse("A grade's terms must be a whole number of days, 0 or more, or blank");
+            }
+            value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
+        } else if (CLERK_LIMIT.equals(key) || CAP.equals(key)) {
+            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
+                throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap" : "clerk limit")
+                        + " must be 0.00 or more, with up to two decimals, or blank");
+            }
+            value = raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString();
+        } else if (FLOOR.equals(key)) {
+            if (!MONEY.matcher(raw).matches()) {
+                throw new BadRequestResponse("The floor must be 0.00 or more, with up to two decimals");
+            }
+            value = new BigDecimal(raw).setScale(2).toPlainString();
+        } else {
+            if (!PCT.matcher(raw).matches()) {
+                throw new BadRequestResponse("The late percent must be 0.00 or more, with up to two decimals");
+            }
+            value = new BigDecimal(raw).setScale(2).toPlainString();
         }
-        Integer days = raw.isEmpty() ? null : Integer.parseInt(raw);
-        String value = days == null ? "" : days.toString();
-        Database.transaction(c -> {
-            terms(c, sheet); // 404 when there is no sheet
+        LocalDate given = null;
+        if (!rawFrom.isEmpty()) {
+            try {
+                given = LocalDate.parse(rawFrom);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The from-date must be yyyy-mm-dd, or blank");
+            }
+        }
+        LocalDate fromGiven = given;
+        LocalDate from = Database.transaction(c -> {
+            // The floor, the late percent and the cap move dues, so the change audits the figures it moved.
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            LocalDate f = fromGiven != null ? fromGiven : SheetController.today(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?")) {
+                    "MERGE INTO setting_dated (sheet_id, setting_key, from_date, setting_value) KEY (sheet_id, setting_key, from_date)"
+                            + " VALUES (?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
-                ps.setString(2, grade);
+                ps.setString(2, key);
+                ps.setDate(3, Date.valueOf(f));
+                ps.setString(4, value);
                 ps.executeUpdate();
             }
-            if (days != null) {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO grade_terms (sheet_id, grade, terms_days) VALUES (?, ?, ?)")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, grade);
-                    ps.setInt(3, days);
-                    ps.executeUpdate();
-                }
+            if (fromGiven != null) {
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + value, "from=" + fromGiven);
+            } else {
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + value);
             }
-            Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + value);
-            return null;
+            before.audit(c, by);
+            return f;
         });
-        return new Setting(key, value);
-    }
-
-    /** Each grade's own terms, by grade; a grade without its own is absent. */
-    static Map<String, Integer> gradeTerms(Connection c, String sheet) throws SQLException {
-        Map<String, Integer> out = new HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, terms_days FROM grade_terms WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.put(rs.getString(1), rs.getInt(2));
-                }
-            }
-        }
-        return out;
+        return new Setting(key, value, from.toString());
     }
 
     /**
      * The terms a new claim of the person dated {@code date} takes: those of the person's grade in
-     * force on that date, or the sheet's when the grade has none of its own.
+     * force on that date, or the sheet's in force on that date when the grade has none of its own.
      */
     static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = PersonController.gradeOn(
                 PersonController.grades(c, sheet).getOrDefault(personId, java.util.List.of()), date);
-        Integer own = grade == null ? null : gradeTerms(c, sheet).get(grade);
-        return own != null ? own : terms(c, sheet);
+        return values(c, sheet).terms(grade, date);
     }
 
-    /** The sheet's floor, two decimals: the least a claim's live due can be. */
-    static BigDecimal floor(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT floor_due FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new NotFoundResponse("No such sheet");
-                }
-                return rs.getBigDecimal(1).setScale(2);
-            }
-        }
-    }
-
-    /** The sheet's terms: the days from a claim's date to its due-by. */
-    static int terms(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT terms_days FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new NotFoundResponse("No such sheet");
-                }
-                return rs.getInt(1);
-            }
-        }
-    }
-
-    /** The sheet's late percent, two decimals: added per full 30 days a claim is overdue. */
-    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT late_pct FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new NotFoundResponse("No such sheet");
-                }
-                return rs.getBigDecimal(1).setScale(2);
-            }
-        }
+    /** The sheet's floor in force on {@code date}, two decimals: the least a claim's live due can be. */
+    static BigDecimal floor(Connection c, String sheet, LocalDate date) throws SQLException {
+        return values(c, sheet).floor(date);
     }
 
     /** The sheet's policy date; null when blank (the sheet's today). */
@@ -286,32 +368,15 @@ public final class SettingController {
         }
     }
 
-    /** The sheet's clerk limit, two decimals; null when there is none. */
+    /** The sheet's clerk limit in force on its today, two decimals; null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new NotFoundResponse("No such sheet");
-                }
-                BigDecimal v = rs.getBigDecimal(1);
-                return v == null ? null : v.setScale(2);
-            }
-        }
+        return values(c, sheet).money(CLERK_LIMIT, SheetController.today(c, sheet));
     }
 
-    /** The sheet's cap, two decimals: the most a person's due-total can be; null when there is none. */
+    /** The sheet's cap in force on its today, two decimals: the most a person's due-total can be;
+     *  null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT cap FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new NotFoundResponse("No such sheet");
-                }
-                BigDecimal v = rs.getBigDecimal(1);
-                return v == null ? null : v.setScale(2);
-            }
-        }
+        return values(c, sheet).money(CAP, SheetController.today(c, sheet));
     }
 
     /** A due-total held to the cap: the cap when the sum is above it; the sum otherwise (or with no cap). */

@@ -6,7 +6,7 @@ import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, type Cla
 import type { Grade, Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { session } from './session.svelte';
-import { settings, latePct, policyDate } from './settings.svelte';
+import { latePctOn, floorOn, policyDate, settingNow } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -118,10 +118,10 @@ function keepsFigure(claim: Claim): boolean {
   return claim.settledDue !== null || (isBound(claim) && claim.statedDue !== null);
 }
 
-/** A live due raised to the sheet's floor; null (no rate) stays null. */
-function floored(due: bigint | null): bigint | null {
+/** A live due raised to the sheet's floor in force on the claim's date `date`; null (no rate) stays null. */
+function floored(due: bigint | null, date: string): bigint | null {
   if (due === null) return null;
-  const floor = BigInt(cents(settings.values['floor'] || '0'));
+  const floor = BigInt(cents(floorOn(date)));
   return due < floor ? floor : due;
 }
 
@@ -138,7 +138,7 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
   // A correction has no late charge.
   const n = isCorrection(claim) ? 0 : latePeriods(claim);
   if (figure === null || n === 0) return figure;
-  const pct = BigInt(cents(latePct())) * BigInt(n);
+  const pct = BigInt(cents(latePctOn(claim.date))) * BigInt(n);
   const product = figure * pct;
   const charge = product < 0n ? -rounded(-product, roundingOn(claim.date)) : rounded(product, roundingOn(claim.date));
   return figure + charge;
@@ -156,7 +156,7 @@ export function claimDueCents(claim: Claim, person: Person): bigint | null {
     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
     : isCorrection(claim)
       ? dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding) // a correction has no floor
-      : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding));
+      : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding), claim.date);
   return withLateCharge(claim, base);
 }
 
@@ -181,9 +181,9 @@ function figuresCents(person: Person): bigint | null {
   return counted.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
 }
 
-/** The sheet's cap in whole cents; null when there is none. */
+/** The sheet's cap in force on its today, in whole cents; null when there is none. */
 function capCents(): bigint | null {
-  const cap = settings.values['cap'];
+  const cap = settingNow('cap');
   return cap ? BigInt(cents(cap)) : null;
 }
 
