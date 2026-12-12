@@ -22,7 +22,7 @@
     try {
       await closePeriod(name);
     } catch {
-      rowErrors[name] = 'Could not close the period: it is already closed.';
+      rowErrors[name] = 'Could not close the period: it is already closed, or your role may not close one.';
     } finally {
       closing.delete(name);
     }
@@ -35,7 +35,7 @@
     try {
       await reopenPeriod(name);
     } catch {
-      rowErrors[name] = 'Could not reopen the period: only a steward can, and only a closed period.';
+      rowErrors[name] = 'Could not reopen the period: only a closed period, and only by a role allowed to reopen.';
     } finally {
       closing.delete(name);
     }

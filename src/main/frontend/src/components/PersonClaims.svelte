@@ -52,12 +52,12 @@
     // A due above the proof threshold needs a proof before it is settled or approved.
     const proof = claim.proofs === 0 ? ' A claim whose due is above the proof threshold needs a proof first.' : '';
     if (action === 'settle' && claim.status === 'OPEN')
-      return 'This claim cannot be settled: the user who opened it cannot settle it.' + proof;
+      return 'This claim cannot be settled: the user who opened it cannot settle it, nor a role not allowed to settle.' + proof;
     if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
       return action === 'approve'
         ? 'Only a steward who did not open this claim can approve it.' + proof
         : 'Only a steward can reject this claim.';
-    return `A ${claim.status} claim cannot be changed that way.`;
+    return `A ${claim.status} claim cannot be changed that way, or your role may not ${action} a claim.`;
   }
 
   async function act(claim: Claim, action: ClaimAction): Promise<void> {
@@ -148,7 +148,7 @@
         message:
           claim.status === 'SETTLED' || claim.status === 'VOID'
             ? `A ${claim.status} claim cannot be moved.`
-            : 'Could not move the claim: only a steward can, to another person.',
+            : 'Could not move the claim: only a role allowed to reassign can, to another person.',
       };
     }
   }

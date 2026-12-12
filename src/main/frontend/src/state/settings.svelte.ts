@@ -1,4 +1,4 @@
-// The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date, the period numbering date the cap and the proof threshold) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date, the period numbering date the cap and the proof threshold), the permission matrix and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { session } from './session.svelte';
@@ -101,6 +101,18 @@ export function policyDate(): string {
 
 /** A period numbering date the server accepts: yyyy-mm-dd, or blank for off. */
 export const PERIOD_NUMBERING_FROM = /^(\d{4}-\d{2}-\d{2})?$/;
+
+/** The actions of the permission matrix: setting `perm-<action>` lists the roles that may take it. */
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+
+/** A permission entry the server accepts: roles from clerk and steward, comma separated, or blank
+ *  for the standing rule. */
+export function validRoles(raw: string): boolean {
+  return raw
+    .split(',')
+    .map((r) => r.trim())
+    .every((r) => r === '' || (ROLES as string[]).includes(r));
+}
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;

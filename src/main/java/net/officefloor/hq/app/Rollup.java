@@ -40,7 +40,10 @@ public final class Rollup {
     /** {@link #COUNTED_CL} with the claim's status taken from the SQL expression {@code status}. */
     private static String countedWith(String status) {
         return "((" + status + " = 'SETTLED' OR (" + status + " IN ('OPEN', 'PENDING') AND ("
-                + "(cl.stated AND " + status + " <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + "))) AND NOT "
+                + "(cl.stated AND " + status + " <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL
+                // A hold leaves out only a claim still live now: one settled or voided since counts
+                // by the status it had then.
+                + " OR cl.status NOT IN ('OPEN', 'PENDING')))) AND NOT "
                 + ClaimController.DEFERRED_CL + ")";
     }
 

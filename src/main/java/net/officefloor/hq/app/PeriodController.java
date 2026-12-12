@@ -130,6 +130,9 @@ public final class PeriodController {
         String by = SessionController.user(ctx);
         Period closed = Database.transaction(c -> {
             Rollup.before(c, sheet);
+            if (!RoleController.allowed(c, sheet, by, "close")) {
+                throw new ForbiddenResponse("Your role may not close a period");
+            }
             LocalDate from;
             LocalDate to;
             long periodId;
@@ -190,8 +193,8 @@ public final class PeriodController {
         String by = SessionController.user(ctx);
         Period reopened = Database.transaction(c -> {
             Rollup.before(c, sheet);
-            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
-                throw new ForbiddenResponse("Only a steward can reopen a period");
+            if (!RoleController.allowed(c, sheet, by, "reopen")) {
+                throw new ForbiddenResponse("Your role may not reopen a period");
             }
             LocalDate from;
             LocalDate to;

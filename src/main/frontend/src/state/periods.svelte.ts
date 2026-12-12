@@ -2,7 +2,7 @@
 // no two overlap. A claim belongs to the period whose dates contain its date, or to none.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, claims, counts, money, type Claim, type ClaimStatus } from './claims.svelte';
+import { cents, claims, counts, isDeferred, isOpen, money, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents } from './rates.svelte';
 import type { Person } from './people.svelte';
 
@@ -72,7 +72,11 @@ export function statusAsOf(claim: Claim, date: string): ClaimStatus | null {
  *  if it had the status it had at the end of the period's last day; a claim added after counts not. */
 function countsInPeriod(claim: Claim, period: Period): boolean {
   const status = statusAsOf(claim, period.to);
-  return status !== null && counts({ ...claim, status });
+  if (status === null) return false;
+  // A hold leaves out only a claim still live now: one settled or voided since counts by the status
+  // it had then.
+  if (!isOpen(claim) && isOpen({ ...claim, status })) return !isDeferred(claim);
+  return counts({ ...claim, status });
 }
 
 /** A person's due-total for a period: the one fixed when it was closed (0.00 for a person added after); while open,

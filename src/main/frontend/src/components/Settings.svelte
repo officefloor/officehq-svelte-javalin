@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, CAP, PROOF_THRESHOLD, GRADE_TERMS, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, CAP, PROOF_THRESHOLD, GRADE_TERMS, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -17,6 +17,9 @@
   let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, cap: false, proofThreshold: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
+  // Each action's permission entry (blank: the standing rule), and whether it was typed in.
+  let perms = $state<Record<string, string>>({});
+  const permsChanged: Record<string, boolean> = {};
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -74,6 +77,12 @@
     for (const g of GRADES) {
       if (gradeTermsChanged[g] && !GRADE_TERMS.test(gradeTerms[g].trim())) {
         settingsError = `Type grade ${g}'s terms as 0 or more whole days, or leave it blank for the sheet's terms.`;
+        return;
+      }
+    }
+    for (const a of PERM_ACTIONS) {
+      if (permsChanged[a] && !validRoles(perms[a] ?? '')) {
+        settingsError = `Type the roles that may ${a} as clerk and steward, comma separated, or leave it blank for the standing rule.`;
         return;
       }
     }
@@ -139,6 +148,12 @@
         await saveSetting('proof-threshold', pt, from('proof-threshold'));
         froms['proof-threshold'] = '';
         changed.proofThreshold = false;
+      }
+      for (const a of PERM_ACTIONS) {
+        if (permsChanged[a]) {
+          await saveSetting(`perm-${a}`, (perms[a] ?? '').trim());
+          permsChanged[a] = false;
+        }
       }
     } catch {
       settingsError = 'Could not save the settings.';
@@ -427,6 +442,28 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-proof-threshold-current">{settingNow('proof-threshold')}</strong></span>
+    {#each PERM_ACTIONS as a (a)}
+      <label>
+        Who may {a}
+        <input
+          data-testid="setting-perm-{a}"
+          placeholder="standing rule"
+          bind:value={perms[a]}
+          oninput={() => {
+            settingsError = '';
+            permsChanged[a] = true;
+          }}
+          onkeydown={(e) => {
+            // Clearing the field, even one already blank, restores the standing rule: no input event fires then.
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              settingsError = '';
+              permsChanged[a] = true;
+            }
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-perm-{a}-current">{settings.values[`perm-${a}`] ?? ''}</strong></span>
+    {/each}
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

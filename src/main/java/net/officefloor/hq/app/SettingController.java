@@ -53,6 +53,9 @@ public final class SettingController {
     public static final String PROOF_THRESHOLD = "proof-threshold";
     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
     public static final String GRADE_TERMS = "terms-";
+    /** The key prefix of the permission matrix: {@code perm-<action>}, the roles that may take the
+     *  action (comma separated), blank for the standing rule; not dated. */
+    public static final String PERM = "perm-";
     private static final List<String> GRADES = java.util.List.of("A", "B", "C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -196,6 +199,9 @@ public final class SettingController {
             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
             LocalDate numbering = periodNumberingFrom(c, sheet);
             out.put(PERIOD_NUMBERING_FROM, numbering == null ? "" : numbering.toString());
+            for (String action : RoleController.STANDING.keySet()) {
+                out.put(PERM + action, RoleController.permission(c, sheet, action));
+            }
         }
         Map<String, String> starting = new HashMap<>();
         for (String key : datedKeys()) {
@@ -224,6 +230,17 @@ public final class SettingController {
         String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
         if (isDated(key)) {
             ctx.json(setDated(sheet, by, key, raw, rawFrom));
+            return;
+        }
+        if (key.startsWith(PERM) && RoleController.STANDING.containsKey(key.substring(PERM.length()))) {
+            String roles = RoleController.normalizeRoles(raw);
+            Database.transaction(c -> {
+                SheetController.today(c, sheet); // 404 when the sheet does not exist
+                RoleController.setPermission(c, sheet, key.substring(PERM.length()), roles);
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + roles);
+                return null;
+            });
+            ctx.json(new Setting(key, roles, null));
             return;
         }
         String column;

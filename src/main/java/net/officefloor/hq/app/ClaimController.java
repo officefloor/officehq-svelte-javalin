@@ -43,6 +43,10 @@ public final class ClaimController {
     private record Transition(Set<String> from, String to, String event) {
     }
 
+    /** The permission matrix's action for each status change it covers. */
+    private static final Map<String, String> PERMISSION = Map.of(
+            "CLAIM_OPENED", "open", "CLAIM_SETTLED", "settle", "CLAIM_VOIDED", "void");
+
     private static final Map<String, Transition> TRANSITIONS = Map.of(
             "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
@@ -418,6 +422,12 @@ public final class ClaimController {
         if (!t.from().contains(was.status())) {
             throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
         }
+        // The permission matrix: the roles that may open, settle or void (approving and rejecting
+        // stay with stewards, below).
+        String action = PERMISSION.get(t.event());
+        if (action != null && !RoleController.allowed(c, sheet, by, action)) {
+            throw new ConflictResponse("Your role may not " + action + " a claim");
+        }
         // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
         if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), SheetController.today(c, sheet))) {
             throw new ConflictResponse("A deferred claim cannot be settled until " + was.deferredUntil());
@@ -704,8 +714,8 @@ public final class ClaimController {
         long toId = body.personId();
         Claim saved = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
-                throw new ConflictResponse("Only a steward can move a claim to another person");
+            if (!RoleController.allowed(c, sheet, by, "reassign")) {
+                throw new ConflictResponse("Your role may not move a claim to another person");
             }
             Stored stored = stored(c, sheet, claimId);
             Claim was = stored.claim();

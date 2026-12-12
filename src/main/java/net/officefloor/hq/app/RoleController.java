@@ -7,6 +7,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 
@@ -66,6 +69,65 @@ public final class RoleController {
             return new Role(user, role);
         });
         ctx.json(saved);
+    }
+
+    /** The actions the permission matrix covers, each with the roles allowed by the standing rule. */
+    static final Map<String, List<String>> STANDING = new LinkedHashMap<>();
+    static {
+        STANDING.put("open", List.of(CLERK, STEWARD));
+        STANDING.put("settle", List.of(CLERK, STEWARD));
+        STANDING.put("void", List.of(CLERK, STEWARD));
+        STANDING.put("reassign", List.of(STEWARD));
+        STANDING.put("close", List.of(CLERK, STEWARD));
+        STANDING.put("reopen", List.of(STEWARD));
+    }
+
+    /** A permission entry as saved: the roles of a comma separated list, trimmed, without repeats, in
+     *  the order typed; '' for a blank entry. Refused (400) when a role is not clerk or steward. */
+    static String normalizeRoles(String raw) {
+        Set<String> roles = new LinkedHashSet<>();
+        for (String part : raw.split(",")) {
+            String r = part.trim();
+            if (r.isEmpty()) {
+                continue;
+            }
+            if (!ROLES.contains(r)) {
+                throw new BadRequestResponse("A permission lists roles from clerk and steward, comma separated, or is blank");
+            }
+            roles.add(r);
+        }
+        return String.join(",", roles);
+    }
+
+    /** The sheet's permission entry for {@code action}: '' when blank (the standing rule). */
+    static String permission(Connection c, String sheet, String action) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, action);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : "";
+            }
+        }
+    }
+
+    /** Records the sheet's permission entry for {@code action} ('' restores the standing rule). */
+    static void setPermission(Connection c, String sheet, String action, String roles) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, action);
+            ps.setString(3, roles);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Whether the user's role may take {@code action} on the sheet: as its permission entry lists,
+     *  or by the standing rule when the entry is blank. */
+    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+        String entry = permission(c, sheet, action);
+        List<String> roles = entry.isEmpty() ? STANDING.get(action) : List.of(entry.split(","));
+        return roles.contains(roleOf(c, sheet, user));
     }
 
     /** The user's role on the sheet: {@code clerk} unless one was assigned. */
