@@ -1,0 +1,282 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+new file mode 100644
+index 0000000..3606fe0
+--- /dev/null
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -0,0 +1,27 @@
++<script lang="ts">
++  // The consolidated figures over the loaded sheet and all its descendants: its own figures as the
++  // screen shows them, plus its descendants' as each of those sheets shows them.
++  import { people } from '../state/people.svelte';
++  import { cents, money } from '../state/claims.svelte';
++  import { sheetDueTotal, sheetOverdueTotal } from '../state/rates.svelte';
++  import { descendants } from '../state/descendants.svelte';
++
++  const below = $derived(descendants.sheet === people.sheet ? descendants.totals : null);
++  const count = $derived(people.list.length + (below?.people ?? 0));
++  const due = $derived(money(cents(sheetDueTotal(people.list)) + cents(below?.dueTotal ?? '0.00')));
++  const overdue = $derived(money(cents(sheetOverdueTotal(people.list)) + cents(below?.overdueTotal ?? '0.00')));
++</script>
++
++<section data-testid="consolidated">
++  <span>Consolidated people <strong data-testid="consolidated-people-count">{count}</strong></span>
++  <span>Consolidated due-total <strong data-testid="consolidated-due-total">{due}</strong></span>
++  <span>Consolidated overdue-total <strong data-testid="consolidated-overdue-total">{overdue}</strong></span>
++</section>
++
++<style>
++  section {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1rem;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index d4707da..e63eb69 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -340,9 +340,24 @@
+       actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
+       return;
+     }
++    // The editor opens at once with the claim's values, so what is typed straight after is kept;
++    // it closes again (back to the editor open before) when the lock is refused.
++    const previous = editingId;
++    const held = claims.locks[claim.id];
++    claims.locks[claim.id] = session.user;
++    fillEditor(claim);
+     try {
+       await lockClaim(claim.id);
+     } catch (e) {
++      if (claims.locks[claim.id] === session.user) {
++        if (held === undefined) delete claims.locks[claim.id];
++        else claims.locks[claim.id] = held;
++      }
++      if (editingId === claim.id) {
++        reset();
++        const back = previous === null ? undefined : list.find((c) => c.id === previous);
++        if (back && claims.locks[back.id] === session.user) fillEditor(back);
++      }
+       const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+       actionError = {
+         id: claim.id,
+@@ -353,9 +368,7 @@
+       };
+       return;
+     }
+-    const previous = editingId;
+     if (previous !== null && previous !== claim.id) void unlockClaim(previous).catch(() => undefined);
+-    fillEditor(claim);
+   }
+ 
+   function cancel(): void {
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 7c21e61..0fb6113 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -12,6 +12,7 @@
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
+   import Header from '../components/Header.svelte';
++  import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+ 
+   let name = $state('');
+@@ -139,6 +140,7 @@
+ 
+   {#if session.sheet}
+     <Header />
++    <Consolidated />
+     <p>Sheet: <strong data-testid="sheet-current-id">{session.loaded}</strong></p>
+     <p>
+       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+diff --git a/src/main/frontend/src/state/descendants.svelte.ts b/src/main/frontend/src/state/descendants.svelte.ts
+new file mode 100644
+index 0000000..0a6dac8
+--- /dev/null
++++ b/src/main/frontend/src/state/descendants.svelte.ts
+@@ -0,0 +1,25 @@
++// The figures of the active sheet's descendants (the sheets naming it as their parent, then theirs,
++// and so on) added up, each sheet's as that sheet shows it. Loaded with the sheet's people
++// (people.svelte.ts); the screen adds the active sheet's own figures for the consolidated ones.
++import { getJson } from '../api/http';
++
++export interface DescendantTotals {
++  people: number;
++  /** Two decimals. */
++  dueTotal: string;
++  /** Two decimals. */
++  overdueTotal: string;
++}
++
++const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
++
++export const descendants = $state({ sheet: '', totals: NONE });
++
++export function clearDescendants(sheet: string): void {
++  descendants.sheet = sheet;
++  descendants.totals = NONE;
++}
++
++export function fetchDescendants(sheet: string): Promise<DescendantTotals> {
++  return getJson<DescendantTotals>(`/api/sheets/${encodeURIComponent(sheet)}/descendants/totals`);
++}
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index bcaf4a5..c15d7c4 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -8,6 +8,7 @@ import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
+ import { templates, fetchTemplates } from './templates.svelte';
+ import { pools, fetchPools } from './pools.svelte';
+ import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
++import { descendants, clearDescendants, fetchDescendants } from './descendants.svelte';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ export const GRADES: Grade[] = ['A', 'B', 'C'];
+@@ -141,7 +142,8 @@ export async function loadPeople(sheet: string): Promise<void> {
+   settings.delegations = [];
+   watches.sheet = '';
+   watches.ids = [];
+-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList] = await Promise.all([
++  clearDescendants(sheet);
++  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList, descendantTotals] = await Promise.all([
+     getJson<Person[]>(base(sheet)),
+     fetchClaims(sheet),
+     fetchRates(sheet),
+@@ -157,6 +159,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+     fetchTemplates(sheet),
+     fetchPools(sheet),
+     fetchInherited(sheet),
++    fetchDescendants(sheet),
+   ]);
+   if (people.sheet !== sheet || load !== loads) return;
+   claims.list = claimList;
+@@ -176,6 +179,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   settings.delegations = delegationList;
+   watches.sheet = sheet;
+   watches.ids = watchIds;
++  descendants.totals = descendantTotals;
+   people.list = list;
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3f315a9..0d8f61e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -90,6 +90,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
++            config.routes.get("/api/sheets/{id}/descendants/totals", SheetController::descendantTotals);
+             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
+             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
+             config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfController.java b/src/main/java/net/officefloor/hq/app/AsOfController.java
+index 06af49e..92d1e0c 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfController.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfController.java
+@@ -72,6 +72,12 @@ public final class AsOfController {
+             for (String ancestor : RateController.ancestors(c, sheet, RateController.LEVELS)) {
+                 SheetHistory.view(c, ancestor, asOf);
+             }
++            // The consolidated figures take the sheet's descendants as of the same date too.
++            if (ctx.path().endsWith("/descendants/totals")) {
++                for (String descendant : SheetController.descendants(c, sheet)) {
++                    SheetHistory.view(c, descendant, asOf);
++                }
++            }
+             Database.beginView(c);
+             ctx.attribute(LOCK, lock);
+         } catch (SQLException | RuntimeException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7902312..cfe5a40 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -339,6 +339,27 @@ public final class Rollup {
+                 money(trimmedSum(overdueFigures)));
+     }
+ 
++    /** The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals. */
++    public record Descendants(int people, String dueTotal, String overdueTotal) {
++    }
++
++    /**
++     * The sheet's descendants' figures added up, each sheet's due- and overdue-total as that sheet
++     * shows it (zeros when it has no children). Reads only.
++     */
++    static Descendants descendants(Connection c, String sheet) throws SQLException {
++        int count = 0;
++        BigDecimal due = BigDecimal.ZERO.setScale(2);
++        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++        for (String d : SheetController.descendants(c, sheet)) {
++            Snapshot s = take(c, d);
++            count += s.people().size();
++            due = due.add(new BigDecimal(s.dueTotal()));
++            overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++        }
++        return new Descendants(count, money(due), money(overdue));
++    }
++
+     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */
+     static BigDecimal trimmedSum(List<BigDecimal> figures) {
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 4ba3bb1..ff6520d 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -12,7 +12,12 @@ import java.sql.ResultSet;
+ import java.sql.SQLException;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
+ import java.util.Map;
++import java.util.Set;
+ 
+ /** A sheet's own "today", which every date decision and default date in the sheet uses. */
+ public final class SheetController {
+@@ -138,4 +143,42 @@ public final class SheetController {
+         });
+         ctx.json(Map.of("id", id, "archived", true));
+     }
++
++    /**
++     * The sheet's descendants: the sheets naming it as their parent, then theirs, and so on (each
++     * once, the sheet itself never), nearest first.
++     */
++    static List<String> descendants(Connection c, String sheet) throws SQLException {
++        List<String> out = new ArrayList<>();
++        Set<String> seen = new HashSet<>(Set.of(sheet));
++        ArrayDeque<String> queue = new ArrayDeque<>(List.of(sheet));
++        while (!queue.isEmpty()) {
++            String at = queue.poll();
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
++                ps.setString(1, at);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        String child = rs.getString(1);
++                        if (seen.add(child)) {
++                            out.add(child);
++                            queue.add(child);
++                        }
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * GET /api/sheets/{id}/descendants/totals — the figures of the sheet's descendants added up: how
++     * many people, and each one's due- and overdue-total as that sheet shows it. The screen adds its
++     * own figures for the consolidated ones.
++     */
++    public static void descendantTotals(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(Rollup.descendants(c, sheet));
++        }
++    }
+ }
