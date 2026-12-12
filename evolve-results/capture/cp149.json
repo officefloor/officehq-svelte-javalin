@@ -1,0 +1,64 @@
+{
+  "checkpoint": 149,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp149_period-claim-cap",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "06c6f4835ab1e94aa563e51b3a4ff2d626cd7693",
+  "reset_sha": "",
+  "preagent_sha": "14ab3297e4aa3feca30ec984d85158ff6fbb8112",
+  "prev_sha": "14ab3297e4aa3feca30ec984d85158ff6fbb8112",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.79247,
+    "input_tokens": 30,
+    "output_tokens": 8798,
+    "cache_read_tokens": 654430,
+    "cache_creation_tokens": 60688,
+    "num_turns": 16,
+    "duration_ms": 160593,
+    "duration_api_ms": 75561,
+    "model": "claude-opus-5-5",
+    "session_id": "f117404b-5685-40b4-a4e2-dfcd59472fae",
+    "stop_reason": "success",
+    "result_text": "I added the per-period cap on open claims, and all 4 tests in `bin/e2e` pass. One gap: none of the tests actually opens a claim when the person is already at a period's cap, so the refusal itself is untested. The tests do cover the cap field, its display and the audit line. I didn't run a manual check of the refusal either.\n\n**What changed**\n- **Stored data:** a new migration, `V84__period_cap.sql`, adds a `claim_cap` column to `period` (empty means no cap). Cloning a sheet now copies the cap too.\n- **Adding a period:** the cap is optional. A blank cap means none; anything else must be a whole number of at least 1, so `0` is refused with `period-form-error`. When a cap is given, `PERIOD_ADDED` ends with `cap=<n>`; with no cap the line is unchanged. Periods made by the monthly and fiscal-year generate buttons have no cap.\n- **Opening a claim:** a claim belongs to the period that holds its due-by date, as elsewhere in the app. If that period has a cap and the person already has that many OPEN or PENDING claims due in it, opening is refused. The check is in `PeriodController.requireUnderCap`, called from the open step in `ClaimController`. The single open button and the bulk-open button share that step, so the single button shows the error on the claim and bulk open counts it as refused. A refusal writes nothing.\n- **Front end (`Periods.svelte`):** a cap input (`period-form-cap`) on the period form, a Cap column (`period-cap`, empty when there is none), and the cap included in the period data the page keeps.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.79247,
+        "num_turns": 16,
+        "duration_ms": 160593,
+        "duration_api_ms": 75561,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp149.agent.jsonl",
+  "agent_diff_file": "cp149.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
