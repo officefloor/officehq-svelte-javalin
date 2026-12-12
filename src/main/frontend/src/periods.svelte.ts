@@ -1,13 +1,17 @@
 // The periods of the active sheet, earliest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { people, liveClaims } from './people.svelte';
+import { people, liveClaims, type Person } from './people.svelte';
 import { claimsOf } from './claims.svelte';
 import { claimDueCents, hundredths } from './rates.svelte';
 
 /** A period: a name unique on the sheet, and a from and to date (yyyy-mm-dd), both inclusive.
- *  Once `closed`, its due-total is fixed at `closedTotal`, the figure it had when it was closed. */
-export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
+ *  Once `closed`, its due-total is fixed at `closedTotal`, the figure it had when it was closed, and
+ *  each person's figure for it at `personTotals` (by person id; a person added later has none). */
+export type Period = {
+  id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
+  personTotals?: Record<string, string>;
+};
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
 
@@ -58,18 +62,28 @@ export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A period's due-total: the dues of the claims that count (SETTLED, OPEN bound by a statement, and
- *  OPEN not dated within a hold) whose date falls in
- *  it, added up; a due that is n/a adds nothing. A closed period keeps the total it had when closed. */
-export function periodDueCents(period: Period): bigint {
-  if (period.closed && period.closedTotal !== null) return hundredths(period.closedTotal);
+/** A person's due-total for a period: the dues of their claims that count (SETTLED, OPEN bound by a
+ *  statement, and OPEN not dated within a hold) whose date falls in it, added up; a due that is n/a
+ *  adds nothing. A closed period keeps the figure the person had when it was closed (0.00 for a
+ *  person added since). */
+export function personPeriodDueCents(period: Period, person: Person): bigint {
+  if (period.closed && period.personTotals) {
+    const fixed = period.personTotals[String(person.id)];
+    return fixed === undefined ? 0n : hundredths(fixed);
+  }
   let cents = 0n;
-  for (const person of people.list) {
-    for (const c of liveClaims(person, claimsOf(person.id))) {
-      if (period.from <= c.date && c.date <= period.to) {
-        cents += claimDueCents(c, person) ?? 0n;
-      }
+  for (const c of liveClaims(person, claimsOf(person.id))) {
+    if (period.from <= c.date && c.date <= period.to) {
+      cents += claimDueCents(c, person) ?? 0n;
     }
   }
+  return cents;
+}
+
+/** A period's due-total: the people's figures for it added up. */
+export function periodDueCents(period: Period): bigint {
+  if (period.closed && !period.personTotals && period.closedTotal !== null) return hundredths(period.closedTotal);
+  let cents = 0n;
+  for (const person of people.list) cents += personPeriodDueCents(period, person);
   return cents;
 }

@@ -7,7 +7,7 @@
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
-  import { periodOf } from '../periods.svelte';
+  import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
   import { claimDueCents, personDueCents, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
@@ -299,6 +299,9 @@
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+    {#each periods.list as period (period.id)}
+      <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{showHundredths(personPeriodDueCents(period, person))}</span></span>
+    {/each}
     <span>Excess <span data-testid="person-excess">{excess}</span></span>
     <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
       totalling <span data-testid="person-overdue-total">{showHundredths(overdue.cents)}</span></span>

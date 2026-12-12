@@ -182,11 +182,32 @@ public final class Rollup {
      * adds nothing.
      */
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        BigDecimal total = BigDecimal.ZERO;
+        for (BigDecimal due : periodDueByPerson(c, sheet, from, to).values()) {
+            total = total.add(due);
+        }
+        return total.setScale(2);
+    }
+
+    /**
+     * Each person's due-total for a period, as {@link #periodDue} works it out, for every person on the
+     * sheet (0.00 for one with no claim that counts in it), people in the order they were added.
+     */
+    public static Map<Long, BigDecimal> periodDueByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
+            throws SQLException {
+        Map<Long, BigDecimal> byPerson = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    byPerson.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
+                }
+            }
+        }
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
-        BigDecimal total = BigDecimal.ZERO;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
                         + ClaimController.ROUND_DATE + ", cl.due_by FROM claim cl "
@@ -205,12 +226,13 @@ public final class Rollup {
                     figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(9).toLocalDate(),
                             rs.getDate(8).toLocalDate(), late);
                     if (figure != null) {
-                        total = total.add(figure);
+                        byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
                     }
                 }
             }
         }
-        return total.setScale(2);
+        byPerson.replaceAll((k, v) -> v.setScale(2));
+        return byPerson;
     }
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {

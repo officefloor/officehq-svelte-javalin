@@ -47,6 +47,23 @@ public final class PeriodController {
                             rs.getDate(4).toLocalDate(), rs.getBoolean(5), rs.getBigDecimal(6)));
                 }
             }
+            Map<Long, Map<String, String>> fixed = new LinkedHashMap<>();
+            try (PreparedStatement fps = c.prepareStatement(
+                    "SELECT t.period_id, t.person_id, t.due FROM period_person_total t "
+                            + "JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
+                fps.setString(1, sheet);
+                try (ResultSet rs = fps.executeQuery()) {
+                    while (rs.next()) {
+                        fixed.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
+                                .put(Long.toString(rs.getLong(2)), rs.getBigDecimal(3).setScale(2).toPlainString());
+                    }
+                }
+            }
+            for (Map<String, Object> p : periods) {
+                if (Boolean.TRUE.equals(p.get("closed"))) {
+                    p.put("personTotals", fixed.getOrDefault((Long) p.get("id"), Map.of()));
+                }
+            }
         }
         ctx.json(periods);
     }
@@ -176,7 +193,22 @@ public final class PeriodController {
                         to = rs.getDate(3).toLocalDate();
                     }
                 }
-                BigDecimal total = Rollup.periodDue(c, sheet, from, to);
+                // Fixes each person's figure for the period too; the period's total is their sum.
+                Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
+                BigDecimal total = BigDecimal.ZERO.setScale(2);
+                Map<String, String> personTotals = new LinkedHashMap<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO period_person_total (period_id, person_id, due) VALUES (?, ?, ?)")) {
+                    for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+                        ps.setLong(1, id);
+                        ps.setLong(2, e.getKey());
+                        ps.setBigDecimal(3, e.getValue());
+                        ps.addBatch();
+                        total = total.add(e.getValue());
+                        personTotals.put(Long.toString(e.getKey()), e.getValue().toPlainString());
+                    }
+                    ps.executeBatch();
+                }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
                     ps.setBigDecimal(1, total);
@@ -188,7 +220,9 @@ public final class PeriodController {
                 }
                 Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
                 c.commit();
-                ctx.json(period(id, name, from, to, true, total));
+                Map<String, Object> closed = period(id, name, from, to, true, total);
+                closed.put("personTotals", personTotals);
+                ctx.json(closed);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -248,6 +282,10 @@ public final class PeriodController {
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("The period is not closed");
                     }
+                }
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                    ps.setLong(1, id);
+                    ps.executeUpdate();
                 }
                 Audit.change("PERIOD_REOPENED", sheet, user, "period=" + name);
                 c.commit();
