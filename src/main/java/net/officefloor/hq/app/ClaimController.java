@@ -189,8 +189,8 @@ public final class ClaimController {
             if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
             }
-            // Opening records who opened it; voiding clears it with the number.
-            String newOpenedBy = "OPEN".equals(t.to()) ? user : "VOID".equals(t.to()) ? null : openedBy;
+            // Opening records who opened it; it is kept from then on, also when the claim is voided.
+            String newOpenedBy = "OPEN".equals(t.to()) ? user : openedBy;
             // The number the audit line carries: the one given on opening, or the one the claim had.
             Long auditNumber = "open".equals(ctx.pathParam("action")) ? Long.valueOf(nextNumber(c, sheet)) : number;
             Long newNumber = "VOID".equals(t.to()) ? null : auditNumber;

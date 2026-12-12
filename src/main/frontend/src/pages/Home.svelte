@@ -7,6 +7,19 @@
   let signinError = $state('');
   let sheetError = $state('');
   let todayInput = $state('');
+  // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
+  const pending = { signIn: false, sheet: false, today: false };
+
+  async function once(key: keyof typeof pending, event: SubmitEvent, run: () => Promise<void>): Promise<void> {
+    event.preventDefault();
+    if (pending[key]) return;
+    pending[key] = true;
+    try {
+      await run();
+    } finally {
+      pending[key] = false;
+    }
+  }
 
   async function submitSignIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -53,14 +66,14 @@
 </script>
 
 {#if !session.user}
-  <form data-testid="signin-form" onsubmit={submitSignIn}>
+  <form data-testid="signin-form" onsubmit={(e) => once('signIn', e, () => submitSignIn(e))}>
     <label>Name <input data-testid="signin-name" bind:value={name} oninput={() => (signinError = '')} /></label>
     <button type="submit" data-testid="signin-submit">Sign in</button>
     {#if signinError}<p data-testid="signin-error" role="alert">{signinError}</p>{/if}
   </form>
 {:else}
   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
-  <form data-testid="sheet-form" onsubmit={submitSheet}>
+  <form data-testid="sheet-form" onsubmit={(e) => once('sheet', e, () => submitSheet(e))}>
     <label>Sheet id <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
     <button type="submit" data-testid="sheet-load">Load</button>
     {#if sheetError}<p data-testid="sheet-error" role="alert">{sheetError}</p>{/if}
@@ -68,7 +81,7 @@
   {#if session.sheet}
     <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
     <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
-    <form data-testid="sheet-today-form" onsubmit={submitToday}>
+    <form data-testid="sheet-today-form" onsubmit={(e) => once('today', e, () => submitToday(e))}>
       <label>Change today <input data-testid="sheet-today-input" placeholder="yyyy-mm-dd" bind:value={todayInput} oninput={() => (sheetError = '')} /></label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>

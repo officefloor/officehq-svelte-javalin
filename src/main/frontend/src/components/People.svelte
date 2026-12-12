@@ -1,7 +1,9 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { session } from '../session.svelte';
-  import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import {
+    people, loadPeople, addPerson, updatePerson, StalePersonError, GRADES, type Grade, type Person,
+  } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
@@ -19,6 +21,10 @@
   });
 
   let editingId = $state<number | null>(null);
+  // The version of the person the editor loaded; a save is refused if the store has moved on.
+  let editingVersion = 0;
+  // A submit still waiting for its answer: a second submit meanwhile is ignored.
+  let submitting = false;
   let name = $state('');
   let grade = $state<Grade>('A');
   let formError = $state('');
@@ -41,6 +47,7 @@
 
   function openEditor(p: Person): void {
     editingId = p.id;
+    editingVersion = p.version;
     name = p.name;
     grade = p.grade;
     formError = '';
@@ -48,24 +55,36 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (submitting) return;
     formError = '';
     if (!name.trim()) {
       formError = 'A name is required.';
       return;
     }
+    submitting = true;
     try {
       if (editingId === null) {
         await addPerson(name, grade);
       } else {
-        await updatePerson(editingId, name, grade);
+        await updatePerson(editingId, name, grade, editingVersion);
       }
       reset();
     } catch (e) {
+      if (e instanceof StalePersonError) {
+        // Show what is stored now; the editor stays on the version it loaded, so saving again
+        // needs the editor opened again.
+        name = e.current.name;
+        grade = e.current.grade;
+        formError = 'Someone else has saved this person since you opened it. Open it again to edit.';
+        return;
+      }
       if (e instanceof HttpError && e.status === 409) {
         formError = 'That name is already in use on this sheet.';
         return;
       }
       formError = editingId === null ? 'Could not add the person.' : 'Could not save the person.';
+    } finally {
+      submitting = false;
     }
   }
 </script>

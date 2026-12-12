@@ -7,9 +7,12 @@
   let pct = $state('');
   let from = $state('');
   let formError = $state('');
+  // A submit still waiting for its answer: a second submit meanwhile is ignored.
+  let submitting = false;
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (submitting) return;
     formError = '';
     const value = pct.trim();
     if (!PCT.test(value)) {
@@ -21,12 +24,15 @@
       formError = 'The from-date must be a date, yyyy-mm-dd.';
       return;
     }
+    submitting = true;
     try {
       await setRate(grade, value, fromValue);
       pct = '';
       from = '';
     } catch {
       formError = 'Could not set the rate.';
+    } finally {
+      submitting = false;
     }
   }
 </script>

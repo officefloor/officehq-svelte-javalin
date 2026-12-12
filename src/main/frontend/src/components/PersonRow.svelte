@@ -16,6 +16,8 @@
   let date = $state('');
   let note = $state('');
   let formError = $state('');
+  // A submit still waiting for its answer: a second submit meanwhile is ignored.
+  let submitting = false;
   // The refusal of the last action taken on a claim, shown on that claim's row.
   let rowError = $state<{ id: number; message: string } | null>(null);
 
@@ -60,6 +62,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (submitting) return;
     formError = '';
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
     if (!input.amount) {
@@ -74,6 +77,7 @@
       formError = 'Type the date as yyyy-mm-dd.';
       return;
     }
+    submitting = true;
     try {
       if (editingId === null) {
         await addClaim(person.id, input);
@@ -86,6 +90,8 @@
       formError = e instanceof HttpError && e.status === 400
         ? `Could not ${what} the claim: check the amount and date.`
         : `Could not ${what} the claim.`;
+    } finally {
+      submitting = false;
     }
   }
 </script>
