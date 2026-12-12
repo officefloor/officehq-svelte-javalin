@@ -3,11 +3,13 @@
   // Counters for the loaded sheet, shown at all times. Each repeats a figure shown elsewhere and is
   // worked out by the same function: the status counts are the summary's, the totals the rollup's.
   import { people } from '../state/people.svelte';
-  import { statusCounts } from '../state/claims.svelte';
+  import { statusCounts, reviewsAssignedTo } from '../state/claims.svelte';
   import { sheetDueTotal, sheetOverdueTotal, personDue, personOverdueTotal, leadCrewTotal } from '../state/rates.svelte';
   import { session } from '../state/session.svelte';
 
   const byStatus = $derived(statusCounts());
+  // The REVIEW claims assigned to the signed-in user.
+  const myReviews = $derived(reviewsAssignedTo(session.user));
 
   // The signed-in user's own person: the one whose name or an alias is the user's name, as names
   // are compared (ignoring case and surrounding spaces); none shows blank figures.
@@ -29,6 +31,7 @@
   <span>My due-total <strong data-testid="my-due-total">{figure(me ? personDue(me) : '')}</strong></span>
   <span>My overdue-total <strong data-testid="my-overdue-total">{figure(me ? personOverdueTotal(me) : '')}</strong></span>
   <span>My crew due-total <strong data-testid="my-crew-due-total">{figure(me ? leadCrewTotal(me) : '')}</strong></span>
+  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>
 
 <style>

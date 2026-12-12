@@ -67,6 +67,8 @@ export interface Claim {
   lines: ClaimLine[];
   /** The other people holding a share of the claim, in the order they were given one. */
   shares: ClaimShare[];
+  /** The user a steward assigned the claim's review to (kept once it leaves REVIEW); null when none. */
+  reviewUser: string | null;
 }
 
 /** A share of a claim: the person holding it and their percent (two decimals). Their part is the
@@ -414,6 +416,22 @@ export async function waiveClaim(id: number): Promise<void> {
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;
+}
+
+/** Assigns a REVIEW claim's review to a user (a steward only). Rejects when the server refuses. */
+export async function assignClaimReview(id: number, user: string): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/review-assign`, { user });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** How many REVIEW claims on the sheet are assigned to the user (names compared as typed, trimmed). */
+export function reviewsAssignedTo(user: string): number {
+  const name = user.trim();
+  if (name === '') return 0;
+  return claims.list.filter((c) => c.status === 'REVIEW' && c.reviewUser === name).length;
 }
 
 /** Holds an OPEN or PENDING claim, or releases it when held. Rejects when the server refuses. */

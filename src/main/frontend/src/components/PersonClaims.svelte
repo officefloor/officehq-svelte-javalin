@@ -12,6 +12,7 @@
     deferClaim,
     remindClaim,
     waiveClaim,
+    assignClaimReview,
     holdClaim,
     shareClaim,
     claimTimeline,
@@ -225,6 +226,30 @@
             : claim.waived
               ? "The claim's late charge is already waived."
               : "Could not waive the claim's late charge: only a steward can.",
+      };
+    }
+  }
+
+  // The user typed to assign each claim's review to, by claim id.
+  let reviewUser = $state<Record<number, string>>({});
+
+  async function assignReview(claim: Claim): Promise<void> {
+    actionError = null;
+    const user = (reviewUser[claim.id] ?? '').trim();
+    if (user === '') {
+      actionError = { id: claim.id, message: 'Type the user to assign the review to.' };
+      return;
+    }
+    try {
+      await assignClaimReview(claim.id, user);
+      delete reviewUser[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'REVIEW'
+            ? `A ${claim.status} claim has no review to assign.`
+            : 'Could not assign the review: only a steward can.',
       };
     }
   }
@@ -712,6 +737,7 @@
         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
         <td data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</td>
         <td data-testid="claim-held">{claim.held ? 'yes' : 'no'}</td>
+        <td data-testid="claim-review-assigned">{claim.reviewUser ?? ''}</td>
         <td data-testid="claim-shares">{sharesShown(claim)}</td>
         <td>
           <ol data-testid="claim-log">
@@ -832,6 +858,17 @@
           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
           <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
           <button type="button" data-testid="claim-waive" onclick={() => waive(claim)}>Waive late charge</button>
+          <input
+            data-testid="claim-review-user"
+            aria-label="Assign review to"
+            placeholder="Reviewer"
+            value={reviewUser[claim.id] ?? ''}
+            oninput={(e) => {
+              reviewUser[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(claim)}>Assign review</button>
           <button type="button" data-testid="claim-hold" onclick={() => toggleHold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>
           <input
             type="date"

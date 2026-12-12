@@ -139,7 +139,26 @@ public final class ClaimController {
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
             boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments, Integer batch,
-            List<Line> lines, boolean waived, int proofPhotos, boolean held, List<ShareController.Share> shares) {
+            List<Line> lines, boolean waived, int proofPhotos, boolean held, List<ShareController.Share> shares,
+            String reviewUser) {
+
+        /** A claim whose review assignment is not known here; {@link ClaimController#withLog} reads it from the store. */
+        Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String settledDue, String openedBy, boolean stated, String statedDue,
+                String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+                boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments, Integer batch,
+                List<Line> lines, boolean waived, int proofPhotos, boolean held, List<ShareController.Share> shares) {
+            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, comments,
+                    batch, lines, waived, proofPhotos, held, shares, null);
+        }
+
+        /** The claim with the user its review is assigned to. */
+        Claim withReviewUser(String user) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, remindedOn,
+                    ref, tags, comments, batch, lines, waived, proofPhotos, held, shares, user);
+        }
 
         /** A claim whose shares are not known here; {@link ClaimController#withLog} reads them from the store. */
         Claim(long id, long personId, String amount, String date, String note, String status,
@@ -170,10 +189,10 @@ public final class ClaimController {
         /** The claim with its status log, reminded date and reference. */
         Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged,
                 List<Comment> written, Integer settleBatch, List<Line> itemised, boolean isWaived, int photos,
-                boolean isHeld, List<ShareController.Share> held) {
+                boolean isHeld, List<ShareController.Share> held, String reviewer) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded,
-                    reference, tagged, written, settleBatch, itemised, isWaived, photos, isHeld, held);
+                    reference, tagged, written, settleBatch, itemised, isWaived, photos, isHeld, held, reviewer);
         }
     }
 
@@ -452,8 +471,9 @@ public final class ClaimController {
         boolean waived = false;
         int photos = 0;
         boolean held = false;
+        String reviewer = null;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT reminded_on, ref, tags, settle_batch, waived, proof_photos, held FROM claim WHERE id = ? AND sheet_id = ?")) {
+                "SELECT reminded_on, ref, tags, settle_batch, waived, proof_photos, held, review_user FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claim.id());
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -465,13 +485,14 @@ public final class ClaimController {
                     waived = rs.getBoolean(5);
                     photos = rs.getInt(6);
                     held = rs.getBoolean(7);
+                    reviewer = rs.getString(8);
                 }
             }
         }
         return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged,
                 comments(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), settleBatch,
                 lines(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), waived, photos, held,
-                ShareController.sharesOf(c, sheet).getOrDefault(claim.id(), List.of()));
+                ShareController.sharesOf(c, sheet).getOrDefault(claim.id(), List.of()), reviewer);
     }
 
     /** The claims, each with its status log read from the store. */
@@ -485,14 +506,14 @@ public final class ClaimController {
             out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags(),
                     written.getOrDefault(claim.id(), List.of()), claim.batch(),
                     itemised.getOrDefault(claim.id(), List.of()), claim.waived(), claim.proofPhotos(), claim.held(),
-                    shared.getOrDefault(claim.id(), List.of())));
+                    shared.getOrDefault(claim.id(), List.of()), claim.reviewUser()));
         }
         return out;
     }
 
     /** The columns {@link #row} reads, in order. */
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, settle_batch, waived, proof_photos, held";
+            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, settle_batch, waived, proof_photos, held, review_user";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim row(ResultSet rs) throws SQLException {
@@ -501,7 +522,7 @@ public final class ClaimController {
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
                 rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19), rs.getString(20), List.of(),
-                rs.getObject(21, Integer.class), List.of(), rs.getBoolean(22), rs.getInt(23), rs.getBoolean(24));
+                rs.getObject(21, Integer.class), List.of(), rs.getBoolean(22), rs.getInt(23), rs.getBoolean(24)).withReviewUser(rs.getString(25));
     }
 
     /** A date as yyyy-mm-dd, or null. */
@@ -1706,6 +1727,49 @@ public final class ClaimController {
             }
             audit("CLAIM_WAIVED", sheet, by, stored.person(), was);
             before.audit(c, by);
+            return withLog(c, sheet, was);
+        });
+        ctx.json(saved);
+    }
+
+    /** The user a REVIEW claim's review is assigned to, as typed. */
+    public record ReviewAssignInput(String user) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/review-assign — a steward assigns a REVIEW claim's review
+     * to a user (replacing any earlier assignee): REVIEW_ASSIGNED is audited, naming the claim like
+     * every claim line, then {@code user=<user>}. Refused (400/409) before anything is written: a blank
+     * user, a claim of any other status, or anyone not a steward.
+     */
+    public static void assignReview(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        ReviewAssignInput body = ctx.bodyAsClass(ReviewAssignInput.class);
+        String user = body == null || body.user() == null ? "" : body.user().trim();
+        Claim saved = Database.transaction(c -> {
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ConflictResponse("Only a steward can assign a review");
+            }
+            if (!"REVIEW".equals(was.status())) {
+                throw new ConflictResponse("A " + was.status() + " claim has no review to assign");
+            }
+            if (user.isEmpty()) {
+                throw new BadRequestResponse("Type the user to assign the review to");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET review_user = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'")) {
+                ps.setString(1, user);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed meanwhile");
+                }
+            }
+            auditWith("REVIEW_ASSIGNED", sheet, by, stored.person(), was, was.number(), "user=" + user);
             return withLog(c, sheet, was);
         });
         ctx.json(saved);
