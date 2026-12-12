@@ -233,3 +233,17 @@ export async function bulkSettleClaims(ids: number[]): Promise<BulkSettleResult>
   }
   return result;
 }
+
+export interface PasteResult {
+  added: number;
+  claims: Claim[];
+}
+
+/** Adds a DRAFT claim per pasted line (name,amount,date,note), in order; rejects, adding none,
+ *  when any line is refused. Puts the added claims on the list, newest first. */
+export async function pasteClaims(text: string): Promise<number> {
+  const sheet = claims.sheet;
+  const result = await postJson<PasteResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-paste`, { text });
+  if (claims.sheet === sheet) claims.list.unshift(...[...result.claims].reverse());
+  return result.added;
+}

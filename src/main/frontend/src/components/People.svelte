@@ -30,6 +30,7 @@
   import { periods, personPeriodDue } from '../state/periods.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
+  import PasteClaims from './PasteClaims.svelte';
 
   let name = $state('');
   let grade = $state<Grade>('A');
@@ -319,6 +320,7 @@
   </form>
 
   <QuickAdd />
+  <PasteClaims />
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
