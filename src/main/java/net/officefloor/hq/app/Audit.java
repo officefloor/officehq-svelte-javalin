@@ -52,8 +52,50 @@ public final class Audit {
         ACTING.remove();
     }
 
+    /** While set, this thread's records are held here instead of written (see {@link #held}). */
+    private static final ThreadLocal<java.util.List<String>> HELD = new ThreadLocal<>();
+
+    /** Work whose audit records are held until it is done. */
+    @FunctionalInterface
+    public interface HeldWork<T> {
+        T run() throws java.sql.SQLException;
+    }
+
+    /**
+     * Runs {@code work} holding back every record it makes: they are written, in order, only once
+     * it returns normally; if it throws (a refusal), they are dropped and nothing is written.
+     */
+    public static <T> T held(HeldWork<T> work) throws java.sql.SQLException {
+        java.util.List<String> outer = HELD.get();
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        HELD.set(lines);
+        T result;
+        try {
+            result = work.run();
+        } finally {
+            if (outer == null) {
+                HELD.remove();
+            } else {
+                HELD.set(outer);
+            }
+        }
+        for (String line : lines) {
+            record(line);
+        }
+        return result;
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
-    public static synchronized void record(String entry) {
+    public static void record(String entry) {
+        java.util.List<String> held = HELD.get();
+        if (held != null) {
+            held.add(entry);
+            return;
+        }
+        write(entry);
+    }
+
+    private static synchronized void write(String entry) {
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {

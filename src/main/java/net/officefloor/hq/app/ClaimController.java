@@ -639,32 +639,65 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims-bulk/settle — settles every selected claim by the rules of the
-     * single settle, by the signed-in user, in list order. A claim that goes PENDING counts as
-     * settled; a claim that cannot be settled (or is not on the sheet) is left as it is and counted
-     * as refused.
+     * POST /api/sheets/{id}/claims-bulk/settle — settles the selected claims all or nothing, by the
+     * rules of the single settle, by the signed-in user, in list order. If any of them cannot be
+     * settled (or is not on the sheet) none is: every one counts as refused and nothing is written.
+     * Otherwise they all are (a claim that goes PENDING counts as settled), become the sheet's next
+     * batch, and after the claims' own lines a {@code BATCH_SETTLED} line is written.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
-        Bulk done = bulk(ctx, TRANSITIONS.get("settle"));
-        List<Claim> claims = done.changed();
-        if (!claims.isEmpty()) {
-            String sheet = ctx.pathParam("id").trim();
-            claims = Database.transaction(c -> batch(c, sheet, done.changed()));
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        BulkInput body = ctx.bodyAsClass(BulkInput.class);
+        Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
+        wanted.remove(null);
+        if (wanted.isEmpty()) {
+            ctx.json(new BulkSettleResult(0, 0, List.of()));
+            return;
         }
-        ctx.json(new BulkSettleResult(claims.size(), done.refused(), claims));
+        if (RoleController.viewer(ctx) || SheetController.archived(ctx)) {
+            // a viewer's bulk change, or any on an archived sheet, does nothing
+            ctx.json(new BulkSettleResult(0, wanted.size(), List.of()));
+            return;
+        }
+        List<Long> ordered = listOrder(sheet, wanted);
+        if (ordered.size() != wanted.size()) {
+            // a selected claim not on the sheet cannot be settled, so none is
+            ctx.json(new BulkSettleResult(0, wanted.size(), List.of()));
+            return;
+        }
+        Transition settleT = TRANSITIONS.get("settle");
+        List<Claim> claims;
+        try {
+            claims = Audit.held(() -> Database.transaction(c -> {
+                List<Claim> changed = new ArrayList<>();
+                for (long claimId : ordered) {
+                    changed.add(transition(c, sheet, by, claimId, settleT, null, null));
+                }
+                return batch(c, sheet, by, changed);
+            }));
+        } catch (HttpResponseException refused) {
+            // One refusal refuses them all: the transaction rolled back and its lines were dropped.
+            ctx.json(new BulkSettleResult(0, wanted.size(), List.of()));
+            return;
+        }
+        ctx.json(new BulkSettleResult(claims.size(), 0, claims));
     }
 
     /**
      * Makes the claims a bulk settle settled (or put PENDING) the sheet's next batch: the sheet's last
-     * batch number goes up by one and each claim carries it. Returns the claims as stored now.
+     * batch number goes up by one and each claim carries it. Writes the batch's line: its number, how
+     * many claims it has and the frozen figures of those SETTLED, added up. Returns the claims as
+     * stored now.
      */
-    private static List<Claim> batch(Connection c, String sheet, List<Claim> settled) throws SQLException {
+    private static List<Claim> batch(Connection c, String sheet, String by, List<Claim> settled) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET settle_batch = settle_batch + 1 WHERE id = ?")) {
             ps.setString(1, sheet);
             ps.executeUpdate();
         }
         int number = lastBatch(c, sheet);
         List<Claim> out = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
         try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
             for (Claim claim : settled) {
                 ps.setInt(1, number);
@@ -672,8 +705,13 @@ public final class ClaimController {
                 ps.setString(3, sheet);
                 ps.executeUpdate();
                 out.add(withLog(c, sheet, claim));
+                if ("SETTLED".equals(claim.status()) && claim.settledDue() != null) {
+                    total = total.add(new BigDecimal(claim.settledDue()));
+                }
             }
         }
+        Audit.change("BATCH_SETTLED", sheet, by, "batch=" + number, "count=" + settled.size(),
+                "total=" + money(total));
         return out;
     }
 
