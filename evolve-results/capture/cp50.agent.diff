@@ -1,0 +1,433 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index ceae772..9aeffcf 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -5,6 +5,8 @@
+     changeClaimStatus,
+     reassignClaim,
+     resettleClaim,
++    deferClaim,
++    isDeferred,
+     claimsOf,
+     claimSelection,
+     setClaimSelected,
+@@ -44,6 +46,8 @@
+   let rejectReasons = $state<Record<number, string>>({});
+ 
+   function refusal(claim: Claim, action: ClaimAction): string {
++    if (action === 'settle' && claim.status === 'OPEN' && isDeferred(claim))
++      return `This claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`;
+     if (action === 'settle' && claim.status === 'OPEN') return 'The user who opened this claim cannot settle it.';
+     if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
+       return action === 'approve'
+@@ -82,6 +86,30 @@
+     }
+   }
+ 
++  // The date typed to defer each claim until, by claim id.
++  let deferUntil = $state<Record<number, string>>({});
++
++  async function defer(claim: Claim): Promise<void> {
++    actionError = null;
++    const until = (deferUntil[claim.id] ?? '').trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
++      actionError = { id: claim.id, message: 'Type the date to defer the claim until (yyyy-mm-dd).' };
++      return;
++    }
++    try {
++      await deferClaim(claim.id, until);
++      delete deferUntil[claim.id];
++    } catch {
++      actionError = {
++        id: claim.id,
++        message:
++          claim.status !== 'OPEN'
++            ? `A ${claim.status} claim cannot be deferred.`
++            : 'Could not defer the claim: the date must be after today, and the claim not in a closed period.',
++      };
++    }
++  }
++
+   // The person chosen to move each claim to, by claim id.
+   let reassignTo = $state<Record<number, string>>({});
+ 
+@@ -212,6 +240,8 @@
+         <td data-testid="claim-period">{periodOf(claim.date)?.name ?? ''}</td>
+         <td data-testid="claim-due-by">{dueBy(claim)}</td>
+         <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
++        <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
++        <td data-testid="claim-deferred-until">{isDeferred(claim) ? claim.deferredUntil : ''}</td>
+         <td>
+           <ol data-testid="claim-log">
+             {#each claim.log as entry, i (i)}
+@@ -235,6 +265,17 @@
+             }}
+           />
+           <button type="button" data-testid="claim-reject" onclick={() => act(claim, 'reject')}>Reject</button>
++          <input
++            type="date"
++            data-testid="claim-defer-date"
++            aria-label="Defer until"
++            value={deferUntil[claim.id] ?? ''}
++            oninput={(e) => {
++              deferUntil[claim.id] = e.currentTarget.value;
++              if (actionError?.id === claim.id) actionError = null;
++            }}
++          />
++          <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
+           <select
+             data-testid="claim-reassign-to"
+             aria-label="Move to"
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 0021f31..128a2a4 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -1,6 +1,7 @@
+ // The claims on the active sheet, newest first. Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+ import { people, heldOn } from './people.svelte';
++import { session } from './session.svelte';
+ 
+ export interface Claim {
+   id: number;
+@@ -29,6 +30,9 @@ export interface Claim {
+   dueBy: string;
+   /** The claim's status log, oldest first: one entry per status it has had. */
+   log: ClaimLogEntry[];
++  /** The date (yyyy-mm-dd) the claim was last deferred to; null when never deferred. The claim is
++   *  deferred while this is after the sheet's today (see isDeferred). */
++  deferredUntil: string | null;
+ }
+ 
+ /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
+@@ -67,6 +71,12 @@ export function isOpen(claim: Claim): boolean {
+   return claim.status === 'OPEN' || claim.status === 'PENDING';
+ }
+ 
++/** Whether the claim is deferred: its deferred-until date is after the sheet's today. Until then it
++ *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
++export function isDeferred(claim: Claim): boolean {
++  return claim.deferredUntil !== null && claim.deferredUntil > session.today;
++}
++
+ /** Whether the person's last statement binds the claim: stated, and not PENDING (a PENDING claim
+  *  shows its live figure). */
+ export function isBound(claim: Claim): boolean {
+@@ -111,8 +121,10 @@ function heldClaim(claim: Claim): boolean {
+ }
+ 
+ /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
+- *  (or bound by a statement whatever their date), count toward claimed, due-total and every total. */
++ *  (or bound by a statement whatever their date), count toward claimed, due-total and every total;
++ *  a deferred claim counts in none. */
+ export function counts(claim: Claim): boolean {
++  if (isDeferred(claim)) return false;
+   return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !heldClaim(claim)));
+ }
+ 
+@@ -175,6 +187,16 @@ export async function resettleClaim(id: number): Promise<void> {
+   if (i >= 0) claims.list[i] = saved;
+ }
+ 
++/** Defers an OPEN claim until `until` (a date after the sheet's today). Rejects when the server
++ *  refuses. */
++export async function deferClaim(id: number, until: string): Promise<void> {
++  const sheet = claims.sheet;
++  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/defer`, { until });
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((c) => c.id === id);
++  if (i >= 0) claims.list[i] = saved;
++}
++
+ /** Moves a claim to another person (a steward's DRAFT, OPEN or PENDING claim); it is listed as its
+  *  new person's newest claim. Rejects when the server refuses the move. */
+ export async function reassignClaim(id: number, personId: number): Promise<void> {
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index eb061e8..eb3a8ed 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -2,7 +2,7 @@
+ // from-date through its to-date, when it has one), and the dues they give.
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+-import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, type Claim } from './claims.svelte';
++import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, type Claim } from './claims.svelte';
+ import type { Grade, Person } from './people.svelte';
+ import { gradeOn, gradeNow } from './grades';
+ import { session } from './session.svelte';
+@@ -222,9 +222,10 @@ export function dueBy(claim: Claim): string {
+   return claim.dueBy;
+ }
+ 
+-/** A claim is overdue when it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
++/** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by is before the
++ *  sheet's today. */
+ export function isOverdue(claim: Claim): boolean {
+-  return isOpen(claim) && dueBy(claim) < session.today;
++  return isOpen(claim) && !isDeferred(claim) && dueBy(claim) < session.today;
+ }
+ 
+ /** A person's overdue claims that count (not on hold): how many, and their figures added up (a
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ef470c0..58188ce 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -53,6 +53,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 6a3bcc2..ea9e89a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -60,6 +60,18 @@ public final class ClaimController {
+         return stated && !"PENDING".equals(status);
+     }
+ 
++    /**
++     * Whether the claim (alias {@code cl}) is deferred: its deferred-until date is after the sheet's
++     * today. Until then it counts in no total, is not overdue, cannot be settled and no statement binds it.
++     */
++    static final String DEFERRED_CL = "(cl.deferred_until IS NOT NULL AND cl.deferred_until >"
++            + " (SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id))";
++
++    /** Whether a claim deferred until {@code until} (null: never) is deferred on {@code today}. */
++    static boolean deferred(String until, LocalDate today) {
++        return until != null && LocalDate.parse(until).isAfter(today);
++    }
++
+     /** A rejection's reason. */
+     public record RejectInput(String reason) {
+     }
+@@ -77,15 +89,17 @@ public final class ClaimController {
+      * {@code stated} tells whether the person's last statement bound the claim, and {@code statedDue}
+      * is the figure it was bound to (null when it had none). {@code dueBy} is fixed when the claim is
+      * created: its date plus the terms of its person's grade in force on that date.
++     * {@code deferredUntil} is the date the claim was last deferred to (null when never); it is
++     * deferred while that date is after the sheet's today.
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue,
+-            String corrects, String dueBy, List<LogEntry> log) {
++            String corrects, String dueBy, List<LogEntry> log, String deferredUntil) {
+ 
+         /** The claim with its status log. */
+         Claim withLog(List<LogEntry> entries) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, entries);
++                    statedDue, corrects, dueBy, entries, deferredUntil);
+         }
+     }
+ 
+@@ -179,14 +193,19 @@ public final class ClaimController {
+ 
+     /** The columns {@link #row} reads, in order. */
+     static final String COLUMNS =
+-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by";
++            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until";
+ 
+     /** A claim from a row selected with {@link #COLUMNS}. */
+     static Claim row(ResultSet rs) throws SQLException {
+         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+-                money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of());
++                money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)));
++    }
++
++    /** A date as yyyy-mm-dd, or null. */
++    private static String date(Date d) {
++        return d == null ? null : d.toLocalDate().toString();
+     }
+ 
+     /** POST /api/sheets/{id}/people/{personId}/claims — adds a claim; a blank date is the sheet's today. */
+@@ -397,6 +416,10 @@ public final class ClaimController {
+         if (!t.from().contains(was.status())) {
+             throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
+         }
++        // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
++        if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), SheetController.today(c, sheet))) {
++            throw new ConflictResponse("A deferred claim cannot be settled until " + was.deferredUntil());
++        }
+         // Four eyes: the user who opened a claim cannot settle it.
+         if ("SETTLED".equals(t.to()) && by.equals(was.openedBy())) {
+             throw new ConflictResponse("The user who opened a claim cannot settle it");
+@@ -472,7 +495,8 @@ public final class ClaimController {
+             }
+         }
+         Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), to, number,
+-                money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects(), was.dueBy(), List.of());
++                money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects(), was.dueBy(), List.of(),
++                was.deferredUntil());
+         // A numbered claim's audit line carries its number; a settled one ends with its due.
+         String auditNumber = number;
+         if ("SETTLED".equals(to)) {
+@@ -530,7 +554,7 @@ public final class ClaimController {
+             }
+             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
+                     was.number(), money(settledDue), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
+-                    was.dueBy(), List.of());
++                    was.dueBy(), List.of(), was.deferredUntil());
+             List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
+                     "date=" + claim.date()));
+             if (claim.number() != null) {
+@@ -546,6 +570,63 @@ public final class ClaimController {
+         ctx.json(saved);
+     }
+ 
++    /** The date to defer a claim until (yyyy-mm-dd). */
++    public record DeferInput(String until) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/defer — defers an OPEN claim (not in a closed period)
++     * until a date after the sheet's today; CLAIM_DEFERRED is audited, ending {@code until=<date>}.
++     * Refused (400/404/409) before anything is written.
++     */
++    public static void defer(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String by = SessionController.user(ctx);
++        DeferInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(DeferInput.class);
++        String raw = body == null || body.until() == null ? "" : body.until().trim();
++        LocalDate until;
++        try {
++            until = LocalDate.parse(raw);
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("The date to defer until must be yyyy-mm-dd");
++        }
++        Claim saved = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            Stored stored = stored(c, sheet, claimId);
++            Claim was = stored.claim();
++            if (!"OPEN".equals(was.status())) {
++                throw new ConflictResponse("A " + was.status() + " claim cannot be deferred");
++            }
++            if (!until.isAfter(SheetController.today(c, sheet))) {
++                throw new ConflictResponse("A claim can only be deferred to a date after today");
++            }
++            PeriodController.requireOpen(c, sheet, LocalDate.parse(was.date()));
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
++                ps.setDate(1, Date.valueOf(until));
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                if (ps.executeUpdate() == 0) {
++                    throw new ConflictResponse("The claim was changed by someone else");
++                }
++            }
++            Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
++                    was.number(), was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
++                    was.dueBy(), List.of(), until.toString());
++            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
++                    "date=" + claim.date()));
++            if (claim.number() != null) {
++                fields.add("number=" + claim.number());
++            }
++            fields.add("until=" + until);
++            Audit.change("CLAIM_DEFERRED", sheet, by, fields.toArray(String[]::new));
++            before.audit(c, by);
++            return withLog(c, sheet, claim);
++        });
++        ctx.json(saved);
++    }
++
+     /** The person a claim is moved to. */
+     public record ReassignInput(Long personId) {
+     }
+@@ -601,7 +682,8 @@ public final class ClaimController {
+                 }
+             }
+             Claim claim = new Claim(was.id(), toId, was.amount(), was.date(), was.note(), was.status(),
+-                    was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy(), List.of());
++                    was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy(), List.of(),
++                    was.deferredUntil());
+             List<String> fields = new ArrayList<>(List.of("person=" + to, "amount=" + claim.amount(),
+                     "date=" + claim.date()));
+             if (claim.number() != null) {
+@@ -638,7 +720,7 @@ public final class ClaimController {
+     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
+-                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by"
++                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until"
+                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+             ps.setLong(1, claimId);
+@@ -651,7 +733,7 @@ public final class ClaimController {
+                         rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+-                        rs.getDate(13).toLocalDate().toString(), List.of());
++                        rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)));
+                 return new Stored(claim, rs.getString(6));
+             }
+         }
+@@ -740,7 +822,7 @@ public final class ClaimController {
+     private static Claim claim(long id, long personId, Valid in, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue, String dueBy) {
+         return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number,
+-                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy, List.of());
++                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy, List.of(), null);
+     }
+ 
+     /** Two decimals, or null. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index c555b30..2e86bb3 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -32,10 +32,12 @@ public final class Rollup {
+     /**
+      * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
+      * SETTLED ones, and OPEN or PENDING ones unless dated within one of their person's holds and not
+-     * bound by a statement (a stated claim that is not PENDING).
++     * bound by a statement (a stated claim that is not PENDING); a claim deferred past the sheet's
++     * today counts in none.
+      */
+-    static final String COUNTED_CL = "(cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
+-            + "(cl.stated AND cl.status <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + ")))";
++    static final String COUNTED_CL = "((cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
++            + "(cl.stated AND cl.status <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + "))) AND NOT "
++            + ClaimController.DEFERRED_CL + ")";
+ 
+     private Rollup() {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 8f8f6a9..6284792 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -14,7 +14,8 @@ import java.util.Set;
+ 
+ /**
+  * A person's statements. Taking one records the person's due-total at that moment and binds every
+- * claim of theirs that counts (SETTLED, or OPEN or PENDING unless dated within one of their holds) to the figure it has then: from then on the claim
++ * claim of theirs that counts (SETTLED, or OPEN or PENDING unless dated within one of their holds,
++ * and not deferred past today) to the figure it has then: from then on the claim
+  * shows and totals that figure, whatever later rate or grade changes would make it, until the
+  * person's next statement. A claim of theirs that does not count at a statement is left unbound.
+  */
+@@ -53,7 +54,9 @@ public final class StatementController {
+             for (ClaimController.Claim claim : claims(c, sheet, personId)) {
+                 // OPEN and PENDING claims dated within a hold (and not already bound) count in no total,
+                 // so a statement leaves them unbound.
+-                if (!COUNTING.contains(claim.status()) || (ClaimController.isOpen(claim.status())
++                // A claim deferred past today counts in no total either, bound before or not.
++                if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), today)
++                        || (ClaimController.isOpen(claim.status())
+                         && !ClaimController.bound(claim.status(), claim.stated())
+                         && person.heldOn(LocalDate.parse(claim.date())))) {
+                     unbind.add(new long[] {claim.id()});
+diff --git a/src/main/resources/db/migration/V36__claim_deferred.sql b/src/main/resources/db/migration/V36__claim_deferred.sql
+new file mode 100644
+index 0000000..ac68765
+--- /dev/null
++++ b/src/main/resources/db/migration/V36__claim_deferred.sql
+@@ -0,0 +1,4 @@
++-- An OPEN claim can be deferred to a date after the sheet's today. Until the sheet's today reaches
++-- deferred_until the claim counts in no total, is not overdue, cannot be settled and is left unbound
++-- by a statement; from that day on it is an OPEN claim like any other. NULL: never deferred.
++ALTER TABLE claim ADD COLUMN deferred_until DATE;
