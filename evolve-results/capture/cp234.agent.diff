@@ -1,0 +1,44 @@
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index ed59a18..5077d68 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -3,6 +3,7 @@
+   // whose name or an alias contains the typed text, case ignored.
+   import { getJson } from '../api/http';
+   import { session } from '../state/session.svelte';
++  import { downloadCsv } from '../csv';
+ 
+   type Line = { sheet: string; name: string; grade: string | null; dueTotal: string };
+ 
+@@ -31,6 +32,22 @@
+       if (mine === seq) error = 'Could not search the tree.';
+     }
+   }
++
++  let exportError = $state('');
++
++  /** Downloads every person of the tree as a CSV file: this sheet's people first in list order,
++   *  then the other sheets' by sheet id, each with their grade and due-total as their sheet shows. */
++  async function exportTree(): Promise<void> {
++    exportError = '';
++    try {
++      const found = await getJson<Line[]>(`/api/sheets/${encodeURIComponent(session.sheet)}/search?q=`);
++      const rows = [['sheet', 'name', 'grade', 'due-total']];
++      for (const line of found) rows.push([line.sheet, line.name, line.grade ?? '', line.dueTotal]);
++      downloadCsv(rows, 'tree.csv');
++    } catch {
++      exportError = 'Could not export the tree.';
++    }
++  }
+ </script>
+ 
+ <section data-testid="search-section">
+@@ -44,6 +61,8 @@
+     Found: <strong data-testid="search-count">{count}</strong>
+     {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
+   </form>
++  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
++  {#if exportError}<p data-testid="export-tree-error" role="alert">{exportError}</p>{/if}
+   <ul>
+     {#each lines as line, i (i)}
+       <li data-testid="search-line">{line.sheet} {line.grade ? `${line.name} (${line.grade})` : line.name} {line.dueTotal}</li>
