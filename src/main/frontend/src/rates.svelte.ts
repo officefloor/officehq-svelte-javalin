@@ -3,7 +3,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
-import { settings, floorOn, latePctOn } from './settings.svelte';
+import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
  *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
@@ -132,17 +132,18 @@ function addDays(date: string, days: number): string {
 }
 
 /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
- *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded
+ *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure, each rounded
  *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
  *  statement: it keeps following the sheet's today until settling freezes it into the due. A correction
  *  gains none. */
-function lateCents(c: Claim, figure: bigint): bigint {
-  if (!isOverdue(c) || figure <= 0n) return 0n;
-  const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
+function lateCents(c: Claim, person: Person, figure: bigint): bigint {
+  if (!isOverdue(c, person) || figure <= 0n) return 0n;
+  const from = lateFrom(c, person);
+  const periods = Math.floor(daysBetween(from, session.today) / 30);
   const amount = showHundredths(figure);
   let cents = 0n;
   for (let k = 1; k <= periods; k++) {
-    cents += dueCents(amount, latePctOn(addDays(dueBy(c), 30 * k)), roundsHalfUp(c)) ?? 0n;
+    cents += dueCents(amount, latePctOn(addDays(from, 30 * k)), roundsHalfUp(c)) ?? 0n;
   }
   return cents;
 }
@@ -153,7 +154,7 @@ function lateCents(c: Claim, figure: bigint): bigint {
 export function claimDueCents(c: Claim, person: Person): bigint | null {
   const figure = figureCents(c, person);
   if (figure === null || c.due !== null || isCorrection(c)) return figure;
-  const charged = figure + lateCents(c, figure);
+  const charged = figure + lateCents(c, person, figure);
   const floor = hundredths(floorOn(c.date));
   return charged < floor ? floor : charged;
 }
@@ -205,9 +206,17 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
-export function isOverdue(c: Claim): boolean {
-  return (c.status === 'OPEN' || c.status === 'PENDING') && !isDeferred(c) && dueBy(c) < session.today;
+/** The date a claim's lateness is counted from: its due-by plus the grace days of the grade its
+ *  person has on the claim's date, in force on that date (none: the due-by itself). */
+export function lateFrom(c: Claim, person: Person): string {
+  const grace = graceOn(gradeOn(person, c.date), c.date);
+  return grace === 0 ? dueBy(c) : addDays(dueBy(c), grace);
+}
+
+/** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by plus its grace
+ *  (see lateFrom) is before the sheet's today. */
+export function isOverdue(c: Claim, person: Person): boolean {
+  return (c.status === 'OPEN' || c.status === 'PENDING') && !isDeferred(c) && lateFrom(c, person) < session.today;
 }
 
 /** The overdue claims among `list` (the claims that count) and their dues added up (a due that is
@@ -216,7 +225,7 @@ export function overdueOf(list: Claim[], person: Person): { count: number; cents
   let count = 0;
   let cents = 0n;
   for (const c of list) {
-    if (!isOverdue(c)) continue;
+    if (!isOverdue(c, person)) continue;
     count++;
     cents += claimDueCents(c, person) ?? 0n;
   }

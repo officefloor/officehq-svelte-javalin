@@ -81,6 +81,12 @@ public final class SettingsController {
             gradeTerms.put(grade, own == null ? null : Integer.parseInt(own));
         }
         m.put("gradeTerms", gradeTerms);
+        Map<String, Integer> gradeGrace = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            String own = h.on("grace-" + grade, today);
+            gradeGrace.put(grade, own == null ? null : Integer.parseInt(own));
+        }
+        m.put("gradeGrace", gradeGrace);
         m.put("latePct", h.latePct(today).setScale(2).toPlainString());
         BigDecimal threshold = h.proofThreshold(today);
         m.put("proofThreshold", threshold == null ? null : threshold.setScale(2).toPlainString());
@@ -96,7 +102,11 @@ public final class SettingsController {
         m.put("entryDate", entry == null ? "" : entry.toString());
         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
         Map<String, Object> dated = new LinkedHashMap<>();
-        for (String key : List.of("floor", "late-pct")) {
+        List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct"));
+        for (String grade : GRADES) {
+            datedShown.add("grace-" + grade);
+        }
+        for (String key : datedShown) {
             List<Map<String, Object>> values = new ArrayList<>();
             for (Map.Entry<LocalDate, String> e : h.values().getOrDefault(key, new TreeMap<>()).entrySet()) {
                 Map<String, Object> v = new LinkedHashMap<>();
@@ -159,6 +169,10 @@ public final class SettingsController {
             keys.add(new DatedKey("terms-" + grade, "terms-" + grade, DAYS,
                     "The terms of grade " + grade + " must be a whole number of days, 0 or more", false));
         }
+        for (String grade : GRADES) {
+            keys.add(new DatedKey("grace-" + grade, "grace-" + grade, DAYS,
+                    "The grace days of grade " + grade + " must be a whole number of days, 0 or more", false));
+        }
         keys.add(new DatedKey("latePct", "late-pct", PCT,
                 "The late percent must be 0.00 or more, with up to two decimals", true));
         keys.add(new DatedKey("proofThreshold", "proof-threshold", LIMIT,
@@ -169,12 +183,12 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?,
+     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
      * latePct?, proofThreshold?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
-     * 0.00), blank terms of a grade the sheet's terms. A blank policy date is the sheet's today, a
+     * 0.00), blank terms of a grade the sheet's terms, blank grace days of a grade none. A blank policy date is the sheet's today, a
      * blank period numbering from-date turns it off. Answers the values in force on the sheet's today.
      */
     public static void save(Context ctx) throws SQLException {
@@ -283,7 +297,8 @@ public final class SettingsController {
                 // are told after them. A claim's due-by is fixed when it is created, so the terms move
                 // no claim already made; the clerk limit moves no figure.
                 String key = save.k().key();
-                boolean moves = key.equals("floor") || key.equals("cap") || key.equals("late-pct");
+                boolean moves = key.equals("floor") || key.equals("cap") || key.equals("late-pct")
+                        || key.startsWith("grace-");
                 Rollup.Snapshot before = moves ? Rollup.before(c, sheet) : null;
                 LocalDate from = save.from() != null ? save.from() : today;
                 try (PreparedStatement ps = c.prepareStatement(
@@ -495,6 +510,12 @@ public final class SettingsController {
         int termsOf(String grade, LocalDate date) {
             String own = grade == null ? null : on("terms-" + grade.trim(), date);
             return own == null ? terms(date) : Integer.parseInt(own);
+        }
+
+        /** The grace days of a grade in force on a date, or 0 when it has none (or the grade is null). */
+        int graceOf(String grade, LocalDate date) {
+            String own = grade == null ? null : on("grace-" + grade.trim(), date);
+            return own == null ? 0 : Integer.parseInt(own);
         }
 
         /** The clerk limit in force on a date, or null when there is none. */

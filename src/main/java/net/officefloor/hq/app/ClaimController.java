@@ -555,8 +555,9 @@ public final class ClaimController {
             // The late charge is frozen in with it.
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
             boolean bound = stated && !"PENDING".equals(status);
+            Late late = Late.of(c, sheet);
             due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, status,
-                    f.date, dueBy, roundDate, Late.of(c, sheet));
+                    f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
             BigDecimal threshold = SettingsController.history(c, sheet).proofThreshold(f.date);
@@ -830,8 +831,9 @@ public final class ClaimController {
         }
         LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
         String grade = PersonController.gradeOn(c, personId, f.date);
-        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, "OPEN", f.date, dueBy,
-                roundDate, Late.of(c, sheet));
+        Late late = Late.of(c, sheet);
+        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, "OPEN", f.date,
+                late.lateFrom(grade, f.date, dueBy), roundDate, late);
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
             ps.setBigDecimal(1, due);
@@ -1019,12 +1021,13 @@ public final class ClaimController {
                 if (fixed != null) {
                     return fixed;
                 }
+                String grade = PersonController.gradeOn(c, rs.getLong(1), date);
                 BigDecimal figure = rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
-                        : liveDue(c, sheet, PersonController.gradeOn(c, rs.getLong(1), date), rs.getBigDecimal(2), date,
-                                roundDate);
+                        : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate);
+                Late late = Late.of(c, sheet);
                 // A deferred claim is not overdue: it gains no late charge (it is still floored).
                 return dueOf(figure, rs.getBigDecimal(2), rs.getBoolean(10) ? "DEFERRED" : status, date,
-                        rs.getDate(9).toLocalDate(), roundDate, Late.of(c, sheet));
+                        late.lateFrom(grade, date, rs.getDate(9).toLocalDate()), roundDate, late);
             }
         }
     }
@@ -1383,6 +1386,15 @@ public final class ClaimController {
             return settings.latePct(on);
         }
 
+        /**
+         * The date a claim's lateness is counted from: its due-by plus the grace days of the grade its
+         * person has on the claim's date, in force on that date (none: the due-by itself). The claim is
+         * overdue once this is before today, and its late charge's 30-day boundaries are counted from it.
+         */
+        LocalDate lateFrom(String grade, LocalDate claimDate, LocalDate dueBy) {
+            return dueBy.plusDays(settings.graceOf(grade, claimDate));
+        }
+
         /** The floor in force on a claim's date. */
         BigDecimal floor(LocalDate claimDate) {
             return settings.floor(claimDate);
@@ -1396,7 +1408,7 @@ public final class ClaimController {
 
     /**
      * A claim's figure with its late charge on top: an OPEN or PENDING claim whose due-by (fixed when it was
-     * created) is before today gains, for each full 30 days it is overdue, the late percent in force on
+     * created; given here plus its grade's grace, see {@link Late#lateFrom}) is before today gains, for each full 30 days it is overdue, the late percent in force on
      * that boundary date (the due-by plus 30, 60, 90 ... days) of the figure, each charge rounded as the
      * policy date says for {@code roundDate}, and the charges added up; a boundary whose percent is 0.00
      * adds nothing. A figure that is n/a stays n/a; a correction's (at or below zero) gains no late charge.

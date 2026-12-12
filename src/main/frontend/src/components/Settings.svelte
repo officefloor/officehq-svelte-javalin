@@ -21,6 +21,9 @@
   // Terms per grade: blank means the grade uses the sheet's terms.
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeTermsTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // Grace days per grade: blank means the grade has none.
+  let gradeGrace = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeGraceTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let proofThreshold = $state('');
   let noteThreshold = $state('');
@@ -31,8 +34,8 @@
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
   let entryDate = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
+  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
+  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
   // The values in force follow the sheet's today: re-read them when it changes.
   let seenToday = '';
   $effect(() => {
@@ -65,6 +68,13 @@
       const own = settings.gradeTerms[g];
       const inForce = own === null ? '' : String(own);
       if (!gradeTermsTouched[g]) gradeTerms[g] = inForce;
+    }
+  });
+  $effect(() => {
+    for (const g of GRADES) {
+      const own = settings.gradeGrace[g];
+      const inForce = own === null || own === undefined ? '' : String(own);
+      if (!gradeGraceTouched[g]) gradeGrace[g] = inForce;
     }
   });
   $effect(() => {
@@ -226,6 +236,16 @@
       values[`terms-${g}`] = value;
       if (!dated(`terms-${g}`)) return;
     }
+    for (const g of GRADES) {
+      if (!gradeGraceTouched[g]) continue;
+      const value = gradeGrace[g].trim();
+      if (value && !DAYS.test(value)) {
+        settingsError = `The grace days of grade ${g} must be a whole number of days, 0 or more.`;
+        return;
+      }
+      values[`grace-${g}`] = value;
+      if (!dated(`grace-${g}`)) return;
+    }
     if (touched.latePct) {
       const value = latePct.trim();
       if (value && !PCT.test(value)) {
@@ -300,6 +320,7 @@
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
       touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false };
       gradeTermsTouched = { A: false, B: false, C: false };
+      gradeGraceTouched = { A: false, B: false, C: false };
       from = { ...NO_FROM };
     } catch {
       settingsError = 'Could not save the settings.';
@@ -357,6 +378,17 @@
       <label>From
         <input data-testid="setting-terms-{g}-from" placeholder="the sheet's today" bind:value={from[`terms-${g}`]}
           oninput={() => (gradeTermsTouched[g] = true)} />
+      </label>
+    {/each}
+    {#each GRADES as g (g)}
+      <label>Grace days of grade {g}
+        <input data-testid="setting-grace-{g}" inputmode="numeric" placeholder="none" bind:value={gradeGrace[g]}
+          onfocus={() => (gradeGraceTouched[g] = true)} oninput={() => (gradeGraceTouched[g] = true)} />
+      </label>
+      <span>Grace: <strong data-testid="setting-grace-{g}-current">{settings.gradeGrace[g] ?? ''}</strong></span>
+      <label>From
+        <input data-testid="setting-grace-{g}-from" placeholder="the sheet's today" bind:value={from[`grace-${g}`]}
+          oninput={() => (gradeGraceTouched[g] = true)} />
       </label>
     {/each}
     <label>Late percent

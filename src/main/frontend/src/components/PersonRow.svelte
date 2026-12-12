@@ -684,7 +684,7 @@
           <td data-testid="claim-note">{c.note}</td>
           <td data-testid="claim-due">{showDue(claimDueCents(c, person))}</td>
           <td data-testid="claim-due-by">{dueBy(c)}</td>
-          <td data-testid="claim-overdue">{isOverdue(c) ? 'yes' : 'no'}</td>
+          <td data-testid="claim-overdue">{isOverdue(c, person) ? 'yes' : 'no'}</td>
           <td data-testid="claim-status">{c.status}</td>
           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>

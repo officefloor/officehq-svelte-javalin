@@ -179,14 +179,15 @@ public final class Rollup {
                             : liveDue(rates, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
+                    LocalDate lateFrom = late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate());
                     BigDecimal shown = fixed != null ? fixed
                             : ClaimController.dueOf(figure, amount, rs.getString(7), rs.getDate(3).toLocalDate(),
-                                    rs.getDate(9).toLocalDate(), rs.getDate(8).toLocalDate(), late);
+                                    lateFrom, rs.getDate(8).toLocalDate(), late);
                     claimed.merge(person, amount, BigDecimal::add);
-                    // Overdue: OPEN or PENDING with its due-by before today; its due (n/a adds nothing) counts.
+                    // Overdue: OPEN or PENDING with its due-by plus its grade's grace before today; its due (n/a adds nothing) counts.
                     String status = rs.getString(7);
                     if (("OPEN".equals(status) || "PENDING".equals(status))
-                            && rs.getDate(9).toLocalDate().isBefore(today) && shown != null) {
+                            && lateFrom.isBefore(today) && shown != null) {
                         overdue.merge(person, shown, BigDecimal::add);
                     }
                     due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
@@ -287,13 +288,15 @@ public final class Rollup {
                         continue;
                     }
                     BigDecimal fixed = rs.getBigDecimal(4);
+                    String grade = gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate());
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
-                            : liveDue(rates, gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
+                            : liveDue(rates, grade,
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
                     if (fixed == null) {
                         figure = ClaimController.dueOf(figure, rs.getBigDecimal(2), rs.getString(7), rs.getDate(3).toLocalDate(),
-                                rs.getDate(9).toLocalDate(), rs.getDate(8).toLocalDate(), late);
+                                late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
+                                rs.getDate(8).toLocalDate(), late);
                     }
                     if (figure != null) {
                         byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
