@@ -1,13 +1,13 @@
 <script lang="ts">
   import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
-  import { people, poolMemberRetired } from '../state/people.svelte';
+  import { people, poolMemberRetired, poolMemberHeld } from '../state/people.svelte';
   import { settings } from '../state/settings.svelte';
 
   let name = $state('');
   let formError = $state('');
   let busy = false;
 
-  const cutsByPool = $derived(allPoolCuts(pools.list, settings.values['pot'] ?? '', retired));
+  const cutsByPool = $derived(allPoolCuts(pools.list, settings.values['pot'] ?? '', retired, poolMemberHeld));
 
   // Per pool: the chosen member (a person id, or pool:<name>), the typed share and the pool's error.
   let chosen = $state<Record<string, string>>({});

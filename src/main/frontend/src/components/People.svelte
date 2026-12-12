@@ -18,6 +18,7 @@
     transferPerson,
     isRetired,
     poolMemberRetired,
+    poolMemberHeld,
     personSelection,
     setPersonSelected,
     bulkGradePeople,
@@ -53,7 +54,7 @@
   import ImportPeople from './ImportPeople.svelte';
 
   // Each person's cut total in hundredths, by person id, from the pools and the sheet's pot.
-  const cutCents = $derived(personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired));
+  const cutCents = $derived(personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired, poolMemberHeld));
   const sheetCutCents = $derived(people.list.reduce((sum, p) => sum + (cutCents.get(p.id) ?? 0), 0));
 
   let name = $state('');

@@ -66,7 +66,7 @@ export function parentPool(list: Pool[], name: string): Pool | undefined {
 /** Each pool's cuts by member key (see poolCuts), by pool name. A pool that is a member of none
  *  shares out the sheet's pot; a member pool shares out its cut in the pool above, so it has no cuts
  *  when the pool above has none. */
-export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) => boolean): Map<string, Map<string, string> | null> {
+export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) => boolean, held: (m: PoolMember) => boolean = () => false): Map<string, Map<string, string> | null> {
   const out = new Map<string, Map<string, string> | null>();
   const cutsOf = (pool: Pool, seen: Set<string>): Map<string, string> | null => {
     if (out.has(pool.name)) return out.get(pool.name)!;
@@ -75,7 +75,7 @@ export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) 
     const above = parentPool(list, pool.name);
     let own: string | null = pot;
     if (above) own = cutsOf(above, seen)?.get(`pool:${pool.name}`) ?? null;
-    const cuts = own === null ? null : poolCuts(pool, own, retired);
+    const cuts = own === null ? null : poolCuts(pool, own, retired, held);
     out.set(pool.name, cuts);
     return cuts;
   };
@@ -85,9 +85,9 @@ export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) 
 
 /** Each person's cut total in hundredths, by person id: their cuts across every pool they are a
  *  member of, added up; a pool that shows no cuts (see allPoolCuts) adds nothing. */
-export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMember) => boolean): Map<number, number> {
+export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMember) => boolean, held: (m: PoolMember) => boolean = () => false): Map<number, number> {
   const out = new Map<number, number>();
-  const all = allPoolCuts(list, pot, retired);
+  const all = allPoolCuts(list, pot, retired, held);
   for (const pool of list) {
     const cuts = all.get(pool.name);
     if (!cuts) continue;
@@ -114,22 +114,28 @@ function halfEvenDiv(n: bigint, d: bigint): bigint {
 }
 
 /** Each member's cut of the pot (two decimals), by member key (memberKey), in a balanced pool; null when the pool
- *  is unbalanced or there is no pot. A member's cut is the pot times their share / 100, rounded half
- *  to even; a retired member cuts 0.00. The remainder (the pot minus the cuts) goes to the member with
- *  the largest share, the earliest added on a tie, so the cuts total exactly the pot. */
-export function poolCuts(pool: Pool, pot: string, retired: (m: PoolMember) => boolean): Map<string, string> | null {
+ *  is unbalanced or there is no pot. A retired member, and a person with a hold in force on the sheet's
+ *  today (`held`), cuts 0.00. Every other member has a cut: the pot times their share divided by the
+ *  shares of the members with a cut, added up, rounded half to even. The remainder (the pot minus the
+ *  cuts) goes to the member with a cut with the largest share, the earliest added on a tie, so the cuts
+ *  total exactly the pot; when no member has a cut, each cuts 0.00. */
+export function poolCuts(
+  pool: Pool,
+  pot: string,
+  retired: (m: PoolMember) => boolean,
+  held: (m: PoolMember) => boolean = () => false,
+): Map<string, string> | null {
   if (pot.trim() === '' || poolTotalCents(pool, retired) !== 10000) return null;
   const potCents = BigInt(Math.round(Number(pot) * 100));
+  const shareOf = (m: PoolMember): bigint => BigInt(Math.round(Number(m.share) * 100));
+  const cutting = pool.members.filter((m) => m.pool !== null || (!retired(m) && !held(m)));
+  const denom = cutting.reduce((sum, m) => sum + shareOf(m), 0n);
   const cents = new Map<string, bigint>();
+  for (const m of pool.members) cents.set(memberKey(m), 0n);
   let sum = 0n;
   let top: PoolMember | null = null;
-  for (const m of pool.members) {
-    if (m.pool === null && retired(m)) {
-      cents.set(memberKey(m), 0n);
-      continue;
-    }
-    const share = BigInt(Math.round(Number(m.share) * 100));
-    const cut = halfEvenDiv(potCents * share, 10000n);
+  for (const m of cutting) {
+    const cut = halfEvenDiv(potCents * shareOf(m), denom);
     cents.set(memberKey(m), cut);
     sum += cut;
     if (top === null || Number(m.share) > Number(top.share)) top = m;

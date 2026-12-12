@@ -10,6 +10,7 @@ import { pools, fetchPools, type PoolMember } from './pools.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
 import { descendants, clearDescendants, fetchDescendants, fetchOwnTotals } from './descendants.svelte';
 import { view } from './view.svelte';
+import { sheetToday } from './session.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -64,6 +65,13 @@ export function heldOn(person: Person, date: string): boolean {
 export function poolMemberRetired(m: PoolMember): boolean {
   const p = people.list.find((x) => x.id === m.personId);
   return p ? isRetired(p) : m.retired;
+}
+
+/** Whether a pool member is a person with a hold in force on the sheet's today. */
+export function poolMemberHeld(m: PoolMember): boolean {
+  if (m.personId === null) return false;
+  const p = people.list.find((x) => x.id === m.personId);
+  return p ? heldOn(p, sheetToday()) : false;
 }
 
 export function isRetired(person: Person): boolean {
