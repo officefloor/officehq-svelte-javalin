@@ -77,6 +77,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
+            config.routes.post("/api/sheets/{id}/claims/reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
@@ -102,7 +103,7 @@ public class Application {
         }).start(port);
     }
 
-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle");
+    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign");
 
     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
@@ -121,7 +122,7 @@ public class Application {
         }
     }
 
-    private static final java.util.Set<String> ARCHIVED_PASSES = java.util.Set.of("load", "archive", "claims/open", "claims/settle");
+    private static final java.util.Set<String> ARCHIVED_PASSES = java.util.Set.of("load", "archive", "claims/open", "claims/settle", "claims/reassign");
 
     private static void refuseArchived(Context ctx) throws java.sql.SQLException {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {

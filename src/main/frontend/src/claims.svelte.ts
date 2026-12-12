@@ -245,3 +245,15 @@ export async function bulkSettle(ids: number[]): Promise<{ settled: number; refu
   }
   return res;
 }
+
+/** Moves the selected claims to one person together; the store moves each it can, in list order, by
+ *  the rules of moving one claim, and leaves the rest. */
+export async function bulkReassign(ids: number[], personId: number): Promise<{ reassigned: number; refused: number }> {
+  const sheet = session.sheet;
+  const res = await postJson<{ reassigned: number; refused: number }>(`${base(sheet)}/claims/reassign`, { ids, personId }, session.user);
+  if (session.sheet === sheet) {
+    selectedClaims.clear();
+    await loadClaims(sheet);
+  }
+  return res;
+}

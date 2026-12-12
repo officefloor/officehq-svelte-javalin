@@ -467,19 +467,7 @@ public final class ClaimController {
             wanted.add(id(text(o), "No such claim"));
         }
         // The selected claims of the sheet in list order; any id not on the sheet is refused.
-        List<Long> ordered = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    if (wanted.contains(rs.getLong(1))) {
-                        ordered.add(rs.getLong(1));
-                    }
-                }
-            }
-        }
+        List<Long> ordered = listOrder(sheet, wanted);
         int done = 0;
         int refused = wanted.size() - ordered.size();
         Transition t = TRANSITIONS.get(action);
@@ -497,6 +485,24 @@ public final class ClaimController {
             }
         }
         return new int[] {done, refused};
+    }
+
+    /** The {@code wanted} claims of the sheet in list order (people in list order, newest claim first). */
+    private static List<Long> listOrder(String sheet, Set<Long> wanted) throws SQLException {
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (wanted.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        return ordered;
     }
 
     /**
@@ -1254,6 +1260,62 @@ public final class ClaimController {
         long toId = id(text(body.get("personId")), "No such person");
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Map<String, Object> moved = move(c, sheet, user, claimId, toId, false);
+            c.commit();
+            ctx.json(moved);
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/reassign {ids, personId} — moves the given claims to one person
+     * together. Each is moved in list order (people in list order, newest claim first within a
+     * person) by the rules of moving it alone, each in its own transaction with its own audit lines;
+     * one that cannot be moved is left as it is. A claim already the person's is moved in place (it
+     * lists as their newest). Answers how many were moved and how many were refused.
+     */
+    public static void bulkReassign(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        long toId = id(text(body.get("personId")), "No such person");
+        Object raw = body.get("ids");
+        if (!(raw instanceof List<?> given)) {
+            throw new BadRequestResponse("The claims are required");
+        }
+        Set<Long> wanted = new java.util.HashSet<>();
+        for (Object o : given) {
+            wanted.add(id(text(o), "No such claim"));
+        }
+        List<Long> ordered = listOrder(sheet, wanted);
+        int done = 0;
+        int refused = wanted.size() - ordered.size();
+        for (long claimId : ordered) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    move(c, sheet, user, claimId, toId, true);
+                    c.commit();
+                    done++;
+                } catch (io.javalin.http.HttpResponseException e) {
+                    c.rollback();
+                    refused++;
+                }
+            }
+        }
+        ctx.json(Map.of("reassigned", done, "refused", refused));
+    }
+
+    /**
+     * Moves one claim to person {@code toId} inside the caller's transaction, writing CLAIM_REASSIGNED
+     * and the rollup; refuses (writing nothing) a move its status, period, user or the person does not
+     * allow. {@code sameAllowed}: a claim already the person's is moved in place rather than refused.
+     */
+    private static Map<String, Object> move(Connection c, String sheet, String user, long claimId, long toId,
+            boolean sameAllowed) throws SQLException {
+        {
+            // Each claim of a bulk move by a viewer, or on an archived sheet, is refused.
+            SheetController.refuseArchived(c, sheet);
+            SettingsController.refuseViewer(c, sheet, user);
             Rollup.Snapshot before = Rollup.before(c, sheet);
             if (!SettingsController.allowed(c, sheet, user, "reassign")) {
                 throw new ForbiddenResponse("Your role may not move a claim", Map.of("reason", "NOT_STEWARD"));
@@ -1291,7 +1353,7 @@ public final class ClaimController {
             if (!MOVABLE.contains(status)) {
                 throw new ConflictResponse("A " + status + " claim cannot be moved to another person");
             }
-            if (toId == fromId) {
+            if (toId == fromId && !sameAllowed) {
                 throw new BadRequestResponse("The claim is already that person's");
             }
             String toName = personName(c, sheet, toId);
@@ -1321,9 +1383,8 @@ public final class ClaimController {
             fields.add("to=" + toName);
             Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
-            c.commit();
-            ctx.json(withLog(c, sheet, withStated(claim(claimId, toId, f.amount, f.date, f.note, status, number, due,
-                    openedBy, f.corrects, dueBy), false, null)));
+            return withLog(c, sheet, withStated(claim(claimId, toId, f.amount, f.date, f.note, status, number, due,
+                    openedBy, f.corrects, dueBy), false, null));
         }
     }
 
