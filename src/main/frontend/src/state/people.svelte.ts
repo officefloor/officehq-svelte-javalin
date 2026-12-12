@@ -5,6 +5,7 @@ import { rates, fetchRates } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { holidays, fetchHolidays } from './holidays.svelte';
 import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
+import { templates, fetchTemplates } from './templates.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -126,6 +127,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   holidays.list = [];
   voidReasons.sheet = sheet;
   voidReasons.list = [];
+  templates.sheet = sheet;
+  templates.list = [];
   settings.sheet = sheet;
   settings.values = {};
   settings.starting = {};
@@ -134,7 +137,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.delegations = [];
   watches.sheet = '';
   watches.ids = [];
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -147,6 +150,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchHolidays(sheet),
     fetchUsedTags(sheet),
     fetchVoidReasons(sheet),
+    fetchTemplates(sheet),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
@@ -156,6 +160,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   periods.list = periodList;
   holidays.list = holidayList;
   voidReasons.list = voidReasonList;
+  templates.list = templateList;
   settings.values = settingValues.values;
   settings.starting = settingValues.starting;
   settings.dated = settingValues.dated;

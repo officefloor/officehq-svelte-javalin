@@ -65,6 +65,9 @@ public class Application {
             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
             config.routes.get("/api/sheets/{id}/tags", ClaimController::usedTags);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+            config.routes.post("/api/sheets/{id}/people/{personId}/claims-from-template", TemplateController::addClaim);
+            config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
+            config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
             config.routes.post("/api/sheets/{id}/claims-paste", PasteController::paste);
             config.routes.post("/api/sheets/{id}/claims-bulk/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);

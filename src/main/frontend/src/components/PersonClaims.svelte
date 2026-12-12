@@ -32,6 +32,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { voidReasons, refreshVoidReasons } from '../state/voidReasons.svelte';
+  import { templates, claimFromTemplate } from '../state/templates.svelte';
 
   let { person }: { person: Person } = $props();
   const personId = $derived(person.id);
@@ -363,6 +364,28 @@
     reset();
   }
 
+  // The template chosen to add a claim from.
+  let templateName = $state('');
+
+  async function addFromTemplate(): Promise<void> {
+    if (busy) return;
+    error = '';
+    actionError = null;
+    if (!templates.list.some((t) => t.name === templateName)) {
+      error = 'Choose a template.';
+      return;
+    }
+    busy = true;
+    try {
+      await claimFromTemplate(personId, templateName);
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      error = `Could not add the claim from the template${title ? `: ${title}` : '.'}`;
+    } finally {
+      busy = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy) return;
@@ -424,6 +447,16 @@
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>
+
+<div data-testid="claim-template">
+  <select data-testid="claim-template-select" bind:value={templateName} onchange={() => (error = '')}>
+    <option value="">Template…</option>
+    {#each templates.list as t (t.name)}
+      <option value={t.name}>{t.name}</option>
+    {/each}
+  </select>
+  <button type="button" data-testid="claim-template-add" onclick={addFromTemplate}>Add from template</button>
+</div>
 
 <table data-testid="claim-list">
   <tbody>

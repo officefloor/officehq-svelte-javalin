@@ -6,6 +6,7 @@
   import Periods from '../components/Periods.svelte';
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
+  import Templates from '../components/Templates.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
@@ -170,6 +171,7 @@
     <Periods />
     <Holidays />
     <VoidReasons />
+    <Templates />
     <People />
     <Summary />
     <AuditViewer />
