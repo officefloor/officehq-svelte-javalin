@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bf38db695fe4c440b17b0822e8e82bbb8a7fb286",
+  "reset_sha": "",
+  "preagent_sha": "2d84e6d58f27e9d833012f5dbc30810bdd3316dc",
+  "prev_sha": "2d84e6d58f27e9d833012f5dbc30810bdd3316dc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7259397999999999,
+    "input_tokens": 6,
+    "output_tokens": 753,
+    "cache_read_tokens": 127754,
+    "cache_creation_tokens": 1387,
+    "num_turns": 2,
+    "duration_ms": 7771,
+    "duration_api_ms": 61716,
+    "model": "claude-opus-5-5",
+    "session_id": "4144dd26-930e-4888-a8e1-ea2da05cec11",
+    "stop_reason": "success",
+    "result_text": "A steward can now void a settled claim within 7 days of when it was settled. `bin/e2e` passes all 4 tests in the spec. After that run started I changed one code comment in `claims.svelte.ts` and didn't re-run the tests; nothing else changed.\n\n**How the void works** (in `ClaimController.java`):\n- **Who:** only a steward can void a settled claim. Anyone else is refused with an error on the claim.\n- **When:** the settlement date is the latest SETTLED line in the claim's status log. The void is allowed while the sheet's today is no more than 7 days after that date. So settling on 03-10 and voiding on 03-15 works, and voiding on 03-18 is refused.\n- **Closed periods:** a claim dated inside a closed period is refused.\n- **What changes:** the claim becomes VOID and keeps its number and its frozen figure, which still shows on its row. It no longer counts in any total.\n- **Audit line:** CLAIM_VOIDED gains `reversed=<frozen figure>` at the end, or `reversed=n/a` if the claim had no figure. Voiding a draft, open or pending claim writes the same line as before.\n- **Settled too late:** the error on the claim reads \"A settled claim can only be voided within 7 days of its settlement.\" A non-steward sees \"Only a steward can void a settled claim.\"\n\nTwo choices the request left open:\n- **If a claim was re-settled:** the 7 days count from the latest settlement, because re-settling adds another SETTLED line to the log.\n- **Exactly 7 days:** a void on day 7 is allowed, and day 8 is refused.\n\nNo database migration was needed. The role permission table that already applies to voids still applies, so a steward also needs void permission there.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7259397999999999,
+        "num_turns": 2,
+        "duration_ms": 7771,
+        "duration_api_ms": 61716,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

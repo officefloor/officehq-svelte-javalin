@@ -1,0 +1,129 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index a1b00f2..5c8ea25 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -57,6 +57,13 @@ export function isNeedsProof(e: unknown): boolean {
+   return details?.reason === 'NEEDS_PROOF';
+ }
+ 
++/** Whether a failure is the store refusing to void a SETTLED claim more than 7 days after its settlement. */
++export function isVoidWindow(e: unknown): boolean {
++  if (!(e instanceof HttpError) || e.status !== 409) return false;
++  const details = (e.body as { details?: { reason?: string } } | null)?.details;
++  return details?.reason === 'VOID_WINDOW';
++}
++
+ /** Whether a failure is the store refusing an approval or rejection by a user who is not a steward. */
+ export function isNotSteward(e: unknown): boolean {
+   if (!(e instanceof HttpError) || e.status !== 403) return false;
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 18e2d7b..4f3742f 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -63,7 +63,7 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<Claim>
+   return c;
+ }
+ 
+-/** Opens, settles, voids, approves or rejects (with a reason) a claim, or (a steward) re-settles a SETTLED one at today's figure; the store refuses a change its status does not allow. */
++/** Opens, settles, voids (a steward: a SETTLED one within 7 days of its settlement), approves or rejects (with a reason) a claim, or (a steward) re-settles a SETTLED one at today's figure; the store refuses a change its status does not allow. */
+ export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
+   const sheet = session.sheet;
+   const body = action === 'reject' ? { reason } : {};
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index e3e82b7..ebedf1c 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof } from '../api/http';
++  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow } from '../api/http';
+   import {
+     takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, people, gradeOf, type Person,
+   } from '../people.svelte';
+@@ -182,6 +182,8 @@
+         id: c.id,
+         message: isPeriodClosed(e)
+           ? 'The claim is dated inside a closed period.'
++          : isVoidWindow(e)
++          ? 'A settled claim can only be voided within 7 days of its settlement.'
+           : isNeedsProof(e)
+           ? 'The claim is due above the proof threshold; add a proof before it is settled.'
+           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(c)
+@@ -191,7 +193,7 @@
+           : isClerkLimit(e)
+           ? 'The claim is due above the clerk limit; a steward must settle it.'
+           : isNotSteward(e)
+-          ? `Only a steward can ${action} a claim.`
++          ? `Only a steward can ${action} ${action === 'void' && c.status === 'SETTLED' ? 'a settled' : 'a'} claim.`
+           : isNotAllowed(e)
+           ? `Your role may not ${action} a claim.`
+           : e instanceof HttpError && e.status === 403
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c23fe0d..9ba8349 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -199,7 +199,7 @@ public final class ClaimController {
+     private static final Map<String, Transition> TRANSITIONS = Map.of(
+             "open", new Transition("OPEN", Set.of("DRAFT"), "CLAIM_OPENED"),
+             "settle", new Transition("SETTLED", Set.of("OPEN"), "CLAIM_SETTLED"),
+-            "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING"), "CLAIM_VOIDED"),
++            "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "CLAIM_VOIDED"),
+             "approve", new Transition("SETTLED", Set.of("PENDING"), "CLAIM_APPROVED"),
+             "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"));
+ 
+@@ -395,6 +395,21 @@ public final class ClaimController {
+         if (!t.from().contains(status)) {
+             throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
+         }
++        // Only a steward voids a SETTLED claim, and only within VOID_SETTLED_DAYS of its settlement
++        // (the status log's last SETTLED date) by the sheet's today.
++        boolean reversing = "void".equals(action) && "SETTLED".equals(status);
++        if (reversing) {
++            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                throw new ForbiddenResponse("Only a steward can void a settled claim",
++                        Map.of("reason", "NOT_STEWARD"));
++            }
++            LocalDate settledOn = settledOn(c, sheet, claimId);
++            if (settledOn == null
++                    || SheetController.today(c, sheet).isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
++                throw new ConflictResponse("A settled claim can only be voided within " + VOID_SETTLED_DAYS
++                        + " days of its settlement", Map.of("reason", "VOID_WINDOW"));
++            }
++        }
+         // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
+         if ("settle".equals(action) && deferred) {
+             throw new ConflictResponse("A deferred claim cannot be settled", Map.of("reason", "DEFERRED"));
+@@ -465,6 +480,10 @@ public final class ClaimController {
+                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
+                     "due=" + (due == null ? "n/a" : due.toPlainString()));
+             PersonController.notifyWatchers(c, sheet, user, personId, personName, auditNumber);
++        } else if (reversing) {
++            Audit.change(event, sheet, user, "person=" + personName,
++                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
++                    "reversed=" + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+         } else if ("reject".equals(action)) {
+             Audit.change(event, sheet, user, "person=" + personName,
+                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
+@@ -478,6 +497,22 @@ public final class ClaimController {
+                 newOpenedBy, f.corrects, dueBy), stated, statedDue));
+     }
+ 
++    /** How many days after its settlement a steward may still void a SETTLED claim. */
++    private static final int VOID_SETTLED_DAYS = 7;
++
++    /** The date of a claim's last SETTLED status log line (null when it has none). */
++    private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, claimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                Date d = rs.next() ? rs.getDate(1) : null;
++                return d == null ? null : d.toLocalDate();
++            }
++        }
++    }
++
+     /**
+      * Defers an OPEN claim (not in a closed period) to {@code until}, a date after the sheet's today,
+      * inside the caller's transaction: until the sheet's today reaches that date it counts in no
