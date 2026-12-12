@@ -993,12 +993,7 @@ public final class ClaimController {
         Integer sheetNumber = null;
         String number = was.number();
         if (opening) {
-            if (periodNumbering(c, sheet)) {
-                number = nextPeriodNumber(c, sheet, LocalDate.parse(was.dueBy()));
-            } else {
-                sheetNumber = nextNumber(c, sheet);
-                number = sheetNumber.toString();
-            }
+            number = takeNumber(c, sheet, LocalDate.parse(was.dueBy())).label();
         }
         // Settling fixes the due at the rate its person's grade has on the claim's date, with its
         // late charge, at least the sheet's floor; none when
@@ -1462,12 +1457,7 @@ public final class ClaimController {
         Integer sheetNumber = null;
         String number = null;
         if (was.number() != null) {
-            if (periodNumbering(c, sheet)) {
-                number = nextPeriodNumber(c, sheet, LocalDate.parse(was.dueBy()));
-            } else {
-                sheetNumber = nextNumber(c, sheet);
-                number = sheetNumber.toString();
-            }
+            number = takeNumber(c, sheet, LocalDate.parse(was.dueBy())).label();
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = ?,"
@@ -1608,12 +1598,7 @@ public final class ClaimController {
             boolean late = PeriodController.softClosed(c, sheet, dueBy);
             Integer sheetNumber = null;
             String number;
-            if (periodNumbering(c, sheet)) {
-                number = nextPeriodNumber(c, sheet, dueBy);
-            } else {
-                sheetNumber = nextNumber(c, sheet);
-                number = sheetNumber.toString();
-            }
+            number = takeNumber(c, sheet, dueBy).label();
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, listed, due_by, status,"
@@ -1725,7 +1710,7 @@ public final class ClaimController {
         }
     }
 
-    /** A number taken for a claim: the sheet-wide number (null when numbered within a period) and the number shown. */
+    /** A number taken for a claim: the old plain sheet-wide number (always null now: numbers are FY<yyyy>-<n> or per period) and the number shown. */
     record Numbered(Integer sheetNumber, String label) {
     }
 
@@ -1737,17 +1722,20 @@ public final class ClaimController {
         if (periodNumbering(c, sheet)) {
             return new Numbered(null, nextPeriodNumber(c, sheet, dueBy));
         }
-        int n = nextNumber(c, sheet);
-        return new Numbered(n, Integer.toString(n));
+        return new Numbered(null, nextNumber(c, sheet, dueBy));
     }
 
     /**
-     * Takes the next claim number of the sheet's tree: the sheets sharing its topmost ancestor share
-     * one sequence, so the number follows the last one given on any sheet of the tree (each sheet
-     * records the last number it gave). The tree's rows are locked, in id order, until the
-     * transaction ends, so two claims opened at once anywhere in the tree get different numbers.
+     * Takes the next claim number of the sheet's tree, {@code FY<yyyy>-<n>}: within the fiscal year (of the sheet's
+     * fiscal start month) holding {@code dueBy}, the date that places a claim in a period. The sheets sharing its
+     * topmost ancestor share one sequence per fiscal year, so the number follows the last one given in that year on
+     * any sheet of the tree (each sheet records the last number it gave in each year). The tree's rows are locked, in
+     * id order, until the transaction ends, so two claims opened at once anywhere in the tree get different numbers.
      */
-    private static int nextNumber(Connection c, String sheet) throws SQLException {
+    private static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+        int startMonth = SettingController.fiscalStartMonth(c, sheet);
+        int year = dueBy.getMonthValue() >= startMonth ? dueBy.getYear() : dueBy.getYear() - 1;
+        String fy = "FY" + year;
         List<String> up = RateController.ancestors(c, sheet, Integer.MAX_VALUE);
         String root = up.isEmpty() ? sheet : up.get(up.size() - 1);
         java.util.TreeSet<String> tree = new java.util.TreeSet<>(SheetController.descendants(c, root));
@@ -1763,12 +1751,14 @@ public final class ClaimController {
                     continue;
                 }
             }
-            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
+            found |= id.equals(sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last_number FROM fiscal_number_seq WHERE sheet_id = ? AND fiscal_year = ?")) {
                 ps.setString(1, id);
+                ps.setString(2, fy);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         last = Math.max(last, rs.getInt(1));
-                        found |= id.equals(sheet);
                     }
                 }
             }
@@ -1777,12 +1767,17 @@ public final class ClaimController {
             throw new NotFoundResponse("No such sheet");
         }
         int next = last + 1;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setInt(1, next);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO fiscal_number_seq s USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(20)), ?)) v (sheet_id, fiscal_year, last_number)"
+                        + " ON s.sheet_id = v.sheet_id AND s.fiscal_year = v.fiscal_year"
+                        + " WHEN MATCHED THEN UPDATE SET last_number = v.last_number"
+                        + " WHEN NOT MATCHED THEN INSERT (sheet_id, fiscal_year, last_number) VALUES (v.sheet_id, v.fiscal_year, v.last_number)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, fy);
+            ps.setInt(3, next);
             ps.executeUpdate();
         }
-        return next;
+        return fy + "-" + next;
     }
 
     /** Whether period numbering is in force: the setting is a date and the sheet's today is on or after it. */
