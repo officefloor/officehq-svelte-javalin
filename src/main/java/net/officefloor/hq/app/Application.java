@@ -37,6 +37,9 @@ public class Application {
             config.routes.post("/api/signin", SheetController::signIn);
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.get("/api/sheets/{id}/people", PersonController::list);
+            config.routes.post("/api/sheets/{id}/people", PersonController::add);
+            config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
         }).start(port);
     }
 

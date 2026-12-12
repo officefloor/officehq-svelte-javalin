@@ -1,5 +1,6 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday } from '../session.svelte';
+  import People from '../components/People.svelte';
 
   let name = $state('');
   let sheetInput = $state('');
@@ -71,6 +72,7 @@
       <label>Change today <input data-testid="sheet-today-input" placeholder="yyyy-mm-dd" bind:value={todayInput} oninput={() => (sheetError = '')} /></label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
+    <People />
   {:else}
     <p data-testid="home-empty">No sheet loaded.</p>
   {/if}
