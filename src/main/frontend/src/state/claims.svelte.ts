@@ -46,6 +46,8 @@ export interface Claim {
   splitFrom: string | null;
   /** Whether the claim was added while its period was soft-closed. */
   lateEntry: boolean;
+  /** Whether a steward waived the claim's late charge: it bears none from then on, overdue or not. */
+  waived: boolean;
   /** The sheet's today (yyyy-mm-dd) the claim was last reminded on; null when never reminded. */
   remindedOn: string | null;
   /** The number of the bulk settle batch that settled the claim (or put it PENDING); null when it
@@ -364,6 +366,16 @@ export async function deferClaim(id: number, until: string): Promise<void> {
 export async function remindClaim(id: number): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/remind`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Waives an OPEN or PENDING claim's late charge (a steward only, once). Rejects when the server
+ *  refuses. */
+export async function waiveClaim(id: number): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/waive`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

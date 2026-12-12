@@ -11,6 +11,7 @@
     resettleClaim,
     deferClaim,
     remindClaim,
+    waiveClaim,
     claimTimeline,
     commentClaim,
     commentLine,
@@ -183,6 +184,23 @@
           claim.status !== 'OPEN' && claim.status !== 'PENDING'
             ? `A ${claim.status} claim cannot be reminded.`
             : 'Could not remind the claim: it was already reminded today, or your role may not change the sheet.',
+      };
+    }
+  }
+
+  async function waive(claim: Claim): Promise<void> {
+    actionError = null;
+    try {
+      await waiveClaim(claim.id);
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'OPEN' && claim.status !== 'PENDING'
+            ? `A ${claim.status} claim's late charge cannot be waived.`
+            : claim.waived
+              ? "The claim's late charge is already waived."
+              : "Could not waive the claim's late charge: only a steward can.",
       };
     }
   }
@@ -589,6 +607,7 @@
         <td data-testid="claim-proofs">{claim.proofs}</td>
         <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
+        <td data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</td>
         <td>
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}
@@ -695,6 +714,7 @@
           />
           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
           <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
+          <button type="button" data-testid="claim-waive" onclick={() => waive(claim)}>Waive late charge</button>
           <input
             type="date"
             data-testid="claim-date-new"

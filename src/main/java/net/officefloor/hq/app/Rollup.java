@@ -198,7 +198,7 @@ public final class Rollup {
         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
                 : ClaimController.liveDue(cl.amount(), rates.on(PersonController.gradeOn(grades, cl.date()), cl.date(), cl.id()),
                         late.mode(roundingDate(cl, numbered)));
-        return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId());
+        return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId(), cl.id());
     }
 
     /**

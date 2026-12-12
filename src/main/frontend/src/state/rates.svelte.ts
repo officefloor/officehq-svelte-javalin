@@ -239,8 +239,8 @@ function plusDays(date: string, days: number): string {
  *  charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
  *  follows today. */
 function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
-  // A correction has no late charge.
-  const n = isCorrection(claim) ? 0 : latePeriods(claim);
+  // A correction has no late charge, nor has a claim whose late charge was waived.
+  const n = isCorrection(claim) || claim.waived ? 0 : latePeriods(claim);
   if (figure === null || n === 0) return figure;
   const rounding = roundingOn(claim.date);
   let total = figure;
