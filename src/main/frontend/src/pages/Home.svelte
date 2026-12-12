@@ -7,6 +7,7 @@
   import Periods from '../components/Periods.svelte';
   import ImportOpenings from '../components/ImportOpenings.svelte';
   import Holidays from '../components/Holidays.svelte';
+  import Notes from '../components/Notes.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
   import GeneratePlans from '../components/GeneratePlans.svelte';
@@ -221,6 +222,7 @@
     <ImportOpenings />
     <Holidays />
     <VoidReasons />
+    <Notes />
     <Templates />
     <GeneratePlans />
     <People />

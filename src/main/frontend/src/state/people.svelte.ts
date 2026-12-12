@@ -5,6 +5,7 @@ import { rates, fetchRates, fetchInherited } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { holidays, fetchHolidays } from './holidays.svelte';
 import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
+import { notes, fetchNotes } from './notes.svelte';
 import { templates, fetchTemplates } from './templates.svelte';
 import { plans, fetchPlans } from './plans.svelte';
 import { pools, fetchPools, type PoolMember } from './pools.svelte';
@@ -208,6 +209,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   holidays.list = [];
   voidReasons.sheet = sheet;
   voidReasons.list = [];
+  notes.sheet = sheet;
+  notes.list = [];
   templates.sheet = sheet;
   templates.list = [];
   plans.sheet = sheet;
@@ -227,7 +230,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   flags.sheet = '';
   flags.list = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -247,6 +250,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchInherited(sheet),
     fetchDescendants(sheet),
     getJson<Flag[]>(`/api/sheets/${encodeURIComponent(sheet)}/flags`),
+    fetchNotes(sheet),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
@@ -257,6 +261,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   periods.list = periodList;
   holidays.list = holidayList;
   voidReasons.list = voidReasonList;
+  notes.list = noteList;
   templates.list = templateList;
   plans.list = planList;
   pools.list = poolList;
