@@ -2,18 +2,36 @@
   import { session } from '../session.svelte';
   import { fig } from '../locale.svelte';
   import { type Grade } from '../api/people';
-  import { importRates, isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
+  import {
+    importRates,
+    isPct,
+    previewRate,
+    rateIn,
+    setRate,
+    withdrawRate,
+    type Rate,
+    type RatePreview,
+    type RateWithdrawn,
+  } from '../api/rates';
 
   // The sheet's rates — each grade's rate in force on the sheet's today, and every rate set, by
   // grade and from-date — with the form that sets one. Every rate the store returns goes to
-  // `onsaved`, which keeps the sheet's rates.
+  // `onsaved`, which keeps the sheet's rates; a withdrawn rate goes to `onwithdrawn`.
   let {
     sheetId,
     rates,
     inherited,
     today,
     onsaved,
-  }: { sheetId: string; rates: Rate[]; inherited: Rate[][]; today: string; onsaved: (rate: Rate) => void } = $props();
+    onwithdrawn,
+  }: {
+    sheetId: string;
+    rates: Rate[];
+    inherited: Rate[][];
+    today: string;
+    onsaved: (rate: Rate) => void;
+    onwithdrawn: (withdrawn: RateWithdrawn) => void;
+  } = $props();
 
   const sorted = $derived(
     [...rates].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
@@ -89,6 +107,23 @@
     previewError = '';
     preview = null; // the count shown is for the old grade and rate
 
+  }
+
+  // Withdrawing a rate (a steward only): its newest version goes, the one before it applies again.
+  // A refusal shows in the rate form's error.
+  let withdrawing = $state(false);
+
+  async function withdraw(rate: Rate): Promise<void> {
+    if (withdrawing) return;
+    formError = '';
+    withdrawing = true;
+    try {
+      onwithdrawn(await withdrawRate(sheetId, rate.grade, rate.from));
+    } catch {
+      formError = 'Could not withdraw this rate: only a steward can withdraw a rate.';
+    } finally {
+      withdrawing = false;
+    }
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -229,7 +264,7 @@
 
   <table data-testid="rate-list">
     <thead>
-      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th></tr>
+      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th><th></th></tr>
     </thead>
     <tbody>
       {#each sorted as r (`${r.grade}-${r.from ?? 'start'}`)}
@@ -239,6 +274,11 @@
           <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{fig(r.pct)}</td>
           <td data-testid="rate-version">{r.version}</td>
+          <td>
+            <button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>
+              Withdraw
+            </button>
+          </td>
         </tr>
       {/each}
     </tbody>

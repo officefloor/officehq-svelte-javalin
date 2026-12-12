@@ -22,7 +22,7 @@
   import Header from './Header.svelte';
   import Dashboard from './Dashboard.svelte';
   import { listPeriods, pasteOpenings, periodOn, rolloverYear, undoRollover, type Period } from '../api/periods';
-  import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
+  import { applyRate, listInheritedRates, listRates, rateIn, type Rate, type RateWithdrawn } from '../api/rates';
   import { session } from '../session.svelte';
   import { shows } from '../columns.svelte';
   import { loadMyRole, settingOn, type RoleName } from '../api/settings';
@@ -222,6 +222,13 @@
     const i = rates.findIndex((r) => r.grade === saved.grade && r.from === saved.from);
     if (i >= 0) rates[i] = saved;
     else rates.push(saved);
+  }
+
+  function rateWithdrawn(withdrawn: RateWithdrawn): void {
+    const i = rates.findIndex((r) => r.grade === withdrawn.grade && r.from === withdrawn.from);
+    if (i < 0) return;
+    if (withdrawn.rate) rates[i] = withdrawn.rate;
+    else rates.splice(i, 1);
   }
 
   /** The policy date in force: the one set, else the sheet's today. */
@@ -2266,7 +2273,7 @@
 <Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} {watchedDueTotal} gradeDue={gradeDueCents} settledTotal={splitTotal.settled} openTotal={splitTotal.open} {cutTotal} />
 <Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
 
-<Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
+<Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} onwithdrawn={rateWithdrawn} />
 
 <Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} claimsCount={periodClaimsCount} onsaved={periodSaved} />
 

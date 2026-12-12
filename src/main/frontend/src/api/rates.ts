@@ -49,6 +49,18 @@ export function setRate(sheetId: string, input: RateInput): Promise<Rate> {
   return postJson<Rate>(base(sheetId), input);
 }
 
+/** What withdrawing a rate answers: the version that applies again, or null when the rate is gone. */
+export interface RateWithdrawn {
+  grade: Grade;
+  from: string | null;
+  rate: Rate | null;
+}
+
+/** Withdraw a rate's newest version (a steward only); `from` null for the rate with no from-date. */
+export function withdrawRate(sheetId: string, grade: Grade, from: string | null): Promise<RateWithdrawn> {
+  return postJson<RateWithdrawn>(`${base(sheetId)}/withdraw`, { grade, from });
+}
+
 /** What a candidate rate would do: how many claims' dues would differ, and the sum of the differences. */
 export interface RatePreview {
   count: number;

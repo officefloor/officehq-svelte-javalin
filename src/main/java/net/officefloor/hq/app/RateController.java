@@ -257,8 +257,9 @@ public final class RateController {
             int version = 0;
             BigDecimal oldPct = null;
             Date oldTo = null;
+            Long oldForwardAfter = null;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT version, pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    "SELECT version, pct, to_date, forward_after FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
                 ps.setString(1, sheet);
                 ps.setString(2, grade);
                 ps.setDate(3, from == null ? null : Date.valueOf(from));
@@ -267,13 +268,14 @@ public final class RateController {
                         version = rs.getInt(1);
                         oldPct = rs.getBigDecimal(2);
                         oldTo = rs.getDate(3);
+                        oldForwardAfter = rs.getObject(4, Long.class);
                     }
                 }
             }
             if (oldPct != null) {
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                        "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date, forward_after) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, grade);
                     ps.setString(3, from == null ? "start" : from.toString());
@@ -281,6 +283,7 @@ public final class RateController {
                     ps.setBigDecimal(5, oldPct);
                     ps.setDate(6, from == null ? null : Date.valueOf(from));
                     ps.setDate(7, oldTo);
+                    ps.setObject(8, oldForwardAfter, java.sql.Types.BIGINT);
                     ps.executeUpdate();
                 }
                 try (PreparedStatement ps = c.prepareStatement(
@@ -327,6 +330,128 @@ public final class RateController {
                     Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
             return new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
                     to == null ? null : to.toString(), version + 1, exempt);
+        }
+    }
+
+    /** Body of POST /api/sheets/{id}/rates/withdraw; a blank or absent {@code from} means no from-date. */
+    public record WithdrawRequest(String grade, String from) {
+    }
+
+    /**
+     * What POST /api/sheets/{id}/rates/withdraw answers: the grade and from-date withdrawn, and the
+     * version that applies again, or null when the rate is gone.
+     */
+    public record WithdrawResult(String grade, String from, Rate rate) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/rates/withdraw — a steward withdraws a rate: the newest version of the
+     * grade's rate with that from-date is removed and the version before it, when there is one,
+     * applies again; with none the rate is gone. Writes RATE_WITHDRAWN with the rollup lines it
+     * changes. Anyone else is refused (403), as is a grade and from-date with no rate (404).
+     */
+    public static void withdraw(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        WithdrawRequest body = ctx.bodyAsClass(WithdrawRequest.class);
+        if (body == null || body.grade() == null || !Grades.isCode(body.grade())) {
+            throw new BadRequestResponse("A grade is one to three capital letters");
+        }
+        String grade = body.grade();
+        LocalDate from = null;
+        if (body.from() != null && !body.from().isBlank() && !"start".equals(body.from().trim())) {
+            try {
+                from = LocalDate.parse(body.from().trim());
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("A from-date is a date as YYYY-MM-DD");
+            }
+        }
+        String fromKey = from == null ? "start" : from.toString();
+        Date fromDate = from == null ? null : Date.valueOf(from);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            SheetController.today(c, sheet); // refuses an unknown sheet
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                c.rollback();
+                throw new io.javalin.http.ForbiddenResponse("Only a steward can withdraw a rate");
+            }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            int version;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.setDate(3, fromDate);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new io.javalin.http.NotFoundResponse("No such rate");
+                    }
+                    version = rs.getInt(1);
+                }
+            }
+            // The version before the newest, when there is one.
+            BigDecimal oldPct = null;
+            Date oldTo = null;
+            Long oldForwardAfter = null;
+            int oldVersion = 0;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT version, pct, to_date, forward_after FROM rate_version "
+                            + "WHERE sheet_id = ? AND grade = ? AND from_key = ? ORDER BY version DESC LIMIT 1")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.setString(3, fromKey);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        oldVersion = rs.getInt(1);
+                        oldPct = rs.getBigDecimal(2);
+                        oldTo = rs.getDate(3);
+                        oldForwardAfter = rs.getObject(4, Long.class);
+                    }
+                }
+            }
+            Rate restored = null;
+            if (oldPct != null) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM rate_version WHERE sheet_id = ? AND grade = ? AND from_key = ? AND version = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setString(3, fromKey);
+                    ps.setInt(4, oldVersion);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE rate SET pct = ?, to_date = ?, version = ?, forward_after = ? "
+                                + "WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setBigDecimal(1, oldPct);
+                    ps.setDate(2, oldTo);
+                    ps.setInt(3, version - 1);
+                    ps.setObject(4, oldForwardAfter, java.sql.Types.BIGINT);
+                    ps.setString(5, sheet);
+                    ps.setString(6, grade);
+                    ps.setDate(7, fromDate);
+                    ps.executeUpdate();
+                }
+                restored = new Rate(grade, oldPct.toPlainString(), from == null ? null : from.toString(),
+                        oldTo == null ? null : oldTo.toLocalDate().toString(), version - 1,
+                        exempt(c, sheet, oldForwardAfter));
+            } else {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setDate(3, fromDate);
+                    ps.executeUpdate();
+                }
+            }
+            String entry = Audit.entry("RATE_WITHDRAWN", sheet, user, "grade=" + grade);
+            if (from != null) {
+                entry += " from=" + from;
+            }
+            Audit.commitAndRecord(c, entry,
+                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(new WithdrawResult(grade, from == null ? null : from.toString(), restored));
         }
     }
 
