@@ -6,6 +6,7 @@
     reassignClaim,
     resettleClaim,
     deferClaim,
+    addClaimProof,
     isDeferred,
     claimsOf,
     claimSelection,
@@ -48,10 +49,13 @@
   function refusal(claim: Claim, action: ClaimAction): string {
     if (action === 'settle' && claim.status === 'OPEN' && isDeferred(claim))
       return `This claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`;
-    if (action === 'settle' && claim.status === 'OPEN') return 'The user who opened this claim cannot settle it.';
+    // A due above the proof threshold needs a proof before it is settled or approved.
+    const proof = claim.proofs === 0 ? ' A claim whose due is above the proof threshold needs a proof first.' : '';
+    if (action === 'settle' && claim.status === 'OPEN')
+      return 'This claim cannot be settled: the user who opened it cannot settle it.' + proof;
     if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
       return action === 'approve'
-        ? 'Only a steward who did not open this claim can approve it.'
+        ? 'Only a steward who did not open this claim can approve it.' + proof
         : 'Only a steward can reject this claim.';
     return `A ${claim.status} claim cannot be changed that way.`;
   }
@@ -82,6 +86,21 @@
           claim.status === 'SETTLED'
             ? 'Only a steward can re-settle this claim, and not in a closed period.'
             : `A ${claim.status} claim cannot be re-settled.`,
+      };
+    }
+  }
+
+  async function addProof(claim: Claim): Promise<void> {
+    actionError = null;
+    try {
+      await addClaimProof(claim.id);
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status === 'SETTLED' || claim.status === 'VOID'
+            ? `A ${claim.status} claim cannot be given a proof.`
+            : 'Could not add a proof: the claim is in a closed period.',
       };
     }
   }
@@ -241,7 +260,8 @@
         <td data-testid="claim-due-by">{dueBy(claim)}</td>
         <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
-        <td data-testid="claim-deferred-until">{isDeferred(claim) ? claim.deferredUntil : ''}</td>
+        <td data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</td>
+        <td data-testid="claim-proofs">{claim.proofs}</td>
         <td>
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}
@@ -276,6 +296,7 @@
             }}
           />
           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
+          <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
           <select
             data-testid="claim-reassign-to"
             aria-label="Move to"

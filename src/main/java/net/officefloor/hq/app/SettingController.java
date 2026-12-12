@@ -28,7 +28,9 @@ import java.util.regex.Pattern;
  * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a
  * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period);
  * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims;
- * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be.
+ * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be;
+ * {@code proof-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
+ * the claim's date cannot be settled or approved while it has no proof.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
@@ -46,6 +48,9 @@ public final class SettingController {
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     public static final String CAP = "cap";
+    /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
+     *  before it is settled or approved; blank (the start) means none. */
+    public static final String PROOF_THRESHOLD = "proof-threshold";
     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
     public static final String GRADE_TERMS = "terms-";
     private static final List<String> GRADES = java.util.List.of("A", "B", "C");
@@ -72,7 +77,7 @@ public final class SettingController {
     /** Whether a key's value is dated: every setting that carries a figure. */
     static boolean isDated(String key) {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
-                || CAP.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
     }
 
     /**
@@ -105,6 +110,11 @@ public final class SettingController {
         /** The floor in force on {@code date}. */
         BigDecimal floor(LocalDate date) {
             return money(FLOOR, date);
+        }
+
+        /** The proof threshold in force on {@code date}; null when there is none. */
+        BigDecimal proofThreshold(LocalDate date) {
+            return money(PROOF_THRESHOLD, date);
         }
 
         /** The late percent in force on {@code date}. */
@@ -196,7 +206,7 @@ public final class SettingController {
     }
 
     private static List<String> datedKeys() {
-        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP));
+        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD));
         for (String g : GRADES) {
             keys.add(GRADE_TERMS + g);
         }
@@ -275,9 +285,10 @@ public final class SettingController {
                 throw new BadRequestResponse("A grade's terms must be a whole number of days, 0 or more, or blank");
             }
             value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
-        } else if (CLERK_LIMIT.equals(key) || CAP.equals(key)) {
+        } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)) {
             if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
-                throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap" : "clerk limit")
+                throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap"
+                        : PROOF_THRESHOLD.equals(key) ? "proof threshold" : "clerk limit")
                         + " must be 0.00 or more, with up to two decimals, or blank");
             }
             value = raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString();

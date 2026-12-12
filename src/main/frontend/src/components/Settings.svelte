@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, CAP, GRADE_TERMS, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, CAP, PROOF_THRESHOLD, GRADE_TERMS, ROLES } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -9,11 +9,12 @@
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
   let cap = $state('');
+  let proofThreshold = $state('');
   // Each grade's own terms (blank: the sheet's terms).
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeTermsChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, cap: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, cap: false, proofThreshold: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   let settingsError = $state('');
@@ -37,6 +38,7 @@
     const pd = policyDate.trim();
     const pn = periodNumberingFrom.trim();
     const cp = cap.trim();
+    const pt = proofThreshold.trim();
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
       return;
@@ -65,6 +67,10 @@
       settingsError = 'Type a cap of 0.00 or more, with up to two decimals, or leave it blank for no cap.';
       return;
     }
+    if (changed.proofThreshold && !PROOF_THRESHOLD.test(pt)) {
+      settingsError = 'Type a proof threshold of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
     for (const g of GRADES) {
       if (gradeTermsChanged[g] && !GRADE_TERMS.test(gradeTerms[g].trim())) {
         settingsError = `Type grade ${g}'s terms as 0 or more whole days, or leave it blank for the sheet's terms.`;
@@ -77,6 +83,7 @@
       terms: changed.terms,
       'late-pct': changed.latePct,
       cap: changed.cap,
+      'proof-threshold': changed.proofThreshold,
     };
     for (const g of GRADES) pending[`terms-${g}`] = gradeTermsChanged[g];
     for (const [key, on] of Object.entries(pending)) {
@@ -127,6 +134,11 @@
         await saveSetting('cap', cp, from('cap'));
         froms['cap'] = '';
         changed.cap = false;
+      }
+      if (changed.proofThreshold) {
+        await saveSetting('proof-threshold', pt, from('proof-threshold'));
+        froms['proof-threshold'] = '';
+        changed.proofThreshold = false;
       }
     } catch {
       settingsError = 'Could not save the settings.';
@@ -382,6 +394,39 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-cap-current">{settingNow('cap')}</strong></span>
+    <label>
+      Proof threshold
+      <input
+        data-testid="setting-proof-threshold"
+        inputmode="decimal"
+        placeholder="none"
+        bind:value={proofThreshold}
+        oninput={() => {
+          settingsError = '';
+          changed.proofThreshold = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets no threshold: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.proofThreshold = true;
+          }
+        }}
+      />
+    </label>
+    <label>
+      From
+      <input
+        type="date"
+        data-testid="setting-proof-threshold-from"
+        bind:value={froms['proof-threshold']}
+        oninput={() => {
+          settingsError = '';
+          changed.proofThreshold = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-proof-threshold-current">{settingNow('proof-threshold')}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

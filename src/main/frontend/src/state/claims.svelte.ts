@@ -33,6 +33,9 @@ export interface Claim {
   /** The date (yyyy-mm-dd) the claim was last deferred to; null when never deferred. The claim is
    *  deferred while this is after the sheet's today (see isDeferred). */
   deferredUntil: string | null;
+  /** How many proofs the claim has. A claim whose due is above the proof threshold in force on its
+   *  date cannot be settled or approved while this is 0. */
+  proofs: number;
 }
 
 /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
@@ -192,6 +195,16 @@ export async function resettleClaim(id: number): Promise<void> {
 export async function deferClaim(id: number, until: string): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/defer`, { until });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Raises a claim's proofs count by one (not on a SETTLED or VOID claim, nor in a closed period).
+ *  Rejects when the server refuses. */
+export async function addClaimProof(id: number): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/proof`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

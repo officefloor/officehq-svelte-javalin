@@ -1,4 +1,4 @@
-// The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date, the period numbering date and the cap) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date, the period numbering date the cap and the proof threshold) and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { session } from './session.svelte';
@@ -36,7 +36,7 @@ export const settings = $state({
 });
 
 /** The settings that carry a figure, and so are dated. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'];
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'];
 
 /** A from-date the server accepts: yyyy-mm-dd, or blank for the sheet's today. */
 export const FROM = /^(\d{4}-\d{2}-\d{2})?$/;
@@ -62,6 +62,9 @@ export const LIMIT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
 
 /** A cap the server accepts: 0 or more, up to two decimals; blank for no cap. */
 export const CAP = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+
+/** A proof threshold the server accepts: 0 or more, up to two decimals; blank for none. */
+export const PROOF_THRESHOLD = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
 
 /** A floor the server accepts: 0 or more, up to two decimals. */
 export const FLOOR = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})$/;

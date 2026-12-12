@@ -90,16 +90,16 @@ public final class ClaimController {
      * is the figure it was bound to (null when it had none). {@code dueBy} is fixed when the claim is
      * created: its date plus the terms of its person's grade in force on that date.
      * {@code deferredUntil} is the date the claim was last deferred to (null when never); it is
-     * deferred while that date is after the sheet's today.
+     * deferred while that date is after the sheet's today. {@code proofs} is the claim's proofs count.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
-            String corrects, String dueBy, List<LogEntry> log, String deferredUntil) {
+            String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs) {
 
         /** The claim with its status log. */
         Claim withLog(List<LogEntry> entries) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, entries, deferredUntil);
+                    statedDue, corrects, dueBy, entries, deferredUntil, proofs);
         }
     }
 
@@ -193,14 +193,15 @@ public final class ClaimController {
 
     /** The columns {@link #row} reads, in order. */
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until";
+            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim row(ResultSet rs) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)));
+                money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
+                rs.getInt(15));
     }
 
     /** A date as yyyy-mm-dd, or null. */
@@ -244,7 +245,7 @@ public final class ClaimController {
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
                 Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null,
-                        dueBy.toString());
+                        dueBy.toString(), null, 0);
                 log(c, sheet, claim.id(), "DRAFT", by);
                 audit("CLAIM_ADDED", sheet, by, person, claim);
                 before.audit(c, by);
@@ -297,7 +298,8 @@ public final class ClaimController {
             }
             Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status(), stored.claim().number(),
                     stored.claim().settledDue(), stored.claim().openedBy(), stored.claim().stated(),
-                    stored.claim().statedDue(), stored.claim().dueBy());
+                    stored.claim().statedDue(), stored.claim().dueBy(), stored.claim().deferredUntil(),
+                    stored.claim().proofs());
             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
             before.audit(c, by);
             return withLog(c, sheet, claim);
@@ -464,6 +466,14 @@ public final class ClaimController {
                                         was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
                         LocalDate.parse(was.dueBy()));
+        // A claim whose due is above the proof threshold in force on its date is settled or approved
+        // only once it has a proof; checked before the clerk limit, so it never goes PENDING without one.
+        if ("SETTLED".equals(t.to()) && settledDue != null && was.proofs() == 0) {
+            BigDecimal threshold = late.settings().proofThreshold(LocalDate.parse(was.date()));
+            if (threshold != null && settledDue.compareTo(threshold) > 0) {
+                throw new ConflictResponse("A claim whose due is above the proof threshold needs a proof first");
+            }
+        }
         // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
         // n/a is within any limit); above it the claim goes PENDING a steward's approval. A steward
         // settles anything.
@@ -496,7 +506,7 @@ public final class ClaimController {
         }
         Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), to, number,
                 money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects(), was.dueBy(), List.of(),
-                was.deferredUntil());
+                was.deferredUntil(), was.proofs());
         // A numbered claim's audit line carries its number; a settled one ends with its due.
         String auditNumber = number;
         if ("SETTLED".equals(to)) {
@@ -554,7 +564,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
                     was.number(), money(settledDue), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
-                    was.dueBy(), List.of(), was.deferredUntil());
+                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs());
             List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -564,6 +574,49 @@ public final class ClaimController {
             fields.add("new=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
             Audit.change("CLAIM_RESETTLED", sheet, by, fields.toArray(String[]::new));
             log(c, sheet, claimId, "SETTLED", by);
+            before.audit(c, by);
+            return withLog(c, sheet, claim);
+        });
+        ctx.json(saved);
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/proof — raises the claim's proofs count by one; not on a
+     * SETTLED or VOID claim, nor one in a closed period. CLAIM_PROOF_ADDED is audited, ending
+     * {@code proofs=<count>}. Refused (404/409) before anything is written.
+     */
+    public static void addProof(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Claim saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            if ("SETTLED".equals(was.status()) || "VOID".equals(was.status())) {
+                throw new ConflictResponse("A " + was.status() + " claim cannot be given a proof");
+            }
+            PeriodController.requireOpen(c, sheet, LocalDate.parse(was.date()));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ? AND proofs = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                ps.setString(3, was.status());
+                ps.setInt(4, was.proofs());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
+            }
+            Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
+                    was.number(), was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
+                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs() + 1);
+            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
+                    "date=" + claim.date()));
+            if (claim.number() != null) {
+                fields.add("number=" + claim.number());
+            }
+            fields.add("proofs=" + claim.proofs());
+            Audit.change("CLAIM_PROOF_ADDED", sheet, by, fields.toArray(String[]::new));
             before.audit(c, by);
             return withLog(c, sheet, claim);
         });
@@ -613,7 +666,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
                     was.number(), was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
-                    was.dueBy(), List.of(), until.toString());
+                    was.dueBy(), List.of(), until.toString(), was.proofs());
             List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -683,7 +736,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), toId, was.amount(), was.date(), was.note(), was.status(),
                     was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy(), List.of(),
-                    was.deferredUntil());
+                    was.deferredUntil(), was.proofs());
             List<String> fields = new ArrayList<>(List.of("person=" + to, "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -720,7 +773,7 @@ public final class ClaimController {
     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
-                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until"
+                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -733,7 +786,8 @@ public final class ClaimController {
                         rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
-                        rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)));
+                        rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
+                        rs.getInt(15));
                 return new Stored(claim, rs.getString(6));
             }
         }
@@ -820,9 +874,10 @@ public final class ClaimController {
     }
 
     private static Claim claim(long id, long personId, Valid in, String status, String number,
-            String settledDue, String openedBy, boolean stated, String statedDue, String dueBy) {
+            String settledDue, String openedBy, boolean stated, String statedDue, String dueBy, String deferredUntil,
+            int proofs) {
         return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number,
-                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy, List.of(), null);
+                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy, List.of(), deferredUntil, proofs);
     }
 
     /** Two decimals, or null. */
