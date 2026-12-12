@@ -1,0 +1,64 @@
+{
+  "checkpoint": 146,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp146_over-threshold-alert",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has an alert threshold (settings, two decimals, blank means off, not dated;\nSETTING_CHANGED key=alert-threshold value=<amount>). After a change's rollup lines, for each person\nwhose due-total went from at or below the threshold (or no due-total) to above it, one line ALERT\nname=<name> due-total=<due-total> is written, in list order. A person already above it writes no\nfurther ALERT until their due-total has been at or below the threshold and crosses it again. An\nALERT line, like ROLLUP and TOTALS, never ends with for=.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has an alert threshold (settings, two decimals, blank means off, not dated;\nSETTING_CHANGED key=alert-threshold value=<amount>). After a change's rollup lines, for each person\nwhose due-total went from at or below the threshold (or no due-total) to above it, one line ALERT\nname=<name> due-total=<due-total> is written, in list order. A person already above it writes no\nfurther ALERT until their due-total has been at or below the threshold and crosses it again. An\nALERT line, like ROLLUP and TOTALS, never ends with for=.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c158a05d9bce19895b4e25ce1f486dcf843470b1",
+  "reset_sha": "",
+  "preagent_sha": "6addecbbe4b9db05718acae9a5743cd7fe37c0e3",
+  "prev_sha": "6addecbbe4b9db05718acae9a5743cd7fe37c0e3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8871650000000001,
+    "input_tokens": 36,
+    "output_tokens": 8862,
+    "cache_read_tokens": 846745,
+    "cache_creation_tokens": 67554,
+    "num_turns": 19,
+    "duration_ms": 157332,
+    "duration_api_ms": 81289,
+    "model": "claude-opus-5-5",
+    "session_id": "ec18773d-1720-4a05-8501-27c1ec71faeb",
+    "stop_reason": "success",
+    "result_text": "I added the alert threshold setting, and the end-to-end run (`bin/e2e`) passes all 4 tests.\n\n**How it behaves**\n- **Saving the setting:** it takes two decimals, or blank to turn it off, and isn't dated. Each save writes `SETTING_CHANGED key=alert-threshold value=<amount>`. A bad value like `x` is refused with the usual settings error and nothing is saved.\n- **When alerts are written:** after any change that writes rollup lines, the server checks each person in list order, after the `ROLLUP`/`TOTALS` lines. If their due-total was at or below the threshold (or they had none) before the change and is above it after, it writes `ALERT name=<name> due-total=<due-total>`. A new person counts as having had no due-total.\n- **No repeat alerts:** someone who was already above stays quiet until a later change takes them back to or below the threshold and another pushes them above it again.\n- **No `for=` ending:** `ALERT` was already on the audit service's list of lines that never end with `for=`.\n\n**Changes**\n- `src/main/resources/db/migration/V82__sheet_alert_threshold.sql`: a new `alert_threshold` column on the sheet table.\n- `SettingController`: saves, lists and reads the setting.\n- `Rollup.Snapshot.audit`: writes the `ALERT` lines.\n- `CloneController`: copies the threshold when a sheet is cloned. The request didn't mention this; I added it to match how the other sheet settings are cloned.\n- `Settings.svelte` and `settings.svelte.ts`: the input `setting-alert-threshold`, the in-force value `setting-alert-threshold-current`, and checking the value before it's sent.\n\n**Things to know about the design**\n- Alerts are worked out by comparing each person's figures before and after the change; nothing extra is stored per person.\n- Because of that, changing the threshold itself never writes an `ALERT`. For example, lowering it below someone's current due-total doesn't alert them until a later change moves their figures.\n- Changes that don't already write rollup lines can't produce alerts either.\n\nThis matches the request's \"after a change's rollup lines\" and what the test expects. If you'd rather a threshold change alert the people who are now above it, that would mean storing an \"alerted\" flag per person.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8871650000000001,
+        "num_turns": 19,
+        "duration_ms": 157332,
+        "duration_api_ms": 81289,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp146.agent.jsonl",
+  "agent_diff_file": "cp146.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
