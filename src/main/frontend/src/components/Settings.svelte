@@ -35,6 +35,9 @@
   // Each grade's own proof threshold (blank: the sheet's).
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
+  // Each grade's own clerk limit (blank: the sheet's).
+  let gradeLimit = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  const gradeLimitChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
   let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, proofKinds: false, defaultGrade: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
   // The from-date typed for each dated key (blank: the sheet's today).
@@ -85,6 +88,12 @@
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
       return;
+    }
+    for (const g of GRADES) {
+      if (gradeLimitChanged[g] && !LIMIT.test(gradeLimit[g].trim())) {
+        settingsError = `Type a grade ${g} clerk limit of 0.00 or more, with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
     }
     if (changed.floor && !FLOOR.test(f)) {
       settingsError = 'Type a floor of 0.00 or more, with up to two decimals.';
@@ -197,6 +206,7 @@
       pending[`terms-${g}`] = gradeTermsChanged[g];
       pending[`grace-${g}`] = gradeGraceChanged[g];
       pending[`proof-threshold-${g}`] = gradeProofChanged[g];
+      pending[`clerk-limit-${g}`] = gradeLimitChanged[g];
     }
     for (const [key, on] of Object.entries(pending)) {
       if (on && !FROM.test((froms[key] ?? '').trim())) {
@@ -211,6 +221,13 @@
         await saveSetting('clerk-limit', limit, from('clerk-limit'));
         froms['clerk-limit'] = '';
         changed.clerkLimit = false;
+      }
+      for (const g of GRADES) {
+        if (gradeLimitChanged[g]) {
+          await saveSetting(`clerk-limit-${g}`, gradeLimit[g].trim(), from(`clerk-limit-${g}`));
+          froms[`clerk-limit-${g}`] = '';
+          gradeLimitChanged[g] = false;
+        }
       }
       if (changed.floor) {
         await saveSetting('floor', f, from('floor'));
@@ -432,6 +449,41 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{figure(settingNow('clerk-limit'))}</strong></span>
+    {#each GRADES as g (g)}
+      <label>
+        Grade {g} clerk limit
+        <input
+          data-testid="setting-clerk-limit-{g}"
+          inputmode="decimal"
+          placeholder="the sheet's"
+          bind:value={gradeLimit[g]}
+          oninput={() => {
+            settingsError = '';
+            gradeLimitChanged[g] = true;
+          }}
+          onkeydown={(e) => {
+            // Clearing the field, even one already blank, falls back to the sheet's: no input event fires then.
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              settingsError = '';
+              gradeLimitChanged[g] = true;
+            }
+          }}
+        />
+      </label>
+      <label>
+        From
+        <input
+          type="date"
+          data-testid="setting-clerk-limit-{g}-from"
+          bind:value={froms[`clerk-limit-${g}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeLimitChanged[g] = true;
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-clerk-limit-{g}-current">{settingNow(`clerk-limit-${g}`)}</strong></span>
+    {/each}
     <label>
       Floor
       <input

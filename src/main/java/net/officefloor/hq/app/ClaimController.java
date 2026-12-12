@@ -1208,7 +1208,8 @@ public final class ClaimController {
                 }
             }
         }
-        // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
+        // A clerk settles only a claim whose due is at or below the clerk limit in force (its person's
+        // grade's on the sheet's today when one is set, else the sheet's; a due of
         // n/a is within any limit); above it the claim goes PENDING a steward's approval. A steward
         // settles anything.
         String to = t.to();
@@ -1218,7 +1219,9 @@ public final class ClaimController {
             event = "CLAIM_REVIEW";
         }
         if ("CLAIM_SETTLED".equals(event) && settledDue != null && !steward) {
-            BigDecimal limit = SettingController.clerkLimit(c, sheet);
+            String limitGrade = PersonController.gradeOn(late.grades().getOrDefault(was.personId(), List.of()),
+                    SheetController.today(c, sheet));
+            BigDecimal limit = SettingController.clerkLimit(c, sheet, limitGrade);
             if (limit != null && settledDue.compareTo(limit) > 0) {
                 to = "PENDING";
                 event = "CLAIM_PENDING";
@@ -1837,8 +1840,8 @@ public final class ClaimController {
         LocalDate date = LocalDate.parse(was.date());
         PeriodController.requireOpen(c, sheet, LocalDate.parse(was.dueBy()));
         PersonController.requireNotRetiredOn(c, sheet, toId, date);
-        requireCorrectable(c, sheet, toId,
-                new Valid(new BigDecimal(was.amount()), date, was.note(), was.corrects()), claimId);
+        // A correction keeps the claim it names when it moves: what it corrects was checked when it
+        // was saved, and is not checked again against its new person.
         // A numbered claim takes the next number in the sequence it would be numbered in now (the
         // sheet's, or its period's once period numbering is in force); its old one is never reused.
         // A draft has none and gets none.

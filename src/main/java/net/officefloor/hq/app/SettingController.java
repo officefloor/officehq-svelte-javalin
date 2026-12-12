@@ -34,6 +34,8 @@ import java.util.regex.Pattern;
  * the claim's date cannot be settled or approved while it has no proof;
  * {@code proof-threshold-<grade>}, two decimals or blank (none: the sheet's proof threshold), the proof
  * threshold of a claim whose person's grade on its date is that grade, in force on the claim's date;
+ * {@code clerk-limit-<grade>}, two decimals or blank (none: the sheet's clerk limit), dated, the clerk
+ * limit of a claim whose person's grade on the sheet's today is that grade, in force on the sheet's today;
  * {@code rounding}, half-up or half-even or blank (none), dated: a claim whose date has one in force rounds
  * its live figures by it in place of the policy date's rule;
  * {@code note-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
@@ -120,6 +122,9 @@ public final class SettingController {
     /** The key prefix of a grade's own proof threshold: {@code proof-threshold-A} ...; blank (the
      *  start) means the sheet's proof threshold applies. Dated. */
     public static final String GRADE_PROOF_THRESHOLD = "proof-threshold-";
+    /** The key prefix of a grade's own clerk limit: {@code clerk-limit-A} ...; blank (the start)
+     *  means the sheet's clerk limit applies. Dated. */
+    public static final String GRADE_CLERK_LIMIT = "clerk-limit-";
     /** The note threshold: a claim whose due is above the one in force on its date cannot be opened
      *  with an empty note; blank (the start) means none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
@@ -164,7 +169,8 @@ public final class SettingController {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
                 || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || ROUNDING.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
                 || (key.startsWith(GRADE_GRACE) && GRADES.contains(key.substring(GRADE_GRACE.length())))
-                || (key.startsWith(GRADE_PROOF_THRESHOLD) && GRADES.contains(key.substring(GRADE_PROOF_THRESHOLD.length())));
+                || (key.startsWith(GRADE_PROOF_THRESHOLD) && GRADES.contains(key.substring(GRADE_PROOF_THRESHOLD.length())))
+                || (key.startsWith(GRADE_CLERK_LIMIT) && GRADES.contains(key.substring(GRADE_CLERK_LIMIT.length())));
     }
 
     /**
@@ -343,6 +349,7 @@ public final class SettingController {
             keys.add(GRADE_TERMS + g);
             keys.add(GRADE_GRACE + g);
             keys.add(GRADE_PROOF_THRESHOLD + g);
+            keys.add(GRADE_CLERK_LIMIT + g);
         }
         return keys;
     }
@@ -605,11 +612,13 @@ public final class SettingController {
             }
             value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
         } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || key.startsWith(GRADE_PROOF_THRESHOLD)) {
+                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || key.startsWith(GRADE_PROOF_THRESHOLD)
+                || key.startsWith(GRADE_CLERK_LIMIT)) {
             if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
                 throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap"
                         : PROOF_THRESHOLD.equals(key) ? "proof threshold"
                         : key.startsWith(GRADE_PROOF_THRESHOLD) ? "grade's proof threshold"
+                        : key.startsWith(GRADE_CLERK_LIMIT) ? "grade's clerk limit"
                         : NOTE_THRESHOLD.equals(key) ? "note threshold"
                         : REVIEW_THRESHOLD.equals(key) ? "review threshold" : "clerk limit")
                         + " must be 0.00 or more, with up to two decimals, or blank");
@@ -885,9 +894,14 @@ public final class SettingController {
         }
     }
 
-    /** The sheet's clerk limit in force on its today, two decimals; null when there is none. */
-    static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
-        return values(c, sheet).money(CLERK_LIMIT, SheetController.today(c, sheet));
+    /** The clerk limit in force for a claim whose person has {@code grade} on the sheet's today: the
+     *  grade's own in force on the sheet's today when one is set, else the sheet's; two decimals,
+     *  null when there is none. */
+    static BigDecimal clerkLimit(Connection c, String sheet, String grade) throws SQLException {
+        Values v = values(c, sheet);
+        LocalDate today = SheetController.today(c, sheet);
+        BigDecimal own = grade == null ? null : v.money(GRADE_CLERK_LIMIT + grade, today);
+        return own != null ? own : v.money(CLERK_LIMIT, today);
     }
 
     /** The sheet's cap in force on its today, two decimals: the most a person's due-total can be;
