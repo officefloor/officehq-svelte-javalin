@@ -1,0 +1,64 @@
+{
+  "checkpoint": 22,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp22_hold",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ead496fceddde53cfdda8596dd1f2451494130c3",
+  "reset_sha": "",
+  "preagent_sha": "5b172d0b35cf91970b07cfab3917f58c30e4a9f6",
+  "prev_sha": "5b172d0b35cf91970b07cfab3917f58c30e4a9f6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8117124000000001,
+    "input_tokens": 34,
+    "output_tokens": 8951,
+    "cache_read_tokens": 729942,
+    "cache_creation_tokens": 60821,
+    "num_turns": 18,
+    "duration_ms": 145286,
+    "duration_api_ms": 80464,
+    "model": "claude-opus-5-5",
+    "session_id": "2127582d-7212-45c6-9088-e58063e96316",
+    "stop_reason": "success",
+    "result_text": "A person can now be put on hold and taken off it again. While someone is held, their open claims are left out of every live total; their settled claims still count. `bin/e2e` passes all 4 tests, and `svelte-check` reports no errors or warnings.\n\n**What changes for the user**\n- Each person's row shows \"Held yes/no\" and a Hold / Release button.\n- If the hold can't be changed, an error appears on that person's row.\n\n**How it works**\n- **Stored data:** a new migration, `V17__person_held.sql`, adds a `held` flag to each person. It starts as \"no\".\n- **Server:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/hold`, takes `{held: true|false}`. It writes `PERSON_HELD name=<name>` or `PERSON_RELEASED name=<name>` to the audit file, followed by the usual ROLLUP/TOTALS lines for whatever figures moved. Asking for the state the person is already in changes nothing and writes nothing.\n- **Server totals:** in `Rollup.java`, the rule for which claims count is now defined in one place: settled claims, plus open claims of people not on hold. Both the people/sheet totals and a period's total (used when closing it) use it.\n- **Screen totals:** the person's claimed and due-totals, the sheet's totals and each period's total all use one shared helper, `liveClaims`, with the same rule.\n\n**Decisions for you**\n- **Statements:** a statement taken on a held person doesn't count their open claims, so it doesn't fix a figure for them. The request doesn't say how statements should treat a hold and the test never covers it; I read \"count in no live total\" as including statements. Say if you'd rather they still count.\n- **Editing conflicts:** holding someone doesn't count as an edit to the person, so a hold doesn't make someone else's open edit of that person go stale. Retiring does.\n- **Stale screen:** the button sends the opposite of what the screen shows. If another user has already changed the hold and this screen hasn't been reloaded, the click changes nothing. The display then stays as it was until the sheet is reloaded.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8117124000000001,
+        "num_turns": 18,
+        "duration_ms": 145286,
+        "duration_api_ms": 80464,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp22.agent.jsonl",
+  "agent_diff_file": "cp22.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
