@@ -41,18 +41,33 @@ public final class ClaimController {
         List<Map<String, Object>> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status, number, due, opened_by FROM claim "
-                                + "WHERE sheet_id = ? ORDER BY id DESC")) {
+                        "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    claims.add(claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3),
-                            rs.getDate(4).toLocalDate(), rs.getString(5), rs.getString(6),
-                            (Long) rs.getObject(7, Long.class), rs.getBigDecimal(8), rs.getString(9)));
+                    claims.add(claim(rs));
                 }
             }
         }
         ctx.json(claims);
+    }
+
+    /** The columns {@link #claim(ResultSet)} reads, in its order. */
+    static final String COLUMNS =
+            "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due";
+
+    /** A claim read from a row of {@link #COLUMNS}. */
+    static Map<String, Object> claim(ResultSet rs) throws SQLException {
+        Map<String, Object> m = claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3),
+                rs.getDate(4).toLocalDate(), rs.getString(5), rs.getString(6),
+                (Long) rs.getObject(7, Long.class), rs.getBigDecimal(8), rs.getString(9));
+        return withStated(m, rs.getBoolean(10), rs.getBigDecimal(11));
+    }
+
+    private static Map<String, Object> withStated(Map<String, Object> m, boolean stated, BigDecimal statedDue) {
+        m.put("stated", stated);
+        m.put("statedDue", statedDue == null ? null : statedDue.setScale(2).toPlainString());
+        return m;
     }
 
     /** POST /api/sheets/{id}/people/{personId}/claims {amount, date, note} — adds a claim. */
@@ -81,7 +96,7 @@ public final class ClaimController {
                 // Written only once the change has been accepted; committed after the record is kept.
                 audit("CLAIM_ADDED", sheet, user, personName, f);
                 c.commit();
-                ctx.json(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null));
+                ctx.json(withStated(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null), false, null));
             }
         }
     }
@@ -99,8 +114,11 @@ public final class ClaimController {
             Long number;
             BigDecimal due;
             String openedBy;
+            boolean stated;
+            BigDecimal statedDue;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT cl.person_id, p.name, cl.status, cl.number, cl.due, cl.opened_by FROM claim cl JOIN person p ON p.id = cl.person_id "
+                    "SELECT cl.person_id, p.name, cl.status, cl.number, cl.due, cl.opened_by, cl.stated, cl.stated_due "
+                            + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                             + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -114,6 +132,8 @@ public final class ClaimController {
                     number = rs.getObject(4, Long.class);
                     due = rs.getBigDecimal(5);
                     openedBy = rs.getString(6);
+                    stated = rs.getBoolean(7);
+                    statedDue = rs.getBigDecimal(8);
                 }
             }
             Fields f = fields(ctx, c, sheet);
@@ -130,7 +150,8 @@ public final class ClaimController {
             }
             audit("CLAIM_EDITED", sheet, user, personName, f, number);
             c.commit();
-            ctx.json(claim(claimId, personId, f.amount, f.date, f.note, status, number, due, openedBy));
+            ctx.json(withStated(claim(claimId, personId, f.amount, f.date, f.note, status, number, due, openedBy),
+                    stated, statedDue));
         }
     }
 
@@ -162,8 +183,11 @@ public final class ClaimController {
             BigDecimal due;
             String grade;
             String openedBy;
+            boolean stated;
+            BigDecimal statedDue;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, p.grade, cl.opened_by "
+                    "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, p.grade, cl.opened_by, "
+                            + "cl.stated, cl.stated_due "
                             + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                             + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, claimId);
@@ -180,6 +204,8 @@ public final class ClaimController {
                     due = rs.getBigDecimal(8);
                     grade = rs.getString(9);
                     openedBy = rs.getString(10);
+                    stated = rs.getBoolean(11);
+                    statedDue = rs.getBigDecimal(12);
                 }
             }
             if (!t.from().contains(status)) {
@@ -194,12 +220,11 @@ public final class ClaimController {
             // The number the audit line carries: the one given on opening, or the one the claim had.
             Long auditNumber = "open".equals(ctx.pathParam("action")) ? Long.valueOf(nextNumber(c, sheet)) : number;
             Long newNumber = "VOID".equals(t.to()) ? null : auditNumber;
-            // Settling fixes the due at the figure it has now; none when the grade has no rate.
+            // Settling fixes the due at the figure it has now (the one a statement bound it to, if any);
+            // none when that figure is n/a.
             boolean settling = "SETTLED".equals(t.to());
             if (settling) {
-                BigDecimal pct = pct(c, sheet, grade, f.date);
-                due = pct == null ? null
-                        : f.amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+                due = stated ? statedDue : liveDue(c, sheet, grade, f.amount, f.date);
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
@@ -222,15 +247,23 @@ public final class ClaimController {
                 audit(t.event(), sheet, user, personName, f, auditNumber);
             }
             c.commit();
-            ctx.json(claim(claimId, personId, f.amount, f.date, f.note, t.to(), newNumber, due, newOpenedBy));
+            ctx.json(withStated(claim(claimId, personId, f.amount, f.date, f.note, t.to(), newNumber, due, newOpenedBy),
+                    stated, statedDue));
         }
+    }
+
+    /** A claim's live due: amount × the grade's rate on its date, rounded half to even; null with no rate. */
+    static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date)
+            throws SQLException {
+        BigDecimal pct = pct(c, sheet, grade, date);
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
     }
 
     /**
      * The rate of a grade in force on a date: the one with the latest from-date on or before it (a
      * rate with no from-date applies from the beginning of time), or null when none applies.
      */
-    private static BigDecimal pct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+    static BigDecimal pct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT pct FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?) "
                         + "ORDER BY from_date DESC NULLS LAST LIMIT 1")) {

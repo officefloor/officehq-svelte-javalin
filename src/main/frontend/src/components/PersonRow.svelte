@@ -1,10 +1,10 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import type { Person } from '../people.svelte';
+  import { takeStatement, type Person } from '../people.svelte';
   import {
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
-  import { claimDueCents, personDueCents, showDue } from '../rates.svelte';
+  import { claimDueCents, personDueCents, showDue, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -21,6 +21,23 @@
   // The refusal of the last action taken on a claim, shown on that claim's row.
   let rowError = $state<{ id: number; message: string } | null>(null);
 
+  // The refusal of the last statement taken on this person.
+  let personError = $state('');
+  let stating = false;
+
+  async function statement(): Promise<void> {
+    if (stating) return;
+    stating = true;
+    personError = '';
+    try {
+      await takeStatement(person.id);
+    } catch {
+      personError = 'Could not take the statement.';
+    } finally {
+      stating = false;
+    }
+  }
+
   const ACTIONS: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
@@ -29,6 +46,7 @@
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     rowError = null;
+    personError = '';
     try {
       await changeClaimStatus(c.id, action);
     } catch (e) {
@@ -102,7 +120,12 @@
     <span>Grade <span data-testid="person-grade">{person.grade}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+    <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
+    <span>Last stated <span data-testid="person-stated-total">{person.statementCount === 0 ? '' : (person.statedTotal ?? NA)}</span>
+      on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
+    <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
+    {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}
   </div>
 
   <form data-testid="claim-form" onsubmit={submit} oninput={() => (formError = '')}>
@@ -114,7 +137,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th>Opened by</th><th></th></tr></thead>
+    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th>Opened by</th><th>Stated</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -125,6 +148,7 @@
           <td data-testid="claim-due">{showDue(claimDueCents(c, person.grade))}</td>
           <td data-testid="claim-status">{c.status}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+          <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td>
             {#each ACTIONS as a (a.action)}
               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>

@@ -4,11 +4,14 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,11 +32,11 @@ public final class PersonController {
         List<Map<String, Object>> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
+                    people.add(person(rs));
                 }
             }
         }
@@ -67,7 +70,7 @@ public final class PersonController {
             // Written only once the change has been accepted; committed after the record is kept.
             Audit.change("PERSON_ADDED", sheet, user, "name=" + f.name, "grade=" + f.grade);
             c.commit();
-            ctx.json(person(id, f.name, f.grade, 1));
+            ctx.json(person(id, f.name, f.grade, 1, 0, null, null));
         }
     }
 
@@ -119,10 +122,128 @@ public final class PersonController {
                 stale(ctx, find(c, sheet, personId));
                 return;
             }
+            Map<String, Object> saved = find(c, sheet, personId);
             Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + f.grade);
             c.commit();
+            ctx.json(saved);
         }
-        ctx.json(person(personId, f.name, f.grade, version + 1));
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/statement — takes the person's statement: records their
+     * due-total now, binds each of their claims that counts (OPEN or SETTLED) to the figure it has now,
+     * and unbinds the others. Answers {person, claims} with the person's claims newest first.
+     */
+    public static void statement(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            String name;
+            String grade;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                    name = rs.getString(1);
+                    grade = rs.getString(2);
+                }
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            boolean anyFixed = false;
+            int counted = 0;
+            Map<Long, BigDecimal> bound = new LinkedHashMap<>();
+            List<Long> unbound = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, amount, claim_date, status, due, stated, stated_due FROM claim "
+                            + "WHERE person_id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long id = rs.getLong(1);
+                        String status = rs.getString(4);
+                        if (!"OPEN".equals(status) && !"SETTLED".equals(status)) {
+                            unbound.add(id);
+                            continue;
+                        }
+                        BigDecimal due = rs.getBigDecimal(5);
+                        boolean stated = rs.getBoolean(6);
+                        BigDecimal figure = due != null ? due
+                                : stated ? rs.getBigDecimal(7)
+                                : ClaimController.liveDue(c, sheet, grade, rs.getBigDecimal(2),
+                                        rs.getDate(3).toLocalDate());
+                        anyFixed |= due != null || stated;
+                        counted++;
+                        bound.put(id, figure);
+                        if (figure != null) {
+                            total = total.add(figure);
+                        }
+                    }
+                }
+            }
+            // As the due-total is shown: n/a when the grade has no rate today and no claim keeps a figure.
+            if (ClaimController.pct(c, sheet, grade, today) == null && !anyFixed) {
+                total = null;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
+                for (Map.Entry<Long, BigDecimal> e : bound.entrySet()) {
+                    ps.setBoolean(1, true);
+                    ps.setBigDecimal(2, e.getValue());
+                    ps.setLong(3, e.getKey());
+                    ps.setString(4, sheet);
+                    ps.addBatch();
+                }
+                for (Long id : unbound) {
+                    ps.setBoolean(1, false);
+                    ps.setBigDecimal(2, null);
+                    ps.setLong(3, id);
+                    ps.setString(4, sheet);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ? "
+                            + "WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, total);
+                ps.setDate(2, Date.valueOf(today));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Map<String, Object> person = find(c, sheet, personId);
+            List<Map<String, Object>> claims = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY id DESC")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        claims.add(ClaimController.claim(rs));
+                    }
+                }
+            }
+            Audit.change("STATEMENT", sheet, user, "name=" + name,
+                    "due-total=" + (total == null ? "n/a" : total.toPlainString()), "claims=" + counted);
+            c.commit();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("person", person);
+            body.put("claims", claims);
+            ctx.json(body);
+        }
     }
 
     private static void stale(Context ctx, Map<String, Object> current) {
@@ -139,11 +260,11 @@ public final class PersonController {
     /** The person as stored now, or null when there is no such person on the sheet. */
     private static Map<String, Object> find(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT " + COLUMNS + " FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)) : null;
+                return rs.next() ? person(rs) : null;
             }
         }
     }
@@ -207,12 +328,26 @@ public final class PersonController {
         return sheet;
     }
 
-    private static Map<String, Object> person(long id, String name, String grade, int version) {
+    private static final String COLUMNS =
+            "id, name, grade, version, statement_count, stated_total, statement_date";
+
+    private static Map<String, Object> person(ResultSet rs) throws SQLException {
+        Date date = rs.getDate(7);
+        return person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
+                rs.getBigDecimal(6), date == null ? null : date.toLocalDate());
+    }
+
+    /** A person; the stated total and date are those of their last statement (null before the first). */
+    private static Map<String, Object> person(long id, String name, String grade, int version, int statementCount,
+            BigDecimal statedTotal, LocalDate statementDate) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("id", id);
         p.put("name", name);
         p.put("grade", grade);
         p.put("version", version);
+        p.put("statementCount", statementCount);
+        p.put("statedTotal", statedTotal == null ? null : statedTotal.setScale(2).toPlainString());
+        p.put("statementDate", statementDate == null ? null : statementDate.toString());
         return p;
     }
 

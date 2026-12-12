@@ -89,18 +89,20 @@ export function dueCents(amount: string, pct: string | undefined): bigint | null
   return neg ? -r : r;
 }
 
-/** A claim's due: the one fixed when it was settled, otherwise worked out from the rate of `grade`
- *  in force on the claim's date. */
+/** A claim's due: the one fixed when it was settled, otherwise the one its person's last statement
+ *  bound it to, otherwise worked out from the rate of `grade` in force on the claim's date. */
 export function claimDueCents(c: Claim, grade: Grade): bigint | null {
-  return c.due !== null ? hundredths(c.due) : dueCents(c.amount, rateOn(grade, c.date));
+  if (c.due !== null) return hundredths(c.due);
+  if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
+  return dueCents(c.amount, rateOn(grade, c.date));
 }
 
 /** A person's due-total: the figures of their claims that count (OPEN and SETTLED), added up.
- *  When their grade has no rate today it is null (n/a), unless a settled claim keeps a figure:
+ *  When their grade has no rate today it is null (n/a), unless a settled or stated claim keeps a figure:
  *  then it is the sum of the figures there are. */
 export function personDueCents(list: Claim[], grade: Grade): bigint | null {
   const counting = list.filter((c) => c.status === 'OPEN' || c.status === 'SETTLED');
-  if (rateOf(grade) === undefined && !counting.some((c) => c.due !== null)) return null;
+  if (rateOf(grade) === undefined && !counting.some((c) => c.due !== null || c.stated)) return null;
   let cents = 0n;
   for (const c of counting) cents += claimDueCents(c, grade) ?? 0n;
   return cents;

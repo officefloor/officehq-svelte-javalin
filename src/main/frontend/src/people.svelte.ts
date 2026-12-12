@@ -1,11 +1,17 @@
 // The people on the active sheet, in the order they were added. Shared reactive state.
 import { getJson, postJson, HttpError } from './api/http';
+import { claims, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
-/** A person; `version` is raised by the store on every saved edit. */
-export type Person = { id: number; name: string; grade: Grade; version: number };
+/** A person; `version` is raised by the store on every saved edit. `statementCount` is how many
+ *  statements were taken; `statedTotal` (null when it was n/a, or before the first) and
+ *  `statementDate` (yyyy-mm-dd) are those of the last one. */
+export type Person = {
+  id: number; name: string; grade: Grade; version: number;
+  statementCount: number; statedTotal: string | null; statementDate: string | null;
+};
 
 export const people = $state({ sheet: '', list: [] as Person[] });
 
@@ -59,4 +65,16 @@ export async function updatePerson(id: number, name: string, grade: Grade, versi
   }
   replace(sheet, p);
   return p;
+}
+
+/** Takes the person's statement: the store binds their counting claims to the figures they have now. */
+export async function takeStatement(id: number): Promise<Person> {
+  const sheet = session.sheet;
+  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, {}, session.user);
+  if (session.sheet === sheet) {
+    replace(sheet, r.person);
+    const fresh = new Map(r.claims.map((c) => [c.id, c]));
+    claims.list = claims.list.map((c) => fresh.get(c.id) ?? c);
+  }
+  return r.person;
 }
