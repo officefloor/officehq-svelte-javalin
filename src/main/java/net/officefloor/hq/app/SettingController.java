@@ -382,10 +382,24 @@ public final class SettingController {
     }
 
     /**
-     * The terms a new claim of the person dated {@code date} takes: those of the person's grade in
-     * force on that date, or the sheet's in force on that date when the grade has none of its own.
+     * The terms a new claim of the person dated {@code date} takes: the person's own terms when they
+     * have any; else those of the person's grade in force on that date, or the sheet's in force on that
+     * date when the grade has none of its own.
      */
     static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT terms_days FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Integer own = rs.getObject(1, Integer.class);
+                    if (own != null) {
+                        return own;
+                    }
+                }
+            }
+        }
         String grade = PersonController.gradeOn(
                 PersonController.grades(c, sheet).getOrDefault(personId, java.util.List.of()), date);
         return values(c, sheet).terms(grade, date);

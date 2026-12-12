@@ -92,7 +92,8 @@ public final class ClaimController {
      * is the due fixed when the claim was settled (two decimals), or null when it has none.
      * {@code stated} tells whether the person's last statement bound the claim, and {@code statedDue}
      * is the figure it was bound to (null when it had none). {@code dueBy} is fixed when the claim is
-     * created: its date plus the terms of its person's grade in force on that date.
+     * created: its date plus its person's own terms, else those of their grade in force on that date,
+     * else the sheet's in force on that date.
      * {@code deferredUntil} is the date the claim was last deferred to (null when never); it is
      * deferred while that date is after the sheet's today. {@code proofs} is the claim's proofs count.
      */

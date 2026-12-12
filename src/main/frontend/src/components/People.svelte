@@ -29,6 +29,7 @@
     sheetOverdueTotal,
   } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
+  import { GRADE_TERMS } from '../state/settings.svelte';
   import { periods, personPeriodDue } from '../state/periods.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
@@ -38,6 +39,8 @@
   let grade = $state<Grade>('A');
   // The date the grade is recorded from; blank is the sheet's today.
   let gradeFrom = $state('');
+  // The person's own terms in whole days; blank for none.
+  let terms = $state('');
   let editingId = $state<number | null>(null);
   // The version of the person the editor loaded, sent back with the save.
   let editingVersion = 0;
@@ -252,6 +255,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    terms = '';
     editingId = null;
   }
 
@@ -263,11 +267,19 @@
     name = person.name;
     grade = gradeNow(person);
     gradeFrom = '';
+    terms = person.terms === null ? '' : String(person.terms);
   }
 
   function cancel(): void {
     error = '';
     reset();
+  }
+
+  /** Shows why the form refused. A refused save closes the editor (nothing is stored), so the form
+   *  is ready to add a person again; a refused add keeps what was typed. */
+  function refuse(message: string): void {
+    if (editingId !== null) reset();
+    error = message;
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -276,23 +288,28 @@
     error = '';
     const trimmed = name.trim();
     if (!trimmed) {
-      error = 'Type a name for the person.';
+      refuse('Type a name for the person.');
       return;
     }
     const key = trimmed.toLowerCase();
     if (people.list.some((p) => p.id !== editingId && p.name.trim().toLowerCase() === key)) {
-      error = 'That name is already in use on this sheet.';
+      refuse('That name is already in use on this sheet.');
       return;
     }
     const from = gradeFrom.trim();
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
-      error = 'Type a from-date (yyyy-mm-dd), or leave it blank for today.';
+      refuse('Type a from-date (yyyy-mm-dd), or leave it blank for today.');
+      return;
+    }
+    const ownTerms = terms.trim();
+    if (!GRADE_TERMS.test(ownTerms)) {
+      refuse('Type the terms as a whole number of days, or leave them blank for none.');
       return;
     }
     busy = true;
     try {
-      if (editingId === null) await addPerson(trimmed, grade);
-      else await updatePerson(editingId, trimmed, grade, from, editingVersion);
+      if (editingId === null) await addPerson(trimmed, grade, ownTerms);
+      else await updatePerson(editingId, trimmed, grade, from, ownTerms, editingVersion);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
@@ -300,12 +317,13 @@
         editingVersion = e.current.version;
         name = e.current.name;
         grade = gradeNow(e.current);
+        terms = e.current.terms === null ? '' : String(e.current.terms);
         error = 'Someone else saved this person meanwhile; the form now shows their values.';
         return;
       }
-      error = e instanceof HttpError && e.status === 409
+      refuse(e instanceof HttpError && e.status === 409
         ? 'That name is already in use on this sheet.'
-        : editingId === null ? 'Could not add the person.' : 'Could not save the person.';
+        : editingId === null ? 'Could not add the person.' : 'Could not save the person.');
     } finally {
       busy = false;
     }
@@ -329,6 +347,10 @@
     <label>
       Grade from
       <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Terms (days)
+      <input data-testid="person-form-terms" inputmode="numeric" bind:value={terms} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save'}</button>
     {#if editingId !== null}
@@ -365,12 +387,13 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name">{person.name}</td>
           <td data-testid="person-grade">{gradeNow(person)}</td>
+          <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
           <td data-testid="person-due-total">{personDue(person)}</td>
           <td data-testid="person-excess">{personExcess(person)}</td>
