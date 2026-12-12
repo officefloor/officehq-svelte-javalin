@@ -1,0 +1,220 @@
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 8b96546..7b4ebb7 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { session, signIn, loadSheet, setToday } from '../state/session.svelte';
++  import { session, signIn, loadSheet, setToday, archiveSheet } from '../state/session.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Periods from '../components/Periods.svelte';
+@@ -15,6 +15,20 @@
+   // A submit waiting for its answer, per form: another submit of that form meanwhile is ignored.
+   // Loading a sheet is not guarded: it stores nothing, and a later load must always win.
+   let todayBusy = false;
++  let archiveBusy = false;
++
++  async function archive(): Promise<void> {
++    if (archiveBusy) return;
++    sheetError = '';
++    archiveBusy = true;
++    try {
++      await archiveSheet();
++    } catch {
++      sheetError = 'Could not archive the sheet.';
++    } finally {
++      archiveBusy = false;
++    }
++  }
+   let signinBusy = false;
+ 
+   async function submitToday(event: SubmitEvent): Promise<void> {
+@@ -92,6 +106,10 @@
+   {#if session.sheet}
+     <Header />
+     <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
++    <p>
++      Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
++      <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
++    </p>
+     <form data-testid="sheet-today-form" onsubmit={submitToday}>
+       <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
+       <label>
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+index 072ff41..cb5a156 100644
+--- a/src/main/frontend/src/state/session.svelte.ts
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -3,7 +3,7 @@ import { postJson } from '../api/http';
+ import { loadPeople, loadWatches } from './people.svelte';
+ import { periods, fetchPeriods } from './periods.svelte';
+ 
+-export const session = $state({ user: '', sheet: '', today: '' });
++export const session = $state({ user: '', sheet: '', today: '', archived: false });
+ 
+ export async function signIn(name: string): Promise<void> {
+   const res = await postJson<{ name: string }>('/api/signin', { name });
+@@ -13,9 +13,13 @@ export async function signIn(name: string): Promise<void> {
+ }
+ 
+ export async function loadSheet(id: string): Promise<void> {
+-  const res = await postJson<{ id: string; today: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
++  const res = await postJson<{ id: string; today: string; archived: boolean }>(
++    `/api/sheets/${encodeURIComponent(id)}/load`,
++    {},
++  );
+   session.sheet = res.id;
+   session.today = res.today;
++  session.archived = res.archived;
+   await loadPeople(res.id);
+ }
+ 
+@@ -31,3 +35,13 @@ export async function setToday(date: string): Promise<void> {
+   const list = await fetchPeriods(res.id);
+   if (periods.sheet === res.id) periods.list = list;
+ }
++
++/** Archive the active sheet (a steward only): everything stays visible, every change is refused. */
++export async function archiveSheet(): Promise<void> {
++  const res = await postJson<{ id: string; archived: boolean }>(
++    `/api/sheets/${encodeURIComponent(session.sheet)}/archive`,
++    {},
++  );
++  if (res.id !== session.sheet) return;
++  session.archived = res.archived;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 9aedf39..baf9633 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -35,6 +35,8 @@ public class Application {
+ 
+             // A viewer changes nothing on a sheet.
+             config.routes.before("/api/sheets/{id}/*", RoleController::refuseViewer);
++            // An archived sheet changes no more.
++            config.routes.before("/api/sheets/{id}/*", SheetController::refuseArchived);
+             // Who the signed-in user acts for under a delegation of the steward role (audit for=).
+             config.routes.before("/api/sheets/{id}/*", RoleController::actingBefore);
+             config.routes.after("/api/*", RoleController::actingAfter);
+@@ -43,6 +45,7 @@ public class Application {
+             config.routes.post("/api/signin", SessionController::signIn);
+             config.routes.post("/api/sheets/{id}/load", SessionController::loadSheet);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
++            config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 724bc7d..2dd801f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -385,8 +385,9 @@ public final class ClaimController {
+         BulkInput body = ctx.bodyAsClass(BulkInput.class);
+         Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
+         wanted.remove(null);
+-        if (RoleController.viewer(ctx)) {
+-            return new Bulk(List.of(), wanted.size()); // a viewer's bulk change does nothing
++        if (RoleController.viewer(ctx) || SheetController.archived(ctx)) {
++            // a viewer's bulk change, or any on an archived sheet, does nothing
++            return new Bulk(List.of(), wanted.size());
+         }
+         List<Long> ordered = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+diff --git a/src/main/java/net/officefloor/hq/app/SessionController.java b/src/main/java/net/officefloor/hq/app/SessionController.java
+index 16a92ec..5034c5c 100644
+--- a/src/main/java/net/officefloor/hq/app/SessionController.java
++++ b/src/main/java/net/officefloor/hq/app/SessionController.java
+@@ -49,7 +49,8 @@ public final class SessionController {
+                 PreparedStatement ps = c.prepareStatement("MERGE INTO sheet (id) KEY (id) VALUES (?)")) {
+             ps.setString(1, id);
+             ps.executeUpdate();
+-            ctx.json(Map.of("id", id, "today", SheetController.today(c, id).toString()));
++            ctx.json(Map.of("id", id, "today", SheetController.today(c, id).toString(),
++                    "archived", SheetController.archived(c, id)));
+         }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 7079755..6892ab8 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -1,7 +1,9 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
+ import java.sql.Date;
+@@ -68,4 +70,61 @@ public final class SheetController {
+         });
+         ctx.json(Map.of("id", id, "today", date.toString()));
+     }
++
++    /** Whether the sheet is archived (false for a sheet that does not exist). */
++    public static boolean archived(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBoolean(1);
++            }
++        }
++    }
++
++    /** Whether the request's sheet is archived. */
++    static boolean archived(Context ctx) throws SQLException {
++        try (Connection c = Database.dataSource().getConnection()) {
++            return archived(c, ctx.pathParam("id").trim());
++        }
++    }
++
++    /**
++     * Before every change to a sheet: an archived sheet is refused (409) and nothing is written.
++     * Loading a sheet is not a change; a bulk change goes through with nothing done (each bulk
++     * handler counts every selected claim as refused).
++     */
++    public static void refuseArchived(Context ctx) throws SQLException {
++        if (!"POST".equals(ctx.method().name())) {
++            return;
++        }
++        String path = ctx.path();
++        if (path.endsWith("/load") || path.contains("/claims-bulk/")) {
++            return;
++        }
++        if (archived(ctx)) {
++            throw new ConflictResponse("The sheet is archived");
++        }
++    }
++
++    /** POST /api/sheets/{id}/archive — a steward archives the sheet; anyone else is refused (403). */
++    public static void archive(Context ctx) throws SQLException {
++        String id = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        Database.transaction(c -> {
++            SheetController.today(c, id); // 404 when the sheet does not exist
++            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, id, by))) {
++                throw new ForbiddenResponse("Only a steward can archive the sheet");
++            }
++            if (archived(c, id)) {
++                throw new ConflictResponse("The sheet is archived");
++            }
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET archived = TRUE WHERE id = ?")) {
++                ps.setString(1, id);
++                ps.executeUpdate();
++            }
++            Audit.change("SHEET_ARCHIVED", id, by);
++            return null;
++        });
++        ctx.json(Map.of("id", id, "archived", true));
++    }
+ }
+diff --git a/src/main/resources/db/migration/V44__sheet_archived.sql b/src/main/resources/db/migration/V44__sheet_archived.sql
+new file mode 100644
+index 0000000..53fd8b1
+--- /dev/null
++++ b/src/main/resources/db/migration/V44__sheet_archived.sql
+@@ -0,0 +1,2 @@
++-- An archived sheet: everything stays visible, every change is refused.
++ALTER TABLE sheet ADD COLUMN archived BOOLEAN DEFAULT FALSE NOT NULL;
