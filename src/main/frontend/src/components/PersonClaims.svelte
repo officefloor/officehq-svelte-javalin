@@ -7,11 +7,13 @@
     resettleClaim,
     deferClaim,
     addClaimProof,
+    splitClaim,
     isDeferred,
     claimsOf,
     claimSelection,
     setClaimSelected,
     AMOUNT,
+    cents,
     logLine,
     type Claim,
     type ClaimAction,
@@ -125,6 +127,30 @@
           claim.status !== 'OPEN'
             ? `A ${claim.status} claim cannot be deferred.`
             : 'Could not defer the claim: the date must be after today, and the claim not in a closed period.',
+      };
+    }
+  }
+
+  // The amount typed to split off each claim, by claim id.
+  let splitAmount = $state<Record<number, string>>({});
+
+  async function split(claim: Claim): Promise<void> {
+    actionError = null;
+    const a = (splitAmount[claim.id] ?? '').trim();
+    if (!/^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(a) || cents(a) <= 0 || cents(a) >= cents(claim.amount)) {
+      actionError = { id: claim.id, message: "Type an amount above 0.00 and below the claim's amount to split off." };
+      return;
+    }
+    try {
+      await splitClaim(claim.id, a);
+      delete splitAmount[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'OPEN'
+            ? `A ${claim.status} claim cannot be split.`
+            : 'Could not split the claim: not a deferred claim, nor one in a closed period, nor by a role that may not open a claim.',
       };
     }
   }
@@ -262,6 +288,7 @@
         <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</td>
         <td data-testid="claim-proofs">{claim.proofs}</td>
+        <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
         <td>
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}
@@ -297,6 +324,18 @@
           />
           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
           <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
+          <input
+            data-testid="claim-split-amount"
+            aria-label="Amount to split off"
+            placeholder="Split amount"
+            inputmode="decimal"
+            value={splitAmount[claim.id] ?? ''}
+            oninput={(e) => {
+              splitAmount[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
           <select
             data-testid="claim-reassign-to"
             aria-label="Move to"

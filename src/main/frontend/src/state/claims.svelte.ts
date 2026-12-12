@@ -36,6 +36,8 @@ export interface Claim {
   /** How many proofs the claim has. A claim whose due is above the proof threshold in force on its
    *  date cannot be settled or approved while this is 0. */
   proofs: number;
+  /** The number of the claim this one was split off; null when it was not split off one. */
+  splitFrom: string | null;
 }
 
 /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
@@ -208,6 +210,20 @@ export async function addClaimProof(id: number): Promise<void> {
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;
+}
+
+/** Splits `amount` off an OPEN claim: the claim keeps the rest and a new OPEN claim with the
+ *  split-off amount is listed as its person's newest. Rejects when the server refuses. */
+export async function splitClaim(id: number, amount: string): Promise<void> {
+  const sheet = claims.sheet;
+  const result = await postJson<{ original: Claim; added: Claim }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/split`,
+    { amount },
+  );
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = result.original;
+  claims.list.unshift(result.added);
 }
 
 /** Moves a claim to another person (a steward's DRAFT, OPEN or PENDING claim); it is listed as its
