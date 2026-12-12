@@ -1,0 +1,266 @@
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index b6b6e8c..9900875 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { figure } from '../state/locale.svelte';
+   import { HttpError } from '../api/http';
+-  import { plansOf, addPlan, setPlanPaused } from '../state/plans.svelte';
++  import { plansOf, addPlan, setPlanPaused, setPlanAmount } from '../state/plans.svelte';
+   import type { Person } from '../state/people.svelte';
+ 
+   let { person }: { person: Person } = $props();
+@@ -38,6 +38,29 @@
+     }
+   }
+ 
++  // The amount typed into each plan's change entry.
++  let newAmounts = $state<Record<number, string>>({});
++
++  async function changeAmount(planId: number): Promise<void> {
++    if (rowBusy) return;
++    delete rowErrors[planId];
++    const a = (newAmounts[planId] ?? '').trim();
++    if (!AMOUNT.test(a)) {
++      rowErrors[planId] = 'Type an amount of 0 or more with up to two decimals.';
++      return;
++    }
++    rowBusy = true;
++    try {
++      await setPlanAmount(planId, a);
++      newAmounts[planId] = '';
++    } catch (err) {
++      const title = err instanceof HttpError ? (err.body as { title?: string } | null)?.title : undefined;
++      rowErrors[planId] = `Could not change the plan's amount${title ? `: ${title}` : '.'}`;
++    } finally {
++      rowBusy = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (busy) return;
+@@ -108,6 +131,19 @@
+           <td>
+             <button type="button" data-testid="plan-pause" onclick={() => togglePause(plan.id, true)}>Pause</button>
+             <button type="button" data-testid="plan-resume" onclick={() => togglePause(plan.id, false)}>Resume</button>
++            <input
++              data-testid="plan-amount"
++              aria-label="New plan amount"
++              inputmode="decimal"
++              bind:value={newAmounts[plan.id]}
++              oninput={() => delete rowErrors[plan.id]}
++            />
++            <button type="button" data-testid="plan-amount-save" onclick={() => changeAmount(plan.id)}>Save amount</button>
++            <ul>
++              {#each plan.changes as change, i (i)}
++                <li data-testid="plan-change-line">{change.date} amount={change.amount}</li>
++              {/each}
++            </ul>
+             {#if rowErrors[plan.id]}<p data-testid="plan-error" role="alert">{rowErrors[plan.id]}</p>{/if}
+           </td>
+         </tr>
+diff --git a/src/main/frontend/src/state/plans.svelte.ts b/src/main/frontend/src/state/plans.svelte.ts
+index 321549c..d4ca79a 100644
+--- a/src/main/frontend/src/state/plans.svelte.ts
++++ b/src/main/frontend/src/state/plans.svelte.ts
+@@ -16,6 +16,7 @@ export interface Plan {
+   next: string[]; // first five plan dates after the sheet's today, on or before the end, not paused
+   paused: boolean; // paused and not yet resumed
+   pauses: { from: string; to: string | null }[]; // dates from `from` up to (not on) `to` are skipped
++  changes: { date: string; amount: string }[]; // amount changes, oldest first: on `date` it became `amount`
+ }
+ 
+ export interface PlanInput {
+@@ -68,3 +69,12 @@ export async function setPlanPaused(planId: number, on: boolean): Promise<void>
+   const i = plans.list.findIndex((p) => p.id === planId);
+   if (i >= 0) plans.list[i] = updated;
+ }
++
++/** Change a plan's amount from the sheet's today on; rejects when refused. */
++export async function setPlanAmount(planId: number, amount: string): Promise<void> {
++  const sheet = plans.sheet;
++  const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount });
++  if (plans.sheet !== sheet) return;
++  const i = plans.list.findIndex((p) => p.id === planId);
++  if (i >= 0) plans.list[i] = updated;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a6788b8..ee82b53 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -92,6 +92,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
+             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", PlanController::pause);
+             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
++            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", PlanController::changeAmount);
+             config.routes.post("/api/sheets/{id}/claims-bulk/open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims-bulk/reassign", ClaimController::bulkReassign);
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index db3b5ac..b76f59d 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
+  * form. A date the claim form refuses is skipped, and tried again by the next generate. A plan can
+  * be paused and resumed: a plan date on or after the day it was paused and before the day it was
+  * resumed is skipped (not postponed) — generate makes nothing for it and it is left out of the next
+- * dates.
++ * dates. A plan's amount can be changed: the claims generated from then on have the new amount, those
++ * already generated keep theirs; each change is kept as the sheet's today then and the new amount.
+  */
+ public final class PlanController {
+ 
+@@ -51,7 +52,7 @@ public final class PlanController {
+      * first five dates after the sheet's today and on or before its end, in order.
+      */
+     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+-            int generated, List<String> next, boolean paused, List<Pause> pauses) {
++            int generated, List<String> next, boolean paused, List<Pause> pauses, List<Change> changes) {
+ 
+         /** This plan with {@code next} worked out for the sheet's {@code today}. */
+         Plan withNext(LocalDate today) {
+@@ -66,7 +67,8 @@ public final class PlanController {
+                     }
+                 }
+             }
+-            return new Plan(id, personId, amount, start, every, day, end, generated, List.copyOf(out), paused, pauses);
++            return new Plan(id, personId, amount, start, every, day, end, generated, List.copyOf(out), paused, pauses,
++                    changes);
+         }
+ 
+         /** Whether {@code d} falls in one of the plan's pauses, and so is skipped. */
+@@ -114,6 +116,14 @@ public final class PlanController {
+     public record Pause(String from, String to) {
+     }
+ 
++    /** A change of a plan's amount: on {@code date} (the sheet's today then) it became {@code amount}. */
++    public record Change(String date, String amount) {
++    }
++
++    /** The body of a change of a plan's amount. */
++    public record AmountInput(String amount) {
++    }
++
+     /** How many claims a generate made, and the claims themselves in the order made. */
+     public record Generated(int made, List<ClaimController.Claim> claims, List<Plan> plans) {
+     }
+@@ -187,7 +197,7 @@ public final class PlanController {
+                 }
+             }
+             Plan plan = new Plan(id, personId, ClaimController.money(value), start.toString(), everyDays, monthDay,
+-                    end.toString(), 0, List.of(), false, List.of()).withNext(SheetController.today(c, sheet));
++                    end.toString(), 0, List.of(), false, List.of(), List.of()).withNext(SheetController.today(c, sheet));
+             String recurs = monthDay != null ? "day=" + monthDay : "every=" + everyDays;
+             Audit.change("PLAN_ADDED", sheet, by, "name=" + name, "amount=" + plan.amount(),
+                     "start=" + plan.start(), recurs, "end=" + plan.end());
+@@ -282,6 +292,46 @@ public final class PlanController {
+         ctx.json(plan);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/plans/{planId}/amount — changes the plan's amount from the sheet's today:
++     * the claims generated from then on have the new amount, those already generated keep theirs;
++     * refused (400) when the amount is not one of 0 or more with up to two decimals.
++     */
++    public static void changeAmount(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long planId = ctx.pathParamAsClass("planId", Long.class).get();
++        String by = SessionController.user(ctx);
++        AmountInput body = ctx.bodyAsClass(AmountInput.class);
++        String amount = body == null || body.amount() == null ? "" : body.amount().trim();
++        if (!AMOUNT.matcher(amount).matches()) {
++            throw new BadRequestResponse("The amount must be a number of 0 or more with up to two decimals");
++        }
++        BigDecimal value = new BigDecimal(amount).setScale(2);
++        Plan plan = Database.transaction(c -> {
++            Rollup.before(c, sheet); // 404 when there is no sheet; locks it
++            LocalDate today = SheetController.today(c, sheet);
++            Plan found = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
++                    .orElseThrow(() -> new NotFoundResponse("No such plan"));
++            String name = personName(c, sheet, found.personId());
++            try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ?")) {
++                ps.setBigDecimal(1, value);
++                ps.setLong(2, planId);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO plan_change (plan_id, changed_on, amount) VALUES (?, ?, ?)")) {
++                ps.setLong(1, planId);
++                ps.setDate(2, Date.valueOf(today));
++                ps.setBigDecimal(3, value);
++                ps.executeUpdate();
++            }
++            Audit.change("PLAN_CHANGED", sheet, by, "name=" + name, "start=" + found.start(),
++                    "amount=" + ClaimController.money(value));
++            return plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
++        });
++        ctx.json(plan);
++    }
++
+     /** Adds the plan's claim for {@code d} by the claim form's rules; null (and nothing kept) when refused. */
+     private static ClaimController.Claim attempt(Connection c, String sheet, String by, Plan plan, LocalDate d)
+             throws SQLException {
+@@ -329,7 +379,7 @@ public final class PlanController {
+                 while (rs.next()) {
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
+                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), List.of(), false, List.of()));
++                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), List.of(), false, List.of(), List.of()));
+                 }
+             }
+             if (out.isEmpty()) {
+@@ -348,11 +398,23 @@ public final class PlanController {
+                     }
+                 }
+             }
++            Map<Long, List<Change>> changes = new HashMap<>();
++            try (PreparedStatement pc = c.prepareStatement(
++                    "SELECT ch.plan_id, ch.changed_on, ch.amount FROM plan_change ch JOIN plan p ON p.id = ch.plan_id"
++                            + " WHERE p.sheet_id = ? ORDER BY ch.id")) {
++                pc.setString(1, sheet);
++                try (ResultSet rs = pc.executeQuery()) {
++                    while (rs.next()) {
++                        changes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Change(
++                                rs.getDate(2).toLocalDate().toString(), ClaimController.money(rs.getBigDecimal(3))));
++                    }
++                }
++            }
+             out.replaceAll(p -> {
+                 List<Pause> list = List.copyOf(pauses.getOrDefault(p.id(), List.of()));
+                 boolean paused = !list.isEmpty() && list.get(list.size() - 1).to() == null;
+                 return new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
+-                        p.generated(), p.next(), paused, list);
++                        p.generated(), p.next(), paused, list, List.copyOf(changes.getOrDefault(p.id(), List.of())));
+             });
+             LocalDate today = SheetController.today(c, sheet);
+             out.replaceAll(p -> p.withNext(today));
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index e52f5d0..4249bfd 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -33,7 +33,7 @@ public final class SheetHistory {
+     /** Tables kept whole: their rows are replaced by the kept ones. */
+     private static final List<String> REPLACED = List.of("person_grade", "person_terms", "person_hold", "rate", "setting_dated",
+             "grade_terms", "statement", "person_patron", "person_watch", "sheet_role", "sheet_delegation",
+-            "sheet_permission", "person_alias", "person_retirement", "period_opening");
++            "sheet_permission", "person_alias", "person_retirement", "period_opening", "person_flag");
+ 
+     /** Columns never put back: keys, and what decides no figure (and must stay unique). */
+     private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY", "PARENT_ID");
+diff --git a/src/main/resources/db/migration/V109__plan_change.sql b/src/main/resources/db/migration/V109__plan_change.sql
+new file mode 100644
+index 0000000..fa94a8f
+--- /dev/null
++++ b/src/main/resources/db/migration/V109__plan_change.sql
+@@ -0,0 +1,9 @@
++-- A plan's amount changes: on changed_on (the sheet's today then) its amount became amount. The plan's
++-- own amount is the current one; claims already generated keep theirs.
++CREATE TABLE plan_change (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    plan_id    BIGINT        NOT NULL REFERENCES plan (id),
++    changed_on DATE          NOT NULL,
++    amount     DECIMAL(19, 2) NOT NULL
++);
++CREATE INDEX plan_change_plan ON plan_change (plan_id, id);

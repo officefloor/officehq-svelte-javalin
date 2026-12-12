@@ -1,0 +1,64 @@
+{
+  "checkpoint": 205,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp205_plan-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0fdcfe4c0e1c58191e7bd6674808c7cce1559a8c",
+  "reset_sha": "",
+  "preagent_sha": "3f3e536e81eaab0cd1c35056e71f05829bb88d58",
+  "prev_sha": "3f3e536e81eaab0cd1c35056e71f05829bb88d58",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8180278,
+    "input_tokens": 46,
+    "output_tokens": 9448,
+    "cache_read_tokens": 978859,
+    "cache_creation_tokens": 54139,
+    "num_turns": 24,
+    "duration_ms": 295566,
+    "duration_api_ms": 89477,
+    "model": "claude-opus-5-5",
+    "session_id": "b8f38e97-bd00-484a-971a-a172e74536ed",
+    "stop_reason": "success",
+    "result_text": "You can now change a plan's amount, and all 4 tests in `bin/e2e` pass. One of them (scenario 1) also needed a small fix to a bug outside this request, described below.\n\n**The plan amount change**\n- **Stored data:** a new migration, `V109__plan_change.sql`, adds a `plan_change` table that records the date (the sheet's today) and the new amount for each change.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/plans/{planId}/amount`, is registered in `Application`. It refuses a bad amount such as `1.005` and writes nothing when it does. Otherwise it updates the plan's amount, records the change, and writes `PLAN_CHANGED name=\u2026 start=\u2026 amount=\u2026` to the audit file. Claims already generated keep their amount; claims generated after the change get the new one. Each plan now comes with its list of changes, oldest first.\n- **Front end** (`PersonPlans.svelte` and `plans.svelte.ts`): each plan row has an amount entry (`plan-amount`) and a save button (`plan-amount-save`). A refused amount shows the row's `plan-error`, which goes away when you type in the entry or take the next action on that plan. Each change is listed as `<date> amount=<amount>` (`plan-change-line`).\n\n**The other fix (outside the request):** scenario 1 failed because viewing the sheet as of a past date still showed a person's flag that was only set later. When the sheet's today moves, the app saves what it holds so it can show past dates later. Flags weren't among the tables it saved. I added `person_flag` to that list in `SheetHistory.java:36`. Snapshots saved before this change have no flag data, and the code already skips missing tables, so they still load. This has nothing to do with plans, and I didn't confirm the test failed before my changes (there's no git history to compare against), but none of my plan changes touch flags.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8180278,
+        "num_turns": 24,
+        "duration_ms": 295566,
+        "duration_api_ms": 89477,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp205.agent.jsonl",
+  "agent_diff_file": "cp205.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
