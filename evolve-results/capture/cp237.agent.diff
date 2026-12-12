@@ -1,0 +1,52 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 5ba5888..996c284 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1223,7 +1223,7 @@
+     <span>In force: <strong data-testid="setting-rounding-current">{figure(settingNow('rounding'))}</strong></span>
+     {#each PERM_ACTIONS as a (a)}
+       <label>
+-        Who may {a}
++        Who may {a === 'today' ? "change today" : a}
+         <input
+           data-testid="setting-perm-{a}"
+           placeholder="standing rule"
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index bbd07f5..d51c038 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -179,7 +179,7 @@ export const MAX_OPEN = /^(\d{1,4})?$/;
+ export const SCORE_THRESHOLD = /^(-?\d{1,6})?$/;
+ 
+ /** The actions of the permission matrix: setting `perm-<action>` lists the roles that may take it. */
+-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
++export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
+ 
+ /** A permission entry the server accepts: roles from clerk and steward, comma separated, or blank
+  *  for the standing rule. */
+diff --git a/src/main/java/net/officefloor/hq/app/RoleController.java b/src/main/java/net/officefloor/hq/app/RoleController.java
+index 6b72de2..0e7ef76 100644
+--- a/src/main/java/net/officefloor/hq/app/RoleController.java
++++ b/src/main/java/net/officefloor/hq/app/RoleController.java
+@@ -90,6 +90,7 @@ public final class RoleController {
+         STANDING.put("reassign", List.of(STEWARD));
+         STANDING.put("close", List.of(CLERK, STEWARD));
+         STANDING.put("reopen", List.of(STEWARD));
++        STANDING.put("today", List.of(CLERK, STEWARD));
+     }
+ 
+     /** A permission entry as saved: the roles of a comma separated list, trimmed, without repeats, in
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 7b9002e..53236e5 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -61,6 +61,9 @@ public final class SheetController {
+             // passing its due-by, or leaving overdue); it has no audit line of
+             // its own, only the rollup of the figures it moved.
+             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
++            if (!RoleController.allowed(c, id, by, "today")) {
++                throw new ForbiddenResponse("Your role may not change the sheet's today");
++            }
+             LocalDate was = today(c, id);
+             // Each person's due-total as it stood on the day being left, before the change takes effect.
+             if (!date.equals(was)) {
