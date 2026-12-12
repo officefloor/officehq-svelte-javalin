@@ -318,8 +318,10 @@ public final class PlanController {
 
     /**
      * POST /api/sheets/{id}/plans/{planId}/amount — changes the plan's amount from the sheet's today:
-     * the claims generated from then on have the new amount, those already generated keep theirs;
-     * refused (400) when the amount is not one of 0 or more with up to two decimals.
+     * the claims generated from then on have the new amount, and those already generated that are
+     * still DRAFT take it too, each as the claim editor would save it (writing {@code CLAIM_EDITED});
+     * a draft the editor would refuse keeps its amount, as do claims in any other status. Refused
+     * (400) when the amount is not one of 0 or more with up to two decimals.
      */
     public static void changeAmount(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -331,7 +333,8 @@ public final class PlanController {
             throw new BadRequestResponse("The amount must be a number of 0 or more with up to two decimals");
         }
         BigDecimal value = new BigDecimal(amount).setScale(2);
-        Plan plan = Database.transaction(c -> {
+        // Records are written only once the whole change has been stored.
+        AmountChanged changed = Audit.held(() -> Database.transaction(c -> {
             Rollup.before(c, sheet); // 404 when there is no sheet; locks it
             LocalDate today = SheetController.today(c, sheet);
             Plan found = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
@@ -351,9 +354,52 @@ public final class PlanController {
             }
             Audit.change("PLAN_CHANGED", sheet, by, "name=" + name, "start=" + found.start(),
                     "amount=" + ClaimController.money(value));
-            return plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
-        });
-        ctx.json(plan);
+            String on = found.sheet() == null ? sheet : found.sheet();
+            List<ClaimController.Claim> edited = new ArrayList<>(); // this sheet's drafts edited
+            for (long claimId : drafts(c, planId)) {
+                ClaimController.Claim claim = reprice(c, on, by, claimId, ClaimController.money(value));
+                if (claim != null && on.equals(sheet)) {
+                    edited.add(ClaimController.withLog(c, sheet, claim));
+                }
+            }
+            Plan plan = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
+            return new AmountChanged(plan, edited);
+        }));
+        ctx.json(changed);
+    }
+
+    /** The answer to a change of a plan's amount: the plan, and this sheet's drafts it edited. */
+    public record AmountChanged(Plan plan, List<ClaimController.Claim> claims) {
+    }
+
+    /** The plan's generated claims that are still DRAFT, oldest date first. */
+    private static List<Long> drafts(Connection c, long planId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pc.claim_id FROM plan_claim pc JOIN claim cl ON cl.id = pc.claim_id"
+                        + " WHERE pc.plan_id = ? AND cl.status = 'DRAFT' ORDER BY pc.claim_date, pc.claim_id")) {
+            ps.setLong(1, planId);
+            List<Long> out = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+            return out;
+        }
+    }
+
+    /** Sets a draft's amount by the claim editor's rules; null (and nothing kept) when refused. */
+    private static ClaimController.Claim reprice(Connection c, String sheet, String by, long claimId, String amount)
+            throws SQLException {
+        Savepoint sp = c.setSavepoint();
+        try {
+            ClaimController.Claim claim = Audit.held(() -> ClaimController.editAmount(c, sheet, by, claimId, amount));
+            c.releaseSavepoint(sp);
+            return claim;
+        } catch (HttpResponseException refused) {
+            c.rollback(sp);
+            return null;
+        }
     }
 
     /** Adds the plan's claim for {@code d} by the claim form's rules; null (and nothing kept) when refused. */

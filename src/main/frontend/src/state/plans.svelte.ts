@@ -72,11 +72,18 @@ export async function setPlanPaused(planId: number, on: boolean): Promise<void> 
   if (i >= 0) plans.list[i] = updated;
 }
 
-/** Change a plan's amount from the sheet's today on; rejects when refused. */
+/** Change a plan's amount from the sheet's today on (its drafts take it too); rejects when refused. */
 export async function setPlanAmount(planId: number, amount: string): Promise<void> {
   const sheet = plans.sheet;
-  const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount });
+  const res = await postJson<{ plan: Plan; claims: Claim[] }>(`${base(sheet)}/plans/${planId}/amount`, { amount });
   if (plans.sheet !== sheet) return;
   const i = plans.list.findIndex((p) => p.id === planId);
-  if (i >= 0) plans.list[i] = updated;
+  if (i >= 0) plans.list[i] = res.plan;
+  if (claims.sheet === sheet) {
+    // the plan's drafts took the new amount
+    for (const c of res.claims) {
+      const j = claims.list.findIndex((x) => x.id === c.id);
+      if (j >= 0) claims.list[j] = c;
+    }
+  }
 }
