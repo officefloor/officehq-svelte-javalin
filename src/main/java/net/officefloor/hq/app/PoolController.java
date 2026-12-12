@@ -53,8 +53,12 @@ public final class PoolController {
             String from, String to, boolean current) {
     }
 
-    /** A pool with its members in the order added, its total share and whether it is balanced. */
-    public record Pool(String name, List<Member> members, String total, boolean balanced) {
+    /**
+     * A pool with its members in the order added, its total share and whether it is balanced.
+     * {@code crew}: the pool is a crew of the sheet, its members the crew's lead and members (see
+     * {@link #crewPool}); its members come from the crew, not added to it as a pool.
+     */
+    public record Pool(String name, List<Member> members, String total, boolean balanced, boolean crew) {
     }
 
     /** GET /api/sheets/{id}/pools — the sheet's pools, in the order added. */
@@ -79,6 +83,9 @@ public final class PoolController {
             if (poolId(c, sheet, name) != null) {
                 throw new ConflictResponse("That pool is already on the sheet");
             }
+            if (CrewController.crewId(c, sheet, name) != null) {
+                throw new ConflictResponse("A crew of the sheet has that name");
+            }
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
@@ -87,7 +94,7 @@ public final class PoolController {
             Audit.change("POOL_ADDED", sheet, by, "name=" + name);
             return null;
         });
-        ctx.status(201).json(new Pool(name, List.of(), "0.00", false));
+        ctx.status(201).json(new Pool(name, List.of(), "0.00", false, false));
     }
 
     /**
@@ -318,8 +325,41 @@ public final class PoolController {
                     total = total.add(new BigDecimal(m.share()));
                 }
             }
-            out.add(new Pool(e.getValue(), list, total.toPlainString(), total.compareTo(HUNDRED) == 0));
+            out.add(new Pool(e.getValue(), list, total.toPlainString(), total.compareTo(HUNDRED) == 0, false));
+        }
+        for (CrewController.Crew crew : CrewController.crews(c, sheet)) {
+            out.add(crewPool(c, crew));
         }
         return out;
+    }
+
+    /** Whether a person is retired now. */
+    private static boolean retired(Connection c, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT retired_from IS NOT NULL FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /**
+     * A crew as a pool under its name: the lead then the members, in the order added, at equal shares
+     * of 100.00 as patrons' shares are split (each 100.00 divided by how many, rounded half to even to
+     * two decimals), the remainder on the lead; so it is always balanced.
+     */
+    private static Pool crewPool(Connection c, CrewController.Crew crew) throws SQLException {
+        List<CrewController.Member> people = new ArrayList<>();
+        people.add(crew.lead());
+        people.addAll(crew.members());
+        BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(people.size()), 2, java.math.RoundingMode.HALF_EVEN);
+        BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(people.size() - 1)));
+        List<Member> members = new ArrayList<>();
+        for (int i = 0; i < people.size(); i++) {
+            CrewController.Member p = people.get(i);
+            String share = (i == 0 ? first : each).setScale(2).toPlainString();
+            members.add(new Member(p.personId(), null, p.name(), share, retired(c, p.personId()), null, null, true));
+        }
+        return new Pool(crew.name(), members, HUNDRED.toPlainString(), true, true);
     }
 }

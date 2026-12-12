@@ -16,7 +16,8 @@ import java.util.Map;
 /**
  * The sheet's crews: each a name (unique on the sheet, not blank) with a lead, a person of the sheet,
  * and members, other people of the sheet. The lead is never also a member, and a person is a member
- * of a crew at most once. A crew's due-total (its lead's and members' due-totals added up) is worked
+ * of a crew at most once. A crew is also a pool of the sheet under its name (see
+ * {@link PoolController#pools}), so a crew cannot take a pool's name. A crew's due-total (its lead's and members' due-totals added up) is worked
  * out by the screen from the people's figures.
  */
 public final class CrewController {
@@ -66,6 +67,9 @@ public final class CrewController {
             lockSheet(c, sheet);
             if (crewId(c, sheet, name) != null) {
                 throw new ConflictResponse("That crew is already on the sheet");
+            }
+            if (poolNamed(c, sheet, name)) {
+                throw new ConflictResponse("A pool of the sheet has that name");
             }
             String lead = livePerson(c, sheet, leadId);
             try (PreparedStatement ps = c.prepareStatement(
@@ -201,7 +205,17 @@ public final class CrewController {
         }
     }
 
-    private static Long crewId(Connection c, String sheet, String name) throws SQLException {
+    private static boolean poolNamed(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    static Long crewId(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM crew WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);

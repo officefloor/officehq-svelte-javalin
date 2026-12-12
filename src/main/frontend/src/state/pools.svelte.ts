@@ -25,6 +25,9 @@ export interface Pool {
   members: PoolMember[];
   total: string;
   balanced: boolean;
+  /** Whether the pool is a crew of the sheet: its members are the crew's lead and members at equal
+   *  shares, set by the crew (none are added to it as a pool). */
+  crew: boolean;
 }
 
 export const pools = $state({ sheet: '', list: [] as Pool[] });
@@ -42,6 +45,13 @@ function put(sheet: string, pool: Pool): void {
   const i = pools.list.findIndex((p) => p.name === pool.name);
   if (i >= 0) pools.list[i] = pool;
   else pools.list.push(pool);
+}
+
+/** Re-reads the sheet's pools (a crew's change changes the pool it is). */
+export async function reloadPools(): Promise<void> {
+  const sheet = pools.sheet;
+  const list = await fetchPools(sheet);
+  if (pools.sheet === sheet) pools.list = list;
 }
 
 /** Add a pool; rejects when refused (blank, or the name is taken). */

@@ -1,7 +1,8 @@
 // The active sheet's crews, in the order added: each a name, a lead (a person of the sheet) and its
 // members (other people of the sheet) in the order added. Loaded with the sheet's people
-// (people.svelte.ts).
+// (people.svelte.ts). A crew is also a pool under its name (pools.svelte.ts).
 import { getJson, postJson } from '../api/http';
+import { reloadPools } from './pools.svelte';
 
 export interface CrewPerson {
   personId: number;
@@ -36,10 +37,12 @@ function put(sheet: string, crew: Crew): void {
 export async function addCrew(name: string, leadId: number): Promise<void> {
   const sheet = crews.sheet;
   put(sheet, await postJson<Crew>(base(sheet), { name, leadId }));
+  await reloadPools();
 }
 
 /** Add a person to a crew; rejects when refused (the lead, or already in the crew). */
 export async function addCrewMember(crew: string, personId: number): Promise<void> {
   const sheet = crews.sheet;
   put(sheet, await postJson<Crew>(`${base(sheet)}/${encodeURIComponent(crew)}/members`, { personId }));
+  await reloadPools();
 }

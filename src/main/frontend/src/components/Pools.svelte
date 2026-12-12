@@ -53,7 +53,9 @@
       return;
     }
     if (pools.list.some((p) => p.name === n)) {
-      formError = 'That pool is already on the sheet.';
+      formError = pools.list.some((p) => p.name === n && p.crew)
+        ? 'A crew of the sheet has that name.'
+        : 'That pool is already on the sheet.';
       return;
     }
     busy = true;
@@ -61,7 +63,7 @@
       await addPool(n);
       name = '';
     } catch {
-      formError = 'Could not add the pool: it is blank or already on the sheet.';
+      formError = 'Could not add the pool: it is blank, already on the sheet, or a crew\'s name.';
     } finally {
       busy = false;
     }
@@ -150,6 +152,9 @@
             </li>
           {/each}
         </ul>
+        {#if pool.crew}
+          <p>A crew: its lead and members at equal shares.</p>
+        {:else}
         <label>
           Member
           <select
@@ -161,7 +166,7 @@
             {#each people.list as p (p.id)}
               <option value={String(p.id)}>{p.name}</option>
             {/each}
-            {#each pools.list as q (q.name)}
+            {#each pools.list.filter((q) => !q.crew) as q (q.name)}
               <option value="pool:{q.name}">pool:{q.name}</option>
             {/each}
           </select>
@@ -197,6 +202,7 @@
         </label>
         <button type="button" data-testid="pool-member-add" onclick={() => addMember(pool)}>Add member</button>
         {#if errors[pool.name]}<p data-testid="pool-error" role="alert">{errors[pool.name]}</p>{/if}
+        {/if}
       </li>
     {/each}
   </ul>

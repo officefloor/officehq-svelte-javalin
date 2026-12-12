@@ -2,6 +2,7 @@
   import { figure } from '../state/locale.svelte';
   import { crews, addCrew, addCrewMember, type Crew, type CrewPerson } from '../state/crews.svelte';
   import { people } from '../state/people.svelte';
+  import { pools } from '../state/pools.svelte';
   import { crewDueTotal } from '../state/rates.svelte';
 
   let name = $state('');
@@ -35,12 +36,16 @@
       formError = 'That crew is already on the sheet.';
       return;
     }
+    if (pools.list.some((p) => p.name === n)) {
+      formError = 'A pool of the sheet has that name.';
+      return;
+    }
     busy = true;
     try {
       await addCrew(n, Number(lead));
       name = '';
     } catch {
-      formError = 'Could not add the crew: it is blank, already on the sheet, or the lead is not on it.';
+      formError = 'Could not add the crew: it is blank, already on the sheet, a pool\'s name, or the lead is not on it.';
     } finally {
       busy = false;
     }
