@@ -16,6 +16,7 @@
   let escalateAfter = $state('');
   let reviewSla = $state('');
   let scoreMid = $state('');
+  let scoreLog = $state('');
   let scoreHigh = $state('');
   let fiscalStart = $state('');
   let pot = $state('');
@@ -41,7 +42,7 @@
   let gradeLimit = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeLimitChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, fiscalStart: false, pot: false, proofKinds: false, defaultGrade: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStart: false, pot: false, proofKinds: false, defaultGrade: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -78,6 +79,7 @@
     const rs = reviewSla.trim();
     const sm = scoreMid.trim();
     const sh = scoreHigh.trim();
+    const sl = scoreLog.trim();
     const fs = fiscalStart.trim();
     const pt0 = pot.trim();
     const pk = proofKinds.trim();
@@ -141,6 +143,10 @@
     }
     if (changed.scoreHigh && !SCORE_THRESHOLD.test(sh)) {
       settingsError = 'Type the high score threshold as a whole number, or leave it blank for none.';
+      return;
+    }
+    if (changed.scoreLog && sl !== '' && sl !== 'on') {
+      settingsError = 'Type on for the score log, or leave it blank for off.';
       return;
     }
     if (changed.fiscalStart && !FISCAL_START_MONTH.test(fs)) {
@@ -301,6 +307,10 @@
       if (changed.scoreHigh) {
         await saveSetting('score-high', sh);
         changed.scoreHigh = false;
+      }
+      if (changed.scoreLog) {
+        await saveSetting('score-log', sl);
+        changed.scoreLog = false;
       }
       if (changed.fiscalStart) {
         await saveSetting('fiscal-start-month', fs);
@@ -814,6 +824,26 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-score-high-current">{settings.values['score-high'] ?? ''}</strong></span>
+    <label>
+      Score log
+      <input
+        data-testid="setting-score-log"
+        placeholder="off"
+        bind:value={scoreLog}
+        oninput={() => {
+          settingsError = '';
+          changed.scoreLog = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, turns it off: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.scoreLog = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-score-log-current">{settings.values['score-log'] ?? ''}</strong></span>
     <label>
       Fiscal year start month
       <input

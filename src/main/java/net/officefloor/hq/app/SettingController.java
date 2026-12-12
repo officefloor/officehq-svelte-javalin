@@ -61,6 +61,8 @@ import java.util.regex.Pattern;
  * today when it went to REVIEW) plus the SLA is before the sheet's today is review-late;
  * {@code score-mid} and {@code score-high}, whole numbers or blank, not dated: while both are set, each
  * person shows a band (HIGH at or above the high one, MID at or above the mid one, else LOW);
+ * {@code score-log}, on or blank (off), not dated: while on, changing the sheet's today writes a
+ * {@code SCORE} line per person (list order) with their score as it stood on the day being left;
  * {@code proof-kinds}, a comma separated list of proof kinds (receipt, photo) or blank (none), not dated:
  * while set, a claim above its proof threshold needs a proof of each listed kind to be settled or approved.
  * A claim's due-by is fixed when it is created, from the terms in force on the day it is created (the
@@ -104,6 +106,9 @@ public final class SettingController {
      *  blank (the start) means none. Not dated. */
     public static final String SCORE_MID = "score-mid";
     public static final String SCORE_HIGH = "score-high";
+    /** The score log switch: "on", or blank (the start) for off. Not dated. */
+    public static final String SCORE_LOG = "score-log";
+    public static final String ON = "on";
     private static final Pattern WHOLE = Pattern.compile("-?\\d{1,6}");
     /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
      *  blank (the start) means none. Not dated. */
@@ -336,6 +341,7 @@ public final class SettingController {
             out.put(SCORE_MID, scoreMid == null ? "" : scoreMid.toString());
             Integer scoreHigh = intColumn(c, sheet, "score_high");
             out.put(SCORE_HIGH, scoreHigh == null ? "" : scoreHigh.toString());
+            out.put(SCORE_LOG, scoreLog(c, sheet) ? ON : "");
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
@@ -412,6 +418,25 @@ public final class SettingController {
                 return null;
             });
             ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (SCORE_LOG.equals(key)) {
+            if (!raw.isEmpty() && !ON.equals(raw)) {
+                throw new BadRequestResponse("The score log must be on, or blank");
+            }
+            boolean on = ON.equals(raw);
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                    ps.setBoolean(1, on);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + raw);
+                return null;
+            });
+            ctx.json(new Setting(key, raw, null));
             return;
         }
         if (SCORE_MID.equals(key) || SCORE_HIGH.equals(key)) {
@@ -882,6 +907,19 @@ public final class SettingController {
                 }
                 BigDecimal pot = rs.getBigDecimal(1);
                 return pot == null ? null : pot.setScale(2);
+            }
+        }
+    }
+
+    /** Whether the sheet's score log is on. */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                return rs.getBoolean(1);
             }
         }
     }

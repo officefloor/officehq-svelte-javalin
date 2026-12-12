@@ -64,6 +64,10 @@ public final class SheetController {
             LocalDate was = today(c, id);
             // Each person's due-total as it stood on the day being left, before the change takes effect.
             if (!date.equals(was)) {
+                // While the score log is on, each person's score on the day being left comes first.
+                if (SettingController.scoreLog(c, id)) {
+                    before.auditScores(by);
+                }
                 before.auditSnapshot(c, by, was);
             }
             // What the sheet stores now is how it stood at the end of the old today.
