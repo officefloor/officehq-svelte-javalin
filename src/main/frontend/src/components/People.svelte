@@ -23,7 +23,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { claims, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
+  import { money, claims, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
   import {
     personDue,
     personSettledTotal,
@@ -31,6 +31,7 @@
     sheetSettledTotal,
     sheetOpenTotal,
     personBacking,
+    patronShares,
     personExcess,
     sheetDueTotal,
     personOverdueCount,
@@ -82,12 +83,12 @@
   // A refused add-patron, shown on the person it belongs to.
   let patronError = $state<{ id: number; message: string } | null>(null);
 
-  /** The person's patrons' names, sorted, comma and space separated. */
+  /** The person's patrons as `<name> <share>`, sorted by name, comma and space separated. */
   function patronNames(person: Person): string {
-    return people.list
-      .filter((p) => person.patrons.includes(p.id))
-      .map((p) => p.name)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    return patronShares(person, people.list)
+      .map(({ patron, share }) => ({ name: patron.name, share: money(Number(share)) }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map((p) => `${p.name} ${p.share}`)
       .join(', ');
   }
 

@@ -33,12 +33,14 @@ public final class SheetHistory {
     /** Tables kept whole: their rows are replaced by the kept ones. */
     private static final List<String> REPLACED = List.of("person_grade", "person_hold", "rate", "setting_dated",
             "grade_terms", "statement", "person_patron", "person_watch", "sheet_role", "sheet_delegation",
-            "sheet_permission");
+            "sheet_permission", "person_alias");
 
     /** Columns never put back: keys, and what decides no figure (and must stay unique). */
     private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY");
     private static final Set<String> PERSON_KEEP = Set.of("ID", "SHEET_ID", "NAME", "NAME_KEY");
     private static final Set<String> ROW_KEEP = Set.of("ID");
+    /** Columns the database computes itself: never written back. */
+    private static final Set<String> GENERATED = Set.of("NAME_KEY", "ALIAS_KEY");
 
     private SheetHistory() {
     }
@@ -276,6 +278,9 @@ public final class SheetHistory {
         StringJoiner marks = new StringJoiner(", ");
         List<Object> values = new ArrayList<>();
         for (Map.Entry<String, Object> e : row.entrySet()) {
+            if (GENERATED.contains(e.getKey())) {
+                continue;
+            }
             cols.add("\"" + e.getKey() + "\"");
             marks.add("?");
             values.add(e.getValue());

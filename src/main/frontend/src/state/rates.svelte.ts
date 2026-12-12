@@ -231,20 +231,43 @@ export function personExcess(person: Person): string {
   return shown(sum === null || capped === null ? 0n : sum - capped);
 }
 
-/** A person's backing: their patrons' settled figures (each frozen when settled) over their SETTLED
- *  claims dated within the 90 days up to and including the sheet's today; 0.00 with none. */
+/** A person's patrons' shares in hundredths, in the order they were named: 100.00 split equally,
+ *  each share rounded half to even, the remainder (100.00 minus the shares added up) going to the
+ *  first-named patron. Patrons no longer on the sheet are left out. */
+export function patronShares(person: Person, everyone: Person[]): { patron: Person; share: bigint }[] {
+  const patrons = person.patrons
+    .map((id) => everyone.find((p) => p.id === id))
+    .filter((p): p is Person => p !== undefined);
+  if (patrons.length === 0) return [];
+  const n = BigInt(patrons.length);
+  const each = halfEven(10000n, n);
+  const shares = patrons.map((patron) => ({ patron, share: each }));
+  shares[0].share += 10000n - each * n;
+  return shares;
+}
+
+/** n / d rounded half to even (d > 0). */
+function halfEven(n: bigint, d: bigint): bigint {
+  const neg = n < 0n;
+  const a = neg ? -n : n;
+  const q = a / d;
+  const r2 = (a % d) * 2n;
+  const out = r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q;
+  return neg ? -out : out;
+}
+
+/** A person's backing: the sum over their patrons of the patron's figure (their settled figures,
+ *  each frozen when settled, over their SETTLED claims dated within the 90 days up to and including
+ *  the sheet's today) times the patron's share / 100, rounded half to even; 0.00 with none. */
 export function personBacking(person: Person, everyone: Person[]): string {
-  const patrons = everyone.filter((p) => person.patrons.includes(p.id));
   const since = plusDays(sheetToday(), -89);
-  return shown(
-    patrons.reduce(
-      (sum, p) =>
-        claimsOf(p.id)
-          .filter((c) => c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= sheetToday())
-          .reduce((s, c) => s + BigInt(cents(c.settledDue!)), sum),
-      0n,
-    ),
-  );
+  const total = patronShares(person, everyone).reduce((sum, { patron, share }) => {
+    const figure = claimsOf(patron.id)
+      .filter((c) => c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= sheetToday())
+      .reduce((s, c) => s + BigInt(cents(c.settledDue!)), 0n);
+    return sum + figure * share;
+  }, 0n);
+  return shown(halfEven(total, 10000n));
 }
 
 /** A tag's due-total: the figures of the claims that count which carry the tag, over everyone
