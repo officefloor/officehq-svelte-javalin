@@ -70,10 +70,10 @@ export async function addPatron(id: number, patronId: number): Promise<Person> {
   return p;
 }
 
-/** The claims of a person that count in the live totals: SETTLED ones, and OPEN ones unless the
+/** The claims of a person that count in the live totals: SETTLED ones, and OPEN or PENDING ones unless the
  *  person is on hold. */
 export function liveClaims(person: Person, list: Claim[]): Claim[] {
-  return list.filter((c) => c.status === 'SETTLED' || (c.status === 'OPEN' && !person.held));
+  return list.filter((c) => c.status === 'SETTLED' || ((c.status === 'OPEN' || c.status === 'PENDING') && !person.held));
 }
 
 export const people = $state({ sheet: '', list: [] as Person[] });

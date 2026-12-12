@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward } from '../api/http';
   import {
     takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
@@ -128,14 +128,25 @@
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
     { action: 'void', label: 'Void' },
+    { action: 'approve', label: 'Approve' },
+    { action: 'reject', label: 'Reject' },
   ];
+
+  // The reason typed for rejecting each claim, by claim id.
+  let rejectReasons = $state<Record<number, string>>({});
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     rowError = null;
     personError = '';
     patronError = '';
+    const reason = (rejectReasons[c.id] ?? '').trim();
+    if (action === 'reject' && !reason) {
+      rowError = { id: c.id, message: 'Give a reason to reject the claim.' };
+      return;
+    }
     try {
-      await changeClaimStatus(c.id, action);
+      await changeClaimStatus(c.id, action, reason);
+      if (action === 'reject') rejectReasons[c.id] = '';
     } catch (e) {
       rowError = {
         id: c.id,
@@ -145,8 +156,10 @@
           ? `A ${c.status} claim cannot be changed that way.`
           : isClerkLimit(e)
           ? 'The claim is due above the clerk limit; a steward must settle it.'
+          : isNotSteward(e)
+          ? `Only a steward can ${action} a claim.`
           : e instanceof HttpError && e.status === 403
-          ? 'The user who opened a claim cannot settle it.'
+          ? `The user who opened a claim cannot ${action} it.`
           : `Could not ${action} the claim.`,
       };
     }
@@ -292,6 +305,9 @@
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
           <td>
+            <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reject reason"
+              value={rejectReasons[c.id] ?? ''}
+              oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             {#each ACTIONS as a (a.action)}
               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
             {/each}

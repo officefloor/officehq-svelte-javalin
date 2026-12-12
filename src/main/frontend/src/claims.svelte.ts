@@ -5,9 +5,10 @@ import { session } from './session.svelte';
 import { hundredths, showHundredths } from './rates.svelte';
 
 /** A claim; `number` is given when it is opened (sheet-wide `1`, `2`, ..., or, while period numbering is on, `<period name>-<n>` / `X-<n>`; none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim). */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/** A PENDING claim is one a clerk settled above the clerk limit, waiting for a steward to approve it (SETTLED) or reject it (back to OPEN); it counts like an OPEN one, at its live figure. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: string | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null; corrects: string | null };
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
@@ -56,17 +57,18 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<Claim>
   return c;
 }
 
-/** Opens, settles or voids a claim; the store refuses a change its status does not allow. */
-export async function changeClaimStatus(id: number, action: ClaimAction): Promise<Claim> {
+/** Opens, settles, voids, approves or rejects (with a reason) a claim; the store refuses a change its status does not allow. */
+export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
   const sheet = session.sheet;
-  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/${action}`, {}, session.user);
+  const body = action === 'reject' ? { reason } : {};
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/${action}`, body, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }
 
-/** Only OPEN and SETTLED claims count toward the totals. */
+/** Only OPEN, PENDING and SETTLED claims count toward the totals. */
 export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+  return c.status === 'OPEN' || c.status === 'PENDING' || c.status === 'SETTLED';
 }
 
 /** The claims of one person, newest first. */
@@ -74,7 +76,7 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** The amounts of the claims that count (OPEN and SETTLED), corrections included, added up exactly (in cents), shown with two decimals. */
+/** The amounts of the claims that count (OPEN, PENDING and SETTLED), corrections included, added up exactly (in cents), shown with two decimals. */
 export function sumAmounts(list: Claim[]): string {
   let cents = 0n;
   for (const c of list.filter(counts)) cents += hundredths(c.amount);

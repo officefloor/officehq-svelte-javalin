@@ -2,7 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
-import { claims, isCorrection, type Claim } from './claims.svelte';
+import { claims, counts, isCorrection, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
@@ -114,7 +114,8 @@ function roundsHalfUp(c: Claim): boolean {
  *  a correction's is not floored). */
 function figureCents(c: Claim, person: Person): bigint | null {
   if (c.due !== null) return hundredths(c.due);
-  if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
+  // A PENDING claim is not bound by a statement: it shows its live figure.
+  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : hundredths(c.statedDue);
   const live = dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date), roundsHalfUp(c));
   if (live === null || isCorrection(c)) return live;
   const floor = hundredths(settings.floor);
@@ -142,16 +143,17 @@ export function claimDueCents(c: Claim, person: Person): bigint | null {
   return figure === null ? null : figure + lateCents(c, figure);
 }
 
-/** A person's due-total: the figures of their claims that count (OPEN and SETTLED), added up.
+/** A person's due-total: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.
  *  When their grade in force today has no rate today it is null (n/a), unless a settled or stated
  *  claim, or one dated under another grade, keeps a figure:
  *  then it is the sum of the figures there are. */
 export function personDueCents(list: Claim[], person: Person): bigint | null {
-  const counting = list.filter((c) => c.status === 'OPEN' || c.status === 'SETTLED');
+  const counting = list.filter(counts);
   const today = gradeOf(person);
   // A figure is kept by a settled or stated claim, or by one dated under another grade than today's.
-  const keeps = (c: Claim) => c.due !== null || (c.stated && c.statedDue !== null)
-    || (!c.stated && gradeOn(person, c.date) !== today && figureCents(c, person) !== null);
+  const bound = (c: Claim) => c.stated && c.status !== 'PENDING';
+  const keeps = (c: Claim) => c.due !== null || (bound(c) && c.statedDue !== null)
+    || (!bound(c) && gradeOn(person, c.date) !== today && figureCents(c, person) !== null);
   if (rateOf(today) === undefined && !counting.some(keeps)) return null;
   let cents = 0n;
   for (const c of counting) cents += claimDueCents(c, person) ?? 0n;
@@ -169,9 +171,9 @@ export function dueBy(c: Claim): string {
   return t.toISOString().slice(0, 10);
 }
 
-/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's today. */
+/** Whether a claim is overdue: it is OPEN or PENDING and its due-by is before the sheet's today. */
 export function isOverdue(c: Claim): boolean {
-  return c.status === 'OPEN' && dueBy(c) < session.today;
+  return (c.status === 'OPEN' || c.status === 'PENDING') && dueBy(c) < session.today;
 }
 
 /** The overdue claims among `list` (the claims that count) and their dues added up (a due that is

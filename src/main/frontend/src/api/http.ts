@@ -49,3 +49,10 @@ export function isClerkLimit(e: unknown): boolean {
   const details = (e.body as { details?: { reason?: string } } | null)?.details;
   return details?.reason === 'CLERK_LIMIT';
 }
+
+/** Whether a failure is the store refusing an approval or rejection by a user who is not a steward. */
+export function isNotSteward(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 403) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'NOT_STEWARD';
+}

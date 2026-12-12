@@ -191,9 +191,14 @@ public final class ClaimController {
     private static final Map<String, Transition> TRANSITIONS = Map.of(
             "open", new Transition("OPEN", Set.of("DRAFT"), "CLAIM_OPENED"),
             "settle", new Transition("SETTLED", Set.of("OPEN"), "CLAIM_SETTLED"),
-            "void", new Transition("VOID", Set.of("DRAFT", "OPEN"), "CLAIM_VOIDED"));
+            "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING"), "CLAIM_VOIDED"),
+            "approve", new Transition("SETTLED", Set.of("PENDING"), "CLAIM_APPROVED"),
+            "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"));
 
-    /** POST /api/sheets/{id}/claims/{claimId}/{action} — opens, settles or voids a claim. */
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/{action} {reason?} — opens, settles or voids a claim, or
+     * approves or rejects (with a reason) a PENDING one.
+     */
     public static void changeStatus(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
         long claimId = id(ctx.pathParam("claimId"), "No such claim");
@@ -204,7 +209,18 @@ public final class ClaimController {
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            Map<String, Object> claim = changeStatus(c, sheet, user, claimId, ctx.pathParam("action"), t);
+            String reason = "";
+            if ("reject".equals(ctx.pathParam("action"))) {
+                Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+                reason = text(body.get("reason"));
+                if (reason.isEmpty()) {
+                    throw new BadRequestResponse("A reason is required to reject a claim");
+                }
+                if (reason.length() > 2000) {
+                    throw new BadRequestResponse("The reason is too long");
+                }
+            }
+            Map<String, Object> claim = changeStatus(c, sheet, user, claimId, ctx.pathParam("action"), t, reason);
             c.commit();
             ctx.json(claim);
         }
@@ -248,7 +264,7 @@ public final class ClaimController {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
-                    changeStatus(c, sheet, user, claimId, "open", t);
+                    changeStatus(c, sheet, user, claimId, "open", t, "");
                     c.commit();
                     opened++;
                 } catch (io.javalin.http.HttpResponseException e) {
@@ -265,7 +281,7 @@ public final class ClaimController {
      * rollup; refuses (writing nothing) a move its status, period or user does not allow.
      */
     private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
-            String action, Transition t) throws SQLException {
+            String action, Transition t, String reason) throws SQLException {
         Rollup.Snapshot before = Rollup.before(c, sheet);
         long personId;
         String personName;
@@ -305,36 +321,50 @@ public final class ClaimController {
         if (!t.from().contains(status)) {
             throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
         }
-        // Four eyes: the user who opened a claim cannot settle it.
+        // Four eyes: the user who opened a claim cannot settle or approve it.
         if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
             throw new ForbiddenResponse("The user who opened a claim cannot settle it");
         }
+        // Only a steward approves or rejects a PENDING claim.
+        boolean deciding = "approve".equals(action) || "reject".equals(action);
+        if (deciding && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("Only a steward can approve or reject a claim",
+                    Map.of("reason", "NOT_STEWARD"));
+        }
+        String to = t.to();
+        String event = t.event();
         // Opening records who opened it; it is kept from then on, also when the claim is voided.
         String newOpenedBy = "OPEN".equals(t.to()) ? user : openedBy;
         // The number the audit line carries: the one given on opening, or the one the claim had.
         String auditNumber = "open".equals(action) ? nextNumber(c, sheet, f.date) : number;
         // A voided claim keeps its number (it is never reused).
         String newNumber = auditNumber;
-        // Settling fixes the due at the figure it has now (the one a statement bound it to, if any);
-        // none when that figure is n/a.
-        boolean settling = "SETTLED".equals(t.to());
+        // Settling fixes the due at the figure it has now (the one a statement bound it to, if any;
+        // a PENDING claim is bound by none, so approving fixes its live figure); none when that
+        // figure is n/a.
+        boolean settling = "SETTLED".equals(to);
         if (settling) {
             // The late charge is frozen in with it.
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
-            due = withLate(stated ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), status,
+            boolean bound = stated && !"PENDING".equals(status);
+            due = withLate(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), status,
                     f.date, roundDate, Late.of(c, sheet));
-            // A clerk settles only a claim whose due is at or below the clerk limit; n/a is within any.
-            if (due != null && SettingsController.CLERK.equals(SettingsController.roleOf(c, sheet, user))) {
+            // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within
+            // any); one above it goes to PENDING for a steward to approve.
+            if ("settle".equals(action) && due != null
+                    && SettingsController.CLERK.equals(SettingsController.roleOf(c, sheet, user))) {
                 BigDecimal limit = SettingsController.clerkLimit(c, sheet);
                 if (limit != null && due.compareTo(limit) > 0) {
-                    throw new ForbiddenResponse("The claim's due is above the clerk limit",
-                            Map.of("reason", "CLERK_LIMIT"));
+                    to = "PENDING";
+                    event = "CLAIM_PENDING";
+                    settling = false;
+                    due = null;
                 }
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
-            ps.setString(1, t.to());
+            ps.setString(1, to);
             ps.setString(2, newNumber);
             ps.setBigDecimal(3, due);
             ps.setString(4, newOpenedBy);
@@ -346,14 +376,18 @@ public final class ClaimController {
             }
         }
         if (settling) {
-            Audit.change(t.event(), sheet, user, "person=" + personName,
+            Audit.change(event, sheet, user, "person=" + personName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
                     "due=" + (due == null ? "n/a" : due.toPlainString()));
+        } else if ("reject".equals(action)) {
+            Audit.change(event, sheet, user, "person=" + personName,
+                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
+                    "reason=" + reason);
         } else {
-            audit(t.event(), sheet, user, personName, f, auditNumber);
+            audit(event, sheet, user, personName, f, auditNumber);
         }
         Rollup.audit(c, sheet, user, before);
-        return withStated(claim(claimId, personId, f.amount, f.date, f.note, t.to(), newNumber, due, newOpenedBy, f.corrects),
+        return withStated(claim(claimId, personId, f.amount, f.date, f.note, to, newNumber, due, newOpenedBy, f.corrects),
                 stated, statedDue);
     }
 
@@ -422,13 +456,13 @@ public final class ClaimController {
     }
 
     /**
-     * A claim's figure with its late charge on top: an OPEN claim whose due-by (its date plus the
+     * A claim's figure with its late charge on top: an OPEN or PENDING claim whose due-by (its date plus the
      * terms) is before today gains the late percent of the figure for every full 30 days it is
      * overdue, rounded as the policy date says for {@code roundDate}. A figure that is n/a stays n/a;
      * a correction's (at or below zero) gains no late charge.
      */
     static BigDecimal withLate(BigDecimal figure, String status, LocalDate date, LocalDate roundDate, Late late) {
-        if (figure == null || figure.signum() <= 0 || !"OPEN".equals(status) || late.pct().signum() == 0) {
+        if (figure == null || figure.signum() <= 0 || !("OPEN".equals(status) || "PENDING".equals(status)) || late.pct().signum() == 0) {
             return figure;
         }
         LocalDate dueBy = date.plusDays(late.terms());

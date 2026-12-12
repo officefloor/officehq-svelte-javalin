@@ -27,9 +27,9 @@ public final class Rollup {
 
     /**
      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
-     * SETTLED ones, and OPEN ones of a person not on hold.
+     * SETTLED ones, and OPEN or PENDING ones of a person not on hold.
      */
-    static final String COUNTS = "(cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND NOT p.held))";
+    static final String COUNTS = "(cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND NOT p.held))";
 
     /** One person's figures: the due-total is null when it is n/a. */
     private record Figures(String name, BigDecimal claimed, BigDecimal due) {
@@ -118,7 +118,8 @@ public final class Rollup {
                     long person = rs.getLong(1);
                     BigDecimal amount = rs.getBigDecimal(2);
                     BigDecimal fixed = rs.getBigDecimal(4);
-                    boolean stated = rs.getBoolean(5);
+                    // A PENDING claim is not bound by a statement: it keeps its live figure.
+                    boolean stated = rs.getBoolean(5) && !"PENDING".equals(rs.getString(7));
                     String grade = gradeOn(grades, person, rs.getDate(3).toLocalDate());
                     LocalDate roundDate = rs.getDate(8).toLocalDate();
                     BigDecimal figure = fixed != null ? fixed
@@ -155,7 +156,7 @@ public final class Rollup {
 
     /**
      * A period's due-total as the screen shows it: the figures of the claims that count (SETTLED,
-     * and OPEN of a person not on hold) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
+     * and OPEN or PENDING of a person not on hold) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
      * adds nothing.
      */
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
@@ -176,7 +177,7 @@ public final class Rollup {
                 while (rs.next()) {
                     BigDecimal fixed = rs.getBigDecimal(4);
                     BigDecimal figure = fixed != null ? fixed
-                            : rs.getBoolean(5) ? rs.getBigDecimal(6)
+                            : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
                             : liveDue(rates, floor, gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
                     figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(),

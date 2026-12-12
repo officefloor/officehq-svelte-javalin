@@ -185,7 +185,7 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people/{personId}/statement — takes the person's statement: records their
-     * due-total now, binds each of their claims that counts (OPEN or SETTLED) to the figure it has now,
+     * due-total now, binds each of their claims that counts (OPEN, PENDING or SETTLED) to the figure it has now,
      * and unbinds the others. Answers {person, claims} with the person's claims newest first.
      */
     public static void statement(Context ctx) throws SQLException {
@@ -233,12 +233,13 @@ public final class PersonController {
                         long id = rs.getLong(1);
                         String status = rs.getString(4);
                         // A held person's OPEN claims count in no total, so the statement does not bind them.
-                        if (!"SETTLED".equals(status) && !("OPEN".equals(status) && !held)) {
+                        if (!"SETTLED".equals(status) && !(("OPEN".equals(status) || "PENDING".equals(status)) && !held)) {
                             unbound.add(id);
                             continue;
                         }
                         BigDecimal due = rs.getBigDecimal(5);
-                        boolean stated = rs.getBoolean(6);
+                        // A PENDING claim is not bound by a statement: it is bound at its live figure.
+                        boolean stated = rs.getBoolean(6) && !"PENDING".equals(status);
                         String grade = gradeOn(grades, rs.getDate(3).toLocalDate());
                         BigDecimal figure = due != null ? due
                                 : stated ? rs.getBigDecimal(7)
