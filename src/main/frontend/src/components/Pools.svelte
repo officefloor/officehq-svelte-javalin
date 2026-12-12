@@ -25,7 +25,7 @@
   }
 
   function total(pool: Pool): number {
-    return poolTotalCents(pool, retired);
+    return poolTotalCents(pool);
   }
 
   async function submit(event: SubmitEvent): Promise<void> {

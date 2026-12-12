@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 /**
  * The sheet's pools: each a name with members, people of the sheet each with a share percent. A
  * pool is balanced when its members' shares total exactly 100.00; a retired member's share counts
- * as 0.00 toward the total. A member may also be another pool of the sheet, with a share like a
+ * as given toward the total (its cut is spread over the other members). A member may also be another pool of the sheet, with a share like a
  * person's: a pool is a member of at most one pool, never contains itself through any chain, and a
  * chain of pools is at most {@value #MAX_DEPTH} deep.
  */
@@ -314,7 +314,7 @@ public final class PoolController {
             List<Member> list = members.get(e.getKey());
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (Member m : list) {
-                if (!m.retired() && m.current()) {
+                if (m.current()) {
                     total = total.add(new BigDecimal(m.share()));
                 }
             }

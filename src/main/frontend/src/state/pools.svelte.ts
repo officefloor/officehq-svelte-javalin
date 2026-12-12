@@ -116,13 +116,10 @@ export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMembe
   return out;
 }
 
-/** The pool's total share in hundredths: a retired member's share counts as 0.00, and a member whose
- *  dates do not include the sheet's today is left out. `retired` tells whether a member is retired now. */
-export function poolTotalCents(pool: Pool, retired: (m: PoolMember) => boolean): number {
-  return pool.members.reduce(
-    (sum, m) => sum + ((m.pool === null && retired(m)) || !memberCurrent(m) ? 0 : Math.round(Number(m.share) * 100)),
-    0,
-  );
+/** The pool's total share in hundredths: every member's share counts as given (a retired member's
+ *  too), and a member whose dates do not include the sheet's today is left out. */
+export function poolTotalCents(pool: Pool): number {
+  return pool.members.reduce((sum, m) => sum + (memberCurrent(m) ? Math.round(Number(m.share) * 100) : 0), 0);
 }
 
 function halfEvenDiv(n: bigint, d: bigint): bigint {
@@ -133,21 +130,24 @@ function halfEvenDiv(n: bigint, d: bigint): bigint {
 
 /** Each member's cut of the pot (two decimals), by member key (memberKey), in a balanced pool; null when the pool
  *  is unbalanced or there is no pot. A member whose dates do not include the sheet's today has no cut. A retired member, and a person with a hold in force on the sheet's
- *  today (`held`), cuts 0.00. Every other member has a cut: the pot times their share divided by the
+ *  today (`held`), cuts 0.00: their share is spread over the other members in proportion to those
+ *  members' shares. Every other member has a cut: the pot times their share divided by the
  *  shares of the members with a cut, added up, rounded half to even. The remainder (the pot minus the
  *  cuts) goes to the member with a cut with the largest share, the earliest added on a tie, so the cuts
- *  total exactly the pot; when no member has a cut, each cuts 0.00. */
+ *  total exactly the pot. When no member has a cut: a pool whose every member is retired has no cuts
+ *  (null); otherwise (members held, or held and retired) each cuts 0.00. */
 export function poolCuts(
   pool: Pool,
   pot: string,
   retired: (m: PoolMember) => boolean,
   held: (m: PoolMember) => boolean = () => false,
 ): Map<string, string> | null {
-  if (pot.trim() === '' || poolTotalCents(pool, retired) !== 10000) return null;
+  if (pot.trim() === '' || poolTotalCents(pool) !== 10000) return null;
   const potCents = BigInt(Math.round(Number(pot) * 100));
   const shareOf = (m: PoolMember): bigint => BigInt(Math.round(Number(m.share) * 100));
   const members = pool.members.filter((m) => memberCurrent(m));
   const cutting = members.filter((m) => m.pool !== null || (!retired(m) && !held(m)));
+  if (cutting.length === 0 && members.every((m) => m.pool === null && retired(m))) return null;
   const denom = cutting.reduce((sum, m) => sum + shareOf(m), 0n);
   const cents = new Map<string, bigint>();
   for (const m of members) cents.set(memberKey(m), 0n);
