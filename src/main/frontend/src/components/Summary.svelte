@@ -2,20 +2,14 @@
   import { figure } from '../state/locale.svelte';
   // The sheet's figures gathered by grade, period and status, worked out from the same state and
   // functions the lists use, so every figure agrees with them.
-  import { people, isRetired, GRADES } from '../state/people.svelte';
-  import { statusCounts, reviewLateCount, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
+  import { people } from '../state/people.svelte';
+  import { summaryByGrade } from '../state/summary';
+  import { statusCounts, reviewLateCount, sheetTags, sheetMonths } from '../state/claims.svelte';
   import { periods, periodDue, periodChange, classicPeriodDue } from '../state/periods.svelte';
   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
-  import { gradeNow } from '../state/grades';
   import { voidReasons } from '../state/voidReasons.svelte';
 
-  // Per grade: the people on it today, retired people left out, and how many of them are active.
-  const byGrade = $derived(
-    GRADES.map((grade) => {
-      const onGrade = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
-      return { grade, count: onGrade.length, due: dueTotal(onGrade), active: onGrade.filter((p) => isActive(p.id)).length };
-    }),
-  );
+  const byGrade = $derived(summaryByGrade());
 
   const byStatus = $derived(statusCounts());
 </script>

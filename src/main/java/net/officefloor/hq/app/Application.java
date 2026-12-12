@@ -123,6 +123,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/descendants/totals", SheetController::descendantTotals);
+            config.routes.get("/api/sheets/{id}/grade-totals", SheetController::gradeTotals);
             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
             config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);

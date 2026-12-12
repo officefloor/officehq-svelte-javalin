@@ -185,4 +185,15 @@ public final class SheetController {
             ctx.json(Rollup.descendants(c, sheet));
         }
     }
+
+    /**
+     * GET /api/sheets/{id}/grade-totals — the sheet's summary due-total per grade, for comparing
+     * another sheet with this one; 404 when the sheet does not exist.
+     */
+    public static void gradeTotals(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(Rollup.gradeDueTotals(c, sheet));
+        }
+    }
 }

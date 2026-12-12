@@ -25,6 +25,7 @@
   import ColumnChooser from '../components/ColumnChooser.svelte';
   import Duplicates from '../components/Duplicates.svelte';
   import SnapshotCompare from '../components/SnapshotCompare.svelte';
+  import SheetCompare from '../components/SheetCompare.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -234,6 +235,7 @@
     <Summary />
     <Duplicates />
     <SnapshotCompare />
+    <SheetCompare />
     <TreeSearch />
     <AuditViewer />
     <Activity />

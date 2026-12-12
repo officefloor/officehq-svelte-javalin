@@ -567,25 +567,7 @@ public final class Rollup {
             peopleKeys.addAll(nameKeys(c, d, s.people().keySet()));
             due = due.add(new BigDecimal(s.dueTotal()));
             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
-            LocalDate today = SheetController.today(c, d);
-            Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, d);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NULL")) {
-                ps.setString(1, d);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        long id = rs.getLong(1);
-                        Figures f = s.people().get(id);
-                        if (f == null || NA.equals(f.dueTotal())) {
-                            continue;
-                        }
-                        String grade = PersonController.gradeOn(grades.getOrDefault(id, List.of()), today);
-                        if (grade != null && gradeDue.containsKey(grade)) {
-                            gradeDue.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
-                        }
-                    }
-                }
-            }
+            gradeDue(c, d, s).forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
                 ps.setString(1, d);
@@ -600,6 +582,45 @@ public final class Rollup {
         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
         return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts, dueFigures,
                 overdueFigures, peopleKeys);
+    }
+
+    /**
+     * Per grade (A, B, C), the due-totals of the sheet's people on it today, retired people and n/a
+     * left out, as the sheet's summary shows them.
+     */
+    private static Map<String, BigDecimal> gradeDue(Connection c, String sheet, Snapshot s) throws SQLException {
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    Figures f = s.people().get(id);
+                    if (f == null || NA.equals(f.dueTotal())) {
+                        continue;
+                    }
+                    String grade = PersonController.gradeOn(grades.getOrDefault(id, List.of()), today);
+                    if (grade != null && gradeDue.containsKey(grade)) {
+                        gradeDue.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
+                    }
+                }
+            }
+        }
+        return gradeDue;
+    }
+
+    /** The sheet's summary due-total per grade (two decimals); 404 when there is no such sheet. Reads only. */
+    static Map<String, String> gradeDueTotals(Connection c, String sheet) throws SQLException {
+        Snapshot s = take(c, sheet);
+        Map<String, String> out = new LinkedHashMap<>();
+        gradeDue(c, sheet, s).forEach((g, v) -> out.put(g, money(v)));
+        return out;
     }
 
     /** Each of the people's name and aliases as names are compared, in the people's order. */
