@@ -1,6 +1,7 @@
 // The settings of the active sheet: the role of each user name, the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering from-date. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
+import type { Grade } from './people.svelte';
 
 export type Role = 'clerk' | 'steward';
 export const ROLES: Role[] = ['clerk', 'steward'];
@@ -10,17 +11,21 @@ export const DEFAULT_FLOOR = '1.00';
 export const DEFAULT_TERMS = 14;
 export const DEFAULT_LATE_PCT = '0.00';
 
-type Saved = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; periodNumberingFrom: string };
+/** The terms each grade has of its own, in days; null when it uses the sheet's terms. */
+export type GradeTerms = Record<Grade, number | null>;
+const NO_GRADE_TERMS: GradeTerms = { A: null, B: null, C: null };
+
+type Saved = { clerkLimit: string | null; floor: string; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string };
 
 /** `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
  *  figure a claim's live due is at least (1.00 until it is set); `terms` is the number of days after
- *  its date a claim is due by (14 until it is set); `latePct` is the two-decimal percent of its figure an
+ *  its date a claim is due by (14 until it is set), for a grade without terms of its own in `gradeTerms`; a claim's due-by is fixed when it is created; `latePct` is the two-decimal percent of its figure an
  *  overdue claim gains for every full 30 days overdue (0.00 until it is set); `policyDate` is the
  *  yyyy-mm-dd date before which a claim's live figures round half up (half to even on or after it),
  *  or '' when blank: then it is the sheet's today; `periodNumberingFrom` is the yyyy-mm-dd date from
  *  which (while the sheet's today is on or after it) a claim opened is numbered within its period, or
  *  '' when off. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', roles: [] as RoleEntry[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', roles: [] as RoleEntry[] });
 
 /** A clerk limit as entered: 0.00 or more, with up to two decimals. */
 export const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -42,6 +47,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.clerkLimit = null;
     settings.floor = DEFAULT_FLOOR;
     settings.terms = DEFAULT_TERMS;
+    settings.gradeTerms = { ...NO_GRADE_TERMS };
     settings.latePct = DEFAULT_LATE_PCT;
     settings.policyDate = '';
     settings.periodNumberingFrom = '';
@@ -53,6 +59,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.clerkLimit = s.clerkLimit;
     settings.floor = s.floor;
     settings.terms = s.terms;
+    settings.gradeTerms = s.gradeTerms;
     settings.latePct = s.latePct;
     settings.policyDate = s.policyDate;
     settings.periodNumberingFrom = s.periodNumberingFrom;
@@ -69,14 +76,15 @@ export async function setRole(user: string, role: Role): Promise<void> {
 }
 
 /** Saves the settings given: a blank clerk limit means no limit, a blank floor, terms or late percent the
- *  default, a blank policy date the sheet's today, a blank period numbering from-date turns it off. */
-export async function saveSettings(values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<void> {
+ *  default, blank terms of a grade the sheet's terms, a blank policy date the sheet's today, a blank period numbering from-date turns it off. */
+export async function saveSettings(values: { clerkLimit?: string; floor?: string; terms?: string; 'terms-A'?: string; 'terms-B'?: string; 'terms-C'?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<Saved>(`${base(sheet)}/settings`, values, session.user);
   if (session.sheet === sheet) {
     settings.clerkLimit = r.clerkLimit;
     settings.floor = r.floor;
     settings.terms = r.terms;
+    settings.gradeTerms = r.gradeTerms;
     settings.latePct = r.latePct;
     settings.policyDate = r.policyDate;
     settings.periodNumberingFrom = r.periodNumberingFrom;

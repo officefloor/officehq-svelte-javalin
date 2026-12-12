@@ -224,7 +224,7 @@ public final class PersonController {
             List<Long> unbound = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT cl.id, cl.amount, cl.claim_date, cl.status, cl.due, cl.stated, cl.stated_due, "
-                            + ClaimController.ROUND_DATE + " FROM claim cl "
+                            + ClaimController.ROUND_DATE + ", cl.due_by FROM claim cl "
                             + "WHERE cl.person_id = ? AND cl.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
@@ -251,7 +251,7 @@ public final class PersonController {
                         counted++;
                         bound.put(id, figure);
                         // The statement binds the figure; the late charge keeps following today.
-                        BigDecimal shown = ClaimController.withLate(figure, status, rs.getDate(3).toLocalDate(),
+                        BigDecimal shown = ClaimController.withLate(figure, status, rs.getDate(9).toLocalDate(),
                                 rs.getDate(8).toLocalDate(), late);
                         if (shown != null) {
                             total = total.add(shown);

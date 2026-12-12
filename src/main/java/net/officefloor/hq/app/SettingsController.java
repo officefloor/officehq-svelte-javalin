@@ -54,6 +54,7 @@ public final class SettingsController {
             m.put("clerkLimit", limit == null ? null : limit.setScale(2).toPlainString());
             m.put("floor", floor(c, sheet).setScale(2).toPlainString());
             m.put("terms", terms(c, sheet));
+            m.put("gradeTerms", gradeTerms(c, sheet));
             m.put("latePct", latePct(c, sheet).setScale(2).toPlainString());
             LocalDate policy = policyDateSet(c, sheet);
             m.put("policyDate", policy == null ? "" : policy.toString());
@@ -109,6 +110,18 @@ public final class SettingsController {
         boolean setLate = body.containsKey("latePct");
         boolean setPolicy = body.containsKey("policyDate");
         boolean setNumbering = body.containsKey("periodNumberingFrom");
+        // Terms per grade: "terms-<grade>" (blank: the grade uses the sheet's terms).
+        Map<String, Integer> gradeTerms = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            String key = "terms-" + grade;
+            if (body.containsKey(key)) {
+                String text = text(body.get(key));
+                if (!text.isEmpty() && !DAYS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The terms of grade " + grade + " must be a whole number of days, 0 or more");
+                }
+                gradeTerms.put(grade, text.isEmpty() ? null : Integer.parseInt(text));
+            }
+        }
         BigDecimal limit = null;
         if (setLimit) {
             String text = text(body.get("clerkLimit"));
@@ -195,15 +208,27 @@ public final class SettingsController {
                 Rollup.audit(c, sheet, by, before);
             }
             if (setTerms) {
-                // The terms move the due-by of each claim, and so any late charge: what they move is told after them.
-                Rollup.Snapshot before = Rollup.before(c, sheet);
+                // A claim's due-by is fixed when it is created, so the terms move no claim already made.
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
                     ps.setInt(1, terms);
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=terms", "value=" + terms);
-                Rollup.audit(c, sheet, by, before);
+            }
+            for (Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
+                try (PreparedStatement ps = c.prepareStatement(e.getValue() == null
+                        ? "DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?"
+                        : "MERGE INTO grade_terms (sheet_id, grade, terms) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, e.getKey());
+                    if (e.getValue() != null) {
+                        ps.setInt(3, e.getValue());
+                    }
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=terms-" + e.getKey(),
+                        "value=" + (e.getValue() == null ? "" : e.getValue().toString()));
             }
             if (setLate) {
                 // The late percent moves the due of every overdue claim not settled.
@@ -244,14 +269,15 @@ public final class SettingsController {
             BigDecimal nowFloor = floor(c, sheet);
             int nowTerms = terms(c, sheet);
             BigDecimal nowLate = latePct(c, sheet);
-            c.commit();
             Map<String, Object> m = new HashMap<>();
             m.put("clerkLimit", nowLimit == null ? null : nowLimit.setScale(2).toPlainString());
             m.put("floor", nowFloor.setScale(2).toPlainString());
             m.put("terms", nowTerms);
+            m.put("gradeTerms", gradeTerms(c, sheet));
             m.put("latePct", nowLate.setScale(2).toPlainString());
             m.put("policyDate", nowPolicy == null ? "" : nowPolicy.toString());
             m.put("periodNumberingFrom", nowNumbering == null ? "" : nowNumbering.toString());
+            c.commit();
             ctx.json(m);
         }
     }
@@ -332,6 +358,43 @@ public final class SettingsController {
                 return rs.next() ? rs.getInt(1) : DEFAULT_TERMS;
             }
         }
+    }
+
+    /** The grades that may have terms of their own. */
+    static final List<String> GRADES = List.of("A", "B", "C");
+
+    /** The terms each grade has of its own: grade to days, or null when it uses the sheet's terms. */
+    static Map<String, Integer> gradeTerms(Connection c, String sheet) throws SQLException {
+        Map<String, Integer> m = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            m.put(grade, null);
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, terms FROM grade_terms WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    m.put(rs.getString(1).trim(), rs.getInt(2));
+                }
+            }
+        }
+        return m;
+    }
+
+    /** The terms of a grade: its own, or the sheet's when it has none (or the grade is null). */
+    static int termsOf(Connection c, String sheet, String grade) throws SQLException {
+        if (grade != null) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT terms FROM grade_terms WHERE sheet_id = ? AND grade = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return rs.getInt(1);
+                    }
+                }
+            }
+        }
+        return terms(c, sheet);
     }
 
     /** The role of a user name on a sheet: clerk unless set otherwise. */

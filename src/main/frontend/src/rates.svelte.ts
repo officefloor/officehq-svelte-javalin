@@ -164,11 +164,10 @@ export function showDue(cents: bigint | null): string {
   return cents === null ? NA : showHundredths(cents);
 }
 
-/** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
+/** A claim's due-by (yyyy-mm-dd): fixed by the store when the claim was created; later changes to
+ *  the terms or the claim's date do not move it. */
 export function dueBy(c: Claim): string {
-  const [y, m, d] = c.date.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d + settings.terms));
-  return t.toISOString().slice(0, 10);
+  return c.dueBy;
 }
 
 /** Whether a claim is overdue: it is OPEN or PENDING and its due-by is before the sheet's today. */

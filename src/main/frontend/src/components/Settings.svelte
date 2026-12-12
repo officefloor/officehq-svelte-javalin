@@ -1,6 +1,7 @@
 <script lang="ts">
   import { settings, setRole, saveSettings, ROLES, LIMIT, DAYS, DATE, type Role } from '../settings.svelte';
   import { PCT } from '../rates.svelte';
+  import { GRADES, type Grade } from '../people.svelte';
 
   let roleUser = $state('');
   let roleValue = $state('');
@@ -11,6 +12,9 @@
   let limit = $state('');
   let floor = $state('');
   let terms = $state('');
+  // Terms per grade: blank means the grade uses the sheet's terms.
+  let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeTermsTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
@@ -26,6 +30,13 @@
   $effect(() => {
     const inForce = String(settings.terms);
     if (!touched.terms) terms = inForce;
+  });
+  $effect(() => {
+    for (const g of GRADES) {
+      const own = settings.gradeTerms[g];
+      const inForce = own === null ? '' : String(own);
+      if (!gradeTermsTouched[g]) gradeTerms[g] = inForce;
+    }
   });
   $effect(() => {
     const inForce = settings.latePct;
@@ -73,7 +84,7 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
+    const values: { clerkLimit?: string; floor?: string; terms?: string; 'terms-A'?: string; 'terms-B'?: string; 'terms-C'?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
     if (touched.limit) {
       const value = limit.trim();
       if (value && !LIMIT.test(value)) {
@@ -97,6 +108,15 @@
         return;
       }
       values.terms = value;
+    }
+    for (const g of GRADES) {
+      if (!gradeTermsTouched[g]) continue;
+      const value = gradeTerms[g].trim();
+      if (value && !DAYS.test(value)) {
+        settingsError = `The terms of grade ${g} must be a whole number of days, 0 or more.`;
+        return;
+      }
+      values[`terms-${g}`] = value;
     }
     if (touched.latePct) {
       const value = latePct.trim();
@@ -126,6 +146,7 @@
     try {
       await saveSettings(values);
       touched = { limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
+      gradeTermsTouched = { A: false, B: false, C: false };
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -152,6 +173,13 @@
         onfocus={() => (touched.terms = true)} oninput={() => (touched.terms = true)} />
     </label>
     <span>In force: <strong data-testid="setting-terms-current">{settings.terms}</strong></span>
+    {#each GRADES as g (g)}
+      <label>Terms of grade {g} (days)
+        <input data-testid="setting-terms-{g}" inputmode="numeric" placeholder="the sheet's terms" bind:value={gradeTerms[g]}
+          onfocus={() => (gradeTermsTouched[g] = true)} oninput={() => (gradeTermsTouched[g] = true)} />
+      </label>
+      <span>Own terms: <strong data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</strong></span>
+    {/each}
     <label>Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" placeholder="0.00" bind:value={latePct}
         onfocus={() => (touched.latePct = true)} oninput={() => (touched.latePct = true)} />

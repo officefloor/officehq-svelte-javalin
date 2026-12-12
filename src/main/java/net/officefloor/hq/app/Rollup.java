@@ -109,7 +109,7 @@ public final class Rollup {
         Map<Long, Boolean> anyFixed = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + " FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
@@ -127,7 +127,7 @@ public final class Rollup {
                             : liveDue(rates, floor, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
-                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(),
+                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(9).toLocalDate(),
                             rs.getDate(8).toLocalDate(), late);
                     claimed.merge(person, amount, BigDecimal::add);
                     due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
@@ -167,7 +167,7 @@ public final class Rollup {
         BigDecimal total = BigDecimal.ZERO;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + " FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS + " AND cl.claim_date BETWEEN ? AND ?")) {
             ps.setString(1, sheet);
@@ -180,7 +180,7 @@ public final class Rollup {
                             : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
                             : liveDue(rates, floor, gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
-                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(),
+                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(9).toLocalDate(),
                             rs.getDate(8).toLocalDate(), late);
                     if (figure != null) {
                         total = total.add(figure);
