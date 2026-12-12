@@ -1,0 +1,64 @@
+{
+  "checkpoint": 125,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp125_unretire",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A retired person can be unretired (a button on the row; PERSON_UNRETIRED name=<name> on=<the\nsheet's today>; anyone not retired is refused with an error on the row). They are no longer retired\n(retired no, no retired-from); the retirement is kept on the row as <from> to <the day unretired>, one line per past\nretirement; and a claim dated after the from and before the to of a\npast retirement is refused as a claim after a retirement is.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA retired person can be unretired (a button on the row; PERSON_UNRETIRED name=<name> on=<the\nsheet's today>; anyone not retired is refused with an error on the row). They are no longer retired\n(retired no, no retired-from); the retirement is kept on the row as <from> to <the day unretired>, one line per past\nretirement; and a claim dated after the from and before the to of a\npast retirement is refused as a claim after a retirement is.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "569946425ebe3a03d7a8ba1b1fd75498433ff96d",
+  "reset_sha": "",
+  "preagent_sha": "b31960dccfa6c19c5c41cec823187f488337a84d",
+  "prev_sha": "b31960dccfa6c19c5c41cec823187f488337a84d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8684210000000001,
+    "input_tokens": 44,
+    "output_tokens": 9470,
+    "cache_read_tokens": 1049505,
+    "cache_creation_tokens": 58618,
+    "num_turns": 22,
+    "duration_ms": 184006,
+    "duration_api_ms": 87192,
+    "model": "claude-opus-5-5",
+    "session_id": "eb1b3e43-2a5c-420d-b805-4ebd56c13bfa",
+    "stop_reason": "success",
+    "result_text": "Unretiring now works: each person row has an Unretire button, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- **Unretiring:** the person goes back to retired \"no\" with an empty retired-from, and the app writes `PERSON_UNRETIRED name=<name> on=<the sheet's today>` to the audit file. Their totals are recalculated in the same way as when someone is retired.\n- **Refusal:** pressing Unretire on someone who isn't retired shows the error on that row and writes nothing.\n- **History:** each past retirement shows on the row as one line, `<from> to <the day unretired>`, oldest first.\n- **Claim dates:** a claim dated strictly between the from and the to of a past retirement is refused, the same way a claim after a current retirement is. Claims dated exactly on either day are allowed, which is what the test expects. The check sits in the one function that every claim path already uses (adding, editing, pasting, moving a claim's date and reassigning it), so they all apply it.\n\n**What changed**\n- **Database:** a new `person_retirement` table, created in `V74__person_retirement.sql`.\n- **Server:** a new `POST /api/sheets/{id}/people/{personId}/unretire` endpoint and a `retirements` list added to each person (`PersonController.java`, `Application.java`).\n- **Front end:** `state/people.svelte.ts` and `components/People.svelte`.\n- **Two smaller changes:**\n  - Past retirements are included in the per-day copies of the sheet the app keeps (`SheetHistory`), so viewing an earlier date shows them as they stood then.\n  - When a person is transferred to another sheet, their past retirements are deleted along with their holds and other per-person records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8684210000000001,
+        "num_turns": 22,
+        "duration_ms": 184006,
+        "duration_api_ms": 87192,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp125.agent.jsonl",
+  "agent_diff_file": "cp125.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
