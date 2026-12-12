@@ -1,0 +1,64 @@
+{
+  "checkpoint": 147,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp147_snapshot-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "57a63820634ab9f0735a6d3946f5e59991ce33f1",
+  "reset_sha": "",
+  "preagent_sha": "ab9dc49208d62f17cda92d7214a9c3188fbcdd42",
+  "prev_sha": "ab9dc49208d62f17cda92d7214a9c3188fbcdd42",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6883163999999999,
+    "input_tokens": 38,
+    "output_tokens": 8088,
+    "cache_read_tokens": 761062,
+    "cache_creation_tokens": 46774,
+    "num_turns": 19,
+    "duration_ms": 295002,
+    "duration_api_ms": 71689,
+    "model": "claude-opus-5-5",
+    "session_id": "a4448296-8c86-4c67-8498-d4700fcb23ac",
+    "stop_reason": "success",
+    "result_text": "Each person row now shows their snapshot lines, oldest first, as `<the day being left> <due-total>` (for example `2026-03-10 1.00`, or `2026-03-12 n/a` when there's no due-total). All 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Stored data:** a new table `person_snapshot`, added by migration `V83__person_snapshot.sql`, holds one row per line: the person, the day being left and the due-total. I named the date column `snap_day` because `day` is a reserved word in H2, the database, and the first build wouldn't start with it.\n- **Server:** when the sheet's today moves, `Rollup.Snapshot.auditSnapshot` (in `Rollup.java`) now saves each person's line at the same moment it writes their `SNAPSHOT` audit line. So the screen and the audit file always match. The audit lines themselves are unchanged.\n- **People list:** each person returned by the people list now includes `snapshots`, read in the order they were written.\n- **Front end:** `People.svelte` has a new \"Snapshots\" column with one `person-snapshot-line` element per line.\n\n**Housekeeping elsewhere**\n- A person transferred to another sheet loses their snapshot lines, just as their holds and past retirements are already cleared.\n- Looking at a sheet as of a past date removes people who didn't exist yet, and that step now clears their snapshot lines too. Without this, the database would refuse to remove them.\n\n**Decision for you:** cloning a sheet does not copy snapshot lines, so the people on a new clone start with none. Nothing in the request or the tests covers this. If clones should carry their history over, it's one copy statement in `CloneController.java` next to the one for past retirements.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6883163999999999,
+        "num_turns": 19,
+        "duration_ms": 295002,
+        "duration_api_ms": 71689,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp147.agent.jsonl",
+  "agent_diff_file": "cp147.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
