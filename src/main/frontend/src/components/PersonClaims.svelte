@@ -23,6 +23,7 @@
     PROOF_KINDS,
     type ProofKind,
     splitClaim,
+    settleClaimPart,
     isDeferred,
     isReviewLate,
     claimsOf,
@@ -361,6 +362,30 @@
           claim.status !== 'OPEN'
             ? `A ${claim.status} claim cannot be split.`
             : 'Could not split the claim: not a deferred claim, nor one in a closed period, nor by a role that may not open a claim.',
+      };
+    }
+  }
+
+  // The amount typed to settle off each claim, by claim id.
+  let settlePartAmount = $state<Record<number, string>>({});
+
+  async function settlePart(claim: Claim): Promise<void> {
+    actionError = null;
+    const a = (settlePartAmount[claim.id] ?? '').trim();
+    if (!/^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(a) || cents(a) <= 0 || cents(a) >= cents(claim.amount)) {
+      actionError = { id: claim.id, message: "Type an amount above 0.00 and below the claim's amount to settle." };
+      return;
+    }
+    try {
+      await settleClaimPart(claim.id, a);
+      delete settlePartAmount[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'OPEN'
+            ? `A ${claim.status} claim cannot be part-settled.`
+            : 'Could not settle part of the claim: it could not be split, or the part could not be settled by you.',
       };
     }
   }
@@ -782,6 +807,18 @@
             }}
           />
           <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
+          <input
+            data-testid="claim-settle-part-amount"
+            aria-label="Amount to settle"
+            placeholder="Settle part"
+            inputmode="decimal"
+            value={settlePartAmount[claim.id] ?? ''}
+            oninput={(e) => {
+              settlePartAmount[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-settle-part" onclick={() => settlePart(claim)}>Settle part</button>
           <select
             data-testid="claim-reassign-to"
             aria-label="Move to"

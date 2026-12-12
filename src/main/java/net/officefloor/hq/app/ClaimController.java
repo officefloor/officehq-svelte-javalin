@@ -995,6 +995,16 @@ public final class ClaimController {
      */
     private static Claim transition(Connection c, String sheet, String by, long claimId, Transition t,
             String reason, String voidReason) throws SQLException {
+        return transition(c, sheet, by, claimId, t, reason, voidReason, null);
+    }
+
+    /**
+     * As {@link #transition(Connection, String, String, long, Transition, String, String)}, but with the
+     * four-eyes rules and the proof rule judged on {@code judgedOn} (as it was before the action) when
+     * it is given, instead of on the claim itself: a part-settle judges them on the original claim.
+     */
+    private static Claim transition(Connection c, String sheet, String by, long claimId, Transition t,
+            String reason, String voidReason, Claim judgedOn) throws SQLException {
         Rollup.Snapshot before = Rollup.before(c, sheet);
         Stored stored = stored(c, sheet, claimId);
         Claim was = stored.claim();
@@ -1046,12 +1056,13 @@ public final class ClaimController {
         if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), SheetController.today(c, sheet))) {
             throw new ConflictResponse("A deferred claim cannot be settled until " + was.deferredUntil());
         }
+        Claim judged = judgedOn == null ? was : judgedOn;
         // Four eyes: the user who opened a claim cannot settle it.
-        if ("SETTLED".equals(t.to()) && by.equals(was.openedBy())) {
+        if ("SETTLED".equals(t.to()) && by.equals(judged.openedBy())) {
             throw new ConflictResponse("The user who opened a claim cannot settle it");
         }
         // Four eyes: nor can the user who last edited it settle or approve it.
-        if ("SETTLED".equals(t.to()) && by.equals(editedBy(c, sheet, claimId))) {
+        if ("SETTLED".equals(t.to()) && by.equals(editedBy(c, sheet, judged.id()))) {
             throw new ConflictResponse("The user who last edited a claim cannot settle or approve it");
         }
         boolean steward = RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by));
@@ -1133,19 +1144,27 @@ public final class ClaimController {
         // own on that date when one is set, else the sheet's) is settled or approved
         // only once it has a proof, and, while the sheet has proof kinds, a proof of each of them;
         // checked before the clerk limit, so it never goes PENDING without them.
-        if ("SETTLED".equals(t.to()) && settledDue != null) {
+        BigDecimal judgedDue = judgedOn == null || !"SETTLED".equals(t.to()) ? settledDue
+                : bound(judged.status(), judged.stated()) && judged.statedDue() != null ? new BigDecimal(judged.statedDue())
+                : late.withCharge(liveDue(new BigDecimal(judged.amount()),
+                                rateOn(c, sheet, judged.id(), judged.personId(), LocalDate.parse(judged.date())),
+                                late.mode(roundingDate(c, sheet, judged.personId(), LocalDate.parse(judged.date()),
+                                        judged.corrects()))),
+                        new BigDecimal(judged.amount()), judged.status(), LocalDate.parse(judged.date()),
+                        LocalDate.parse(judged.dueBy()), judged.personId(), judged.id());
+        if ("SETTLED".equals(t.to()) && judgedDue != null) {
             List<String> kinds = SettingController.proofKinds(c, sheet);
-            boolean missing = was.proofs() == 0;
+            boolean missing = judged.proofs() == 0;
             for (String kind : kinds) {
-                int has = SettingController.PROOF_PHOTO.equals(kind) ? was.proofPhotos() : was.proofReceipts();
+                int has = SettingController.PROOF_PHOTO.equals(kind) ? judged.proofPhotos() : judged.proofReceipts();
                 missing |= has == 0;
             }
             if (missing) {
-                LocalDate date = LocalDate.parse(was.date());
-                String grade = PersonController.gradeOn(late.grades().getOrDefault(was.personId(), List.of()), date);
+                LocalDate date = LocalDate.parse(judged.date());
+                String grade = PersonController.gradeOn(late.grades().getOrDefault(judged.personId(), List.of()), date);
                 BigDecimal threshold = late.settings().proofThreshold(grade, date);
-                if (threshold != null && settledDue.compareTo(threshold) > 0) {
-                    throw new ConflictResponse(was.proofs() == 0
+                if (threshold != null && judgedDue.compareTo(threshold) > 0) {
+                    throw new ConflictResponse(judged.proofs() == 0
                             ? "A claim whose due is above the proof threshold needs a proof first"
                             : "A claim whose due is above the proof threshold needs a proof of each kind " + String.join(", ", kinds) + " first");
                 }
@@ -1890,7 +1909,13 @@ public final class ClaimController {
             throw new BadRequestResponse("The amount to split off must be a number with up to two decimals");
         }
         BigDecimal part = new BigDecimal(raw).setScale(2);
-        SplitResult result = Database.transaction(c -> {
+        SplitResult result = Database.transaction(c -> splitOff(c, sheet, by, claimId, part));
+        ctx.json(result);
+    }
+
+    /** Splits {@code part} off the claim inside the caller's transaction exactly as the split button does; refused (400/404/409). */
+    private static SplitResult splitOff(Connection c, String sheet, String by, long claimId, BigDecimal part)
+            throws SQLException {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Stored stored = stored(c, sheet, claimId);
             Claim was = stored.claim();
@@ -1969,7 +1994,31 @@ public final class ClaimController {
             log(c, sheet, newId, "OPEN", by);
             before.audit(c, by);
             return new SplitResult(withLog(c, sheet, original), withLog(c, sheet, added));
-        });
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/settle-part — splits {@code amount} off an OPEN claim
+     * exactly as the split does, and settles the new claim at once by the signed-in user exactly as
+     * the settle does (PENDING when the clerk limit says so), with the four-eyes rules and the proof
+     * rule judged on the original claim as it was. Either refused refuses the whole: nothing is
+     * written, to the store or the audit file. Returns the original as it is now and the new claim.
+     */
+    public static void settlePart(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        SplitInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(SplitInput.class);
+        String raw = body == null || body.amount() == null ? "" : body.amount().trim();
+        if (!AMOUNT.matcher(raw).matches()) {
+            throw new BadRequestResponse("The amount to settle must be a number with up to two decimals");
+        }
+        BigDecimal part = new BigDecimal(raw).setScale(2);
+        SplitResult result = Audit.held(() -> Database.transaction(c -> {
+            Claim judged = stored(c, sheet, claimId).claim();
+            SplitResult split = splitOff(c, sheet, by, claimId, part);
+            Claim settled = transition(c, sheet, by, split.added().id(), TRANSITIONS.get("settle"), null, null, judged);
+            return new SplitResult(split.original(), settled);
+        }));
         ctx.json(result);
     }
 

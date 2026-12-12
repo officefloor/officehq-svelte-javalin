@@ -473,6 +473,20 @@ export async function splitClaim(id: number, amount: string): Promise<void> {
   claims.list.unshift(result.added);
 }
 
+/** Settles part of an OPEN claim: `amount` is split off as a new claim (listed as its person's
+ *  newest) and settled at once by the signed-in user. Rejects when the server refuses either. */
+export async function settleClaimPart(id: number, amount: string): Promise<void> {
+  const sheet = claims.sheet;
+  const result = await postJson<{ original: Claim; added: Claim }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/settle-part`,
+    { amount },
+  );
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = result.original;
+  claims.list.unshift(result.added);
+}
+
 /** Moves a claim to another person (a steward's DRAFT, OPEN or PENDING claim); it is listed as its
  *  new person's newest claim. Rejects when the server refuses the move. */
 export async function reassignClaim(id: number, personId: number): Promise<void> {
