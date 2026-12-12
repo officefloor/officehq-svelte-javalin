@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 1f24ceb..502362c 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -129,14 +129,25 @@ function daysBetween(from: string, to: string): number {
+   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+ }
+ 
+-/** A claim's late charge in cents: an overdue claim gains the sheet's late percent in force on its date of its figure
+- *  for every full 30 days it is overdue, rounded as the policy date says. Never bound by a statement: it keeps
+- *  following the sheet's today until settling freezes it into the due. A correction gains none. */
++/** `date` (yyyy-mm-dd) plus `days` whole days. */
++function addDays(date: string, days: number): string {
++  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
++}
++
++/** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
++ *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded
++ *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
++ *  statement: it keeps following the sheet's today until settling freezes it into the due. A correction
++ *  gains none. */
+ function lateCents(c: Claim, figure: bigint): bigint {
+   if (!isOverdue(c) || figure <= 0n) return 0n;
+-  const periods = BigInt(Math.floor(daysBetween(dueBy(c), session.today) / 30));
+-  if (periods === 0n) return 0n;
+-  return dueCents(showHundredths(figure * periods), latePctOn(c.date), roundsHalfUp(c)) ?? 0n;
++  const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
++  const amount = showHundredths(figure);
++  let cents = 0n;
++  for (let k = 1; k <= periods; k++) {
++    cents += dueCents(amount, latePctOn(addDays(dueBy(c), 30 * k)), roundsHalfUp(c)) ?? 0n;
++  }
++  return cents;
+ }
+ 
+ /** A claim's due: its figure (see figureCents) with its late charge on top. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 9421c5a..fc4c5a5 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -920,9 +920,9 @@ public final class ClaimController {
+                     SettingsController.history(c, sheet), SettingsController.policyDate(c, sheet));
+         }
+ 
+-        /** The late percent in force on a claim's date. */
+-        BigDecimal pct(LocalDate claimDate) {
+-            return settings.latePct(claimDate);
++        /** The late percent in force on a date (a late-charge boundary). */
++        BigDecimal pct(LocalDate on) {
++            return settings.latePct(on);
+         }
+ 
+         /** The floor in force on a claim's date. */
+@@ -938,27 +938,30 @@ public final class ClaimController {
+ 
+     /**
+      * A claim's figure with its late charge on top: an OPEN or PENDING claim whose due-by (fixed when it was
+-     * created) is before today gains the late percent of the figure for every full 30 days it is
+-     * overdue, rounded as the policy date says for {@code roundDate}. A figure that is n/a stays n/a;
+-     * a correction's (at or below zero) gains no late charge. The late percent is the one in force on
+-     * the claim's date.
++     * created) is before today gains, for each full 30 days it is overdue, the late percent in force on
++     * that boundary date (the due-by plus 30, 60, 90 ... days) of the figure, each charge rounded as the
++     * policy date says for {@code roundDate}, and the charges added up; a boundary whose percent is 0.00
++     * adds nothing. A figure that is n/a stays n/a; a correction's (at or below zero) gains no late charge.
+      */
+     static BigDecimal withLate(BigDecimal figure, String status, LocalDate date, LocalDate dueBy, LocalDate roundDate,
+             Late late) {
+-        BigDecimal pct = late.pct(date);
+-        if (figure == null || figure.signum() <= 0 || !("OPEN".equals(status) || "PENDING".equals(status)) || pct.signum() == 0) {
++        if (figure == null || figure.signum() <= 0 || !("OPEN".equals(status) || "PENDING".equals(status))) {
+             return figure;
+         }
+         if (!dueBy.isBefore(late.today())) {
+             return figure;
+         }
+         long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
+-        if (periods == 0) {
+-            return figure;
++        RoundingMode mode = late.rounding(roundDate);
++        BigDecimal total = figure;
++        for (long k = 1; k <= periods; k++) {
++            BigDecimal pct = late.pct(dueBy.plusDays(30 * k));
++            if (pct.signum() == 0) {
++                continue;
++            }
++            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+         }
+-        BigDecimal charge = figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+-                .setScale(2, late.rounding(roundDate));
+-        return figure.add(charge);
++        return total;
+     }
+ 
+     /** A live figure raised to the floor; null (n/a) stays null. */
