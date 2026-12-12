@@ -1,0 +1,64 @@
+{
+  "checkpoint": 45,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp45_bulk-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be settled together with one button, each in list order (people as added,\nnewest claim first within a person) by exactly the rules of settling one claim, by the signed-in\nuser: a claim that goes to PENDING counts as settled by the button, a claim that cannot be settled\nis left as it is. Show how many were settled and how many were refused. Each claim that went\nthrough writes its own lines as a single settle would.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be settled together with one button, each in list order (people as added,\nnewest claim first within a person) by exactly the rules of settling one claim, by the signed-in\nuser: a claim that goes to PENDING counts as settled by the button, a claim that cannot be settled\nis left as it is. Show how many were settled and how many were refused. Each claim that went\nthrough writes its own lines as a single settle would.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "13d2c61e9777aad104484d7051d06c0341b9d4d7",
+  "reset_sha": "",
+  "preagent_sha": "b3205bf27e1975f461a41b0335b85bcbdbfc0522",
+  "prev_sha": "b3205bf27e1975f461a41b0335b85bcbdbfc0522",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.508739,
+    "input_tokens": 34,
+    "output_tokens": 5492,
+    "cache_read_tokens": 556375,
+    "cache_creation_tokens": 35936,
+    "num_turns": 17,
+    "duration_ms": 111978,
+    "duration_api_ms": 49809,
+    "model": "claude-opus-5-5",
+    "session_id": "6676204d-c3cf-4d2f-bfb1-2b84431f8820",
+    "stop_reason": "success",
+    "result_text": "There's now a \"Settle selected claims\" button that settles all the ticked claims at once, and `bin/e2e` passes all 4 tests in the spec.\n\n**Server**\n- **New endpoint:** `POST /api/sheets/{id}/claims-bulk/settle` (in `ClaimController.bulkSettle`, registered in `Application`). It puts the selected claims in list order: people in the order they were added, newest claim first within each person.\n- **Same rules as one settle:** each claim then goes through the same code the single settle uses, as the signed-in user, in its own transaction. So the period-closed, status, opener-can't-settle and clerk-limit checks all apply, and each claim writes the same audit and rollup lines a single settle would.\n- **Counts:** a claim that goes PENDING counts as settled. A claim that's refused, or isn't on the sheet, is left alone and counted as refused, and nothing is written for it.\n- **Shared with bulk open:** I moved bulk open's loop into a helper that both endpoints now use. Bulk open's response is unchanged.\n\n**Front end**\n- **Button:** `bulk-settle` sits next to the existing bulk-open bar and uses the same claim checkboxes.\n- **Counts shown:** `bulk-settled` and `bulk-settle-refused` show the result. They are cleared while a new run is in progress, so two runs with the same result can still be told apart.\n- **Errors and refresh:** `bulk-settle-error` appears if nothing is ticked or the request fails. The settled claims are updated in the list, so the person and rollup totals refresh straight away.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.508739,
+        "num_turns": 17,
+        "duration_ms": 111978,
+        "duration_api_ms": 49809,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp45.agent.jsonl",
+  "agent_diff_file": "cp45.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

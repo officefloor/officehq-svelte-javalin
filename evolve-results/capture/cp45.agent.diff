@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6a848ba..1b60942 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -15,7 +15,7 @@
+     type Grade,
+     type Person,
+   } from '../state/people.svelte';
+-  import { claimedBy, claimedTotal, claimSelection, bulkOpenClaims } from '../state/claims.svelte';
++  import { claimedBy, claimedTotal, claimSelection, bulkOpenClaims, bulkSettleClaims } from '../state/claims.svelte';
+   import {
+     personDue,
+     personBacking,
+@@ -148,6 +148,33 @@
+     }
+   }
+ 
++  // The last bulk settle's counts; cleared while the next one runs.
++  let settleResult = $state<{ settled: number; refused: number } | null>(null);
++  let settleError = $state('');
++  let settleBusy = false;
++
++  /** Settles every ticked claim that can be settled; the rest are left as they are and counted as refused. */
++  async function bulkSettle(): Promise<void> {
++    if (settleBusy) return;
++    settleResult = null;
++    settleError = '';
++    const ids = [...claimSelection.ids];
++    if (ids.length === 0) {
++      settleError = 'Tick the claims to settle.';
++      return;
++    }
++    settleBusy = true;
++    try {
++      const { settled, refused } = await bulkSettleClaims(ids);
++      claimSelection.ids = [];
++      settleResult = { settled, refused };
++    } catch {
++      settleError = 'Could not settle the claims.';
++    } finally {
++      settleBusy = false;
++    }
++  }
++
+   // Retired people are listed only when "show retired" is on; every total still counts them.
+   const shown = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+ 
+@@ -307,6 +334,15 @@
+     {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+   </div>
+ 
++  <div data-testid="bulk-settle-bar">
++    <button type="button" data-testid="bulk-settle" onclick={bulkSettle}>Settle selected claims</button>
++    {#if settleResult}
++      <span>Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
++        refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
++    {/if}
++    {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
++  </div>
++
+   <table data-testid="people-list">
+     <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index a5bcd05..064a48b 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -202,3 +202,24 @@ export async function bulkOpenClaims(ids: number[]): Promise<BulkOpenResult> {
+   }
+   return result;
+ }
++
++export interface BulkSettleResult {
++  settled: number;
++  refused: number;
++  claims: Claim[];
++}
++
++/** Settles every given claim that can be settled, by the single settle's rules (a clerk's claim
++ *  above the limit goes PENDING and counts as settled); the rest are left as they are. Puts the
++ *  changed claims on the list. */
++export async function bulkSettleClaims(ids: number[]): Promise<BulkSettleResult> {
++  const sheet = claims.sheet;
++  const result = await postJson<BulkSettleResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-bulk/settle`, { ids });
++  if (claims.sheet === sheet) {
++    for (const saved of result.claims) {
++      const i = claims.list.findIndex((c) => c.id === saved.id);
++      if (i >= 0) claims.list[i] = saved;
++    }
++  }
++  return result;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 556f659..c12b380 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -48,6 +48,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims-bulk/open", ClaimController::bulkOpen);
++            config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index dcffbfd..4305e9f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -326,6 +326,34 @@ public final class ClaimController {
+      * opened (or is not on the sheet) is left as it is and counted as refused.
+      */
+     public static void bulkOpen(Context ctx) throws SQLException {
++        Bulk done = bulk(ctx, TRANSITIONS.get("open"));
++        ctx.json(new BulkResult(done.changed().size(), done.refused(), done.changed()));
++    }
++
++    /** What a bulk settle did: how many it settled (or put PENDING), how many it refused, and those claims. */
++    public record BulkSettleResult(int settled, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims-bulk/settle — settles every selected claim by the rules of the
++     * single settle, by the signed-in user, in list order. A claim that goes PENDING counts as
++     * settled; a claim that cannot be settled (or is not on the sheet) is left as it is and counted
++     * as refused.
++     */
++    public static void bulkSettle(Context ctx) throws SQLException {
++        Bulk done = bulk(ctx, TRANSITIONS.get("settle"));
++        ctx.json(new BulkSettleResult(done.changed().size(), done.refused(), done.changed()));
++    }
++
++    /** The outcome of a bulk status change: the claims it changed and how many it refused. */
++    private record Bulk(List<Claim> changed, int refused) {
++    }
++
++    /**
++     * Applies {@code t} to every selected claim, each on its own as the single change does, in list
++     * order (people in the order they were added, newest claim first within a person).
++     */
++    private static Bulk bulk(Context ctx, Transition t) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         String by = SessionController.user(ctx);
+         BulkInput body = ctx.bodyAsClass(BulkInput.class);
+@@ -344,16 +372,15 @@ public final class ClaimController {
+                 }
+             }
+         }
+-        Transition open = TRANSITIONS.get("open");
+-        List<Claim> opened = new ArrayList<>();
++        List<Claim> changed = new ArrayList<>();
+         for (long claimId : ordered) {
+             try {
+-                opened.add(Database.transaction(c -> transition(c, sheet, by, claimId, open, null)));
++                changed.add(Database.transaction(c -> transition(c, sheet, by, claimId, t, null)));
+             } catch (HttpResponseException refused) {
+                 // Left as it is: the refusal rolled back its own transaction only.
+             }
+         }
+-        ctx.json(new BulkResult(opened.size(), wanted.size() - opened.size(), opened));
++        return new Bulk(changed, wanted.size() - changed.size());
+     }
+ 
+     /**
