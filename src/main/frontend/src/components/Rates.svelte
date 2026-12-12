@@ -4,7 +4,15 @@
 
   let grade = $state<Grade>('A');
   let pct = $state('');
+  let from = $state('');
   let error = $state('');
+
+  // By grade, then from-date, the rate from the start first.
+  const sorted = $derived(
+    [...rates.list].sort(
+      (a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''),
+    ),
+  );
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -14,9 +22,15 @@
       error = 'Type a rate: a percent of 0.00 or more, with up to two decimals.';
       return;
     }
+    const f = from.trim();
+    if (f && !/^\d{4}-\d{2}-\d{2}$/.test(f)) {
+      error = 'Type a from-date (yyyy-mm-dd), or leave it blank for a rate from the start.';
+      return;
+    }
     try {
-      await setRate(grade, p);
+      await setRate(grade, p, f);
       pct = '';
+      from = '';
     } catch {
       error = 'Could not set the rate.';
     }
@@ -37,12 +51,16 @@
       Rate (%)
       <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} oninput={() => (error = '')} />
     </label>
+    <label>
+      From
+      <input type="date" data-testid="rate-form-from" bind:value={from} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="rate-form-submit">Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
   </form>
 
   <p data-testid="rate-current">
-    Current:
+    In force today:
     {#each GRADES as g (g)}
       <span>{g} <strong data-testid="rate-current-{g}">{rateOf(g) ?? NA}</strong></span>{' '}
     {/each}
@@ -51,10 +69,10 @@
   <table data-testid="rate-list">
     <thead><tr><th>Grade</th><th>From</th><th>Rate (%)</th></tr></thead>
     <tbody>
-      {#each [...rates.list].sort((a, b) => a.grade.localeCompare(b.grade)) as r (r.grade)}
-        <tr data-testid="rate-row-{r.grade}-start">
+      {#each sorted as r (`${r.grade}-${r.from ?? 'start'}`)}
+        <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
           <td data-testid="rate-grade">{r.grade}</td>
-          <td data-testid="rate-from">start</td>
+          <td data-testid="rate-from">{r.from ?? 'start'}</td>
           <td data-testid="rate-pct">{r.pct}</td>
         </tr>
       {/each}

@@ -1,12 +1,16 @@
-// The active sheet's rate for each grade (a percent, two decimals), and the dues they give.
+// The active sheet's rates for each grade (a percent, two decimals, each in force from its
+// from-date), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { cents, money, countedCents, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
+import { session } from './session.svelte';
 
 export interface Rate {
   grade: Grade;
   pct: string; // two decimals, e.g. "12.50"
+  /** In force from this date (yyyy-mm-dd); null: from the beginning of time. */
+  from: string | null;
 }
 
 export const rates = $state({ sheet: '', list: [] as Rate[] });
@@ -25,23 +29,36 @@ export function fetchRates(sheet: string): Promise<Rate[]> {
   return getJson<Rate[]>(base(sheet));
 }
 
-export async function setRate(grade: Grade, pct: string): Promise<void> {
+/** Sets a grade's rate from a from-date (blank: from the beginning of time), replacing the rate
+ *  the grade already has for that from-date. */
+export async function setRate(grade: Grade, pct: string, from: string): Promise<void> {
   const sheet = rates.sheet;
-  const saved = await postJson<Rate>(base(sheet), { grade, pct });
+  const saved = await postJson<Rate>(base(sheet), { grade, pct, from });
   if (rates.sheet !== sheet) return;
-  const i = rates.list.findIndex((r) => r.grade === saved.grade);
+  const i = rates.list.findIndex((r) => r.grade === saved.grade && r.from === saved.from);
   if (i >= 0) rates.list[i] = saved;
   else rates.list.push(saved);
 }
 
-export function rateOf(grade: Grade): string | null {
-  return rates.list.find((r) => r.grade === grade)?.pct ?? null;
+/** The grade's rate in force on `date`: the one whose from-date is the latest on or before it (a
+ *  rate with no from-date applies from the beginning of time); null when there is none. */
+export function rateOn(grade: Grade, date: string): string | null {
+  let best: Rate | null = null;
+  for (const r of rates.list) {
+    if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+    if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best?.pct ?? null;
 }
 
-/** amount × rate / 100 in whole cents, rounded half up; null when the grade has no rate. Exact
+/** The grade's rate in force on the sheet's today. */
+export function rateOf(grade: Grade): string | null {
+  return rateOn(grade, session.today);
+}
+
+/** amount × rate / 100 in whole cents, rounded half up; null when there is no rate. Exact
  *  integer arithmetic: cents × hundredths-of-a-percent, divided by 10000. */
-function dueCents(amountCents: number, grade: Grade): bigint | null {
-  const pct = rateOf(grade);
+function dueCents(amountCents: number, pct: string | null): bigint | null {
   if (pct === null) return null;
   const product = BigInt(amountCents) * BigInt(cents(pct));
   return (product + 5000n) / 10000n;
@@ -51,15 +68,16 @@ function shown(c: bigint | null): string {
   return c === null ? NA : money(Number(c));
 }
 
-/** A settled claim's fixed due, or its due at the current rate. */
+/** A settled claim's fixed due, or its due at the rate in force on the claim's date. */
 export function claimDue(claim: Claim, grade: Grade): string {
   if (claim.settledDue !== null) return claim.settledDue;
-  return shown(dueCents(cents(claim.amount), grade));
+  return shown(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
 }
 
-/** A person's due-total stays at the current rate over all their counted claims. */
+/** A person's due-total stays at the rate in force on the sheet's today over all their counted
+ *  claims. */
 function personDueCents(person: Person): bigint | null {
-  return dueCents(countedCents(person.id), person.grade);
+  return dueCents(countedCents(person.id), rateOf(person.grade));
 }
 
 export function personDue(person: Person): string {

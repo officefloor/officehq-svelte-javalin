@@ -153,9 +153,11 @@ public final class ClaimController {
                 case "VOID" -> null;
                 default -> was.number();
             };
-            // Settling fixes the due at the rate its person's grade has now; none when there is no rate.
+            // Settling fixes the due at the rate its person's grade has on the claim's date; none when
+            // there is no such rate.
             BigDecimal settledDue = "SETTLED".equals(t.to())
-                    ? due(new BigDecimal(was.amount()), currentRate(c, sheet, was.personId()))
+                    ? due(new BigDecimal(was.amount()),
+                            rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())))
                     : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
@@ -261,13 +263,20 @@ public final class ClaimController {
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
     }
 
-    /** The sheet's rate for the grade the person has now; null when that grade has no rate. */
-    private static BigDecimal currentRate(Connection c, String sheet, long personId) throws SQLException {
+    /**
+     * The sheet's rate in force on {@code date} for the grade the person has now: the one whose
+     * from-date is the latest on or before it (no from-date: from the beginning of time); null when
+     * there is none.
+     */
+    private static BigDecimal rateOn(Connection c, String sheet, long personId, LocalDate date)
+            throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                        + " WHERE p.id = ? AND p.sheet_id = ?")) {
+                        + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
+                        + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getBigDecimal(1) : null;
             }
