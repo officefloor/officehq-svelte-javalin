@@ -6,6 +6,8 @@
   let pct = $state('');
   let from = $state('');
   let error = $state('');
+  // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
+  let busy = false;
 
   // By grade, then from-date, the rate from the start first.
   const sorted = $derived(
@@ -16,6 +18,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (busy) return;
     error = '';
     const p = pct.trim();
     if (!PCT.test(p)) {
@@ -27,12 +30,15 @@
       error = 'Type a from-date (yyyy-mm-dd), or leave it blank for a rate from the start.';
       return;
     }
+    busy = true;
     try {
       await setRate(grade, p, f);
       pct = '';
       from = '';
     } catch {
       error = 'Could not set the rate.';
+    } finally {
+      busy = false;
     }
   }
 </script>

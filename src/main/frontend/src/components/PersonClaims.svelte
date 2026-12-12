@@ -20,6 +20,8 @@
   let note = $state('');
   let editingId = $state<number | null>(null);
   let error = $state('');
+  // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
+  let busy = false;
   // A refused status change, shown on the claim it belongs to.
   let actionError = $state<{ id: number; message: string } | null>(null);
 
@@ -66,6 +68,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (busy) return;
     error = '';
     const a = amount.trim();
     if (!AMOUNT.test(a)) {
@@ -77,12 +80,15 @@
       return;
     }
     const input = { amount: a, date: date.trim(), note: note.trim() };
+    busy = true;
     try {
       if (editingId === null) await addClaim(personId, input);
       else await updateClaim(editingId, input);
       reset();
     } catch {
       error = editingId === null ? 'Could not add the claim.' : 'Could not save the claim.';
+    } finally {
+      busy = false;
     }
   }
 </script>

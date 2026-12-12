@@ -21,10 +21,15 @@ public final class PersonController {
     private PersonController() {
     }
 
-    public record PersonInput(String name, String grade) {
+    /** A person's values as a form sends them; {@code version} is the version an editor loaded. */
+    public record PersonInput(String name, String grade, Integer version) {
     }
 
-    public record Person(long id, String name, String grade) {
+    public record Person(long id, String name, String grade, int version) {
+    }
+
+    /** The reply to a save refused because someone else saved the person since the editor loaded it. */
+    public record StaleEdit(String error, Person current) {
     }
 
     /** GET /api/sheets/{id}/people — every person on the sheet, in the order they were added. */
@@ -52,7 +57,7 @@ public final class PersonController {
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    Person p = new Person(keys.getLong(1), in.name(), in.grade());
+                    Person p = new Person(keys.getLong(1), in.name(), in.grade(), 1);
                     audit("PERSON_ADDED", sheet, by, p);
                     return p;
                 }
@@ -61,29 +66,60 @@ public final class PersonController {
         ctx.status(201).json(added);
     }
 
-    /** POST /api/sheets/{id}/people/{personId} — saves a person's name and grade. */
+    /**
+     * POST /api/sheets/{id}/people/{personId} — saves a person's name and grade. The body carries the
+     * version the editor loaded; when the person has been saved since, the save is refused (409) with
+     * the person's current values, and nothing is stored.
+     */
     public static void update(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         String by = SessionController.user(ctx);
         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
-        Person saved = Database.transaction(c -> {
+        if (in.version() == null) {
+            throw new BadRequestResponse("The version the editor loaded is required");
+        }
+        Object reply = Database.transaction(c -> {
+            Person current = person(c, sheet, personId);
+            if (current.version() != in.version()) {
+                return new StaleEdit("stale", current);
+            }
             requireUniqueName(c, sheet, in.name(), personId);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                            + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, in.name());
                 ps.setString(2, in.grade());
                 ps.setLong(3, personId);
                 ps.setString(4, sheet);
+                ps.setInt(5, in.version());
                 if (executeUnique(ps) == 0) {
-                    throw new NotFoundResponse("No such person");
+                    return new StaleEdit("stale", person(c, sheet, personId));
                 }
             }
-            Person p = new Person(personId, in.name(), in.grade());
+            Person p = new Person(personId, in.name(), in.grade(), in.version() + 1);
             audit("PERSON_EDITED", sheet, by, p);
             return p;
         });
-        ctx.json(saved);
+        if (reply instanceof StaleEdit) {
+            ctx.status(409);
+        }
+        ctx.json(reply);
+    }
+
+    /** The person as stored now, locked for this transaction; 404 when there is no such person. */
+    private static Person person(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade, version FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person");
+                }
+                return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4));
+            }
+        }
     }
 
     private static void audit(String event, String sheet, String by, Person p) {
@@ -99,7 +135,7 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
-        return new PersonInput(name, grade);
+        return new PersonInput(name, grade, in == null ? null : in.version());
     }
 
     /** Refuses (409) a name already used on the sheet by someone other than {@code self}, ignoring case. */
@@ -139,11 +175,11 @@ public final class PersonController {
     static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
                 }
             }
         }

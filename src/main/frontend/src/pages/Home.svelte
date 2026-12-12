@@ -8,32 +8,44 @@
   let sheetInput = $state('');
   let sheetError = $state('');
   let todayInput = $state('');
+  // A submit waiting for its answer, per form: another submit of that form meanwhile is ignored.
+  // Loading a sheet is not guarded: it stores nothing, and a later load must always win.
+  let todayBusy = false;
+  let signinBusy = false;
 
   async function submitToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (todayBusy) return;
     sheetError = '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(todayInput.trim())) {
       sheetError = 'Type a date (yyyy-mm-dd) for today.';
       return;
     }
+    todayBusy = true;
     try {
       await setToday(todayInput.trim());
     } catch {
       sheetError = 'Could not change the sheet\'s today.';
+    } finally {
+      todayBusy = false;
     }
   }
 
   async function submitSignIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (signinBusy) return;
     signinError = '';
     if (!name.trim()) {
       signinError = 'Type a name to sign in.';
       return;
     }
+    signinBusy = true;
     try {
       await signIn(name.trim());
     } catch {
       signinError = 'Could not sign in.';
+    } finally {
+      signinBusy = false;
     }
   }
 

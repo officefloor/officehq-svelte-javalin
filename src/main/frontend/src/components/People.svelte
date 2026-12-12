@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../state/people.svelte';
+  import { people, addPerson, updatePerson, StaleEdit, GRADES, type Grade, type Person } from '../state/people.svelte';
   import { claimedBy, claimedTotal } from '../state/claims.svelte';
   import { personDue, dueTotal } from '../state/rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -8,7 +8,11 @@
   let name = $state('');
   let grade = $state<Grade>('A');
   let editingId = $state<number | null>(null);
+  // The version of the person the editor loaded, sent back with the save.
+  let editingVersion = 0;
   let error = $state('');
+  // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
+  let busy = false;
 
   function reset(): void {
     name = '';
@@ -19,6 +23,7 @@
   function openEditor(person: Person): void {
     error = '';
     editingId = person.id;
+    editingVersion = person.version;
     name = person.name;
     grade = person.grade;
   }
@@ -30,6 +35,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (busy) return;
     error = '';
     const trimmed = name.trim();
     if (!trimmed) {
@@ -41,14 +47,25 @@
       error = 'That name is already in use on this sheet.';
       return;
     }
+    busy = true;
     try {
       if (editingId === null) await addPerson(trimmed, grade);
-      else await updatePerson(editingId, trimmed, grade);
+      else await updatePerson(editingId, trimmed, grade, editingVersion);
       reset();
     } catch (e) {
+      if (e instanceof StaleEdit) {
+        // Show what is stored now; saving again saves over these values.
+        editingVersion = e.current.version;
+        name = e.current.name;
+        grade = e.current.grade;
+        error = 'Someone else saved this person meanwhile; the form now shows their values.';
+        return;
+      }
       error = e instanceof HttpError && e.status === 409
         ? 'That name is already in use on this sheet.'
         : editingId === null ? 'Could not add the person.' : 'Could not save the person.';
+    } finally {
+      busy = false;
     }
   }
 </script>
