@@ -1,0 +1,45 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index ee9aa45..aad8fb8 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -122,6 +122,13 @@ public final class Rollup {
+         }
+     }
+ 
++    /** Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}. */
++    public static void snapshot(String sheet, String user, Snapshot at) {
++        for (Figures f : at.people.values()) {
++            Audit.change("SNAPSHOT", sheet, user, "name=" + f.name, "due-total=" + show(f.due));
++        }
++    }
++
+     private static boolean same(BigDecimal a, BigDecimal b) {
+         return a == null || b == null ? Objects.equals(a, b) : a.compareTo(b) == 0;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 62dd2ed..923ef8c 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -112,8 +112,9 @@ public final class SheetController {
+             c.setAutoCommit(false);
+             // Setting today has no audit line of its own; the figures it moves are told.
+             Rollup.Snapshot before = Rollup.before(c, id);
++            boolean changed = !date.equals(today(c, id));
+             // A change of today releases every claim lock on the sheet (open editors are closed).
+-            if (!date.equals(today(c, id))) {
++            if (changed) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+                     ps.setString(1, id);
+                     ps.executeUpdate();
+@@ -126,6 +127,11 @@ public final class SheetController {
+                     throw new BadRequestResponse("Load the sheet first");
+                 }
+             }
++            // Each person's due-total as it stood on the day being left (taken before the change), told
++            // before any period closes and before the figures the change moves.
++            if (changed) {
++                Rollup.snapshot(id, user, before);
++            }
+             // Periods past their grace days close now, before the figures the change moves are told.
+             PeriodController.autoClose(c, id, user, date);
+             Rollup.audit(c, id, user, before);
