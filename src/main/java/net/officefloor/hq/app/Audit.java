@@ -39,6 +39,20 @@ public final class Audit {
         }
     }
 
+    /**
+     * Append one change record: the event, then {@code sheet=<id>} and {@code by=<user>}, then the
+     * given fields (each already {@code key=value}), separated by single spaces.
+     */
+    public static void change(String event, String sheet, String user, String... fields) {
+        StringBuilder line = new StringBuilder(event)
+                .append(" sheet=").append(sheet)
+                .append(" by=").append(user);
+        for (String field : fields) {
+            line.append(' ').append(field);
+        }
+        record(line.toString());
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {

@@ -44,6 +44,7 @@ public final class PersonController {
     public static void add(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
         Fields f = fields(ctx);
+        String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -51,16 +52,22 @@ public final class PersonController {
             ps.setString(1, sheet);
             ps.setString(2, f.name);
             ps.setString(3, f.grade);
+            c.setAutoCommit(false);
             requireUniqueName(c, sheet, f.name, null);
             try {
                 ps.executeUpdate();
             } catch (SQLException e) {
                 throw failure(e, "Load the sheet first");
             }
+            long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                ctx.json(person(keys.getLong(1), f.name, f.grade));
+                id = keys.getLong(1);
             }
+            // Written only once the change has been accepted; committed after the record is kept.
+            Audit.change("PERSON_ADDED", sheet, user, "name=" + f.name, "grade=" + f.grade);
+            c.commit();
+            ctx.json(person(id, f.name, f.grade));
         }
     }
 
@@ -74,6 +81,7 @@ public final class PersonController {
             throw new NotFoundResponse("No such person");
         }
         Fields f = fields(ctx);
+        String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
@@ -81,6 +89,7 @@ public final class PersonController {
             ps.setString(2, f.grade);
             ps.setLong(3, personId);
             ps.setString(4, sheet);
+            c.setAutoCommit(false);
             requireUniqueName(c, sheet, f.name, personId);
             int updated;
             try {
@@ -91,6 +100,8 @@ public final class PersonController {
             if (updated == 0) {
                 throw new NotFoundResponse("No such person");
             }
+            Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + f.grade);
+            c.commit();
         }
         ctx.json(person(personId, f.name, f.grade));
     }
