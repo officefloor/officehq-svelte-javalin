@@ -1,7 +1,9 @@
 <script lang="ts">
   import { addClaim, updateClaim, claimsOf, AMOUNT, type Claim } from '../state/claims.svelte';
+  import { claimDue } from '../state/rates.svelte';
+  import type { Grade } from '../state/people.svelte';
 
-  let { personId }: { personId: number } = $props();
+  let { personId, grade }: { personId: number; grade: Grade } = $props();
 
   const list = $derived(claimsOf(personId));
 
@@ -78,6 +80,7 @@
         <td data-testid="claim-amount">{claim.amount}</td>
         <td data-testid="claim-date">{claim.date}</td>
         <td data-testid="claim-note">{claim.note}</td>
+        <td data-testid="claim-due">{claimDue(claim.amount, grade)}</td>
         <td>
           {#if editingId === claim.id}
             <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>

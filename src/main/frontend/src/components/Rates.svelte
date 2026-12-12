@@ -1,0 +1,63 @@
+<script lang="ts">
+  import { rates, setRate, rateOf, PCT, NA } from '../state/rates.svelte';
+  import { GRADES, type Grade } from '../state/people.svelte';
+
+  let grade = $state<Grade>('A');
+  let pct = $state('');
+  let error = $state('');
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    error = '';
+    const p = pct.trim();
+    if (!PCT.test(p)) {
+      error = 'Type a rate: a percent of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    try {
+      await setRate(grade, p);
+      pct = '';
+    } catch {
+      error = 'Could not set the rate.';
+    }
+  }
+</script>
+
+<section data-testid="rates">
+  <h2>Rates</h2>
+
+  <form data-testid="rate-form" onsubmit={submit}>
+    <label>
+      Grade
+      <select data-testid="rate-form-grade" bind:value={grade} onchange={() => (error = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Rate (%)
+      <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} oninput={() => (error = '')} />
+    </label>
+    <button type="submit" data-testid="rate-form-submit">Set rate</button>
+    {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <p data-testid="rate-current">
+    Current:
+    {#each GRADES as g (g)}
+      <span>{g} <strong data-testid="rate-current-{g}">{rateOf(g) ?? NA}</strong></span>{' '}
+    {/each}
+  </p>
+
+  <table data-testid="rate-list">
+    <thead><tr><th>Grade</th><th>From</th><th>Rate (%)</th></tr></thead>
+    <tbody>
+      {#each [...rates.list].sort((a, b) => a.grade.localeCompare(b.grade)) as r (r.grade)}
+        <tr data-testid="rate-row-{r.grade}-start">
+          <td data-testid="rate-grade">{r.grade}</td>
+          <td data-testid="rate-from">start</td>
+          <td data-testid="rate-pct">{r.pct}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</section>

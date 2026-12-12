@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday } from '../state/session.svelte';
   import People from '../components/People.svelte';
+  import Rates from '../components/Rates.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -88,6 +89,7 @@
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
 
+    <Rates />
     <People />
   {:else}
     <p data-testid="home-empty">No sheet loaded yet.</p>

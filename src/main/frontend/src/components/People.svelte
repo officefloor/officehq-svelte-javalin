@@ -2,6 +2,7 @@
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../state/people.svelte';
   import { claimedBy, claimedTotal } from '../state/claims.svelte';
+  import { personDue, dueTotal } from '../state/rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
 
   let name = $state('');
@@ -74,17 +75,18 @@
   </form>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each people.list as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name">{person.name}</td>
           <td data-testid="person-grade">{person.grade}</td>
           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
+          <td data-testid="person-due-total">{personDue(person)}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
           </td>
-          <td><PersonClaims personId={person.id} /></td>
+          <td><PersonClaims personId={person.id} grade={person.grade} /></td>
         </tr>
       {/each}
     </tbody>
@@ -92,6 +94,7 @@
       <tr>
         <th colspan="2">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
+        <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
         <td colspan="2"></td>
       </tr>
     </tfoot>
