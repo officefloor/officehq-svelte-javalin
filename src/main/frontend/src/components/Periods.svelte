@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, closePeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -25,6 +25,22 @@
         message: e instanceof HttpError && e.status === 409
           ? 'The period is already closed.'
           : 'Could not close the period.',
+      };
+    }
+  }
+
+  async function reopen(p: Period): Promise<void> {
+    rowError = null;
+    try {
+      await reopenPeriod(p.id);
+    } catch (e) {
+      rowError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Only a steward may reopen a period.'
+          : e instanceof HttpError && e.status === 409
+            ? 'The period is not closed.'
+            : 'Could not reopen the period.',
       };
     }
   }
@@ -90,6 +106,7 @@
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
             {/if}
+            <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
             {#if rowError?.id === p.id}<p data-testid="period-error" role="alert">{rowError.message}</p>{/if}
           </td>
         </tr>

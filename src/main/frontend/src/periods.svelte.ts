@@ -44,6 +44,15 @@ export async function closePeriod(id: number): Promise<Period> {
   return p;
 }
 
+/** Reopens a closed period, making its due-total live again; only a steward may, and the store
+ *  refuses one that is not closed. */
+export async function reopenPeriod(id: number): Promise<Period> {
+  const sheet = session.sheet;
+  const p = await postJson<Period>(`${base(sheet)}/${id}/reopen`, {}, session.user);
+  if (session.sheet === sheet) periods.list = periods.list.map((x) => (x.id === p.id ? p : x));
+  return p;
+}
+
 /** The period whose dates contain `date`, or undefined when none does. */
 export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
