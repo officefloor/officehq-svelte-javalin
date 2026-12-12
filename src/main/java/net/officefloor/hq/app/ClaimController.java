@@ -77,6 +77,7 @@ public final class ClaimController {
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             String personName = personName(c, sheet, personId);
             Fields f = fields(ctx, c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
@@ -95,6 +96,7 @@ public final class ClaimController {
                 }
                 // Written only once the change has been accepted; committed after the record is kept.
                 audit("CLAIM_ADDED", sheet, user, personName, f);
+                Rollup.audit(c, sheet, user, before);
                 c.commit();
                 ctx.json(withStated(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null), false, null));
             }
@@ -108,6 +110,7 @@ public final class ClaimController {
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             long personId;
             String personName;
             String status;
@@ -149,6 +152,7 @@ public final class ClaimController {
                 }
             }
             audit("CLAIM_EDITED", sheet, user, personName, f, number);
+            Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(withStated(claim(claimId, personId, f.amount, f.date, f.note, status, number, due, openedBy),
                     stated, statedDue));
@@ -175,6 +179,7 @@ public final class ClaimController {
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             long personId;
             String personName;
             Fields f;
@@ -246,6 +251,7 @@ public final class ClaimController {
             } else {
                 audit(t.event(), sheet, user, personName, f, auditNumber);
             }
+            Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(withStated(claim(claimId, personId, f.amount, f.date, f.note, t.to(), newNumber, due, newOpenedBy),
                     stated, statedDue));

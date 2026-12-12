@@ -92,6 +92,7 @@ public final class RateController {
                     }
                 }
             }
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             int updated;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE rate SET pct = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
@@ -118,6 +119,7 @@ public final class RateController {
                 Audit.change("RATE_SET", sheet, user, "grade=" + grade, "rate=" + pct.toPlainString(),
                         "from=" + from);
             }
+            Rollup.audit(c, sheet, user, before);
             c.commit();
         }
         ctx.json(rate(grade, pct, from));

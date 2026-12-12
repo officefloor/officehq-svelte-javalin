@@ -56,6 +56,7 @@ public final class PersonController {
             ps.setString(2, f.name);
             ps.setString(3, f.grade);
             c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             requireUniqueName(c, sheet, f.name, null);
             try {
                 ps.executeUpdate();
@@ -69,6 +70,7 @@ public final class PersonController {
             }
             // Written only once the change has been accepted; committed after the record is kept.
             Audit.change("PERSON_ADDED", sheet, user, "name=" + f.name, "grade=" + f.grade);
+            Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(person(id, f.name, f.grade, 1, 0, null, null));
         }
@@ -100,6 +102,7 @@ public final class PersonController {
             ps.setString(4, sheet);
             ps.setInt(5, version);
             c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Map<String, Object> current = find(c, sheet, personId);
             if (current == null) {
                 throw new NotFoundResponse("No such person");
@@ -124,6 +127,7 @@ public final class PersonController {
             }
             Map<String, Object> saved = find(c, sheet, personId);
             Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + f.grade);
+            Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(saved);
         }
@@ -145,6 +149,7 @@ public final class PersonController {
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             String name;
             String grade;
             try (PreparedStatement ps = c.prepareStatement(
@@ -238,6 +243,7 @@ public final class PersonController {
             }
             Audit.change("STATEMENT", sheet, user, "name=" + name,
                     "due-total=" + (total == null ? "n/a" : total.toPlainString()), "claims=" + counted);
+            Rollup.audit(c, sheet, user, before);
             c.commit();
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("person", person);

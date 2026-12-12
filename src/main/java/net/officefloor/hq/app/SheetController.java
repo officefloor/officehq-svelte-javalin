@@ -58,13 +58,19 @@ public final class SheetController {
         if (date == null) {
             throw new BadRequestResponse("Today must be a date as yyyy-mm-dd");
         }
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-            ps.setDate(1, Date.valueOf(date));
-            ps.setString(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new BadRequestResponse("Load the sheet first");
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            // Setting today has no audit line of its own; the figures it moves are told.
+            Rollup.Snapshot before = Rollup.before(c, id);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new BadRequestResponse("Load the sheet first");
+                }
             }
+            Rollup.audit(c, id, user, before);
+            c.commit();
         }
         ctx.json(Map.of("id", id, "today", date.toString()));
     }
