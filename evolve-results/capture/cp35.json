@@ -1,0 +1,64 @@
+{
+  "checkpoint": 35,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp35_numbering-per-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a setting, period numbering from (a date; blank means off; SETTING_CHANGED\nkey=period-numbering-from value=<date>). While the setting is a date and the sheet's today is on\nor after it, a claim opened receives a number within its period: <period name>-<n>, counting from 1\nin each period, and a claim in no period is numbered X-<n> in its own sequence. Claims opened\nbefore that keep their sheet-wide numbers, and the sheet-wide sequence continues if the setting\nis cleared.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a setting, period numbering from (a date; blank means off; SETTING_CHANGED\nkey=period-numbering-from value=<date>). While the setting is a date and the sheet's today is on\nor after it, a claim opened receives a number within its period: <period name>-<n>, counting from 1\nin each period, and a claim in no period is numbered X-<n> in its own sequence. Claims opened\nbefore that keep their sheet-wide numbers, and the sheet-wide sequence continues if the setting\nis cleared.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8d751389b004df4b7a1cabccbf8a287a3ffd081d",
+  "reset_sha": "",
+  "preagent_sha": "cd95b29cb1c0e8dba50f99469e23df97b082002d",
+  "prev_sha": "cd95b29cb1c0e8dba50f99469e23df97b082002d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8657199999999997,
+    "input_tokens": 34,
+    "output_tokens": 10717,
+    "cache_read_tokens": 726780,
+    "cache_creation_tokens": 63236,
+    "num_turns": 18,
+    "duration_ms": 147447,
+    "duration_api_ms": 90024,
+    "model": "claude-opus-5-5",
+    "session_id": "0b32c474-9d00-47a0-bca6-3307022f8680",
+    "stop_reason": "success",
+    "result_text": "I've added the \"period numbering from\" setting, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does:**\n- The setting has its own field on the Settings form with an \"in force\" value next to it. Saving it writes `SETTING_CHANGED \u2026 key=period-numbering-from value=<date or blank>` to the audit file.\n- When a claim is opened, the app checks the setting. If it holds a date and the sheet's today is on or after it, the claim is numbered within the period its date falls in (`P1-1`, `P1-2`, \u2026). A claim in no period gets `X-1`, `X-2`, \u2026 in a sequence of its own.\n- Otherwise the claim takes the next sheet-wide number. Claims opened in period mode don't use up sheet-wide numbers, so after clearing the setting the next claim continues from where the sheet-wide count stopped (the test expects `3` after `1` and `2`).\n- Numbers already given never change.\n\n**Changes elsewhere you should know about:**\n- **Claim numbers are now text.** A new migration, `V26__period_numbering.sql`, changes a claim's number and the \"corrects\" reference from whole numbers to text. That's needed because a correction can now name a claim like `X-1`. The migration also adds the setting's column and a table holding one counter per period, plus one for no-period claims.\n- **The corrects field no longer requires digits.** I removed the front end's digits-only check on the \"Corrects no.\" field. The server still refuses a correction unless it names a settled claim of the same person, and the error still shows.\n- **Renamed periods.** Each period's counter is tied to the period itself, not its name. If a period is ever renamed, its count carries on, and new numbers use the new name as their prefix.\n\nThe main server changes are in `ClaimController.java` (where numbers are given) and `SettingsController.java` (the setting).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8657199999999997,
+        "num_turns": 18,
+        "duration_ms": 147447,
+        "duration_api_ms": 90024,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp35.agent.jsonl",
+  "agent_diff_file": "cp35.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
