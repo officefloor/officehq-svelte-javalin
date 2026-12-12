@@ -47,7 +47,9 @@ public final class PersonController {
             Map<Long, List<Dated>> grades = gradesOn(c, sheet);
             Map<Long, List<Map<String, Object>>> holds = holdsOn(c, sheet, null);
             LocalDate today = SheetController.today(c, sheet);
+            Set<Long> watched = watchedBy(c, sheet, text(ctx.queryParam("user")));
             for (Map<String, Object> p : people) {
+                p.put("watched", watched.contains((Long) p.get("id")));
                 p.put("holds", holds.getOrDefault((Long) p.get("id"), List.of()));
                 p.put("patrons", patrons.getOrDefault((Long) p.get("id"), List.of()));
                 putGrades(p, grades.getOrDefault((Long) p.get("id"), List.of()), today);
@@ -502,6 +504,91 @@ public final class PersonController {
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/watch — the signed-in user starts watching the person,
+     * or stops when they already watch them. Answers the person with {@code watched} for that user.
+     */
+    public static void watch(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Map<String, Object> current = find(c, sheet, personId);
+                if (current == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                int removed;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_name = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setString(3, user);
+                    removed = ps.executeUpdate();
+                }
+                if (removed == 0) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, personId);
+                        ps.setString(3, user);
+                        ps.executeUpdate();
+                    }
+                }
+                boolean watched = removed == 0;
+                Audit.change(watched ? "PERSON_WATCHED" : "PERSON_UNWATCHED", sheet, user,
+                        "name=" + current.get("name"));
+                c.commit();
+                current.put("watched", watched);
+                ctx.json(current);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** The ids of the people on the sheet the user watches. */
+    private static Set<Long> watchedBy(Connection c, String sheet, String user) throws SQLException {
+        Set<Long> ids = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, user);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Writes one NOTIFY line per user watching the person, in the order they started watching, for
+     * their claim numbered {@code number} that was just settled, approved or re-settled.
+     */
+    static void notifyWatchers(Connection c, String sheet, String user, long personId, String personName,
+            String number) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT user_name FROM person_watch WHERE sheet_id = ? AND person_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Audit.change("NOTIFY", sheet, user, "user=" + rs.getString(1), "person=" + personName,
+                            "number=" + number);
+                }
             }
         }
     }

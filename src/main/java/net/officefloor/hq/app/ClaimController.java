@@ -464,6 +464,7 @@ public final class ClaimController {
             Audit.change(event, sheet, user, "person=" + personName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
                     "due=" + (due == null ? "n/a" : due.toPlainString()));
+            PersonController.notifyWatchers(c, sheet, user, personId, personName, auditNumber);
         } else if ("reject".equals(action)) {
             Audit.change(event, sheet, user, "person=" + personName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
@@ -604,6 +605,7 @@ public final class ClaimController {
                 "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + number,
                 "old=" + (oldDue == null ? "n/a" : oldDue.setScale(2).toPlainString()),
                 "new=" + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+        PersonController.notifyWatchers(c, sheet, user, personId, personName, number);
         log(c, sheet, claimId, "SETTLED", user);
         Rollup.audit(c, sheet, user, before);
         return withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, "SETTLED", number, due,

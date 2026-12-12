@@ -24,6 +24,8 @@ export type Person = {
   holds: Hold[];
   /** The ids of the other people on the sheet this person has named as their patrons. */
   patrons: number[];
+  /** Whether the signed-in user watches the person. */
+  watched: boolean;
 };
 
 /** A hold from `from` to `to` (yyyy-mm-dd, both inclusive); a null `to` runs on without end. */
@@ -70,6 +72,14 @@ export async function holdPerson(id: number, from: string, to: string): Promise<
   return p;
 }
 
+/** The signed-in user starts watching the person, or stops when they already watch them. */
+export async function toggleWatch(id: number): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/watch`, {}, session.user);
+  replace(sheet, p);
+  return p;
+}
+
 /** Names `patronId` as a patron of the person. */
 export async function addPatron(id: number, patronId: number): Promise<Person> {
   const sheet = session.sheet;
@@ -99,14 +109,14 @@ export async function loadPeople(sheet: string): Promise<void> {
     people.list = [];
   }
   if (!sheet) return;
-  const list = await getJson<Person[]>(base(sheet));
+  const list = await getJson<Person[]>(`${base(sheet)}?user=${encodeURIComponent(session.user)}`);
   if (session.sheet === sheet) people.list = list;
 }
 
 export async function addPerson(name: string, grade: Grade): Promise<Person> {
   const sheet = session.sheet;
   const p = await postJson<Person>(base(sheet), { name, grade }, session.user);
-  if (session.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push(p);
+  if (session.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push({ ...p, watched: false });
   return p;
 }
 
@@ -118,8 +128,12 @@ export class StalePersonError extends Error {
   }
 }
 
+/** Puts the store's answer for a person in the list; an answer without `watched` (only the watch
+ *  toggle and the list are per user) keeps the one shown. */
 function replace(sheet: string, p: Person): void {
-  if (session.sheet === sheet) people.list = people.list.map((x) => (x.id === p.id ? p : x));
+  if (session.sheet === sheet) {
+    people.list = people.list.map((x) => (x.id === p.id ? { ...p, watched: p.watched ?? x.watched } : x));
+  }
 }
 
 /** Saves an edit made to `version` of the person, recording `grade` from `gradeFrom` (blank: the
@@ -162,7 +176,7 @@ export async function quickAdd(name: string, amount: string): Promise<Claim> {
   const r = await postJson<{ person: Person; claim: Claim; created: boolean }>(
     `/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name, amount }, session.user);
   if (session.sheet === sheet) {
-    if (!people.list.some((x) => x.id === r.person.id)) people.list.push(r.person);
+    if (!people.list.some((x) => x.id === r.person.id)) people.list.push({ ...r.person, watched: false });
     if (!claims.list.some((x) => x.id === r.claim.id)) claims.list.unshift(r.claim);
   }
   return r.claim;
