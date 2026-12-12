@@ -1465,7 +1465,7 @@ public final class ClaimController {
         return fields(ctx.bodyAsClass(Map.class), c, sheet);
     }
 
-    /** A claim's amount, date and note as given; a blank date is the sheet's today. Refuses bad values. */
+    /** A claim's amount, date and note as given; a blank date is the sheet's entry date while set, else its today. Refuses bad values. */
     static Fields fields(Map<?, ?> body, Connection c, String sheet) throws SQLException {
         String amountText = text(body.get("amount"));
         if (amountText.isEmpty()) {
@@ -1481,7 +1481,7 @@ public final class ClaimController {
         String dateText = text(body.get("date"));
         LocalDate date;
         if (dateText.isEmpty()) {
-            date = SheetController.today(c, sheet);
+            date = SettingsController.claimDefaultDate(c, sheet);
         } else {
             try {
                 date = LocalDate.parse(dateText, ISO_DATE);

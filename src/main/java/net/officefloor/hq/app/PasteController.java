@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * The paste box: lines of {@code name,amount,date,note} each make a DRAFT claim, in order, for the
- * named person on the sheet. The note may hold commas, the date may be blank (the sheet's today) and
+ * named person on the sheet. The note may hold commas, the date may be blank (the sheet's entry date while set, else its today) and
  * the note may be absent.
  */
 public final class PasteController {

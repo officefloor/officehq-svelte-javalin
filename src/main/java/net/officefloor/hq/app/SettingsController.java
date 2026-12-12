@@ -92,6 +92,8 @@ public final class SettingsController {
         m.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
         Integer grace = graceDays(c, sheet);
         m.put("graceDays", grace == null ? "" : grace.toString());
+        LocalDate entry = entryDate(c, sheet);
+        m.put("entryDate", entry == null ? "" : entry.toString());
         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
         Map<String, Object> dated = new LinkedHashMap<>();
         for (String key : List.of("floor", "late-pct")) {
@@ -168,7 +170,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?,
-     * latePct?, proofThreshold?, policyDate?, periodNumberingFrom?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -182,6 +184,18 @@ public final class SettingsController {
         boolean setPolicy = body.containsKey("policyDate");
         boolean setNumbering = body.containsKey("periodNumberingFrom");
         boolean setGrace = body.containsKey("graceDays");
+        boolean setEntry = body.containsKey("entryDate");
+        LocalDate entry = null;
+        if (setEntry) {
+            String text = text(body.get("entryDate"));
+            if (!text.isEmpty()) {
+                try {
+                    entry = LocalDate.parse(text, ISO_DATE);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("The entry date must be a date (yyyy-mm-dd)");
+                }
+            }
+        }
         Integer grace = null;
         if (setGrace) {
             String text = text(body.get("graceDays"));
@@ -330,6 +344,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=grace-days", "value=" + (grace == null ? "" : grace));
             }
+            if (setEntry) {
+                // The entry date only dates claims made from now on; it moves no figure now.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                    ps.setDate(1, entry == null ? null : java.sql.Date.valueOf(entry));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=entry-date", "value=" + (entry == null ? "" : entry.toString()));
+            }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 if (e.getValue().isEmpty()) {
                     try (PreparedStatement ps = c.prepareStatement(
@@ -372,6 +395,23 @@ public final class SettingsController {
                 return d == null ? null : d.toLocalDate();
             }
         }
+    }
+
+    /** The sheet's entry date, or null when it is blank (off: not dated). */
+    static LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The date a new claim takes when none is given: the entry date while set, else the sheet's today. */
+    static LocalDate claimDefaultDate(Connection c, String sheet) throws SQLException {
+        LocalDate entry = entryDate(c, sheet);
+        return entry != null ? entry : SheetController.today(c, sheet);
     }
 
     /** The sheet's grace days, or null when blank (off). */

@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's today with an empty
+ * The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's entry date (while set) or today with an empty
  * note for the named person, who is added first with grade A when the name is not on the sheet.
  */
 public final class QuickAddController {

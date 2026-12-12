@@ -28,6 +28,8 @@
   let periodNumberingFrom = $state('');
   // Grace days: blank means off (no period is closed when the sheet's today moves).
   let graceDays = $state('');
+  // The entry date: blank means off (a new claim without a date takes the sheet's today).
+  let entryDate = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
   let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
   const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
@@ -41,7 +43,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -88,6 +90,10 @@
   $effect(() => {
     const inForce = settings.graceDays;
     if (!touched.graceDays) graceDays = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.entryDate;
+    if (!touched.entryDate) entryDate = inForce;
   });
   // The permission matrix: each action's roles, comma separated; blank keeps the standing rule.
   let perms = $state<Record<PermAction, string>>({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
@@ -271,6 +277,14 @@
       }
       values.graceDays = value;
     }
+    if (touched.entryDate) {
+      const value = entryDate.trim();
+      if (value && !DATE.test(value)) {
+        settingsError = 'The entry date must be a date (yyyy-mm-dd).';
+        return;
+      }
+      values.entryDate = value;
+    }
     for (const a of PERM_ACTIONS) {
       if (!permsTouched[a]) continue;
       const roles = perms[a].split(',').map((r) => r.trim()).filter((r) => r !== '');
@@ -284,7 +298,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       from = { ...NO_FROM };
     } catch {
@@ -387,6 +401,11 @@
         onfocus={() => (touched.graceDays = true)} oninput={() => (touched.graceDays = true)} />
     </label>
     <span>In force: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></span>
+    <label>Entry date
+      <input data-testid="setting-entry-date" placeholder="off" bind:value={entryDate}
+        onfocus={() => (touched.entryDate = true)} oninput={() => (touched.entryDate = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong></span>
     <h3>Permissions</h3>
     <p>Roles that may take each action, comma separated; blank keeps the standing rule.</p>
     {#each PERM_ACTIONS as a (a)}
