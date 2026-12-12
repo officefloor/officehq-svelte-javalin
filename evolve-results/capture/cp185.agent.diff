@@ -1,0 +1,219 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index f628720..70e727b 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -23,6 +23,7 @@
+     PROOF_KINDS,
+     type ProofKind,
+     splitClaim,
++    settleClaimPart,
+     isDeferred,
+     isReviewLate,
+     claimsOf,
+@@ -365,6 +366,30 @@
+     }
+   }
+ 
++  // The amount typed to settle off each claim, by claim id.
++  let settlePartAmount = $state<Record<number, string>>({});
++
++  async function settlePart(claim: Claim): Promise<void> {
++    actionError = null;
++    const a = (settlePartAmount[claim.id] ?? '').trim();
++    if (!/^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(a) || cents(a) <= 0 || cents(a) >= cents(claim.amount)) {
++      actionError = { id: claim.id, message: "Type an amount above 0.00 and below the claim's amount to settle." };
++      return;
++    }
++    try {
++      await settleClaimPart(claim.id, a);
++      delete settlePartAmount[claim.id];
++    } catch {
++      actionError = {
++        id: claim.id,
++        message:
++          claim.status !== 'OPEN'
++            ? `A ${claim.status} claim cannot be part-settled.`
++            : 'Could not settle part of the claim: it could not be split, or the part could not be settled by you.',
++      };
++    }
++  }
++
+   // The amount typed in each claim's own row, by claim id.
+   let inlineAmount = $state<Record<number, string>>({});
+ 
+@@ -782,6 +807,18 @@
+             }}
+           />
+           <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
++          <input
++            data-testid="claim-settle-part-amount"
++            aria-label="Amount to settle"
++            placeholder="Settle part"
++            inputmode="decimal"
++            value={settlePartAmount[claim.id] ?? ''}
++            oninput={(e) => {
++              settlePartAmount[claim.id] = e.currentTarget.value;
++              if (actionError?.id === claim.id) actionError = null;
++            }}
++          />
++          <button type="button" data-testid="claim-settle-part" onclick={() => settlePart(claim)}>Settle part</button>
+           <select
+             data-testid="claim-reassign-to"
+             aria-label="Move to"
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 9b91d08..20e8d0b 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -473,6 +473,20 @@ export async function splitClaim(id: number, amount: string): Promise<void> {
+   claims.list.unshift(result.added);
+ }
+ 
++/** Settles part of an OPEN claim: `amount` is split off as a new claim (listed as its person's
++ *  newest) and settled at once by the signed-in user. Rejects when the server refuses either. */
++export async function settleClaimPart(id: number, amount: string): Promise<void> {
++  const sheet = claims.sheet;
++  const result = await postJson<{ original: Claim; added: Claim }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/settle-part`,
++    { amount },
++  );
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((c) => c.id === id);
++  if (i >= 0) claims.list[i] = result.original;
++  claims.list.unshift(result.added);
++}
++
+ /** Moves a claim to another person (a steward's DRAFT, OPEN or PENDING claim); it is listed as its
+  *  new person's newest claim. Rejects when the server refuses the move. */
+ export async function reassignClaim(id: number, personId: number): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 42bf414..d28c1ac 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -103,6 +103,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/comment", ClaimController::addComment);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/line", ClaimController::addLine);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+             config.routes.get("/api/sheets/{id}/claim-locks", ClaimLockController::list);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimLockController::lock);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8d62c01..2c6961e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -995,6 +995,16 @@ public final class ClaimController {
+      */
+     private static Claim transition(Connection c, String sheet, String by, long claimId, Transition t,
+             String reason, String voidReason) throws SQLException {
++        return transition(c, sheet, by, claimId, t, reason, voidReason, null);
++    }
++
++    /**
++     * As {@link #transition(Connection, String, String, long, Transition, String, String)}, but with the
++     * four-eyes rules and the proof rule judged on {@code judgedOn} (as it was before the action) when
++     * it is given, instead of on the claim itself: a part-settle judges them on the original claim.
++     */
++    private static Claim transition(Connection c, String sheet, String by, long claimId, Transition t,
++            String reason, String voidReason, Claim judgedOn) throws SQLException {
+         Rollup.Snapshot before = Rollup.before(c, sheet);
+         Stored stored = stored(c, sheet, claimId);
+         Claim was = stored.claim();
+@@ -1046,12 +1056,13 @@ public final class ClaimController {
+         if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), SheetController.today(c, sheet))) {
+             throw new ConflictResponse("A deferred claim cannot be settled until " + was.deferredUntil());
+         }
++        Claim judged = judgedOn == null ? was : judgedOn;
+         // Four eyes: the user who opened a claim cannot settle it.
+-        if ("SETTLED".equals(t.to()) && by.equals(was.openedBy())) {
++        if ("SETTLED".equals(t.to()) && by.equals(judged.openedBy())) {
+             throw new ConflictResponse("The user who opened a claim cannot settle it");
+         }
+         // Four eyes: nor can the user who last edited it settle or approve it.
+-        if ("SETTLED".equals(t.to()) && by.equals(editedBy(c, sheet, claimId))) {
++        if ("SETTLED".equals(t.to()) && by.equals(editedBy(c, sheet, judged.id()))) {
+             throw new ConflictResponse("The user who last edited a claim cannot settle or approve it");
+         }
+         boolean steward = RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by));
+@@ -1133,19 +1144,27 @@ public final class ClaimController {
+         // own on that date when one is set, else the sheet's) is settled or approved
+         // only once it has a proof, and, while the sheet has proof kinds, a proof of each of them;
+         // checked before the clerk limit, so it never goes PENDING without them.
+-        if ("SETTLED".equals(t.to()) && settledDue != null) {
++        BigDecimal judgedDue = judgedOn == null || !"SETTLED".equals(t.to()) ? settledDue
++                : bound(judged.status(), judged.stated()) && judged.statedDue() != null ? new BigDecimal(judged.statedDue())
++                : late.withCharge(liveDue(new BigDecimal(judged.amount()),
++                                rateOn(c, sheet, judged.id(), judged.personId(), LocalDate.parse(judged.date())),
++                                late.mode(roundingDate(c, sheet, judged.personId(), LocalDate.parse(judged.date()),
++                                        judged.corrects()))),
++                        new BigDecimal(judged.amount()), judged.status(), LocalDate.parse(judged.date()),
++                        LocalDate.parse(judged.dueBy()), judged.personId(), judged.id());
++        if ("SETTLED".equals(t.to()) && judgedDue != null) {
+             List<String> kinds = SettingController.proofKinds(c, sheet);
+-            boolean missing = was.proofs() == 0;
++            boolean missing = judged.proofs() == 0;
+             for (String kind : kinds) {
+-                int has = SettingController.PROOF_PHOTO.equals(kind) ? was.proofPhotos() : was.proofReceipts();
++                int has = SettingController.PROOF_PHOTO.equals(kind) ? judged.proofPhotos() : judged.proofReceipts();
+                 missing |= has == 0;
+             }
+             if (missing) {
+-                LocalDate date = LocalDate.parse(was.date());
+-                String grade = PersonController.gradeOn(late.grades().getOrDefault(was.personId(), List.of()), date);
++                LocalDate date = LocalDate.parse(judged.date());
++                String grade = PersonController.gradeOn(late.grades().getOrDefault(judged.personId(), List.of()), date);
+                 BigDecimal threshold = late.settings().proofThreshold(grade, date);
+-                if (threshold != null && settledDue.compareTo(threshold) > 0) {
+-                    throw new ConflictResponse(was.proofs() == 0
++                if (threshold != null && judgedDue.compareTo(threshold) > 0) {
++                    throw new ConflictResponse(judged.proofs() == 0
+                             ? "A claim whose due is above the proof threshold needs a proof first"
+                             : "A claim whose due is above the proof threshold needs a proof of each kind " + String.join(", ", kinds) + " first");
+                 }
+@@ -1890,7 +1909,13 @@ public final class ClaimController {
+             throw new BadRequestResponse("The amount to split off must be a number with up to two decimals");
+         }
+         BigDecimal part = new BigDecimal(raw).setScale(2);
+-        SplitResult result = Database.transaction(c -> {
++        SplitResult result = Database.transaction(c -> splitOff(c, sheet, by, claimId, part));
++        ctx.json(result);
++    }
++
++    /** Splits {@code part} off the claim inside the caller's transaction exactly as the split button does; refused (400/404/409). */
++    private static SplitResult splitOff(Connection c, String sheet, String by, long claimId, BigDecimal part)
++            throws SQLException {
+             Rollup.Snapshot before = Rollup.before(c, sheet);
+             Stored stored = stored(c, sheet, claimId);
+             Claim was = stored.claim();
+@@ -1969,7 +1994,31 @@ public final class ClaimController {
+             log(c, sheet, newId, "OPEN", by);
+             before.audit(c, by);
+             return new SplitResult(withLog(c, sheet, original), withLog(c, sheet, added));
+-        });
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/settle-part — splits {@code amount} off an OPEN claim
++     * exactly as the split does, and settles the new claim at once by the signed-in user exactly as
++     * the settle does (PENDING when the clerk limit says so), with the four-eyes rules and the proof
++     * rule judged on the original claim as it was. Either refused refuses the whole: nothing is
++     * written, to the store or the audit file. Returns the original as it is now and the new claim.
++     */
++    public static void settlePart(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String by = SessionController.user(ctx);
++        SplitInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(SplitInput.class);
++        String raw = body == null || body.amount() == null ? "" : body.amount().trim();
++        if (!AMOUNT.matcher(raw).matches()) {
++            throw new BadRequestResponse("The amount to settle must be a number with up to two decimals");
++        }
++        BigDecimal part = new BigDecimal(raw).setScale(2);
++        SplitResult result = Audit.held(() -> Database.transaction(c -> {
++            Claim judged = stored(c, sheet, claimId).claim();
++            SplitResult split = splitOff(c, sheet, by, claimId, part);
++            Claim settled = transition(c, sheet, by, split.added().id(), TRANSITIONS.get("settle"), null, null, judged);
++            return new SplitResult(split.original(), settled);
++        }));
+         ctx.json(result);
+     }
+ 
