@@ -121,7 +121,21 @@ export function personPeriodDue(period: Period, person: Person): string {
 
 /** A period's due-total: the sum of the people's figures for it. */
 export function periodDue(period: Period, people: Person[]): string {
+  return money(Number(periodDueCents(period, people)));
+}
+
+function periodDueCents(period: Period, people: Person[]): bigint {
   let sum = 0n;
   for (const person of people) sum += personPeriodDueCents(period, person);
-  return money(Number(sum));
+  return sum;
+}
+
+/** A period's due-total minus that of the period before it by start date; '' for the earliest. */
+export function periodChange(period: Period, people: Person[]): string {
+  let previous: Period | null = null;
+  for (const p of periods.list) {
+    if (p.from < period.from && (previous === null || p.from > previous.from)) previous = p;
+  }
+  if (previous === null) return '';
+  return money(Number(periodDueCents(period, people) - periodDueCents(previous, people)));
 }

@@ -3,7 +3,7 @@
   // functions the lists use, so every figure agrees with them.
   import { people, isRetired, GRADES } from '../state/people.svelte';
   import { statusCounts, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
-  import { periods, periodDue } from '../state/periods.svelte';
+  import { periods, periodDue, periodChange } from '../state/periods.svelte';
   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -35,12 +35,13 @@
     </tbody>
   </table>
   <table>
-    <thead><tr><th>Period</th><th>Due-total</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due-total</th><th>Change</th></tr></thead>
     <tbody>
       {#each periods.list as p (p.name)}
         <tr>
           <td>{p.name}</td>
           <td data-testid="summary-period-{p.name}-due-total">{periodDue(p, people.list)}</td>
+          <td data-testid="summary-period-{p.name}-change">{periodChange(p, people.list)}</td>
         </tr>
       {/each}
     </tbody>
