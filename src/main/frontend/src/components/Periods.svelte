@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, undoRollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, undoRollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue, periodClaimCount } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
   import { fiscalYear } from '../state/settings.svelte';
 
@@ -291,7 +291,7 @@
   </form>
 
   <table data-testid="period-list">
-    <thead><tr><th>Period</th><th>From</th><th>To</th><th>FY</th><th>Cap</th><th>Due-total</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
+    <thead><tr><th>Period</th><th>From</th><th>To</th><th>FY</th><th>Cap</th><th>Due-total</th><th>Closed</th><th>Locked</th><th>Claims</th><th></th></tr></thead>
     <tbody>
       {#each sorted as p (p.name)}
         <tr data-testid="period-row-{p.name}">
@@ -303,6 +303,7 @@
           <td data-testid="period-due-total">{figure(periodDue(p, people.list))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
+          <td data-testid="period-claims-count">{periodClaimCount(p)}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p.name)}>Close</button>

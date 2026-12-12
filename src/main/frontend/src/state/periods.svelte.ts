@@ -186,6 +186,13 @@ export function personPeriodDue(period: Period, person: Person): string {
   return money(Number(personPeriodDueCents(period, person)));
 }
 
+/** How many claims belong to a period: those whose due-by falls in it, VOID and DELETED claims left out. */
+export function periodClaimCount(period: Period): number {
+  return claims.list.filter(
+    (c) => c.dueBy >= period.from && c.dueBy <= period.to && c.status !== 'VOID' && c.status !== 'DELETED'
+  ).length;
+}
+
 /** A period's due-total: the sum of the people's figures for it. */
 export function periodDue(period: Period, people: Person[]): string {
   return money(Number(periodDueCents(period, people)));
