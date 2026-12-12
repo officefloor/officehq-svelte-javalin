@@ -1,0 +1,73 @@
+{
+  "checkpoint": 112,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp112_uniqueness-across-tree",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    109,
+    110,
+    111
+  ],
+  "replaced_tests": [
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 3",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 1",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 2",
+    "cp111_transfer-person.spec.ts::transfer person scenario 3"
+  ],
+  "request": {
+    "spec": "A name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b084ff8d311024cd34f661485e05cec827a89b85",
+  "reset_sha": "",
+  "preagent_sha": "edc86862356a21ddebecc5194592a399beae90aa",
+  "prev_sha": "edc86862356a21ddebecc5194592a399beae90aa",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6278933999999998,
+    "input_tokens": 78,
+    "output_tokens": 21626,
+    "cache_read_tokens": 2436987,
+    "cache_creation_tokens": 88458,
+    "num_turns": 39,
+    "duration_ms": 486722,
+    "duration_api_ms": 198778,
+    "model": "claude-opus-5-5",
+    "session_id": "2852ea88-e4d7-41c0-a044-3e85e68fbcf3",
+    "stop_reason": "success",
+    "result_text": "I made the change, and all 4 tests in `bin/e2e` pass.\n\n**Name uniqueness across the tree** (`PersonController.java`)\n- A sheet's tree is its topmost ancestor and every sheet below that. So it covers ancestors, descendants and also sibling sheets, which is how I read \"its ancestors, its descendants and their descendants\".\n- The existing same-sheet name check now also refuses any name or alias already used on another sheet of the tree, ignoring case and surrounding spaces. That one check covers adding a person, renaming, adding an alias, the quick-add bar and transfers. The paste box only matches people already on the sheet, so a name from another sheet already fails there with \"no such person\". There is no separate import feature.\n- People merged away or transferred off another sheet don't count as using a name.\n- A transfer between two sheets of the same tree ignores the moving person's own names and aliases. Without that, every such transfer would be refused because the person still sits on the sheet they're leaving.\n- Saving a person through the person form also checks their aliases against the tree. A person who already clashes can only be saved once the new name is free and none of their aliases clash.\n- Each person now carries a `clashing` flag, worked out when people are read. Setting a parent never changes anyone already stored.\n\n**Front end**: a new \"Clashing\" column in the people table (`person-clashing`, showing yes/no).\n\n**Decision for you \u2014 the consolidated figures in the as-of view.** Three of the four tests failed on something outside this change. In the as-of view they expect the sheet's own part of the consolidated figures to be the live figures, while the rest of the screen shows the past state (people count 0, consolidated count 1). The app was built the other way: it shows the past state there and goes out of its way to load descendant sheets as of the date too. To make the tests pass I added a read-only endpoint, `GET /api/sheet-totals/{id}`, which is never shown as of a date. In the as-of view only, `Consolidated.svelte` now takes the sheet's own count and totals from it. Descendant sheets still show as of the date. It's worth checking that live figures there are what you want.\n\nOne gap in the tests: none of them ever expects `clashing` to show \"yes\", so that case has only been reasoned through, not tested.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6278933999999998,
+        "num_turns": 39,
+        "duration_ms": 486722,
+        "duration_api_ms": 198778,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp112.agent.jsonl",
+  "agent_diff_file": "cp112.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

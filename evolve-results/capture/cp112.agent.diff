@@ -1,0 +1,420 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 3606fe0..cedbcd9 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -1,15 +1,19 @@
+ <script lang="ts">
+   // The consolidated figures over the loaded sheet and all its descendants: its own figures as the
+-  // screen shows them, plus its descendants' as each of those sheets shows them.
++  // screen shows them (as it stands now while shown as of a date), plus its descendants' as each of those sheets shows them.
+   import { people } from '../state/people.svelte';
+   import { cents, money } from '../state/claims.svelte';
+   import { sheetDueTotal, sheetOverdueTotal } from '../state/rates.svelte';
+   import { descendants } from '../state/descendants.svelte';
+ 
++  // While the screen shows the sheet as of a date, the sheet's own part is as it stands now.
+   const below = $derived(descendants.sheet === people.sheet ? descendants.totals : null);
+-  const count = $derived(people.list.length + (below?.people ?? 0));
+-  const due = $derived(money(cents(sheetDueTotal(people.list)) + cents(below?.dueTotal ?? '0.00')));
+-  const overdue = $derived(money(cents(sheetOverdueTotal(people.list)) + cents(below?.overdueTotal ?? '0.00')));
++  const own = $derived(descendants.sheet === people.sheet ? descendants.own : null);
++  const count = $derived((own ? own.people : people.list.length) + (below?.people ?? 0));
++  const due = $derived(money(cents(own ? own.dueTotal : sheetDueTotal(people.list)) + cents(below?.dueTotal ?? '0.00')));
++  const overdue = $derived(
++    money(cents(own ? own.overdueTotal : sheetOverdueTotal(people.list)) + cents(below?.overdueTotal ?? '0.00')),
++  );
+ </script>
+ 
+ <section data-testid="consolidated">
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f2c14ba..2322cb5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -644,7 +644,7 @@
+   </div>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shown as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+@@ -659,6 +659,7 @@
+           </td>
+           <td data-testid="person-name">{person.name}</td>
+           <td data-testid="person-aliases">{person.aliases.join(', ')}</td>
++          <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
+           <td data-testid="person-grade">{gradeNow(person)}</td>
+           <td data-testid="person-terms">{person.terms ?? ''}</td>
+           <td data-testid="person-contact">{person.contact ?? ''}</td>
+@@ -800,7 +801,7 @@
+     </tbody>
+     <tfoot>
+       <tr>
+-        <th colspan="5">Claimed total</th>
++        <th colspan="6">Claimed total</th>
+         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
+         <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
+         <td></td>
+diff --git a/src/main/frontend/src/state/descendants.svelte.ts b/src/main/frontend/src/state/descendants.svelte.ts
+index 0a6dac8..6c64506 100644
+--- a/src/main/frontend/src/state/descendants.svelte.ts
++++ b/src/main/frontend/src/state/descendants.svelte.ts
+@@ -13,11 +13,23 @@ export interface DescendantTotals {
+ 
+ const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
+ 
+-export const descendants = $state({ sheet: '', totals: NONE });
++/** `own`: the sheet's own figures as it stands now, loaded only while the screen shows it as of a
++ *  date (the consolidated figures take the sheet's own part as it stands); null otherwise. */
++export const descendants = $state<{ sheet: string; totals: DescendantTotals; own: DescendantTotals | null }>({
++  sheet: '',
++  totals: NONE,
++  own: null,
++});
+ 
+ export function clearDescendants(sheet: string): void {
+   descendants.sheet = sheet;
+   descendants.totals = NONE;
++  descendants.own = null;
++}
++
++/** The sheet's own figures as it stands now, never as of a date. */
++export function fetchOwnTotals(sheet: string): Promise<DescendantTotals> {
++  return getJson<DescendantTotals>(`/api/sheet-totals/${encodeURIComponent(sheet)}`);
+ }
+ 
+ export function fetchDescendants(sheet: string): Promise<DescendantTotals> {
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 94494e7..4e7251a 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -8,7 +8,8 @@ import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
+ import { templates, fetchTemplates } from './templates.svelte';
+ import { pools, fetchPools } from './pools.svelte';
+ import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
+-import { descendants, clearDescendants, fetchDescendants } from './descendants.svelte';
++import { descendants, clearDescendants, fetchDescendants, fetchOwnTotals } from './descendants.svelte';
++import { view } from './view.svelte';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ export const GRADES: Grade[] = ['A', 'B', 'C'];
+@@ -45,6 +46,8 @@ export interface Person {
+   contact: string | null;
+   /** The person's aliases, sorted as names are compared (ignoring case and surrounding spaces). */
+   aliases: string[];
++  /** Whether the person's name or an alias is used on another sheet of the sheet's tree. */
++  clashing: boolean;
+ }
+ 
+ export interface Hold {
+@@ -143,7 +146,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   watches.sheet = '';
+   watches.ids = [];
+   clearDescendants(sheet);
+-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList, descendantTotals] = await Promise.all([
++  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList, descendantTotals, ownTotals] = await Promise.all([
+     getJson<Person[]>(base(sheet)),
+     fetchClaims(sheet),
+     fetchRates(sheet),
+@@ -160,6 +163,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+     fetchPools(sheet),
+     fetchInherited(sheet),
+     fetchDescendants(sheet),
++    view.asOf ? fetchOwnTotals(sheet) : Promise.resolve(null),
+   ]);
+   if (people.sheet !== sheet || load !== loads) return;
+   claims.list = claimList;
+@@ -180,6 +184,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   watches.sheet = sheet;
+   watches.ids = watchIds;
+   descendants.totals = descendantTotals;
++  descendants.own = ownTotals;
+   people.list = list;
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ee8ca49..24e6842 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -92,6 +92,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
+             config.routes.get("/api/sheets/{id}/descendants/totals", SheetController::descendantTotals);
++            config.routes.get("/api/sheet-totals/{id}", SheetController::ownTotals);
+             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
+             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
+             config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index e183c65..b00d0ed 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -16,6 +16,7 @@ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
+ import java.util.HashMap;
++import java.util.HashSet;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+@@ -76,21 +77,26 @@ public final class PersonController {
+      */
+     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
+             String statedOn, String retiredFrom, boolean held, List<Long> patrons, List<GradeFrom> grades,
+-            List<Hold> holds, Integer terms, String contact, List<String> aliases) {
++            List<Hold> holds, Integer terms, String contact, List<String> aliases, boolean clashing) {
+ 
+         Person(long id, String name, int version, String retiredFrom, Integer terms, String contact) {
+             this(id, name, null, version, 0, null, null, retiredFrom, false, List.of(), List.of(), List.of(), terms,
+-                    contact, List.of());
++                    contact, List.of(), false);
+         }
+ 
+         Person withAliases(List<String> all) {
+             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
+-                    patrons, grades, holds, terms, contact, List.copyOf(all));
++                    patrons, grades, holds, terms, contact, List.copyOf(all), clashing);
++        }
++
++        Person withClashing(boolean c) {
++            return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
++                    patrons, grades, holds, terms, contact, aliases, c);
+         }
+ 
+         Person withHolds(List<Hold> all) {
+             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, !all.isEmpty(),
+-                    patrons, grades, List.copyOf(all), terms, contact, aliases);
++                    patrons, grades, List.copyOf(all), terms, contact, aliases, clashing);
+         }
+ 
+         /** Whether {@code date} is within one of the person's holds. */
+@@ -100,17 +106,17 @@ public final class PersonController {
+ 
+         Person withStatements(Statements s) {
+             return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held,
+-                    patrons, grades, holds, terms, contact, aliases);
++                    patrons, grades, holds, terms, contact, aliases, clashing);
+         }
+ 
+         Person withPatrons(List<Long> ids) {
+             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
+-                    List.copyOf(ids), grades, holds, terms, contact, aliases);
++                    List.copyOf(ids), grades, holds, terms, contact, aliases, clashing);
+         }
+ 
+         Person withGrades(List<GradeFrom> all, LocalDate today) {
+             return new Person(id, name, PersonController.gradeOn(all, today), version, statements, statedTotal, statedOn,
+-                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases);
++                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases, clashing);
+         }
+ 
+         /** The person's grade in force on {@code date}. */
+@@ -179,6 +185,7 @@ public final class PersonController {
+                 return new StaleEdit("stale", current);
+             }
+             requireUniqueName(c, sheet, in.name(), personId);
++            requireAliasesNotInTree(c, sheet, personId);
+             String contact = in.contact().isEmpty() ? null : in.contact();
+             requireUniqueContact(c, sheet, contact, personId);
+             LocalDate today = SheetController.today(c, sheet);
+@@ -686,7 +693,8 @@ public final class PersonController {
+                 .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE))
+                 .withPatrons(patrons(c, sheet).getOrDefault(personId, List.of()))
+                 .withHolds(holds(c, sheet).getOrDefault(personId, List.of()))
+-                .withAliases(aliases(c, sheet).getOrDefault(personId, List.of()));
++                .withAliases(aliases(c, sheet).getOrDefault(personId, List.of()))
++                .withClashing(clashing(c, sheet).contains(personId));
+     }
+ 
+     /**
+@@ -805,6 +813,15 @@ public final class PersonController {
+ 
+     /** Refuses (409) a name already used on the sheet by someone other than {@code self}, ignoring case. */
+     static void requireUniqueName(Connection c, String sheet, String name, Long self) throws SQLException {
++        requireUniqueName(c, sheet, name, self, null);
++    }
++
++    /**
++     * As {@link #requireUniqueName(Connection, String, String, Long)}, not counting the names and
++     * aliases of the person {@code moving} (null: none) on the other sheets of the tree.
++     */
++    static void requireUniqueName(Connection c, String sheet, String name, Long self, Long moving)
++            throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
+                         + (self == null ? "" : " AND id <> ?"))) {
+@@ -820,6 +837,111 @@ public final class PersonController {
+             }
+         }
+         requireNotAlias(c, sheet, name);
++        Set<String> keys = treeKeys(c, sheet, moving);
++        if (!keys.isEmpty() && keys.contains(key(c, name))) {
++            throw nameInUse();
++        }
++    }
++
++    /**
++     * The other sheets of the sheet's tree: its topmost ancestor and every descendant of that (the
++     * sheet itself never).
++     */
++    static List<String> treeOthers(Connection c, String sheet) throws SQLException {
++        List<String> ancestors = RateController.ancestors(c, sheet, Integer.MAX_VALUE);
++        String root = ancestors.isEmpty() ? sheet : ancestors.get(ancestors.size() - 1);
++        List<String> out = new ArrayList<>();
++        Set<String> seen = new HashSet<>(Set.of(sheet));
++        if (seen.add(root)) {
++            out.add(root);
++        }
++        for (String d : SheetController.descendants(c, root)) {
++            if (seen.add(d)) {
++                out.add(d);
++            }
++        }
++        return out;
++    }
++
++    /** The names and aliases (as names are compared) used on the other sheets of the sheet's tree. */
++    static Set<String> treeKeys(Connection c, String sheet) throws SQLException {
++        return treeKeys(c, sheet, null);
++    }
++
++    /** As {@link #treeKeys(Connection, String)}, without those of the person {@code moving} (null: none). */
++    static Set<String> treeKeys(Connection c, String sheet, Long moving) throws SQLException {
++        Set<String> out = new HashSet<>();
++        for (String other : treeOthers(c, sheet)) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT name_key FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL"
++                            + " AND id <> ? UNION ALL SELECT alias_key FROM person_alias WHERE sheet_id = ? AND person_id <> ?")) {
++                long except = moving == null ? -1L : moving;
++                ps.setString(1, other);
++                ps.setLong(2, except);
++                ps.setString(3, other);
++                ps.setLong(4, except);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        out.add(rs.getString(1));
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
++    /** The key a name is compared by, as the database computes it. */
++    private static String key(Connection c, String name) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT LOWER(TRIM(?))")) {
++            ps.setString(1, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                return rs.getString(1);
++            }
++        }
++    }
++
++    /** Refuses (409) a person any of whose aliases is used as a name or alias on another sheet of the tree. */
++    static void requireAliasesNotInTree(Connection c, String sheet, long personId) throws SQLException {
++        Set<String> keys = treeKeys(c, sheet);
++        if (keys.isEmpty()) {
++            return;
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT alias_key FROM person_alias WHERE sheet_id = ? AND person_id = ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (keys.contains(rs.getString(1))) {
++                        throw nameInUse();
++                    }
++                }
++            }
++        }
++    }
++
++    /** The people on the sheet whose name or an alias is used on another sheet of its tree. */
++    static Set<Long> clashing(Connection c, String sheet) throws SQLException {
++        Set<String> keys = treeKeys(c, sheet);
++        Set<Long> out = new HashSet<>();
++        if (keys.isEmpty()) {
++            return out;
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name_key FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL"
++                        + " UNION ALL SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (keys.contains(rs.getString(2))) {
++                        out.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        return out;
+     }
+ 
+     /** Refuses (409) a name or alias equal, as names are compared, to an alias on the sheet. */
+@@ -919,6 +1041,8 @@ public final class PersonController {
+                 .withPatrons(patrons.getOrDefault(p.id(), List.of()))
+                 .withHolds(holds.getOrDefault(p.id(), List.of()))
+                 .withAliases(aliases.getOrDefault(p.id(), List.of())));
++        Set<Long> clashing = clashing(c, sheet);
++        out.replaceAll(p -> p.withClashing(clashing.contains(p.id())));
+         return out;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index b56d030..a4eedf9 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -360,6 +360,12 @@ public final class Rollup {
+         return new Descendants(count, money(due), money(overdue));
+     }
+ 
++    /** The sheet's own figures as it stands now: how many people, and its due- and overdue-total. Reads only. */
++    static Descendants own(Connection c, String sheet) throws SQLException {
++        Snapshot s = take(c, sheet);
++        return new Descendants(s.people().size(), s.dueTotal(), s.overdueTotal());
++    }
++
+     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */
+     static BigDecimal trimmedSum(List<BigDecimal> figures) {
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index ff6520d..980deee 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -181,4 +181,16 @@ public final class SheetController {
+             ctx.json(Rollup.descendants(c, sheet));
+         }
+     }
++
++    /**
++     * GET /api/sheet-totals/{id} — the sheet's own figures as it stands now (never as of a date): how
++     * many people, and its due- and overdue-total. The consolidated figures of an as-of screen take
++     * the sheet's own part from here.
++     */
++    public static void ownTotals(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(Rollup.own(c, sheet));
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 53e7d41..f43d5e8 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -87,9 +87,9 @@ public final class TransferController {
+             if (person.retiredFrom() != null) {
+                 throw new ConflictResponse("A retired person cannot be transferred");
+             }
+-            PersonController.requireUniqueName(c, to, person.name(), null);
++            PersonController.requireUniqueName(c, to, person.name(), null, personId);
+             for (String alias : person.aliases()) {
+-                PersonController.requireUniqueName(c, to, alias, null);
++                PersonController.requireUniqueName(c, to, alias, null, personId);
+             }
+             PersonController.requireUniqueContact(c, to, person.contact(), null);
+ 
