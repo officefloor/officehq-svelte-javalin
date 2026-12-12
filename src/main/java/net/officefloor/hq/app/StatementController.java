@@ -22,8 +22,9 @@ import java.util.Set;
 /**
  * A person's statements. Taking one records the person's due-total at that moment and binds every
  * claim of theirs that counts (SETTLED, or OPEN or PENDING unless dated within one of their holds,
- * and not deferred past today) to the figure it has then: from then on the claim
- * shows and totals that figure, whatever later rate or grade changes would make it, until the
+ * and not deferred past today) to the figure it shows then, late charge and floor included: from then
+ * on the claim shows and totals that figure, whatever later rate or grade changes or the sheet's
+ * today would make it, until the
  * person's next statement. A claim of theirs that does not count at a statement is left unbound.
  */
 public final class StatementController {
@@ -180,15 +181,15 @@ public final class StatementController {
                 // A due at another grade (the one in force on the claim's date) is a figure of its own.
                 kept |= figure != null && (ended || !grade.equals(person.grade()));
             }
-            // The statement binds the rate figure (under any late charge and the floor); its due-total counts the charge and floor
-            // the claim has today (a settled claim's is frozen into its figure already).
-            BigDecimal shown = claim.settledDue() != null ? figure
+            // The statement binds the figure as shown, late charge and floor included (a settled
+            // claim's are frozen into its figure already; a bound claim's into the figure bound).
+            BigDecimal shown = claim.settledDue() != null || ClaimController.bound(claim.status(), claim.stated()) ? figure
                     : late.withCharge(figure, new BigDecimal(claim.amount()), claim.status(),
                             LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()), personId, claim.id());
             if (shown != null) {
                 total = total.add(shown);
             }
-            bind.put(claim.id(), figure);
+            bind.put(claim.id(), shown);
         }
         // n/a when the grade has no rate today, unless a counted claim keeps a figure.
         // Held to the sheet's cap (an n/a is not capped).

@@ -1080,6 +1080,8 @@ public final class ClaimController {
         // statement binds is bound like any other, so approving it freezes its bound figure.
         BigDecimal settledDue = voidingSettled ? (was.settledDue() == null ? null : new BigDecimal(was.settledDue()))
                 : !"SETTLED".equals(t.to()) ? null
+                // A bound figure is the one shown at the statement, late charge included.
+                : bound(was.status(), was.stated()) && was.statedDue() != null ? new BigDecimal(was.statedDue())
                 : late.withCharge(bound(was.status(), was.stated()) && was.statedDue() != null
                         ? new BigDecimal(was.statedDue())
                         : liveDue(new BigDecimal(was.amount()),

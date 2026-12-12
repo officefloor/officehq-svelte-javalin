@@ -187,16 +187,19 @@ public final class Rollup {
     }
 
     /**
-     * A counted claim's figure: its settled due (late charge frozen in), or its stated due or its due
-     * at the rate on its date, with its late charge on top when overdue, then raised to the sheet's floor.
+     * A counted claim's figure: its settled due (late charge frozen in), its stated due (as shown when
+     * bound, late charge included), or its due at the rate on its date, with its late charge on top when overdue, then raised to the sheet's floor.
      */
     private static BigDecimal figure(Counted cl, RateController.Chain rates, List<PersonController.GradeFrom> grades,
             ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
-        BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
-                : ClaimController.liveDue(cl.amount(), rates.on(PersonController.gradeOn(grades, cl.date()), cl.date(), cl.id()),
+        if (ClaimController.bound(cl.status(), cl.stated())) {
+            // Bound as shown at the statement, late charge and floor included.
+            return cl.statedDue();
+        }
+        BigDecimal base = ClaimController.liveDue(cl.amount(), rates.on(PersonController.gradeOn(grades, cl.date()), cl.date(), cl.id()),
                         late.mode(roundingDate(cl, numbered)));
         return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId(), cl.id());
     }
