@@ -201,7 +201,7 @@
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
     <form data-testid="asof-form" onsubmit={submitAsOf}>
-      <p>As of: <strong data-testid="sheet-asof">{view.asOf}</strong></p>
+      <p>As of: <strong data-testid="sheet-asof">{view.shown}</strong></p>
       <label>
         Show as of
         <input type="date" data-testid="asof-date" bind:value={asofInput} oninput={() => (asofError = '')} />

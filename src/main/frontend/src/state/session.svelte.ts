@@ -20,6 +20,8 @@ export function sheetToday(): string {
 export async function setAsOf(date: string): Promise<void> {
   view.asOf = date;
   if (session.sheet) await loadPeople(session.sheet);
+  // Only the latest as-of date asked for is shown, once its figures are on screen.
+  if (view.asOf === date) view.shown = date;
 }
 
 export async function signIn(name: string): Promise<void> {
