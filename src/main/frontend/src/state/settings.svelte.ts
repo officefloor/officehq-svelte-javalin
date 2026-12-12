@@ -1,4 +1,4 @@
-// The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date and the period numbering date) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date, the period numbering date and the cap) and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { session } from './session.svelte';
@@ -17,6 +17,9 @@ export const settings = $state({ sheet: '', values: {} as Record<string, string>
 
 /** A clerk limit the server accepts: 0 or more, up to two decimals; blank for no limit. */
 export const LIMIT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+
+/** A cap the server accepts: 0 or more, up to two decimals; blank for no cap. */
+export const CAP = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
 
 /** A floor the server accepts: 0 or more, up to two decimals. */
 export const FLOOR = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})$/;

@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date);
  * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a
  * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period);
- * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims.
+ * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims;
+ * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  */
 public final class SettingController {
@@ -35,6 +36,7 @@ public final class SettingController {
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    public static final String CAP = "cap";
     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
     public static final String GRADE_TERMS = "terms-";
     private static final java.util.List<String> GRADES = java.util.List.of("A", "B", "C");
@@ -67,6 +69,8 @@ public final class SettingController {
             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
             LocalDate numbering = periodNumberingFrom(c, sheet);
             out.put(PERIOD_NUMBERING_FROM, numbering == null ? "" : numbering.toString());
+            BigDecimal cap = cap(c, sheet);
+            out.put(CAP, cap == null ? "" : cap.toPlainString());
         }
         ctx.json(out);
     }
@@ -95,6 +99,12 @@ public final class SettingController {
                 throw new BadRequestResponse("The clerk limit must be 0.00 or more, with up to two decimals, or blank");
             }
             column = "clerk_limit";
+            stored = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
+        } else if (CAP.equals(key)) {
+            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
+                throw new BadRequestResponse("The cap must be 0.00 or more, with up to two decimals, or blank");
+            }
+            column = "cap";
             stored = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
         } else if (FLOOR.equals(key)) {
             if (!MONEY.matcher(raw).matches()) {
@@ -136,7 +146,7 @@ public final class SettingController {
         String value = stored == null ? ""
                 : stored instanceof BigDecimal d ? d.toPlainString() : stored.toString();
         Database.transaction(c -> {
-            // The floor and the late percent move dues, so the change audits the figures it moved.
+            // The floor, the late percent and the cap move dues, so the change audits the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, sheet);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                 ps.setObject(1, stored instanceof LocalDate d ? Date.valueOf(d) : stored);
@@ -288,5 +298,24 @@ public final class SettingController {
                 return v == null ? null : v.setScale(2);
             }
         }
+    }
+
+    /** The sheet's cap, two decimals: the most a person's due-total can be; null when there is none. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                BigDecimal v = rs.getBigDecimal(1);
+                return v == null ? null : v.setScale(2);
+            }
+        }
+    }
+
+    /** A due-total held to the cap: the cap when the sum is above it; the sum otherwise (or with no cap). */
+    static BigDecimal capped(BigDecimal sum, BigDecimal cap) {
+        return sum == null || cap == null || sum.compareTo(cap) <= 0 ? sum : cap;
     }
 }

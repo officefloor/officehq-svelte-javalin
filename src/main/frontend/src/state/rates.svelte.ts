@@ -165,11 +165,11 @@ export function claimDue(claim: Claim, person: Person): string {
   return shown(claimDueCents(claim, person));
 }
 
-/** A person's due-total: the sum of their counted claims' figures (a claim with no figure adds
+/** The sum of a person's counted claims' figures (a claim with no figure adds
  *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted claim keeps a
  *  figure (settled, stated, due at another grade: the one in force on the claim's date, or due at
  *  a rate when the grade's rate has run out by today). */
-function personDueCents(person: Person): bigint | null {
+function figuresCents(person: Person): bigint | null {
   const counted = claimsOf(person.id).filter(counts);
   const now = gradeNow(person);
   const ended = rateEnded(now, session.today);
@@ -181,8 +181,29 @@ function personDueCents(person: Person): bigint | null {
   return counted.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
 }
 
+/** The sheet's cap in whole cents; null when there is none. */
+function capCents(): bigint | null {
+  const cap = settings.values['cap'];
+  return cap ? BigInt(cents(cap)) : null;
+}
+
+/** A person's due-total held to the sheet's cap: the cap when their figures add up to more (an
+ *  n/a is not capped). Everything that adds up due-totals adds these. */
+function personDueCents(person: Person): bigint | null {
+  const sum = figuresCents(person);
+  const cap = capCents();
+  return sum === null || cap === null || sum <= cap ? sum : cap;
+}
+
 export function personDue(person: Person): string {
   return shown(personDueCents(person));
+}
+
+/** What a person's figures add up to above the sheet's cap; 0.00 when not above it (or n/a). */
+export function personExcess(person: Person): string {
+  const sum = figuresCents(person);
+  const capped = personDueCents(person);
+  return shown(sum === null || capped === null ? 0n : sum - capped);
 }
 
 /** A person's backing: their patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */

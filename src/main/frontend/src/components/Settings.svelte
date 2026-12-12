@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, GRADE_TERMS, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, CAP, GRADE_TERMS, ROLES } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -8,11 +8,12 @@
   let latePct = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
+  let cap = $state('');
   // Each grade's own terms (blank: the sheet's terms).
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeTermsChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, cap: false };
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -33,6 +34,7 @@
     const lp = latePct.trim();
     const pd = policyDate.trim();
     const pn = periodNumberingFrom.trim();
+    const cp = cap.trim();
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
       return;
@@ -55,6 +57,10 @@
     }
     if (changed.periodNumberingFrom && !PERIOD_NUMBERING_FROM.test(pn)) {
       settingsError = 'Type a period numbering date as yyyy-mm-dd, or leave it blank to number claims across the sheet.';
+      return;
+    }
+    if (changed.cap && !CAP.test(cp)) {
+      settingsError = 'Type a cap of 0.00 or more, with up to two decimals, or leave it blank for no cap.';
       return;
     }
     for (const g of GRADES) {
@@ -94,6 +100,10 @@
       if (changed.periodNumberingFrom) {
         await saveSetting('period-numbering-from', pn);
         changed.periodNumberingFrom = false;
+      }
+      if (changed.cap) {
+        await saveSetting('cap', cp);
+        changed.cap = false;
       }
     } catch {
       settingsError = 'Could not save the settings.';
@@ -256,6 +266,27 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-period-numbering-from-current">{settings.values['period-numbering-from'] ?? ''}</strong></span>
+    <label>
+      Cap
+      <input
+        data-testid="setting-cap"
+        inputmode="decimal"
+        placeholder="no cap"
+        bind:value={cap}
+        oninput={() => {
+          settingsError = '';
+          changed.cap = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets no cap: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.cap = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-cap-current">{settings.values['cap'] ?? ''}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

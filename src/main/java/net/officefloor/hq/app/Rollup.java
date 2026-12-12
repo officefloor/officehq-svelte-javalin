@@ -40,7 +40,7 @@ public final class Rollup {
     private Rollup() {
     }
 
-    /** A person's figures: claimed and due-total ("n/a" when it has none), two decimals. */
+    /** A person's figures: claimed and due-total ("n/a" when it has none; at most the sheet's cap), two decimals. */
     record Figures(String name, String claimed, String dueTotal) {
     }
 
@@ -208,6 +208,7 @@ public final class Rollup {
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+        BigDecimal cap = SettingController.cap(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + COUNTED_COLUMNS
@@ -250,6 +251,7 @@ public final class Rollup {
                         }
                     }
                     boolean na = rateOn(rates, gradeToday, today) == null && !kept;
+                    due = SettingController.capped(due, cap);
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {
                         dueTotal = dueTotal.add(due);

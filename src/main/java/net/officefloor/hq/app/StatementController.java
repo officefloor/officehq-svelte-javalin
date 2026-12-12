@@ -88,7 +88,8 @@ public final class StatementController {
                 bind.add(new Object[] {claim.id(), figure});
             }
             // n/a when the grade has no rate today, unless a counted claim keeps a figure.
-            BigDecimal dueTotal = todayRate == null && !kept ? null : total;
+            // Held to the sheet's cap (an n/a is not capped).
+            BigDecimal dueTotal = todayRate == null && !kept ? null : SettingController.capped(total, SettingController.cap(c, sheet));
 
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?")) {
