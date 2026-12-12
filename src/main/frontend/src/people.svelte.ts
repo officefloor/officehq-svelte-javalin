@@ -184,6 +184,18 @@ export async function takeStatement(id: number): Promise<Person> {
   return r.person;
 }
 
+/** Cancels the person's last statement (a steward only): the claims it bound become live again. */
+export async function cancelStatement(id: number): Promise<Person> {
+  const sheet = session.sheet;
+  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/unstate`, {}, session.user);
+  if (session.sheet === sheet) {
+    replace(sheet, r.person);
+    const fresh = new Map(r.claims.map((c) => [c.id, c]));
+    claims.list = claims.list.map((c) => fresh.get(c.id) ?? c);
+  }
+  return r.person;
+}
+
 /** The quick-add bar: a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the
  *  person named `name` (ignoring case and surrounding spaces); the store adds the person first, with
  *  grade A, when the name is not on the sheet. One change: a refusal writes nothing. */

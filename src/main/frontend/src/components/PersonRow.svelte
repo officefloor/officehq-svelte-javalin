@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, type Person,
+    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -100,6 +100,25 @@
       await takeStatement(person.id);
     } catch {
       personError = 'Could not take the statement.';
+    } finally {
+      stating = false;
+    }
+  }
+
+  async function unstate(): Promise<void> {
+    if (stating) return;
+    stating = true;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    try {
+      await cancelStatement(person.id);
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can cancel a statement.'
+        : e instanceof HttpError && e.status === 409
+          ? 'The person has no statement to cancel.'
+          : 'Could not cancel the statement.';
     } finally {
       stating = false;
     }
@@ -578,6 +597,7 @@
     <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
+    <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
     <span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>
     <span>Backing <span data-testid="person-backing">{backing}</span></span>
     <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>

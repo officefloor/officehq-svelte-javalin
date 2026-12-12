@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -315,19 +316,17 @@ public final class PersonController {
                 ps.setString(4, sheet);
                 ps.executeUpdate();
             }
-            Map<String, Object> person = find(c, sheet, personId);
-            List<Map<String, Object>> claims = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY list_seq DESC")) {
-                ps.setLong(1, personId);
-                ps.setString(2, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        claims.add(ClaimController.claim(rs));
-                    }
-                }
+                    "INSERT INTO statement (person_id, seq, stated_total, statement_date) "
+                            + "SELECT id, statement_count, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, total);
+                ps.setDate(2, Date.valueOf(today));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
             }
-            ClaimController.withLogs(c, sheet, claims);
+            Map<String, Object> person = find(c, sheet, personId);
+            List<Map<String, Object>> claims = claimsOf(c, sheet, personId);
             Audit.change("STATEMENT", sheet, user, "name=" + name,
                     "due-total=" + (total == null ? "n/a" : total.toPlainString()), "claims=" + counted);
             Rollup.audit(c, sheet, user, before);
@@ -337,6 +336,110 @@ public final class PersonController {
             body.put("claims", claims);
             ctx.json(body);
         }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/unstate — a steward cancels the person's last statement:
+     * the claims it bound become live again (a figure bound by an earlier statement is not restored),
+     * the statement count goes down by one and the person shows the statement before it (or none).
+     * Anyone else (403), or a person with no statement (409), is refused. Answers {person, claims}.
+     */
+    public static void unstate(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ForbiddenResponse("Only a steward can cancel a statement", Map.of("reason", "NOT_STEWARD"));
+            }
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            String name;
+            int count;
+            BigDecimal cancelled;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, statement_count, stated_total FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                    name = rs.getString(1);
+                    count = rs.getInt(2);
+                    cancelled = rs.getBigDecimal(3);
+                }
+            }
+            if (count == 0) {
+                throw new ConflictResponse("The person has no statement", Map.of("reason", "NO_STATEMENT"));
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE person_id = ? AND seq >= ?")) {
+                ps.setLong(1, personId);
+                ps.setInt(2, count);
+                ps.executeUpdate();
+            }
+            BigDecimal previousTotal = null;
+            LocalDate previousDate = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT stated_total, statement_date FROM statement WHERE person_id = ? AND seq = ?")) {
+                ps.setLong(1, personId);
+                ps.setInt(2, count - 1);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        previousTotal = rs.getBigDecimal(1);
+                        previousDate = rs.getDate(2).toLocalDate();
+                    }
+                }
+            }
+            // Only the last statement binds claims (each statement unbinds the ones it does not bind).
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ? AND stated")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ? "
+                            + "WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, previousTotal);
+                ps.setDate(2, previousDate == null ? null : Date.valueOf(previousDate));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Map<String, Object> person = find(c, sheet, personId);
+            List<Map<String, Object>> claims = claimsOf(c, sheet, personId);
+            Audit.change("STATEMENT_CANCELLED", sheet, user, "name=" + name,
+                    "due-total=" + (cancelled == null ? "n/a" : cancelled.setScale(2).toPlainString()));
+            Rollup.audit(c, sheet, user, before);
+            c.commit();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("person", person);
+            body.put("claims", claims);
+            ctx.json(body);
+        }
+    }
+
+    /** The person's claims, newest first, with their logs. */
+    private static List<Map<String, Object>> claimsOf(Connection c, String sheet, long personId) throws SQLException {
+        List<Map<String, Object>> claims = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY list_seq DESC")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claims.add(ClaimController.claim(rs));
+                }
+            }
+        }
+        ClaimController.withLogs(c, sheet, claims);
+        return claims;
     }
 
     /**

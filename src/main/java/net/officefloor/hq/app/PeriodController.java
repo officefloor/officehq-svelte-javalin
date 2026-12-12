@@ -352,6 +352,7 @@ public final class PeriodController {
     /**
      * Closes, inside the caller's transaction, every open period whose to-date plus the sheet's grace
      * days is before {@code today}, in order of their to-dates. Nothing when the grace days are blank.
+     * A soft-closed period is left as it is: its fixed figures stay until it is closed by hand.
      */
     static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
         Integer grace = SettingsController.graceDays(c, sheet);
@@ -360,7 +361,7 @@ public final class PeriodController {
         }
         List<Long> due = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, to_date FROM period WHERE sheet_id = ? AND closed = FALSE ORDER BY to_date, id")) {
+                "SELECT id, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND soft_closed = FALSE ORDER BY to_date, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
