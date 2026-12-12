@@ -59,6 +59,8 @@ import java.util.regex.Pattern;
  * was at least that many days before the sheet's today escalates it ({@code ESCALATE}), once per claim;
  * {@code review-sla}, whole days or blank (none), not dated: a REVIEW claim whose review day (the sheet's
  * today when it went to REVIEW) plus the SLA is before the sheet's today is review-late;
+ * {@code score-mid} and {@code score-high}, whole numbers or blank, not dated: while both are set, each
+ * person shows a band (HIGH at or above the high one, MID at or above the mid one, else LOW);
  * {@code proof-kinds}, a comma separated list of proof kinds (receipt, photo) or blank (none), not dated:
  * while set, a claim above its proof threshold needs a proof of each listed kind to be settled or approved.
  * A claim's due-by is fixed when it is created, from the terms in force on the day it is created (the
@@ -98,6 +100,11 @@ public final class SettingController {
     /** The review SLA: whole days; a REVIEW claim whose review day plus it is before the sheet's
      *  today is review-late; blank (the start) means none. Not dated. */
     public static final String REVIEW_SLA = "review-sla";
+    /** The score thresholds: whole numbers; while both are set each person shows a score band;
+     *  blank (the start) means none. Not dated. */
+    public static final String SCORE_MID = "score-mid";
+    public static final String SCORE_HIGH = "score-high";
+    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,6}");
     /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
      *  blank (the start) means none. Not dated. */
     public static final String PARENT = "parent";
@@ -325,6 +332,10 @@ public final class SettingController {
             out.put(ESCALATE_AFTER, escalate == null ? "" : escalate.toString());
             Integer sla = reviewSla(c, sheet);
             out.put(REVIEW_SLA, sla == null ? "" : sla.toString());
+            Integer scoreMid = intColumn(c, sheet, "score_mid");
+            out.put(SCORE_MID, scoreMid == null ? "" : scoreMid.toString());
+            Integer scoreHigh = intColumn(c, sheet, "score_high");
+            out.put(SCORE_HIGH, scoreHigh == null ? "" : scoreHigh.toString());
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
@@ -392,6 +403,29 @@ public final class SettingController {
             Database.transaction(c -> {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                     ps.setObject(1, days);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                return null;
+            });
+            ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (SCORE_MID.equals(key) || SCORE_HIGH.equals(key)) {
+            if (!raw.isEmpty() && !WHOLE.matcher(raw).matches()) {
+                throw new BadRequestResponse(SCORE_MID.equals(key)
+                        ? "The mid score threshold must be a whole number, or blank"
+                        : "The high score threshold must be a whole number, or blank");
+            }
+            String column = SCORE_MID.equals(key) ? "score_mid" : "score_high";
+            Integer score = raw.isEmpty() ? null : Integer.parseInt(raw);
+            String shown = score == null ? "" : score.toString();
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+                    ps.setObject(1, score);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("No such sheet");
@@ -848,6 +882,20 @@ public final class SettingController {
                 }
                 BigDecimal pot = rs.getBigDecimal(1);
                 return pot == null ? null : pot.setScale(2);
+            }
+        }
+    }
+
+    /** One of the sheet's whole-number columns (a score threshold); null when blank. */
+    private static Integer intColumn(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
             }
         }
     }

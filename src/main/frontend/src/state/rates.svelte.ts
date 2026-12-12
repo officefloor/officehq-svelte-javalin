@@ -10,7 +10,7 @@ import { people, type Grade, type Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { crews, type Crew } from './crews.svelte';
 import { sheetToday } from './session.svelte';
-import { latePctOn, floorOn, policyDate, settingNow, graceOn, roundingModeOn } from './settings.svelte';
+import { latePctOn, floorOn, policyDate, settingNow, graceOn, roundingModeOn, settings } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -552,4 +552,16 @@ export function personScore(person: Person): string {
   const rest = magnitude % 10000n;
   if (rest > 5000n || (rest === 5000n && whole % 2n === 1n)) whole += 1n;
   return whole === 0n ? '0' : `${negative ? '-' : ''}${whole}`;
+}
+
+/** A person's score band while both score thresholds are set: HIGH at or above the high one, MID at
+ *  or above the mid one, else LOW; '' while either is blank. */
+export function personBand(person: Person): string {
+  const mid = (settings.values['score-mid'] ?? '').trim();
+  const high = (settings.values['score-high'] ?? '').trim();
+  if (mid === '' || high === '') return '';
+  const score = BigInt(personScore(person));
+  if (score >= BigInt(high)) return 'HIGH';
+  if (score >= BigInt(mid)) return 'MID';
+  return 'LOW';
 }

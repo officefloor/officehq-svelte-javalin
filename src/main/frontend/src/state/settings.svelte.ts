@@ -171,6 +171,9 @@ export const ESCALATE_AFTER = /^(\d{1,4})?$/;
 /** A review SLA the server accepts: 0 or more whole days, or blank for none. */
 export const REVIEW_SLA = /^(\d{1,4})?$/;
 
+/** A score threshold the server accepts: a whole number (may be negative), or blank for none. */
+export const SCORE_THRESHOLD = /^(-?\d{1,6})?$/;
+
 /** The actions of the permission matrix: setting `perm-<action>` lists the roles that may take it. */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
 
