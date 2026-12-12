@@ -9,7 +9,7 @@
   // included), the claims in each status (as the summary counts them), and the sheet's due-total and
   // overdue-total (as the rollup shows them). The parent passes in the figures it already works out.
   // Beside them, the consolidated figures over the sheet and all its descendants. The people count,
-  // due-total and overdue-total are worked out over the whole tree at once (read from the server):
+  // due-total, overdue-total, settled-total, open-total and cut total are worked out over the whole tree at once (read from the server):
   // people whose names or aliases match are one person, and the trim leaves out the single highest
   // and lowest person's figure of the tree. The grade and status figures are the sheet's own as shown
   // here, plus each descendant's as that sheet shows it.
@@ -24,6 +24,9 @@
     myCrewTotal = null,
     watchedDueTotal = '0.00',
     gradeDue,
+    settledTotal,
+    openTotal,
+    cutTotal,
   }: {
     sheetId: string;
     peopleCount: number;
@@ -40,6 +43,10 @@
     watchedDueTotal?: string;
     /** Per grade, the due-totals in cents of the sheet's people on it (retired people left out), as the summary has them. */
     gradeDue: Map<Grade, number>;
+    /** The sheet's settled-total, open-total and cut total in cents, trimmed, as the rollup shows them. */
+    settledTotal: number;
+    openTotal: number;
+    cutTotal: number;
   } = $props();
 
   const byStatus = $derived(countByStatus(claims));
@@ -57,9 +64,20 @@
     statusCounts: {} as Record<string, number>,
   });
   // The tree's people count, due-total and overdue-total; the sheet's own figures until read.
-  let tree = $state<{ sheetId: string; asOf: string | null; peopleCount: number; dueTotal: number; overdueTotal: number } | null>(null);
+  let tree = $state<{
+    sheetId: string;
+    asOf: string | null;
+    peopleCount: number;
+    dueTotal: number;
+    overdueTotal: number;
+    settledTotal: number;
+    openTotal: number;
+    cutTotal: number;
+  } | null>(null);
   const shownTree = $derived(
-    tree && tree.sheetId === sheetId && tree.asOf === (session.asOf ?? null) ? tree : { peopleCount, dueTotal, overdueTotal },
+    tree && tree.sheetId === sheetId && tree.asOf === (session.asOf ?? null)
+      ? tree
+      : { peopleCount, dueTotal, overdueTotal, settledTotal, openTotal, cutTotal },
   );
 
   // Read when the sheet loads, again whenever the as-of date changes, and whenever the sheet's own
@@ -67,7 +85,7 @@
   $effect(() => {
     const id = sheetId;
     const asOf = session.asOf ?? null;
-    void [peopleCount, dueTotal, overdueTotal, claims];
+    void [peopleCount, dueTotal, overdueTotal, settledTotal, openTotal, cutTotal, claims];
     let stale = false;
     loadDescendantFigures(id)
       .then((figures) => {
@@ -88,6 +106,9 @@
               peopleCount: figures.tree.peopleCount,
               dueTotal: toCents(figures.tree.dueTotal),
               overdueTotal: toCents(figures.tree.overdueTotal),
+              settledTotal: toCents(figures.tree.settledTotal),
+              openTotal: toCents(figures.tree.openTotal),
+              cutTotal: toCents(figures.tree.cutTotal),
             }
           : null;
       })
@@ -119,6 +140,9 @@
   <span>People <strong data-testid="consolidated-people-count">{shownTree.peopleCount}</strong></span>
   <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(shownTree.dueTotal))}</strong></span>
   <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(shownTree.overdueTotal))}</strong></span>
+  <span>Settled <strong data-testid="consolidated-settled-total">{fig(formatCents(shownTree.settledTotal))}</strong></span>
+  <span>Open <strong data-testid="consolidated-open-total">{fig(formatCents(shownTree.openTotal))}</strong></span>
+  <span>Cut <strong data-testid="consolidated-cut-total">{fig(formatCents(shownTree.cutTotal))}</strong></span>
   {#each session.grades as g (g)}
     <span>Grade {g} due <strong data-testid="consolidated-grade-{g}-due-total">{fig(formatCents((gradeDue.get(g) ?? 0) + (below.gradeDue[g] ?? 0)))}</strong></span>
   {/each}

@@ -764,16 +764,14 @@
     return formatCents(led.reduce((sum, c) => sum + toCents(crewDueTotal(c)), 0));
   });
 
-  // Everyone's settled-total and open-total, each simply added up (not trimmed).
-  const splitTotal = $derived(
-    people.reduce(
-      (sum, p) => {
-        const split = splitCents(p);
-        return { settled: sum.settled + split.settled, open: sum.open + split.open };
-      },
-      { settled: 0, open: 0 },
-    ),
-  );
+  // Everyone's settled-total and open-total, each added up and trimmed: every person has a figure.
+  const splitTotal = $derived.by(() => {
+    const splits = people.map((p) => splitCents(p));
+    return {
+      settled: trimmedSum(splits.map((s) => s.settled)),
+      open: trimmedSum(splits.map((s) => s.open)),
+    };
+  });
 
   // The sheet's due by age: everyone's age buckets, each simply added up (not trimmed).
   const agedTotal = $derived(
@@ -1652,8 +1650,8 @@
     }
   }
 
-  // The sheet's cut total: everyone's cut totals added up.
-  const cutTotal = $derived(people.reduce((sum, p) => sum + (cutCentsById.get(p.id) ?? 0), 0));
+  // The sheet's cut total: everyone's cut totals added up, trimmed (every person has a figure).
+  const cutTotal = $derived(trimmedSum(people.map((p) => cutCentsById.get(p.id) ?? 0)));
 
   /** Merge the person into the one chosen on their row; then re-read what the merge moved. */
   async function merge(person: Person): Promise<void> {
@@ -2265,7 +2263,7 @@
   }
 </script>
 
-<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} {watchedDueTotal} gradeDue={gradeDueCents} />
+<Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} {watchedDueTotal} gradeDue={gradeDueCents} settledTotal={splitTotal.settled} openTotal={splitTotal.open} {cutTotal} />
 <Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />

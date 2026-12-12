@@ -48,10 +48,11 @@ final class ConsolidatedController {
     /**
      * The figures over the whole tree (the sheet and all its descendants), the totals two decimals:
      * the people counted once each across the tree (people whose names or aliases match, as names are
-     * compared, are one person), and the due-total and overdue-total trimmed once over every person
-     * of the tree ({@link Rollup#trimmedSum}).
+     * compared, are one person), and the due-total, overdue-total, settled-total, open-total and cut
+     * total each trimmed once over every person of the tree ({@link Rollup#trimmedSum}).
      */
-    record Tree(int peopleCount, String dueTotal, String overdueTotal) {
+    record Tree(int peopleCount, String dueTotal, String overdueTotal, String settledTotal, String openTotal,
+            String cutTotal) {
     }
 
     /** The statuses a claim can be in. */
@@ -80,10 +81,14 @@ final class ConsolidatedController {
             List<String> below = descendantsOf(c, sheet);
             List<BigDecimal> treeDues = new ArrayList<>();
             List<BigDecimal> treeOverdues = new ArrayList<>();
+            List<BigDecimal> treeSettled = new ArrayList<>();
+            List<BigDecimal> treeOpen = new ArrayList<>();
+            List<BigDecimal> treeCuts = new ArrayList<>();
             Map<Long, Set<String>> treeKeys = new LinkedHashMap<>();
             for (String id : below) {
                 Rollup.Snapshot at = Rollup.take(c, id);
                 addTreeFigures(c, id, at, treeDues, treeOverdues, treeKeys);
+                addTreeSplits(at, treeSettled, treeOpen, treeCuts);
                 people += at.people().size();
                 for (Rollup.Figures f : at.people().values()) {
                     overdueCount += f.overdueCount();
@@ -97,10 +102,12 @@ final class ConsolidatedController {
             gradeDue.forEach((g, v) -> gradeDueTotals.put(g, v.toPlainString()));
             Rollup.Snapshot self = Rollup.take(c, sheet);
             addTreeFigures(c, sheet, self, treeDues, treeOverdues, treeKeys);
+            addTreeSplits(self, treeSettled, treeOpen, treeCuts);
             Own own = new Own(self.people().size(), self.dueTotal().toPlainString(),
                     self.overdueTotal().toPlainString());
             Tree tree = new Tree(distinctPeople(treeKeys), Rollup.trimmedSum(treeDues).toPlainString(),
-                    Rollup.trimmedSum(treeOverdues).toPlainString());
+                    Rollup.trimmedSum(treeOverdues).toPlainString(), Rollup.trimmedSum(treeSettled).toPlainString(),
+                    Rollup.trimmedSum(treeOpen).toPlainString(), Rollup.trimmedSum(treeCuts).toPlainString());
             ctx.json(new Figures(below.size(), people, due.toPlainString(), overdue.toPlainString(), own,
                     gradeDueTotals, statusCounts, tree, overdueCount));
         }
@@ -158,6 +165,16 @@ final class ConsolidatedController {
                     }
                 }
             }
+        }
+    }
+
+    /** Adds each of the sheet's people's settled-total, open-total and cut total, as the sheet shows them. */
+    private static void addTreeSplits(Rollup.Snapshot at, List<BigDecimal> settled, List<BigDecimal> open,
+            List<BigDecimal> cuts) {
+        for (Rollup.Figures f : at.people().values()) {
+            settled.add(f.settledTotal());
+            open.add(f.openTotal());
+            cuts.add(f.cutTotal());
         }
     }
 

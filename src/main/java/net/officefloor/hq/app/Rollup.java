@@ -36,10 +36,13 @@ final class Rollup {
      * A person's figures; {@code dueTotal} is null for n/a. {@code score} is their score as the screen
      * shows it: the dues of their SETTLED claims that count, over 100, minus 5 for every overdue claim
      * of theirs that counts, rounded half to even. {@code overdueCount} is how many of their claims
-     * that count are overdue.
+     * that count are overdue. {@code settledTotal} and {@code openTotal} are their settled-total and
+     * open-total as the screen shows them (the own parts of their SETTLED, and of their OPEN and PENDING,
+     * claims that count, plus their parts of the claims shared with them); {@code cutTotal} their cuts
+     * across every pool they are a member of.
      */
     record Figures(String name, BigDecimal claimed, BigDecimal dueTotal, BigDecimal overdueTotal, int score,
-            int overdueCount) {
+            int overdueCount, BigDecimal settledTotal, BigDecimal openTotal, BigDecimal cutTotal) {
     }
 
     /**
@@ -104,7 +107,7 @@ final class Rollup {
         Late late = Late.of(c, sheet);
         DatedSettings floor = late.settings();
         BigDecimal cap = floor.capOn(today);
-        Map<Long, BigDecimal> cuts = cap == null ? Map.of() : cutTotals(c, sheet);
+        Map<Long, BigDecimal> cuts = cutTotals(c, sheet);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
@@ -147,6 +150,8 @@ final class Rollup {
             BigDecimal due = zero();
             BigDecimal overdue = zero();
             BigDecimal settled = zero();
+            BigDecimal settledOwn = zero();
+            BigDecimal openOwn = zero();
             int overdueCount = 0;
             boolean keepsFigure = false;
             for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
@@ -166,7 +171,13 @@ final class Rollup {
                 if (figure == null) {
                     continue;
                 }
-                due = due.add(figure.subtract(sharedOut.getOrDefault(claim.id(), zero())));
+                BigDecimal own = figure.subtract(sharedOut.getOrDefault(claim.id(), zero()));
+                due = due.add(own);
+                if (claim.status().equals("SETTLED")) {
+                    settledOwn = settledOwn.add(own);
+                } else if (isOpen(claim)) {
+                    openOwn = openOwn.add(own);
+                }
                 // a correction is left out of the score's settled figures
                 if (claim.status().equals("SETTLED") && claim.corrects() == null) {
                     settled = settled.add(figure);
@@ -193,9 +204,12 @@ final class Rollup {
             if (rateOn(rates, Grades.on(first, dated, today), today, null) == null && !keepsFigure) {
                 due = null;
             }
-            due = capped(due, cap, cuts.getOrDefault(id, zero()));
+            settledOwn = settledOwn.add(shared.inSettled().getOrDefault(id, zero()));
+            openOwn = openOwn.add(shared.inOpen().getOrDefault(id, zero()));
+            BigDecimal cut = cuts.getOrDefault(id, zero());
+            due = capped(due, cap, cut);
             people.put(id, new Figures(row.name(), claimed, due, overdue,
-                    score(settled, overdueCount), overdueCount));
+                    score(settled, overdueCount), overdueCount, settledOwn, openOwn, cut));
             claimedTotal = claimedTotal.add(claimed);
             overdues.add(overdue);
             if (due != null) {
@@ -208,9 +222,12 @@ final class Rollup {
 
     /**
      * The parts of shared claims: {@code in}, what each holder (by person id) takes of the claims
-     * that count; {@code out}, what each claim's (by claim id) own person gives up of it.
+     * that count; {@code out}, what each claim's (by claim id) own person gives up of it;
+     * {@code inSettled} and {@code inOpen}, the part of {@code in} taken of SETTLED claims, and of
+     * OPEN and PENDING ones.
      */
-    record Shared(Map<Long, BigDecimal> in, Map<Long, BigDecimal> out) {
+    record Shared(Map<Long, BigDecimal> in, Map<Long, BigDecimal> out, Map<Long, BigDecimal> inSettled,
+            Map<Long, BigDecimal> inOpen) {
     }
 
     /** The parts of the sheet's shared claims on its today, as {@link #take} counts them. */
@@ -247,6 +264,8 @@ final class Rollup {
             List<RateRow> rates, DatedSettings floor, Late late, Map<Long, Long> seqs, LocalDate today) {
         Map<Long, BigDecimal> in = new HashMap<>();
         Map<Long, BigDecimal> out = new HashMap<>();
+        Map<Long, BigDecimal> inSettled = new HashMap<>();
+        Map<Long, BigDecimal> inOpen = new HashMap<>();
         Map<Long, PersonRow> onSheet = new HashMap<>();
         for (PersonRow row : rows) {
             onSheet.put(row.id(), row);
@@ -285,10 +304,15 @@ final class Rollup {
                     }
                     in.merge(share.personId(), part, BigDecimal::add);
                     out.merge(claim.id(), part, BigDecimal::add);
+                    if (claim.status().equals("SETTLED")) {
+                        inSettled.merge(share.personId(), part, BigDecimal::add);
+                    } else if (isOpen(claim)) {
+                        inOpen.merge(share.personId(), part, BigDecimal::add);
+                    }
                 }
             }
         }
-        return new Shared(in, out);
+        return new Shared(in, out, inSettled, inOpen);
     }
 
     /** A person as {@link #take} reads them. */
