@@ -1,0 +1,313 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c355657..efe2867 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -20,6 +20,8 @@
+     isWatched,
+     flagPerson,
+     flagReason,
++    approverOf,
++    setApprover,
+     addPatron,
+     addAlias,
+     mergePerson,
+@@ -119,6 +121,9 @@
+   let flagReasons = $state<Record<number, string>>({});
+   let flagUntils = $state<Record<number, string>>({});
+   const flagging = new Set<number>();
++  // The approver typed on each row, and the rows whose approver is waiting for its answer.
++  let approverInputs = $state<Record<number, string>>({});
++  const approving = new Set<number>();
+   // People whose add-patron is waiting for its answer: another press meanwhile is ignored.
+   const patronAdding = new Set<number>();
+   // The patron chosen on each row (a person id), not yet added.
+@@ -703,6 +708,21 @@
+     }
+   }
+ 
++  async function saveApprover(person: Person): Promise<void> {
++    if (approving.has(person.id)) return;
++    rowError = null;
++    patronError = null;
++    approving.add(person.id);
++    try {
++      await setApprover(person.id, (approverInputs[person.id] ?? '').trim());
++      approverInputs[person.id] = '';
++    } catch {
++      rowError = { id: person.id, message: 'Could not set the approver.' };
++    } finally {
++      approving.delete(person.id);
++    }
++  }
++
+   async function toggleWatch(person: Person): Promise<void> {
+     if (watching.has(person.id)) return;
+     rowError = null;
+@@ -1020,7 +1040,7 @@
+   </div>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th><th>Approver</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shown as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+@@ -1123,6 +1143,18 @@
+             />
+             <button type="button" data-testid="person-flag" onclick={() => flag(person)}>Flag</button>
+           </td>
++          <td>
++            <span data-testid="person-approver">{approverOf(person)}</span>
++            <input
++              data-testid="person-approver-input"
++              aria-label="Approver"
++              bind:value={approverInputs[person.id]}
++              oninput={() => {
++                if (rowError?.id === person.id) rowError = null;
++              }}
++            />
++            <button type="button" data-testid="person-approver-save" onclick={() => saveApprover(person)}>Set approver</button>
++          </td>
+           {#if showsColumn('patrons')}<td data-testid="person-patrons">{patronNames(person)}</td>{/if}
+           {#if showsColumn('backing')}<td data-testid="person-backing">{figure(personBacking(person, people.list))}</td>{/if}
+           <td data-testid="person-settled-total">{figure(personSettledTotal(person))}</td>
+@@ -1250,7 +1282,7 @@
+         <td data-testid="rollup-aged-0-30">{figure(sheetAgedDue(people.list, '0-30'))}</td>
+         <td data-testid="rollup-aged-31-60">{figure(sheetAgedDue(people.list, '31-60'))}</td>
+         <td data-testid="rollup-aged-61">{figure(sheetAgedDue(people.list, '61'))}</td>
+-        <td colspan={12 - hiddenOf(MIDDLE_COLUMNS)}></td>
++        <td colspan={13 - hiddenOf(MIDDLE_COLUMNS)}></td>
+         <td data-testid="rollup-settled-total">{figure(sheetSettledTotal(people.list))}</td>
+         <td data-testid="rollup-open-total">{figure(sheetOpenTotal(people.list))}</td>
+         <td data-testid="rollup-cut-total">{figure(money(sheetCutCents))}</td>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index e562aef..cab1266 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -93,8 +93,8 @@
+       return 'This claim cannot be settled: the user who opened it cannot settle it, nor a role not allowed to settle.' + proof;
+     if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
+       return action === 'approve'
+-        ? 'Only a steward who did not open this claim can approve it.' + proof
+-        : 'Only a steward can reject this claim.';
++        ? 'Only a steward or the person\'s approver, who did not open this claim, can approve it.' + proof
++        : 'Only a steward or the person\'s approver can reject this claim.';
+     if (action === 'review' && claim.status === 'REVIEW')
+       return 'Only a steward can review this claim.';
+     if (action === 'delete' && claim.status === 'DRAFT')
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 978f7a4..a2f168a 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -149,6 +149,31 @@ export function flagReason(person: Person): string {
+   return f && sheetToday() <= f.until ? f.reason : '';
+ }
+ 
++/** A person's approver: a user who may approve or reject the person's PENDING claims as a steward may. */
++export interface Approver {
++  personId: number;
++  user: string;
++}
++
++/** Every approver on the active sheet. */
++export const approvers = $state({ sheet: '', list: [] as Approver[] });
++
++/** The user name of the person's approver; '' when they have none. */
++export function approverOf(person: Person): string {
++  if (approvers.sheet !== people.sheet) return '';
++  return approvers.list.find((x) => x.personId === person.id)?.user ?? '';
++}
++
++/** Sets the person's approver, replacing any they had (blank removes it). */
++export async function setApprover(id: number, user: string): Promise<void> {
++  const sheet = people.sheet;
++  const list = await postJson<Approver[]>(`${base(sheet)}/${id}/approver`, { user });
++  if (people.sheet === sheet) {
++    approvers.sheet = sheet;
++    approvers.list = list;
++  }
++}
++
+ /** A steward flags the person with a reason until a date, replacing any flag they had. */
+ export async function flagPerson(id: number, reason: string, until: string): Promise<void> {
+   const sheet = people.sheet;
+@@ -229,8 +254,10 @@ export async function loadPeople(sheet: string): Promise<void> {
+   watches.ids = [];
+   flags.sheet = '';
+   flags.list = [];
++  approvers.sheet = '';
++  approvers.list = [];
+   clearDescendants(sheet);
+-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList] = await Promise.all([
++  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList, approverList] = await Promise.all([
+     getJson<Person[]>(base(sheet)),
+     fetchClaims(sheet),
+     fetchRates(sheet),
+@@ -251,6 +278,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+     fetchDescendants(sheet),
+     getJson<Flag[]>(`/api/sheets/${encodeURIComponent(sheet)}/flags`),
+     fetchNotes(sheet),
++    getJson<Approver[]>(`/api/sheets/${encodeURIComponent(sheet)}/approvers`),
+   ]);
+   if (people.sheet !== sheet || load !== loads) return;
+   claims.list = claimList;
+@@ -275,6 +303,8 @@ export async function loadPeople(sheet: string): Promise<void> {
+   watches.ids = watchIds;
+   flags.sheet = sheet;
+   flags.list = flagList;
++  approvers.sheet = sheet;
++  approvers.list = approverList;
+   descendants.totals = descendantTotals;
+   people.list = list;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7996745..e0f4ff7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -69,6 +69,8 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/watches", WatchController::list);
+             config.routes.get("/api/sheets/{id}/flags", FlagController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/flag", FlagController::flag);
++            config.routes.get("/api/sheets/{id}/approvers", ApproverController::list);
++            config.routes.post("/api/sheets/{id}/people/{personId}/approver", ApproverController::set);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
+diff --git a/src/main/java/net/officefloor/hq/app/ApproverController.java b/src/main/java/net/officefloor/hq/app/ApproverController.java
+new file mode 100644
+index 0000000..cf0e918
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ApproverController.java
+@@ -0,0 +1,99 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * A person's approver: a user name who may approve or reject the person's PENDING claims as a
++ * steward may (though the opener and the last editor still may not approve their own).
++ */
++public final class ApproverController {
++
++    private ApproverController() {
++    }
++
++    /** The body of setting an approver: the user name (blank removes the approver). */
++    public record ApproverInput(String user) {
++    }
++
++    /** A person's approver: the person's id and the user name. */
++    public record Approver(long personId, String user) {
++    }
++
++    /** GET /api/sheets/{id}/approvers — every approver on the sheet. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(approvers(c, sheet));
++        }
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/approver — sets the person's approver (APPROVER_SET),
++     * replacing any they had; a blank user removes it. Refused (409) on an archived sheet. Replies
++     * with the sheet's approvers.
++     */
++    public static void set(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        String by = SessionController.user(ctx);
++        ApproverInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ApproverInput.class);
++        String user = body == null || body.user() == null ? "" : body.user().trim();
++        List<Approver> saved = Database.transaction(c -> {
++            if (SheetController.archived(c, sheet)) {
++                throw new ConflictResponse("An archived sheet cannot be changed");
++            }
++            PersonController.Person person = PersonController.person(c, sheet, personId);
++            try (PreparedStatement ps = c.prepareStatement("DELETE FROM person_approver WHERE person_id = ?")) {
++                ps.setLong(1, personId);
++                ps.executeUpdate();
++            }
++            if (!user.isEmpty()) {
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_approver (sheet_id, person_id, user_name) VALUES (?, ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    ps.setString(3, user);
++                    ps.executeUpdate();
++                }
++            }
++            Audit.change("APPROVER_SET", sheet, by, "name=" + person.name(), "user=" + user);
++            return approvers(c, sheet);
++        });
++        ctx.json(saved);
++    }
++
++    /** Every approver on the sheet, in the order set. */
++    static List<Approver> approvers(Connection c, String sheet) throws SQLException {
++        List<Approver> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, user_name FROM person_approver WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new Approver(rs.getLong(1), rs.getString(2)));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** Whether {@code user} is the person's approver. */
++    static boolean isApprover(Connection c, String sheet, long personId, String user) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM person_approver WHERE sheet_id = ? AND person_id = ? AND user_name = ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setString(3, user);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 497d5d7..52ec510 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1175,9 +1175,10 @@ public final class ClaimController {
+             throw new ConflictResponse("The user who last edited a claim cannot settle or approve it");
+         }
+         boolean steward = RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by));
+-        // Only a steward approves or rejects a PENDING claim, and not the user who opened it.
++        // Only a steward, or the person's approver, approves or rejects a PENDING claim, and not
++        // the user who opened it.
+         if ("PENDING".equals(was.status()) && !"VOID".equals(t.to())) {
+-            if (!steward) {
++            if (!steward && !ApproverController.isApprover(c, sheet, was.personId(), by)) {
+                 throw new ConflictResponse("Only a steward can approve or reject a pending claim");
+             }
+             if ("SETTLED".equals(t.to()) && by.equals(was.openedBy())) {
+diff --git a/src/main/resources/db/migration/V107__person_approver.sql b/src/main/resources/db/migration/V107__person_approver.sql
+new file mode 100644
+index 0000000..73c2ff6
+--- /dev/null
++++ b/src/main/resources/db/migration/V107__person_approver.sql
+@@ -0,0 +1,10 @@
++-- A person's approver: a user name who may approve or reject the person's PENDING claims as a
++-- steward may. A person has at most one approver; setting it again replaces it, blank removes it.
++CREATE TABLE person_approver (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id   VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id  BIGINT       NOT NULL REFERENCES person (id) ON DELETE CASCADE,
++    user_name  VARCHAR(200) NOT NULL,
++    UNIQUE (person_id)
++);
++CREATE INDEX person_approver_sheet ON person_approver (sheet_id);

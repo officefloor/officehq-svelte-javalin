@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1fe2e2dd460e1fdd58c6cdb01c0d0c5b40115da2",
+  "reset_sha": "",
+  "preagent_sha": "7fa6ccc33c0f107d9e5d0d8705a57c3ade164347",
+  "prev_sha": "7fa6ccc33c0f107d9e5d0d8705a57c3ade164347",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6387231999999999,
+    "input_tokens": 32,
+    "output_tokens": 8198,
+    "cache_read_tokens": 591176,
+    "cache_creation_tokens": 44550,
+    "num_turns": 16,
+    "duration_ms": 175619,
+    "duration_api_ms": 71360,
+    "model": "claude-opus-5-5",
+    "session_id": "90fe5083-a820-4ab3-8e9f-60feb274c611",
+    "stop_reason": "success",
+    "result_text": "A person can now have an approver, who can approve or reject that person's PENDING claims the same way a steward can. I ran `bin/e2e` and all 4 tests in the spec pass.\n\n**What's on the screen:** each person's row has a new Approver column. It shows the current approver (`person-approver`), with an entry box (`person-approver-input`) and a \"Set approver\" button (`person-approver-save`). If saving fails, the row's existing `person-error` message appears.\n\n**Server and stored data:**\n- **Stored data:** a new migration, `V107__person_approver.sql`, adds a `person_approver` table that holds at most one approver per person.\n- **Server:** a new `ApproverController.java` provides `GET /api/sheets/{id}/approvers` and `POST /api/sheets/{id}/people/{personId}/approver`. Each save writes `APPROVER_SET sheet=\u2026 by=\u2026 name=<person> user=<user>` to the audit file.\n- **Claim rule:** in `ClaimController.java`, approving or rejecting a PENDING claim used to require a steward. It now also accepts the person's approver. The existing checks still apply after that, so whoever opened or last edited a claim still can't approve it.\n\n**Choices the request left open, so check they're what you want:**\n- Anyone who can act on the sheet can set an approver, not just stewards. The test has a non-steward user doing it. Viewers are still refused by the app's existing check on every change, and archived sheets are refused.\n- Saving a blank name removes the approver. That is still recorded in the audit file, as `user=` with nothing after it.\n\n**Other front-end changes:**\n- The refusal messages for approving or rejecting a claim now mention the person's approver as well as stewards.\n- The blank cell in the table's totals row is one column wider, so the totals stay lined up under the new column.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6387231999999999,
+        "num_turns": 16,
+        "duration_ms": 175619,
+        "duration_api_ms": 71360,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
