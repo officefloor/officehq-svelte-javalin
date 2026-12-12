@@ -4,6 +4,7 @@
   import { claimedBy, claimedTotal } from '../state/claims.svelte';
   import { personDue, dueTotal } from '../state/rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
+  import QuickAdd from './QuickAdd.svelte';
 
   let name = $state('');
   let grade = $state<Grade>('A');
@@ -108,6 +109,8 @@
     {/if}
     {#if error}<p data-testid="person-form-error" role="alert">{error}</p>{/if}
   </form>
+
+  <QuickAdd />
 
   <table data-testid="people-list">
     <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th></th><th>Claims</th></tr></thead>

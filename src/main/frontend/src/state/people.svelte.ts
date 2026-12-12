@@ -99,3 +99,17 @@ export async function takeStatement(id: number): Promise<void> {
   }
   replace(taken.person);
 }
+
+/** Quick-adds a DRAFT claim of `amount`, dated the sheet's today, for the person named `name` —
+ *  added first with grade A when the sheet has no one of that name. One change: a refusal rejects
+ *  and stores nothing. */
+export async function quickAdd(name: string, amount: string): Promise<void> {
+  const sheet = people.sheet;
+  const added = await postJson<{ person: Person; personAdded: boolean; claim: Claim }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/quick-add`,
+    { name, amount },
+  );
+  if (people.sheet !== sheet) return;
+  if (added.personAdded) people.list.push(added.person);
+  claims.list.unshift(added.claim);
+}

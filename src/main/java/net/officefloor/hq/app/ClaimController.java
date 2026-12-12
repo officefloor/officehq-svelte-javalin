@@ -54,7 +54,7 @@ public final class ClaimController {
             Integer number, String settledDue, String openedBy, boolean stated, String statedDue) {
     }
 
-    private record Valid(BigDecimal amount, LocalDate date, String note) {
+    record Valid(BigDecimal amount, LocalDate date, String note) {
     }
 
     /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
@@ -92,30 +92,45 @@ public final class ClaimController {
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         String by = SessionController.user(ctx);
         ClaimInput body = ctx.bodyAsClass(ClaimInput.class);
-        Claim added = Database.transaction(c -> {
-            Rollup.Snapshot before = Rollup.before(c, sheet);
-            Valid in = valid(body, SheetController.today(c, sheet));
-            String person = personName(c, sheet, personId);
-            PeriodController.requireOpen(c, sheet, in.date());
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setLong(2, personId);
-                ps.setBigDecimal(3, in.amount());
-                ps.setDate(4, Date.valueOf(in.date()));
-                ps.setString(5, in.note());
-                ps.executeUpdate();
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null);
-                    audit("CLAIM_ADDED", sheet, by, person, claim);
-                    before.audit(c, by);
-                    return claim;
-                }
-            }
-        });
+        Claim added = Database.transaction(c -> insert(c, sheet, by, personId, body));
         ctx.status(201).json(added);
+    }
+
+    /**
+     * Adds a DRAFT claim for the person inside the caller's transaction, writing its audit lines; a
+     * blank date is the sheet's today. Refused (400/404/409) before anything is written.
+     */
+    static Claim insert(Connection c, String sheet, String by, long personId, ClaimInput body) throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        Valid in = check(c, sheet, body);
+        String person = personName(c, sheet, personId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, in.amount());
+            ps.setDate(4, Date.valueOf(in.date()));
+            ps.setString(5, in.note());
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null);
+                audit("CLAIM_ADDED", sheet, by, person, claim);
+                before.audit(c, by);
+                return claim;
+            }
+        }
+    }
+
+    /**
+     * Applies every rule a new claim's values must meet — a valid amount and date, not in a closed
+     * period — and refuses (400/409) when they do not; writes nothing.
+     */
+    static Valid check(Connection c, String sheet, ClaimInput body) throws SQLException {
+        Valid in = valid(body, SheetController.today(c, sheet));
+        PeriodController.requireOpen(c, sheet, in.date());
+        return in;
     }
 
     /** POST /api/sheets/{id}/claims/{claimId} — saves a claim's amount, date and note. */

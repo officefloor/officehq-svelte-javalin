@@ -66,25 +66,7 @@ public final class PersonController {
         String sheet = ctx.pathParam("id").trim();
         String by = SessionController.user(ctx);
         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
-        Person added = Database.transaction(c -> {
-            Rollup.Snapshot before = Rollup.before(c, sheet); // 404 when the sheet does not exist
-            requireUniqueName(c, sheet, in.name(), null);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setString(2, in.name());
-                ps.setString(3, in.grade());
-                executeUnique(ps);
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    Person p = new Person(keys.getLong(1), in.name(), in.grade(), 1);
-                    audit("PERSON_ADDED", sheet, by, p);
-                    before.audit(c, by);
-                    return p;
-                }
-            }
-        });
+        Person added = Database.transaction(c -> insert(c, sheet, by, in.name(), in.grade()));
         ctx.status(201).json(added);
     }
 
@@ -130,6 +112,42 @@ public final class PersonController {
             ctx.status(409);
         }
         ctx.json(reply);
+    }
+
+    /**
+     * Adds a person with a valid, trimmed name and grade inside the caller's transaction, writing its
+     * audit lines; 404 when the sheet does not exist, 409 when the name is in use.
+     */
+    static Person insert(Connection c, String sheet, String by, String name, String grade) throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet); // 404 when the sheet does not exist
+        requireUniqueName(c, sheet, name, null);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setString(3, grade);
+            executeUnique(ps);
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                Person p = new Person(keys.getLong(1), name, grade, 1);
+                audit("PERSON_ADDED", sheet, by, p);
+                before.audit(c, by);
+                return p;
+            }
+        }
+    }
+
+    /** The person on the sheet with this name (ignoring case and surrounding spaces), or null. */
+    static Person byName(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? person(c, sheet, rs.getLong(1)) : null;
+            }
+        }
     }
 
     /** The person as stored now, locked for this transaction; 404 when there is no such person. */
