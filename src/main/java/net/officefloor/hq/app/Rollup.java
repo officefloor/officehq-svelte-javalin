@@ -339,6 +339,27 @@ public final class Rollup {
                 money(trimmedSum(overdueFigures)));
     }
 
+    /** The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals. */
+    public record Descendants(int people, String dueTotal, String overdueTotal) {
+    }
+
+    /**
+     * The sheet's descendants' figures added up, each sheet's due- and overdue-total as that sheet
+     * shows it (zeros when it has no children). Reads only.
+     */
+    static Descendants descendants(Connection c, String sheet) throws SQLException {
+        int count = 0;
+        BigDecimal due = BigDecimal.ZERO.setScale(2);
+        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+        for (String d : SheetController.descendants(c, sheet)) {
+            Snapshot s = take(c, d);
+            count += s.people().size();
+            due = due.add(new BigDecimal(s.dueTotal()));
+            overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+        }
+        return new Descendants(count, money(due), money(overdue));
+    }
+
     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */
     static BigDecimal trimmedSum(List<BigDecimal> figures) {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);

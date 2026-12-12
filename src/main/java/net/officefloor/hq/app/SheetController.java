@@ -12,7 +12,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** A sheet's own "today", which every date decision and default date in the sheet uses. */
 public final class SheetController {
@@ -137,5 +142,43 @@ public final class SheetController {
             return null;
         });
         ctx.json(Map.of("id", id, "archived", true));
+    }
+
+    /**
+     * The sheet's descendants: the sheets naming it as their parent, then theirs, and so on (each
+     * once, the sheet itself never), nearest first.
+     */
+    static List<String> descendants(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>(Set.of(sheet));
+        ArrayDeque<String> queue = new ArrayDeque<>(List.of(sheet));
+        while (!queue.isEmpty()) {
+            String at = queue.poll();
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
+                ps.setString(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String child = rs.getString(1);
+                        if (seen.add(child)) {
+                            out.add(child);
+                            queue.add(child);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * GET /api/sheets/{id}/descendants/totals — the figures of the sheet's descendants added up: how
+     * many people, and each one's due- and overdue-total as that sheet shows it. The screen adds its
+     * own figures for the consolidated ones.
+     */
+    public static void descendantTotals(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(Rollup.descendants(c, sheet));
+        }
     }
 }

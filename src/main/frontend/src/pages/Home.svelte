@@ -12,6 +12,7 @@
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
+  import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
 
   let name = $state('');
@@ -139,6 +140,7 @@
 
   {#if session.sheet}
     <Header />
+    <Consolidated />
     <p>Sheet: <strong data-testid="sheet-current-id">{session.loaded}</strong></p>
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>

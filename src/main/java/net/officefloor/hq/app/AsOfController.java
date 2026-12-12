@@ -72,6 +72,12 @@ public final class AsOfController {
             for (String ancestor : RateController.ancestors(c, sheet, RateController.LEVELS)) {
                 SheetHistory.view(c, ancestor, asOf);
             }
+            // The consolidated figures take the sheet's descendants as of the same date too.
+            if (ctx.path().endsWith("/descendants/totals")) {
+                for (String descendant : SheetController.descendants(c, sheet)) {
+                    SheetHistory.view(c, descendant, asOf);
+                }
+            }
             Database.beginView(c);
             ctx.attribute(LOCK, lock);
         } catch (SQLException | RuntimeException e) {

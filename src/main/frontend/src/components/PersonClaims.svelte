@@ -340,9 +340,24 @@
       actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
       return;
     }
+    // The editor opens at once with the claim's values, so what is typed straight after is kept;
+    // it closes again (back to the editor open before) when the lock is refused.
+    const previous = editingId;
+    const held = claims.locks[claim.id];
+    claims.locks[claim.id] = session.user;
+    fillEditor(claim);
     try {
       await lockClaim(claim.id);
     } catch (e) {
+      if (claims.locks[claim.id] === session.user) {
+        if (held === undefined) delete claims.locks[claim.id];
+        else claims.locks[claim.id] = held;
+      }
+      if (editingId === claim.id) {
+        reset();
+        const back = previous === null ? undefined : list.find((c) => c.id === previous);
+        if (back && claims.locks[back.id] === session.user) fillEditor(back);
+      }
       const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
       actionError = {
         id: claim.id,
@@ -353,9 +368,7 @@
       };
       return;
     }
-    const previous = editingId;
     if (previous !== null && previous !== claim.id) void unlockClaim(previous).catch(() => undefined);
-    fillEditor(claim);
   }
 
   function cancel(): void {
