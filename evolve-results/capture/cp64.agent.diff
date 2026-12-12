@@ -1,0 +1,150 @@
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index e7c42bd..d1a831f 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -118,7 +118,7 @@ function keepsFigure(claim: Claim): boolean {
+   return claim.settledDue !== null || (isBound(claim) && claim.statedDue !== null);
+ }
+ 
+-/** A live due raised to the sheet's floor in force on the claim's date `date`; null (no rate) stays null. */
++/** A figure (with its late charge) raised to the sheet's floor in force on the claim's date `date`; null (no rate) stays null. */
+ function floored(due: bigint | null, date: string): bigint | null {
+   if (due === null) return null;
+   const floor = BigInt(cents(floorOn(date)));
+@@ -156,20 +156,20 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
+   return total;
+ }
+ 
+-/** A claim's figure in whole cents: its settled due (late charge frozen in), or the figure its
+- *  person's last statement bound it to or its live due at the rate in force on the claim's date for
+- *  the person's grade on that date (at least the sheet's floor), with its late charge on top when
+- *  overdue; null when it has none. */
++/** A claim's figure in whole cents: its settled due (late charge and floor frozen in), or the
++ *  greater of the sheet's floor in force on the claim's date and its rate figure (the one its
++ *  person's last statement bound it to, or its due at the rate in force on the claim's date for the
++ *  person's grade on that date) with its late charge on top when overdue; null when it has none.
++ *  A correction has no late charge and no floor. */
+ export function claimDueCents(claim: Claim, person: Person): bigint | null {
+   const grade = gradeOn(person, claim.date);
+   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
+   const rounding = roundingOn(roundingDate(claim));
+   const base = isBound(claim)
+     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
+-    : isCorrection(claim)
+-      ? dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding) // a correction has no floor
+-      : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding), claim.date);
+-  return withLateCharge(claim, base);
++    : dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding);
++  const charged = withLateCharge(claim, base);
++  return isCorrection(claim) ? charged : floored(charged, claim.date);
+ }
+ 
+ /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index cbc097c..79c45af 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -465,8 +465,8 @@ public final class ClaimController {
+                 number = sheetNumber.toString();
+             }
+         }
+-        // Settling fixes the due at the rate its person's grade has on the claim's date (at least
+-        // the sheet's floor); none when
++        // Settling fixes the due at the rate its person's grade has on the claim's date, with its
++        // late charge, at least the sheet's floor; none when
+         // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
+         // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim is
+         // bound by no statement, so approving it freezes its live figure.
+@@ -476,7 +476,6 @@ public final class ClaimController {
+                         ? new BigDecimal(was.statedDue())
+                         : liveDue(new BigDecimal(was.amount()),
+                                 rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())),
+-                                late.floor(LocalDate.parse(was.date())),
+                                 late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
+                                         was.corrects()))),
+                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
+@@ -566,7 +565,7 @@ public final class ClaimController {
+             BigDecimal amount = new BigDecimal(was.amount());
+             Late late = Late.of(c, sheet);
+             BigDecimal settledDue = late.withCharge(
+-                    liveDue(amount, rateOn(c, sheet, was.personId(), date), late.floor(date),
++                    liveDue(amount, rateOn(c, sheet, was.personId(), date),
+                             late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
+                     amount, "OPEN", date, LocalDate.parse(was.dueBy()));
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -1070,8 +1069,8 @@ public final class ClaimController {
+          * The figure with its late charge on top: for every full 30 days the claim is overdue, the
+          * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the
+          * figure, each rounded like the claim, added up; a boundary whose percent is 0.00 adds
+-         * nothing. A null figure stays null; a correction ({@code amount} below zero) has no late
+-         * charge.
++         * nothing; then raised to the floor in force on the claim's date {@code date}. A null figure
++         * stays null; a correction ({@code amount} below zero) has no late charge and no floor.
+          */
+         BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy) {
+             if (figure == null || isCorrection(amount)) {
+@@ -1086,17 +1085,16 @@ public final class ClaimController {
+                     total = total.add(due(figure, pct, mode));
+                 }
+             }
+-            return total;
++            return floored(total, floor(date));
+         }
+     }
+ 
+     /**
+-     * A claim's live due at {@code pct}: raised to the sheet's floor, except a correction's, which has
+-     * no floor; null without a rate.
++     * A claim's rate figure at {@code pct}, before any late charge and the floor (both applied by
++     * {@link Late#withCharge}); null without a rate.
+      */
+-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
+-        BigDecimal due = due(amount, pct, mode);
+-        return isCorrection(amount) ? due : floored(due, floor);
++    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, RoundingMode mode) {
++        return due(amount, pct, mode);
+     }
+ 
+     /** A live due raised to the sheet's floor; null (no rate) stays null. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index f470348..13c5e36 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -145,7 +145,7 @@ public final class Rollup {
+ 
+     /**
+      * A counted claim's figure: its settled due (late charge frozen in), or its stated due or its due
+-     * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
++     * at the rate on its date, with its late charge on top when overdue, then raised to the sheet's floor.
+      */
+     private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
+             ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
+@@ -153,7 +153,7 @@ public final class Rollup {
+             return cl.settledDue();
+         }
+         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
+-                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), late.floor(cl.date()),
++                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()),
+                         late.mode(roundingDate(cl, numbered)));
+         return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy());
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 6284792..cd408e0 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -73,13 +73,13 @@ public final class StatementController {
+                 } else {
+                     String grade = person.gradeOn(LocalDate.parse(claim.date()));
+                     figure = ClaimController.liveDue(new BigDecimal(claim.amount()),
+-                            rateOn(c, sheet, grade, LocalDate.parse(claim.date())), late.floor(LocalDate.parse(claim.date())),
++                            rateOn(c, sheet, grade, LocalDate.parse(claim.date())),
+                             late.mode(ClaimController.roundingDate(c, sheet, personId, LocalDate.parse(claim.date()),
+                                     claim.corrects())));
+                     // A due at another grade (the one in force on the claim's date) is a figure of its own.
+                     kept |= figure != null && (ended || !grade.equals(person.grade()));
+                 }
+-                // The statement binds the figure under any late charge; its due-total counts the charge
++                // The statement binds the rate figure (under any late charge and the floor); its due-total counts the charge and floor
+                 // the claim has today (a settled claim's is frozen into its figure already).
+                 BigDecimal shown = claim.settledDue() != null ? figure
+                         : late.withCharge(figure, new BigDecimal(claim.amount()), claim.status(),

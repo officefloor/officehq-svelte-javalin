@@ -1,0 +1,86 @@
+{
+  "checkpoint": 64,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp64_floor-after-late",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    24,
+    32,
+    43,
+    45,
+    49,
+    50,
+    51,
+    52,
+    53
+  ],
+  "replaced_tests": [
+    "cp24_floor.spec.ts::floor",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1",
+    "cp43_cap.spec.ts::cap scenario 2",
+    "cp45_bulk-settle.spec.ts::bulk settle scenario 2",
+    "cp49_paste-claims.spec.ts::paste claims scenario 3",
+    "cp50_deferred-claims.spec.ts::deferred claims scenario 3",
+    "cp51_proofs.spec.ts::proofs scenario 1",
+    "cp51_proofs.spec.ts::proofs scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 3",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 2",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 3"
+  ],
+  "request": {
+    "spec": "The order of the due steps changes: the late charge is now worked out on the rate figure alone,\nor on the figure a statement bound, and the floor is applied last: a claim's live due is the\ngreater of the floor in force on its date and its figure plus its late charge. A statement now\nbinds the rate figure, not the floored one. Settled figures stay frozen; a correction is unchanged\n(no floor, no charge).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe order of the due steps changes: the late charge is now worked out on the rate figure alone,\nor on the figure a statement bound, and the floor is applied last: a claim's live due is the\ngreater of the floor in force on its date and its figure plus its late charge. A statement now\nbinds the rate figure, not the floored one. Settled figures stay frozen; a correction is unchanged\n(no floor, no charge).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "13d81ad16278d3ff555ef77316b7303d58b74e7d",
+  "reset_sha": "",
+  "preagent_sha": "92b83a06d25ef4f661c8710fe8133261ba9c2375",
+  "prev_sha": "92b83a06d25ef4f661c8710fe8133261ba9c2375",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40148379999999995,
+    "input_tokens": 20,
+    "output_tokens": 4527,
+    "cache_read_tokens": 275159,
+    "cache_creation_tokens": 31979,
+    "num_turns": 10,
+    "duration_ms": 160853,
+    "duration_api_ms": 40411,
+    "model": "claude-opus-5-5",
+    "session_id": "8788bb12-fc7f-4522-acf8-2bae80bb0862",
+    "stop_reason": "success",
+    "result_text": "I've reordered the due steps so the floor is applied last, and all 4 tests in `bin/e2e` pass.\n\nA claim's live due is now the greater of the floor in force on its date and its rate figure plus its late charge. Before, the floor was applied to the rate figure first and the late charge was worked out on that floored figure.\n\n**Server**\n- `ClaimController.liveDue` now returns only the rate figure, with no floor.\n- `Late.withCharge` adds the late charge to that figure and then raises the result to the floor. A correction still gets neither, and a claim with no rate still shows n/a.\n- Everything that works out a due goes through `withCharge`, so the new order applies everywhere: settling, re-settling, statements and the totals in `Rollup`.\n- **Statements:** a statement now stores the rate figure, without the floor. The statement's due-total still includes each claim's current late charge and the floor.\n- **Settled claims:** settling still freezes the full figure (charge and floor included), so a settled due doesn't change afterwards.\n\n**Front end**\n- `claimDueCents` in `src/main/frontend/src/state/rates.svelte.ts` uses the same order: rate figure or bound figure, then the late charge, then the floor (skipped for corrections).\n\nI didn't add a data migration. The database is in-memory and starts empty on each run, so there are no stored statement figures that already include the old floor.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40148379999999995,
+        "num_turns": 10,
+        "duration_ms": 160853,
+        "duration_api_ms": 40411,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp64.agent.jsonl",
+  "agent_diff_file": "cp64.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
