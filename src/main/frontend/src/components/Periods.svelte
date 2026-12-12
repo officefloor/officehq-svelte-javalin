@@ -11,12 +11,15 @@
     sheetId,
     periods,
     dueTotal,
+    claimsCount,
     onsaved,
   }: {
     sheetId: string;
     periods: Period[];
     /** The period's due-total as the screen shows it. */
     dueTotal: (period: Period) => string;
+    /** How many claims are due by a day in the period, VOID and DELETED ones left out. */
+    claimsCount: (period: Period) => number;
     onsaved: (period: Period) => void;
   } = $props();
 
@@ -337,7 +340,7 @@
 
   <table data-testid="period-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Cap</th><th>Closed</th><th>Locked</th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Claims</th><th>Cap</th><th>Closed</th><th>Locked</th></tr>
     </thead>
     <tbody>
       {#each sorted as p (p.id)}
@@ -347,6 +350,7 @@
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYear(p.from, session.fiscalStartMonth)}</td>
           <td data-testid="period-due-total">{fig(dueTotal(p))}</td>
+          <td data-testid="period-claims-count">{claimsCount(p)}</td>
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td>
             <span data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</span>

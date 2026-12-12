@@ -573,6 +573,12 @@
     return people.reduce((sum, person) => sum + personPeriodDueCents(person, period), 0);
   }
 
+  /** How many claims belong to the period (due by a day in it), VOID and DELETED ones left out. */
+  function periodClaimsCount(period: Period): number {
+    return claims.filter((k) => k.status !== 'VOID' && k.status !== 'DELETED'
+      && k.dueBy >= period.from && k.dueBy <= period.to).length;
+  }
+
   /**
    * The name of the claim's period when it has a cap that the person's OPEN or PENDING claims due by a
    * day in it already reach; null when it has none or the cap is not reached.
@@ -2191,7 +2197,7 @@
 
 <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
 
-<Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
+<Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} claimsCount={periodClaimsCount} onsaved={periodSaved} />
 
 <Holidays {sheetId} onadded={holidayAdded} />
 <VoidReasons {sheetId} reasons={voidReasons} onadded={(r) => voidReasons.push(r)} />
