@@ -1,0 +1,152 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index dbf578c..ceae772 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -4,6 +4,7 @@
+     updateClaim,
+     changeClaimStatus,
+     reassignClaim,
++    resettleClaim,
+     claimsOf,
+     claimSelection,
+     setClaimSelected,
+@@ -66,6 +67,21 @@
+     }
+   }
+ 
++  async function resettle(claim: Claim): Promise<void> {
++    actionError = null;
++    try {
++      await resettleClaim(claim.id);
++    } catch {
++      actionError = {
++        id: claim.id,
++        message:
++          claim.status === 'SETTLED'
++            ? 'Only a steward can re-settle this claim, and not in a closed period.'
++            : `A ${claim.status} claim cannot be re-settled.`,
++      };
++    }
++  }
++
+   // The person chosen to move each claim to, by claim id.
+   let reassignTo = $state<Record<number, string>>({});
+ 
+@@ -207,6 +223,7 @@
+           {#each ACTIONS as { action, label } (action)}
+             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
+           {/each}
++          <button type="button" data-testid="claim-resettle" onclick={() => resettle(claim)}>Re-settle</button>
+           <input
+             data-testid="claim-reject-reason"
+             aria-label="Reason for rejecting"
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 064a48b..0f7c997 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -165,6 +165,16 @@ export async function changeClaimStatus(id: number, action: ClaimAction, reason?
+   if (i >= 0) claims.list[i] = saved;
+ }
+ 
++/** Re-settles a SETTLED claim (a steward's): its due is frozen again at today's figure. Rejects
++ *  when the server refuses. */
++export async function resettleClaim(id: number): Promise<void> {
++  const sheet = claims.sheet;
++  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/resettle`, {});
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((c) => c.id === id);
++  if (i >= 0) claims.list[i] = saved;
++}
++
+ /** Moves a claim to another person (a steward's DRAFT, OPEN or PENDING claim); it is listed as its
+  *  new person's newest claim. Rejects when the server refuses the move. */
+ export async function reassignClaim(id: number, personId: number): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c12b380..49d2728 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -51,6 +51,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4305e9f..94d0f38 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
+  * PENDING claim can be voided (VOID). A clerk's settle of a claim whose due is above the clerk limit
+  * puts it PENDING instead: a steward other than its opener approves it (SETTLED) or rejects it with a
+  * reason (back to OPEN). A PENDING claim is otherwise handled like an OPEN one, except that no
+- * statement binds it. SETTLED and VOID are final. A steward can move a DRAFT, OPEN or PENDING claim
++ * statement binds it. SETTLED and VOID are final, except that a steward can re-settle a SETTLED
++ * claim (freezing its due again at today's figure). A steward can move a DRAFT, OPEN or PENDING claim
+  * to another person: it keeps its number and date, loses any figure a statement bound it to and is
+  * listed as its new person's newest claim. Only a DRAFT can be edited; a voided claim keeps
+  * its number.
+@@ -489,6 +490,62 @@ public final class ClaimController {
+         return withLog(c, sheet, claim);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward re-settles a SETTLED claim (not in a
++     * closed period): its settled due is frozen again at the figure it would have today as an open
++     * claim bound by no statement (today's rates, grades, floor and late charge). The status log gains
++     * a SETTLED line and CLAIM_RESETTLED is audited with the old and new figures. Refused (404/409)
++     * before anything is written.
++     */
++    public static void resettle(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String by = SessionController.user(ctx);
++        Claim saved = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
++                throw new ConflictResponse("Only a steward can re-settle a claim");
++            }
++            Stored stored = stored(c, sheet, claimId);
++            Claim was = stored.claim();
++            if (!"SETTLED".equals(was.status())) {
++                throw new ConflictResponse("A " + was.status() + " claim cannot be re-settled");
++            }
++            LocalDate date = LocalDate.parse(was.date());
++            PeriodController.requireOpen(c, sheet, date);
++            BigDecimal amount = new BigDecimal(was.amount());
++            Late late = Late.of(c, sheet);
++            BigDecimal settledDue = late.withCharge(
++                    liveDue(amount, rateOn(c, sheet, was.personId(), date), SettingController.floor(c, sheet),
++                            late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
++                    amount, "OPEN", date, LocalDate.parse(was.dueBy()));
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
++                ps.setBigDecimal(1, settledDue);
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                if (ps.executeUpdate() == 0) {
++                    throw new ConflictResponse("The claim was changed by someone else");
++                }
++            }
++            Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
++                    was.number(), money(settledDue), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
++                    was.dueBy(), List.of());
++            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
++                    "date=" + claim.date()));
++            if (claim.number() != null) {
++                fields.add("number=" + claim.number());
++            }
++            fields.add("old=" + (was.settledDue() == null ? "n/a" : was.settledDue()));
++            fields.add("new=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
++            Audit.change("CLAIM_RESETTLED", sheet, by, fields.toArray(String[]::new));
++            log(c, sheet, claimId, "SETTLED", by);
++            before.audit(c, by);
++            return withLog(c, sheet, claim);
++        });
++        ctx.json(saved);
++    }
++
+     /** The person a claim is moved to. */
+     public record ReassignInput(Long personId) {
+     }

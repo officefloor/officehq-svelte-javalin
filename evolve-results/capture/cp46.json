@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "443a8030f242b56b2578a9e6f4820957342e3fef",
+  "reset_sha": "",
+  "preagent_sha": "af8e5945bccdcafa85cf19a70c351d0b820483b6",
+  "prev_sha": "af8e5945bccdcafa85cf19a70c351d0b820483b6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7943984,
+    "input_tokens": 34,
+    "output_tokens": 7141,
+    "cache_read_tokens": 761732,
+    "cache_creation_tokens": 62387,
+    "num_turns": 18,
+    "duration_ms": 204699,
+    "duration_api_ms": 63718,
+    "model": "claude-opus-5-5",
+    "session_id": "1a62be08-72bb-423e-bfe9-71c5f5ceb5fc",
+    "stop_reason": "success",
+    "result_text": "A steward can now re-settle a settled claim from a new \"Re-settle\" button on each claim row. All 4 tests in `bin/e2e` pass.\n\n**Server** (`ClaimController.resettle`, at `POST /api/sheets/{id}/claims/{claimId}/resettle`, registered in `Application`):\n- **Refusals:** it refuses, with nothing written to the store or the audit file, if the user isn't a steward, the claim isn't SETTLED, or the claim is in a closed period.\n- **New figure:** it works out what the claim would be due today as an open claim not bound by any statement. That means the current rate table, the person's grade, the floor, how the sheet rounds, and the late charge it would carry today. This is the same calculation a normal settle uses, so the two can't drift apart.\n- **Records:** it stores the new figure, adds a `SETTLED` line to the claim's status log, and writes `CLAIM_RESETTLED \u2026 person= amount= date= number= old=<previous> new=<new>`. The usual `ROLLUP`/`TOTALS` lines follow when the totals change.\n\n**Front end:** `resettleClaim` in `state/claims.svelte.ts` and the `claim-resettle` button in `PersonClaims.svelte`. A refusal shows in the claim's existing `claim-error` element, which is cleared when the next action on that claim is taken.\n\n**One behaviour to know:** \"today's rates\" means the rate table as it stands now, looked up for the claim's own date, the same way a normal settle picks its rate. A new rate whose start date is after the claim's date therefore won't change its figure. The tests don't tell these two readings apart, because the floor decided the result in the cases that could have.\n\nI also updated the class comment in `ClaimController`, which said SETTLED claims are final, to mention re-settling.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7943984,
+        "num_turns": 18,
+        "duration_ms": 204699,
+        "duration_api_ms": 63718,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
