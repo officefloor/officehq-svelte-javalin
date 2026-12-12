@@ -1,0 +1,675 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 981a380..1432ccc 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,3 +1,4 @@
++import { view } from '../state/view.svelte';
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
+ /** A non-2xx reply; `status` lets a caller tell a refusal (e.g. 409) from other failures, and
+@@ -9,7 +10,10 @@ export class HttpError extends Error {
+ }
+ 
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+-  const res = await fetch(path, init);
++  // The screen's as-of date goes with every request: the server shows the sheet as of then.
++  const headers = new Headers(init?.headers);
++  if (view.asOf) headers.set('X-As-Of', view.asOf);
++  const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     const body = (res.headers.get('Content-Type') ?? '').includes('json') ? await res.json().catch(() => null) : null;
+     throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, body);
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index bb704fe..e90b508 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -245,9 +245,11 @@
+     rowError = null;
+     patronError = null;
+     stating.add(person.id);
++    // The as-of date typed goes with this press only, taken or refused.
++    const asOf = (statementDates[person.id] ?? '').trim();
++    statementDates[person.id] = '';
+     try {
+-      await takeStatement(person.id, (statementDates[person.id] ?? '').trim());
+-      statementDates[person.id] = '';
++      await takeStatement(person.id, asOf);
+     } catch {
+       rowError = { id: person.id, message: 'Could not take the statement.' };
+     } finally {
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 7b4ebb7..b9e9fc8 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+-  import { session, signIn, loadSheet, setToday, archiveSheet } from '../state/session.svelte';
++  import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../state/session.svelte';
++  import { view } from '../state/view.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Periods from '../components/Periods.svelte';
+@@ -31,6 +32,33 @@
+   }
+   let signinBusy = false;
+ 
++  let asofInput = $state('');
++  let asofError = $state('');
++
++  async function submitAsOf(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    asofError = '';
++    const date = asofInput.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      asofError = 'Type a date (yyyy-mm-dd) to show the sheet as of.';
++      return;
++    }
++    try {
++      await setAsOf(date);
++    } catch {
++      asofError = 'Could not show the sheet as of that date.';
++    }
++  }
++
++  async function clearAsOf(): Promise<void> {
++    asofError = '';
++    try {
++      await setAsOf('');
++    } catch {
++      asofError = 'Could not show the sheet as it stands.';
++    }
++  }
++
+   async function submitToday(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (todayBusy) return;
+@@ -123,6 +151,16 @@
+       </label>
+       <button type="submit" data-testid="sheet-today-save">Set today</button>
+     </form>
++    <form data-testid="asof-form" onsubmit={submitAsOf}>
++      <p>As of: <strong data-testid="sheet-asof">{view.asOf}</strong></p>
++      <label>
++        Show as of
++        <input type="date" data-testid="asof-date" bind:value={asofInput} oninput={() => (asofError = '')} />
++      </label>
++      <button type="submit" data-testid="asof-set">Set as-of</button>
++      <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
++      {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
++    </form>
+ 
+     <Settings />
+     <Rates />
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index b8b9741..3460ec3 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -1,7 +1,7 @@
+ // The claims on the active sheet, newest first. Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+ import { people, heldOn } from './people.svelte';
+-import { session } from './session.svelte';
++import { session, sheetToday } from './session.svelte';
+ 
+ export interface Claim {
+   id: number;
+@@ -81,7 +81,7 @@ export function isOpen(claim: Claim): boolean {
+ /** Whether the claim is deferred: its deferred-until date is after the sheet's today. Until then it
+  *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
+ export function isDeferred(claim: Claim): boolean {
+-  return claim.deferredUntil !== null && claim.deferredUntil > session.today;
++  return claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
+ }
+ 
+ /** Whether the person's last statement binds the claim: stated, and not PENDING (a PENDING claim
+@@ -150,7 +150,7 @@ export function claimsOf(personId: number): Claim[] {
+ function heldClaim(claim: Claim): boolean {
+   const person = people.list.find((p) => p.id === claim.personId);
+   if (person === undefined) return false;
+-  return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= session.today);
++  return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= sheetToday());
+ }
+ 
+ /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
+@@ -167,7 +167,7 @@ const ACTIVE_DAYS = 30;
+ /** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
+  *  ACTIVE_DAYS days up to and including the sheet's today. */
+ export function isActive(personId: number): boolean {
+-  const today = session.today;
++  const today = sheetToday();
+   const since = new Date(Date.parse(`${today}T00:00:00Z`) - (ACTIVE_DAYS - 1) * 86_400_000)
+     .toISOString()
+     .slice(0, 10);
+diff --git a/src/main/frontend/src/state/grades.ts b/src/main/frontend/src/state/grades.ts
+index a13c5dd..8e12033 100644
+--- a/src/main/frontend/src/state/grades.ts
++++ b/src/main/frontend/src/state/grades.ts
+@@ -1,7 +1,7 @@
+ // A person's dated grade: each grade recorded is in force from its from-date (the first one from
+ // the beginning of time) until the person's next from-date.
+ import type { Grade, Person } from './people.svelte';
+-import { session } from './session.svelte';
++import { sheetToday } from './session.svelte';
+ 
+ /** The person's grade in force on `date`: the one whose from-date is the latest on or before it (no
+  *  from-date: from the beginning of time). */
+@@ -16,5 +16,5 @@ export function gradeOn(person: Person, date: string): Grade {
+ 
+ /** The person's grade in force on the sheet's today: the grade the list shows. */
+ export function gradeNow(person: Person): Grade {
+-  return gradeOn(person, session.today);
++  return gradeOn(person, sheetToday());
+ }
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 9d8a453..51ab76e 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -99,7 +99,11 @@ function base(sheet: string): string {
+ 
+ /** Re-read the sheet's people, their claims, the rates and the periods from the store; a reply for a sheet no longer
+  *  active is dropped. */
++let loads = 0;
++
+ export async function loadPeople(sheet: string): Promise<void> {
++  // Only the latest load is shown (a load for another sheet, or as of another date, may still answer).
++  const load = ++loads;
+   people.sheet = sheet;
+   people.list = [];
+   claims.sheet = sheet;
+@@ -129,7 +133,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+     fetchDelegations(sheet),
+     fetchClaimLocks(sheet),
+   ]);
+-  if (people.sheet !== sheet) return;
++  if (people.sheet !== sheet || load !== loads) return;
+   claims.list = claimList;
+   claims.locks = lockList;
+   rates.list = rateList;
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 5317a3c..0ba8052 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -5,7 +5,7 @@ import { getJson, postJson } from '../api/http';
+ import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, type Claim } from './claims.svelte';
+ import type { Grade, Person } from './people.svelte';
+ import { gradeOn, gradeNow } from './grades';
+-import { session } from './session.svelte';
++import { sheetToday } from './session.svelte';
+ import { latePctOn, floorOn, policyDate, settingNow } from './settings.svelte';
+ 
+ export interface Rate {
+@@ -71,7 +71,7 @@ export function rateOn(grade: Grade, date: string): string | null {
+ 
+ /** The grade's rate in force on the sheet's today. */
+ export function rateOf(grade: Grade): string | null {
+-  return rateOn(grade, session.today);
++  return rateOn(grade, sheetToday());
+ }
+ 
+ /** How a claim's figures round: half up, or half to even. */
+@@ -128,7 +128,7 @@ function floored(due: bigint | null, date: string): bigint | null {
+ /** The full 30 days an open (OPEN or PENDING) claim is overdue on the sheet's today; 0 when it is not overdue. */
+ function latePeriods(claim: Claim): number {
+   if (!isOverdue(claim)) return 0;
+-  const days = (Date.parse(`${session.today}T00:00:00Z`) - Date.parse(`${dueBy(claim)}T00:00:00Z`)) / 86_400_000;
++  const days = (Date.parse(`${sheetToday()}T00:00:00Z`) - Date.parse(`${dueBy(claim)}T00:00:00Z`)) / 86_400_000;
+   return Math.floor(days / 30);
+ }
+ 
+@@ -184,7 +184,7 @@ export function claimDue(claim: Claim, person: Person): string {
+ function figuresCents(person: Person): bigint | null {
+   const counted = claimsOf(person.id).filter(counts);
+   const now = gradeNow(person);
+-  const ended = rateEnded(now, session.today);
++  const ended = rateEnded(now, sheetToday());
+   // A due at another grade (the one in force on the claim's date), or any due once the grade's
+   // rate has run out by today, is a figure of its own too.
+   const ownFigure = (c: Claim) =>
+@@ -222,12 +222,12 @@ export function personExcess(person: Person): string {
+  *  claims dated within the 90 days up to and including the sheet's today; 0.00 with none. */
+ export function personBacking(person: Person, everyone: Person[]): string {
+   const patrons = everyone.filter((p) => person.patrons.includes(p.id));
+-  const since = plusDays(session.today, -89);
++  const since = plusDays(sheetToday(), -89);
+   return shown(
+     patrons.reduce(
+       (sum, p) =>
+         claimsOf(p.id)
+-          .filter((c) => c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= session.today)
++          .filter((c) => c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= sheetToday())
+           .reduce((s, c) => s + BigInt(cents(c.settledDue!)), sum),
+       0n,
+     ),
+@@ -247,7 +247,7 @@ export function dueBy(claim: Claim): string {
+ /** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by is before the
+  *  sheet's today. */
+ export function isOverdue(claim: Claim): boolean {
+-  return isOpen(claim) && !isDeferred(claim) && dueBy(claim) < session.today;
++  return isOpen(claim) && !isDeferred(claim) && dueBy(claim) < sheetToday();
+ }
+ 
+ /** A person's overdue claims that count (not on hold): how many, and their figures added up (a
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+index 0ec73c5..f3d8125 100644
+--- a/src/main/frontend/src/state/session.svelte.ts
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -3,9 +3,22 @@ import { postJson } from '../api/http';
+ import { loadPeople, loadWatches } from './people.svelte';
+ import { periods, fetchPeriods } from './periods.svelte';
+ import { claims } from './claims.svelte';
++import { view } from './view.svelte';
+ 
+ export const session = $state({ user: '', sheet: '', today: '', archived: false });
+ 
++/** The date every figure on screen is worked out for: the as-of date while one is set, else the
++ *  sheet's today. */
++export function sheetToday(): string {
++  return view.asOf || session.today;
++}
++
++/** Show the sheet as of the end of `date` (blank: as it stands), re-read from the store. */
++export async function setAsOf(date: string): Promise<void> {
++  view.asOf = date;
++  if (session.sheet) await loadPeople(session.sheet);
++}
++
+ export async function signIn(name: string): Promise<void> {
+   const res = await postJson<{ name: string }>('/api/signin', { name });
+   session.user = res.name;
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index 6f15311..9a4b89c 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -1,7 +1,7 @@
+ // The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date, the period numbering date the cap and the proof threshold), the permission matrix and the roles it assigns to user names.
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+-import { session } from './session.svelte';
++import { sheetToday } from './session.svelte';
+ 
+ /** A viewer sees every screen and figure and may change nothing. */
+ export type RoleName = 'clerk' | 'steward' | 'viewer';
+@@ -68,7 +68,7 @@ export function settingOn(key: string, date: string): string {
+ 
+ /** A setting's value in force on the sheet's today ('' when blank). */
+ export function settingNow(key: string): string {
+-  return settingOn(key, session.today);
++  return settingOn(key, sheetToday());
+ }
+ 
+ /** A clerk limit the server accepts: 0 or more, up to two decimals; blank for no limit. */
+@@ -110,7 +110,7 @@ export const POLICY_DATE = /^(\d{4}-\d{2}-\d{2})?$/;
+ /** The date that splits rounding: a claim dated before it rounds half up, on or after it half to
+  *  even. The sheet's today when blank. */
+ export function policyDate(): string {
+-  return settings.values['policy-date'] || session.today;
++  return settings.values['policy-date'] || sheetToday();
+ }
+ 
+ /** A period numbering date the server accepts: yyyy-mm-dd, or blank for off. */
+diff --git a/src/main/frontend/src/state/view.svelte.ts b/src/main/frontend/src/state/view.svelte.ts
+new file mode 100644
+index 0000000..6f7c881
+--- /dev/null
++++ b/src/main/frontend/src/state/view.svelte.ts
+@@ -0,0 +1,3 @@
++// This screen's as-of date: while set, the sheet is shown as it stood at the end of that date and
++// every change is refused. It belongs to this screen only; the server reads it from each request.
++export const view = $state({ asOf: '' });
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 0714eca..79cf74b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -33,6 +33,9 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
++            // A screen showing the sheet as of a date changes nothing, and reads the sheet as it stood then.
++            config.routes.before("/api/sheets/{id}/*", AsOfController::before);
++            config.routes.after("/api/*", AsOfController::after);
+             // A viewer changes nothing on a sheet.
+             config.routes.before("/api/sheets/{id}/*", RoleController::refuseViewer);
+             // An archived sheet changes no more.
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfController.java b/src/main/java/net/officefloor/hq/app/AsOfController.java
+new file mode 100644
+index 0000000..b8e3c3a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AsOfController.java
+@@ -0,0 +1,101 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.locks.ReentrantLock;
++
++/**
++ * The as-of view: a signed-in user's screen showing a sheet as it stood at the end of a past date.
++ * The screen sends its as-of date (yyyy-mm-dd) on every request in the {@value #HEADER} header; other
++ * users' screens send none and are unaffected. While it is set, every change is refused (409) and
++ * nothing is written, and every read is served from the sheet as restored by
++ * {@link SheetHistory#view} on a connection that is rolled back once the reply is made.
++ */
++public final class AsOfController {
++
++    public static final String HEADER = "X-As-Of";
++
++    private static final String LOCK = "asof-lock";
++
++    /** One view of a sheet restored at a time, so views never wait on each other's rows. */
++    private static final ConcurrentHashMap<String, ReentrantLock> SHEETS = new ConcurrentHashMap<>();
++
++    private AsOfController() {
++    }
++
++    /** The request's as-of date, or null when its screen shows the sheet as it stands. */
++    static LocalDate asOf(Context ctx) {
++        String raw = ctx.header(HEADER);
++        if (raw == null || raw.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("The as-of date must be yyyy-mm-dd");
++        }
++    }
++
++    /**
++     * Before every sheet request: with an as-of date, a change is refused (loading the sheet is not a
++     * change), and a read is served from the sheet as it stood then.
++     */
++    public static void before(Context ctx) throws SQLException {
++        LocalDate asOf = asOf(ctx);
++        if (asOf == null) {
++            return;
++        }
++        if ("POST".equals(ctx.method().name())) {
++            if (ctx.path().endsWith("/load")) {
++                return;
++            }
++            throw new ConflictResponse("Nothing can be changed while the sheet is shown as of a date");
++        }
++        if (!"GET".equals(ctx.method().name())) {
++            return;
++        }
++        String sheet = ctx.pathParam("id").trim();
++        ReentrantLock lock = SHEETS.computeIfAbsent(sheet, k -> new ReentrantLock());
++        lock.lock();
++        Connection c = null;
++        try {
++            c = Database.pooled();
++            c.setAutoCommit(false);
++            SheetHistory.view(c, sheet, asOf);
++            Database.beginView(c);
++            ctx.attribute(LOCK, lock);
++        } catch (SQLException | RuntimeException e) {
++            if (c != null) {
++                c.rollback();
++                c.close();
++            }
++            lock.unlock();
++            throw e;
++        }
++    }
++
++    /** After every request: a view served is rolled back, leaving the store as it was. */
++    public static void after(Context ctx) throws SQLException {
++        Connection c = Database.endView();
++        ReentrantLock lock = ctx.attribute(LOCK);
++        try {
++            if (c != null) {
++                try {
++                    c.rollback();
++                } finally {
++                    c.close();
++                }
++            }
++        } finally {
++            if (lock != null && lock.isHeldByCurrentThread()) {
++                lock.unlock();
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Database.java b/src/main/java/net/officefloor/hq/app/Database.java
+index 665377b..4ad333c 100644
+--- a/src/main/java/net/officefloor/hq/app/Database.java
++++ b/src/main/java/net/officefloor/hq/app/Database.java
+@@ -2,8 +2,13 @@ package net.officefloor.hq.app;
+ 
+ import com.zaxxer.hikari.HikariConfig;
+ import com.zaxxer.hikari.HikariDataSource;
++import java.io.PrintWriter;
++import java.lang.reflect.InvocationTargetException;
++import java.lang.reflect.Proxy;
+ import java.sql.Connection;
+ import java.sql.SQLException;
++import java.sql.SQLFeatureNotSupportedException;
++import java.util.logging.Logger;
+ import javax.sql.DataSource;
+ 
+ /**
+@@ -15,11 +20,114 @@ public final class Database {
+ 
+     private static final HikariDataSource DATA_SOURCE = create();
+ 
++    /**
++     * The connection of an as-of view being served on this thread (see {@link AsOfController}): while
++     * set, every connection handed out is this one, which never commits or closes, so what the
++     * request reads is the sheet as restored on it.
++     */
++    private static final ThreadLocal<Connection> VIEW = new ThreadLocal<>();
++
++    private static final DataSource SOURCE = new Source();
++
+     private Database() {
+     }
+ 
+     public static DataSource dataSource() {
+-        return DATA_SOURCE;
++        return SOURCE;
++    }
++
++    /** Serves this thread's requests from {@code c} until {@link #endView}. */
++    static void beginView(Connection c) {
++        VIEW.set(c);
++    }
++
++    /** The view this thread served from, if any, no longer in use; the caller rolls it back. */
++    static Connection endView() {
++        Connection c = VIEW.get();
++        VIEW.remove();
++        return c;
++    }
++
++    /** A fresh pooled connection, never the view's. */
++    static Connection pooled() throws SQLException {
++        return DATA_SOURCE.getConnection();
++    }
++
++    private static Connection connection() throws SQLException {
++        Connection view = VIEW.get();
++        if (view == null) {
++            return DATA_SOURCE.getConnection();
++        }
++        // Nothing done on a view is kept: commit, close and autocommit leave it as it is.
++        return (Connection) Proxy.newProxyInstance(Database.class.getClassLoader(), new Class<?>[] { Connection.class },
++                (proxy, method, args) -> {
++                    switch (method.getName()) {
++                        case "close", "commit", "setAutoCommit", "rollback", "releaseSavepoint":
++                            if (!"rollback".equals(method.getName()) || args == null || args.length == 0) {
++                                return null;
++                            }
++                            break;
++                        case "isClosed":
++                            return false;
++                        case "getAutoCommit":
++                            return false;
++                        default:
++                            break;
++                    }
++                    try {
++                        return method.invoke(view, args);
++                    } catch (InvocationTargetException e) {
++                        throw e.getCause();
++                    }
++                });
++    }
++
++    /** The app's data source: the pool, or this thread's as-of view while one is served. */
++    private static final class Source implements DataSource {
++        @Override
++        public Connection getConnection() throws SQLException {
++            return connection();
++        }
++
++        @Override
++        public Connection getConnection(String username, String password) throws SQLException {
++            return connection();
++        }
++
++        @Override
++        public PrintWriter getLogWriter() throws SQLException {
++            return DATA_SOURCE.getLogWriter();
++        }
++
++        @Override
++        public void setLogWriter(PrintWriter out) throws SQLException {
++            DATA_SOURCE.setLogWriter(out);
++        }
++
++        @Override
++        public void setLoginTimeout(int seconds) throws SQLException {
++            DATA_SOURCE.setLoginTimeout(seconds);
++        }
++
++        @Override
++        public int getLoginTimeout() throws SQLException {
++            return DATA_SOURCE.getLoginTimeout();
++        }
++
++        @Override
++        public Logger getParentLogger() throws SQLFeatureNotSupportedException {
++            return DATA_SOURCE.getParentLogger();
++        }
++
++        @Override
++        public <T> T unwrap(Class<T> iface) throws SQLException {
++            return DATA_SOURCE.unwrap(iface);
++        }
++
++        @Override
++        public boolean isWrapperFor(Class<?> iface) throws SQLException {
++            return DATA_SOURCE.isWrapperFor(iface);
++        }
+     }
+ 
+     /** Work done on one connection inside a transaction. */
+@@ -33,7 +141,7 @@ public final class Database {
+      * rolls back on any exception (a refusal, a failed audit write), so nothing is half-saved.
+      */
+     public static <T> T transaction(Work<T> work) throws SQLException {
+-        try (Connection c = DATA_SOURCE.getConnection()) {
++        try (Connection c = connection()) {
+             c.setAutoCommit(false);
+             try {
+                 T result = work.run(c);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index 35be298..be14c7c 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -32,7 +32,8 @@ public final class SheetHistory {
+ 
+     /** Tables kept whole: their rows are replaced by the kept ones. */
+     private static final List<String> REPLACED = List.of("person_grade", "person_hold", "rate", "setting_dated",
+-            "grade_terms");
++            "grade_terms", "statement", "person_patron", "person_watch", "sheet_role", "sheet_delegation",
++            "sheet_permission");
+ 
+     /** Columns never put back: keys, and what decides no figure (and must stay unique). */
+     private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY");
+@@ -96,6 +97,65 @@ public final class SheetHistory {
+         if (data == null) {
+             return null;
+         }
++        return apply(c, sheet, date, data);
++    }
++
++    /**
++     * Puts the sheet back as it stood at the end of {@code date} for an as-of view, on {@code c} (the
++     * caller rolls it back once it has read from it): from {@code date} on the sheet's today, the
++     * sheet as stored with {@code date} for its today; before its first today, an empty sheet; else
++     * what was kept for that date, without the people added since.
++     */
++    static void view(Connection c, String sheet, LocalDate date) throws SQLException {
++        LocalDate today = SheetController.today(c, sheet);
++        if (!date.isBefore(today)) {
++            exec(c, "UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(date), sheet);
++            return;
++        }
++        Past then = restore(c, sheet, date);
++        if (then == null) {
++            then = apply(c, sheet, date, empty(c, sheet));
++        }
++        // People added since go, with what hangs off them (all put back as kept, above).
++        exec(c, "DELETE FROM claim_lock WHERE sheet_id = ?", sheet);
++        List<Long> gone = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (!then.people().contains(rs.getLong(1))) {
++                        gone.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        for (Long id : gone) {
++            exec(c, "DELETE FROM person WHERE id = ?", id);
++        }
++    }
++
++    /** A sheet that stored nothing: no rows, and a new sheet's own settings. */
++    private static Map<String, List<Map<String, Object>>> empty(Connection c, String sheet) throws SQLException {
++        String temp = "~asof-" + java.util.UUID.randomUUID();
++        exec(c, "INSERT INTO sheet (id) VALUES (?)", temp);
++        Map<String, List<Map<String, Object>>> data = new HashMap<>();
++        ArrayList<LinkedHashMap<String, Object>> fresh = rows(c, "SELECT * FROM sheet WHERE id = ?", temp);
++        exec(c, "DELETE FROM sheet WHERE id = ?", temp);
++        for (LinkedHashMap<String, Object> row : fresh) {
++            row.put("ID", sheet);
++        }
++        data.put("sheet", new ArrayList<>(fresh));
++        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due")) {
++            data.put(table, List.of());
++        }
++        for (String table : REPLACED) {
++            data.put(table, List.of());
++        }
++        return data;
++    }
++
++    private static Past apply(Connection c, String sheet, LocalDate date, Map<String, List<Map<String, Object>>> data)
++            throws SQLException {
+         Set<Long> claimIds = ids(data.get("claim"));
+         Set<Long> periodIds = ids(data.get("period"));
+ 
+@@ -114,8 +174,11 @@ public final class SheetHistory {
+             update(c, "person", row, PERSON_KEEP);
+         }
+         for (String table : REPLACED) {
++            if (!data.containsKey(table)) {
++                continue; // kept before the table was
++            }
+             exec(c, "DELETE FROM " + table + " WHERE sheet_id = ?", sheet);
+-            for (Map<String, Object> row : data.get(table)) {
++            for (Map<String, Object> row : data.getOrDefault(table, List.of())) {
+                 insert(c, table, row);
+             }
+         }
