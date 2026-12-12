@@ -1,0 +1,259 @@
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index c12677d..a75cec1 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -152,3 +152,22 @@ export interface GradeDues {
+ export function loadGradeDues(id: string): Promise<GradeDues> {
+   return getJson<GradeDues>(`/api/sheets/${encodeURIComponent(id)}/grade-dues`);
+ }
++
++/** One of the sheet's policy versions, as the policy viewer shows it. */
++export interface PolicyVersion {
++  /** Its number: versions are numbered from 1 in the order made. */
++  version: number;
++  /** The date it takes effect from (YYYY-MM-DD); blank for the start. */
++  from: string;
++  /** The policy setting it changed. */
++  key: string;
++  /** The value it set; blank for none. */
++  value: string;
++  /** How many claims it is the policy version of. */
++  claims: number;
++}
++
++/** The sheet's policy versions, oldest first. */
++export function listPolicyVersions(id: string): Promise<PolicyVersion[]> {
++  return getJson<PolicyVersion[]>(`/api/sheets/${encodeURIComponent(id)}/policy-versions`);
++}
+diff --git a/src/main/frontend/src/components/PolicyViewer.svelte b/src/main/frontend/src/components/PolicyViewer.svelte
+new file mode 100644
+index 0000000..72a8dcd
+--- /dev/null
++++ b/src/main/frontend/src/components/PolicyViewer.svelte
+@@ -0,0 +1,38 @@
++<script lang="ts">
++  import { listPolicyVersions, type PolicyVersion } from '../api/sheets';
++
++  // The sheet's policy versions, one line per version, oldest first, as
++  // <version> <from or start> <key>=<value> <count of claims whose policy version it is>.
++  let { sheetId }: { sheetId: string } = $props();
++
++  let versions = $state<PolicyVersion[]>([]);
++  let loading = $state(false);
++  let error = $state('');
++
++  async function show(): Promise<void> {
++    if (loading) return;
++    error = '';
++    versions = [];
++    loading = true;
++    try {
++      versions = await listPolicyVersions(sheetId);
++    } catch {
++      error = 'Could not read the policy versions.';
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++<section data-testid="policy-section">
++  <h3>Policy versions</h3>
++  <button type="button" data-testid="policy-show" disabled={loading} onclick={show}>Show policy versions</button>
++  {#if error}
++    <p role="alert" data-testid="policy-error">{error}</p>
++  {/if}
++  <ul data-testid="policy-list">
++    {#each versions as v (v.version)}
++      <li data-testid="policy-line">{v.version} {v.from || 'start'} {v.key}={v.value} {v.claims}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index d478e05..346031c 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -10,6 +10,7 @@
+   import Activity from '../components/Activity.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import Duplicates from '../components/Duplicates.svelte';
++  import PolicyViewer from '../components/PolicyViewer.svelte';
+   import { loadLocale, saveLocale } from '../api/user';
+   import { LOCALES } from '../locale.svelte';
+   import { COLUMNS, readColumns, resetColumns, setShown, shows } from '../columns.svelte';
+@@ -440,6 +441,7 @@
+         <Notes sheetId={session.sheetId} />
+         <TreeSearch sheetId={session.sheetId} />
+         <Duplicates sheetId={session.sheetId} />
++        <PolicyViewer sheetId={session.sheetId} />
+         <AuditViewer sheetId={session.sheetId} />
+         <Activity sheetId={session.sheetId} />
+       {/key}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 255c3ba..3e31a84 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -68,6 +68,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/tree-people", SearchController::treePeople);
+             config.routes.get("/api/sheets/{id}/duplicates", DuplicatesController::list);
++            config.routes.get("/api/sheets/{id}/policy-versions", PolicyController::list);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 9bc32a0..a2264f7 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -110,8 +110,8 @@ public final class CloneController {
+                 "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting_value) "
+                         + "SELECT ?, setting_key, from_date, setting_value FROM setting_value WHERE sheet_id = ? "
+                         + "ORDER BY setting_key, from_date",
+-                "INSERT INTO policy_version (sheet_id, setting_key, from_date) "
+-                        + "SELECT ?, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY id",
++                "INSERT INTO policy_version (sheet_id, setting_key, from_date, setting_value) "
++                        + "SELECT ?, setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ? ORDER BY id",
+                 "INSERT INTO sheet_role (sheet_id, user_name, role) "
+                         + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+                 "INSERT INTO sheet_permission (sheet_id, action, roles) "
+diff --git a/src/main/java/net/officefloor/hq/app/DatedSettings.java b/src/main/java/net/officefloor/hq/app/DatedSettings.java
+index 8ade2f9..b7fdde9 100644
+--- a/src/main/java/net/officefloor/hq/app/DatedSettings.java
++++ b/src/main/java/net/officefloor/hq/app/DatedSettings.java
+@@ -83,17 +83,18 @@ final class DatedSettings {
+ 
+     /**
+      * Records the sheet's next policy version when {@code key} is a policy setting: its value from
+-     * {@code from} (null: counts on every date).
++     * {@code from} (null: counts on every date), set to {@code value} (null: blank).
+      */
+-    static void recordVersion(Connection c, String sheet, String key, LocalDate from) throws SQLException {
++    static void recordVersion(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
+         if (!POLICY_KEYS.contains(key)) {
+             return;
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO policy_version (sheet_id, setting_key, from_date) VALUES (?, ?, ?)")) {
++                "INSERT INTO policy_version (sheet_id, setting_key, from_date, setting_value) VALUES (?, ?, ?, ?)")) {
+             ps.setString(1, sheet);
+             ps.setString(2, key);
+             ps.setObject(3, from == null ? null : java.sql.Date.valueOf(from), java.sql.Types.DATE);
++            ps.setString(4, value);
+             ps.executeUpdate();
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/PolicyController.java b/src/main/java/net/officefloor/hq/app/PolicyController.java
+new file mode 100644
+index 0000000..9c27d0c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PolicyController.java
+@@ -0,0 +1,79 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * The policy viewer: the sheet's policy versions, oldest first, each with the claims whose policy
++ * version it is (a claim's version is how many versions take effect on or before its date; DELETED
++ * claims left out).
++ */
++final class PolicyController {
++
++    private PolicyController() {
++    }
++
++    /**
++     * One policy version: {@code version} its number, {@code from} the date it takes effect from
++     * (YYYY-MM-DD; blank for the start), {@code key} the setting, {@code value} the value set (blank
++     * for none) and {@code claims} how many claims it is the policy version of.
++     */
++    record PolicyVersion(int version, String from, String key, String value, int claims) {
++    }
++
++    /** GET /api/sheets/{id}/policy-versions — the sheet's policy versions, oldest first. */
++    static void list(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        List<String[]> versions = new ArrayList<>();
++        List<java.sql.Date> froms = new ArrayList<>();
++        try (Connection c = AsOf.connection(ctx, sheet)) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ? ORDER BY id")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        java.sql.Date from = rs.getDate(2);
++                        froms.add(from);
++                        versions.add(new String[] {rs.getString(1), from == null ? "" : from.toLocalDate().toString(),
++                                rs.getString(3) == null ? "" : rs.getString(3)});
++                    }
++                }
++            }
++            int[] counts = new int[versions.size()];
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT claim_date FROM claim WHERE sheet_id = ? AND status <> 'DELETED'")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        java.sql.Date date = rs.getDate(1);
++                        int n = 0;
++                        for (java.sql.Date from : froms) {
++                            if (from == null || !from.after(date)) {
++                                n++;
++                            }
++                        }
++                        if (n > 0) {
++                            counts[n - 1]++;
++                        }
++                    }
++                }
++            }
++            List<PolicyVersion> out = new ArrayList<>();
++            for (int i = 0; i < versions.size(); i++) {
++                String[] v = versions.get(i);
++                out.add(new PolicyVersion(i + 1, v[1], v[0], v[2], counts[i]));
++            }
++            ctx.json(out);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 72ea195..ca46c90 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -496,7 +496,7 @@ public final class SettingsController {
+             for (Map.Entry<String, String> e : dated.entrySet()) {
+                 java.time.LocalDate from = given.get(e.getKey());
+                 DatedSettings.record(c, sheet, e.getKey(), from == null ? today : from, e.getValue());
+-                DatedSettings.recordVersion(c, sheet, e.getKey(), from == null ? today : from);
++                DatedSettings.recordVersion(c, sheet, e.getKey(), from == null ? today : from, e.getValue());
+                 List<String> fields = new ArrayList<>(List.of("key=" + e.getKey(),
+                         "value=" + (e.getValue() == null ? "" : e.getValue())));
+                 if (from != null) {
+diff --git a/src/main/resources/db/migration/V129__policy_version_value.sql b/src/main/resources/db/migration/V129__policy_version_value.sql
+new file mode 100644
+index 0000000..3a92de3
+--- /dev/null
++++ b/src/main/resources/db/migration/V129__policy_version_value.sql
+@@ -0,0 +1,11 @@
++-- Each policy version keeps the value it set (null: blank), for the policy viewer. Versions made
++-- before this keep the value recorded for their key and from-date.
++ALTER TABLE policy_version ADD COLUMN setting_value VARCHAR(1000);
++
++UPDATE policy_version pv SET setting_value = (
++    SELECT sv.setting_value FROM setting_value sv
++    WHERE sv.sheet_id = pv.sheet_id AND sv.setting_key = pv.setting_key AND sv.from_date = pv.from_date);
++
++-- Re-create the history trigger so it reads the table's columns as they now are (see V69).
++DROP TRIGGER policy_version_history;
++CREATE TRIGGER policy_version_history AFTER INSERT, UPDATE, DELETE ON policy_version FOR EACH ROW CALL 'net.officefloor.hq.app.HistoryTrigger';
