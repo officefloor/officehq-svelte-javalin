@@ -855,7 +855,7 @@ public final class ClaimController {
         }
         boolean opening = "OPEN".equals(t.to()) && "DRAFT".equals(was.status());
         String openedBy = opening ? by : was.openedBy();
-        // Opening gives the next number — the sheet's, or within the claim's period once period
+        // Opening gives the next number — the sheet tree's shared sequence, or within the claim's period once period
         // numbering is in force; voiding and settling keep it (never reused).
         Integer sheetNumber = null;
         String number = was.number();
@@ -1609,24 +1609,47 @@ public final class ClaimController {
     }
 
     /**
-     * Takes the sheet's next claim number. The increment locks the sheet's row until the transaction
-     * ends, so two claims opened at once get different numbers, with no gaps.
+     * Takes the next claim number of the sheet's tree: the sheets sharing its topmost ancestor share
+     * one sequence, so the number follows the last one given on any sheet of the tree (each sheet
+     * records the last number it gave). The tree's rows are locked, in id order, until the
+     * transaction ends, so two claims opened at once anywhere in the tree get different numbers.
      */
     private static int nextNumber(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
-            ps.setString(1, sheet);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("No such sheet");
+        List<String> up = RateController.ancestors(c, sheet, Integer.MAX_VALUE);
+        String root = up.isEmpty() ? sheet : up.get(up.size() - 1);
+        java.util.TreeSet<String> tree = new java.util.TreeSet<>(SheetController.descendants(c, root));
+        tree.add(root);
+        tree.add(sheet);
+        int last = 0;
+        boolean found = false;
+        for (String id : tree) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE sheet SET last_claim_number = last_claim_number WHERE id = ?")) {
+                ps.setString(1, id);
+                if (ps.executeUpdate() == 0) {
+                    continue;
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
+                ps.setString(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getInt(1));
+                        found |= id.equals(sheet);
+                    }
+                }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getInt(1);
-            }
+        if (!found) {
+            throw new NotFoundResponse("No such sheet");
         }
+        int next = last + 1;
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
+            ps.setInt(1, next);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        return next;
     }
 
     /** Whether period numbering is in force: the setting is a date and the sheet's today is on or after it. */
