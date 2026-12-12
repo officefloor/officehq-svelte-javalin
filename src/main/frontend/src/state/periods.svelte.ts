@@ -10,6 +10,8 @@ export interface Period {
   name: string;
   from: string; // yyyy-mm-dd
   to: string; // yyyy-mm-dd
+  closed: boolean;
+  closedTotal: string | null; // the due-total fixed when it was closed
 }
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -28,14 +30,24 @@ export async function addPeriod(name: string, from: string, to: string): Promise
   if (periods.sheet === sheet) periods.list.push(added);
 }
 
+/** Close a period, fixing its due-total; rejects when the store refuses it. */
+export async function closePeriod(name: string): Promise<void> {
+  const sheet = periods.sheet;
+  const closed = await postJson<Period>(`${base(sheet)}/${encodeURIComponent(name)}/close`, {});
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((p) => p.name === name);
+  if (i >= 0) periods.list[i] = closed;
+}
+
 /** The period whose dates contain `date`; null when there is none. */
 export function periodOf(date: string): Period | null {
   return periods.list.find((p) => p.from <= date && date <= p.to) ?? null;
 }
 
-/** A period's due-total: the figures of the counted claims whose date falls in it (a claim with no
+/** A period's due-total: the one fixed when it was closed; while open, the figures of the counted claims whose date falls in it (a claim with no
  *  figure adds nothing). */
 export function periodDue(period: Period, people: Person[]): string {
+  if (period.closed && period.closedTotal !== null) return period.closedTotal;
   let sum = 0n;
   for (const c of claims.list) {
     if (!counts(c) || c.date < period.from || c.date > period.to) continue;

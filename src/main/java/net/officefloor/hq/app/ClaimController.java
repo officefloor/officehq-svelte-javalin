@@ -96,6 +96,7 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Valid in = valid(body, SheetController.today(c, sheet));
             String person = personName(c, sheet, personId);
+            PeriodController.requireOpen(c, sheet, in.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -127,6 +128,8 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Valid in = valid(body, SheetController.today(c, sheet));
             Stored stored = stored(c, sheet, claimId);
+            PeriodController.requireOpen(c, sheet, LocalDate.parse(stored.claim().date()));
+            PeriodController.requireOpen(c, sheet, in.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, in.amount());
@@ -162,6 +165,7 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Stored stored = stored(c, sheet, claimId);
             Claim was = stored.claim();
+            PeriodController.requireOpen(c, sheet, LocalDate.parse(was.date()));
             if (!t.from().contains(was.status())) {
                 throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
             }

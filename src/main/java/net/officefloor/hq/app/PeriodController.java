@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -25,8 +27,11 @@ public final class PeriodController {
     public record PeriodInput(String name, String from, String to) {
     }
 
-    /** A period as sent to the screen; {@code from} and {@code to} are yyyy-mm-dd. */
-    public record Period(String name, String from, String to) {
+    /**
+     * A period as sent to the screen; {@code from} and {@code to} are yyyy-mm-dd. {@code closedTotal}
+     * is the due-total fixed when it was closed (two decimals), or null while it is open.
+     */
+    public record Period(String name, String from, String to, boolean closed, String closedTotal) {
     }
 
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
@@ -35,12 +40,13 @@ public final class PeriodController {
         List<Period> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                        "SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
-                            rs.getDate(3).toLocalDate().toString()));
+                            rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
+                            ClaimController.money(rs.getBigDecimal(5))));
                 }
             }
         }
@@ -87,9 +93,68 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + from, "to=" + to);
-            return new Period(name, from.toString(), to.toString());
+            return new Period(name, from.toString(), to.toString(), false, null);
         });
         ctx.status(201).json(added);
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{name}/close — closes a period, fixing its due-total as it is now;
+     * refused (409) when it is already closed, 404 when there is no such period.
+     */
+    public static void close(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String name = ctx.pathParam("name");
+        String by = SessionController.user(ctx);
+        Period closed = Database.transaction(c -> {
+            Rollup.before(c, sheet);
+            LocalDate from;
+            LocalDate to;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT from_date, to_date, closed FROM period WHERE sheet_id = ? AND name = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such period");
+                    }
+                    if (rs.getBoolean(3)) {
+                        throw new ConflictResponse("The period is already closed");
+                    }
+                    from = rs.getDate(1).toLocalDate();
+                    to = rs.getDate(2).toLocalDate();
+                }
+            }
+            BigDecimal total = Rollup.dueBetween(c, sheet, from, to);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE")) {
+                ps.setBigDecimal(1, total);
+                ps.setString(2, sheet);
+                ps.setString(3, name);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The period was changed by someone else");
+                }
+            }
+            String shown = ClaimController.money(total);
+            Audit.change("PERIOD_CLOSED", sheet, by, "period=" + name, "total=" + shown);
+            return new Period(name, from.toString(), to.toString(), true, shown);
+        });
+        ctx.json(closed);
+    }
+
+    /** Refuses (409) a change to a claim dated {@code date} when a closed period on the sheet contains it. */
+    static void requireOpen(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("The claim's date is in the closed period " + rs.getString(1));
+                }
+            }
+        }
     }
 
     private static LocalDate date(String raw, String which) {

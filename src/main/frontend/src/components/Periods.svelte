@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { periods, addPeriod, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, closePeriod, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -10,6 +10,23 @@
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
   let busy = false;
+
+  // The last refused action on a period, by its name; cleared when the next action on it is taken.
+  let rowErrors = $state<Record<string, string>>({});
+  let closing = new Set<string>();
+
+  async function close(name: string): Promise<void> {
+    if (closing.has(name)) return;
+    closing.add(name);
+    delete rowErrors[name];
+    try {
+      await closePeriod(name);
+    } catch {
+      rowErrors[name] = 'Could not close the period: it is already closed.';
+    } finally {
+      closing.delete(name);
+    }
+  }
 
   const sorted = $derived([...periods.list].sort((a, b) => a.from.localeCompare(b.from)));
 
@@ -67,7 +84,7 @@
   </form>
 
   <table data-testid="period-list">
-    <thead><tr><th>Period</th><th>From</th><th>To</th><th>Due-total</th></tr></thead>
+    <thead><tr><th>Period</th><th>From</th><th>To</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each sorted as p (p.name)}
         <tr data-testid="period-row-{p.name}">
@@ -75,6 +92,13 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{periodDue(p, people.list)}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td>
+            {#if !p.closed}
+              <button type="button" data-testid="period-close" onclick={() => close(p.name)}>Close</button>
+            {/if}
+            {#if rowErrors[p.name]}<p data-testid="period-error" role="alert">{rowErrors[p.name]}</p>{/if}
+          </td>
         </tr>
       {/each}
     </tbody>
