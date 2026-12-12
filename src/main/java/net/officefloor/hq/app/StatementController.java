@@ -63,8 +63,11 @@ public final class StatementController {
                     figure = new BigDecimal(claim.statedDue());
                     kept = true;
                 } else {
+                    String grade = person.gradeOn(LocalDate.parse(claim.date()));
                     figure = ClaimController.floored(ClaimController.due(new BigDecimal(claim.amount()),
-                            rateOn(c, sheet, person.grade(), LocalDate.parse(claim.date()))), floor);
+                            rateOn(c, sheet, grade, LocalDate.parse(claim.date()))), floor);
+                    // A due at another grade (the one in force on the claim's date) is a figure of its own.
+                    kept |= figure != null && !grade.equals(person.grade());
                 }
                 // The statement binds the figure under any late charge; its due-total counts the charge
                 // the claim has today (a settled claim's is frozen into its figure already).

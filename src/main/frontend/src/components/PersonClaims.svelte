@@ -10,9 +10,10 @@
   } from '../state/claims.svelte';
   import { claimDue, dueBy, isOverdue } from '../state/rates.svelte';
   import { periodOf } from '../state/periods.svelte';
-  import type { Grade } from '../state/people.svelte';
+  import type { Person } from '../state/people.svelte';
 
-  let { personId, grade }: { personId: number; grade: Grade } = $props();
+  let { person }: { person: Person } = $props();
+  const personId = $derived(person.id);
 
   const list = $derived(claimsOf(personId));
 
@@ -125,7 +126,7 @@
         <td data-testid="claim-amount">{claim.amount}</td>
         <td data-testid="claim-date">{claim.date}</td>
         <td data-testid="claim-note">{claim.note}</td>
-        <td data-testid="claim-due">{claimDue(claim, grade)}</td>
+        <td data-testid="claim-due">{claimDue(claim, person)}</td>
         <td data-testid="claim-status">{claim.status}</td>
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
         <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>

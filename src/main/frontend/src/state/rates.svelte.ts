@@ -4,6 +4,7 @@
 import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
+import { gradeOn, gradeNow } from './grades';
 import { session } from './session.svelte';
 import { settings, termsDays, latePct } from './settings.svelte';
 
@@ -106,9 +107,11 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
 }
 
 /** A claim's figure in whole cents: its settled due (late charge frozen in), or the figure its
- *  person's last statement bound it to or its live due at the rate in force on the claim's date (at
- *  least the sheet's floor), with its late charge on top when overdue; null when it has none. */
-export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
+ *  person's last statement bound it to or its live due at the rate in force on the claim's date for
+ *  the person's grade on that date (at least the sheet's floor), with its late charge on top when
+ *  overdue; null when it has none. */
+export function claimDueCents(claim: Claim, person: Person): bigint | null {
+  const grade = gradeOn(person, claim.date);
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
   const base = claim.stated
     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
@@ -117,17 +120,21 @@ export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
 }
 
 /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */
-export function claimDue(claim: Claim, grade: Grade): string {
-  return shown(claimDueCents(claim, grade));
+export function claimDue(claim: Claim, person: Person): string {
+  return shown(claimDueCents(claim, person));
 }
 
 /** A person's due-total: the sum of their counted claims' figures (a claim with no figure adds
  *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted claim keeps a
- *  figure (settled or stated). */
+ *  figure (settled, stated, or due at another grade: the one in force on the claim's date). */
 function personDueCents(person: Person): bigint | null {
   const counted = claimsOf(person.id).filter(counts);
-  if (rateOf(person.grade) === null && !counted.some(keepsFigure)) return null;
-  return counted.reduce((sum, c) => sum + (claimDueCents(c, person.grade) ?? 0n), 0n);
+  const now = gradeNow(person);
+  // A due at another grade (the one in force on the claim's date) is a figure of its own too.
+  const ownFigure = (c: Claim) =>
+    keepsFigure(c) || (gradeOn(person, c.date) !== now && claimDueCents(c, person) !== null);
+  if (rateOf(now) === null && !counted.some(ownFigure)) return null;
+  return counted.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
 }
 
 export function personDue(person: Person): string {
@@ -163,7 +170,7 @@ function overdueOf(person: Person): { count: number; cents: bigint } {
   const overdue = claimsOf(person.id).filter((c) => counts(c) && isOverdue(c));
   return {
     count: overdue.length,
-    cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, person.grade) ?? 0n), 0n),
+    cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n),
   };
 }
 

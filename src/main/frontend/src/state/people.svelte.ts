@@ -11,7 +11,11 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
 export interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today when the server sent the person. */
   grade: Grade;
+  /** Every grade recorded for the person, each in force from its from-date (null: from the
+   *  beginning of time), earliest first. */
+  grades: { grade: Grade; from: string | null }[];
   /** The version of the stored values; a save sends back the version its editor loaded. */
   version: number;
   /** How many statements the person has had. */
@@ -93,13 +97,20 @@ function replace(person: Person): void {
   if (i >= 0) people.list[i] = person;
 }
 
-/** Saves a person against the version its editor loaded; rejects with StaleEdit when someone else
- *  saved the person since. */
-export async function updatePerson(id: number, name: string, grade: Grade, version: number): Promise<void> {
+/** Saves a person against the version its editor loaded, recording the grade from `gradeFrom`
+ *  (blank: the sheet's today; with the grade left as the row showed it, records no grade); rejects
+ *  with StaleEdit when someone else saved the person since. */
+export async function updatePerson(
+  id: number,
+  name: string,
+  grade: Grade,
+  gradeFrom: string,
+  version: number,
+): Promise<void> {
   const sheet = people.sheet;
   let saved: Person;
   try {
-    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, version });
+    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, version });
   } catch (e) {
     const body = e instanceof HttpError ? (e.body as { error?: string; current?: Person } | null) : null;
     if (body?.error === 'stale' && body.current) {

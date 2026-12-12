@@ -25,11 +25,14 @@
     overdueCount,
     overdueTotal,
   } from '../state/rates.svelte';
+  import { gradeNow } from '../state/grades';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
 
   let name = $state('');
   let grade = $state<Grade>('A');
+  // The date the grade is recorded from; blank is the sheet's today.
+  let gradeFrom = $state('');
   let editingId = $state<number | null>(null);
   // The version of the person the editor loaded, sent back with the save.
   let editingVersion = 0;
@@ -145,6 +148,7 @@
   function reset(): void {
     name = '';
     grade = 'A';
+    gradeFrom = '';
     editingId = null;
   }
 
@@ -154,7 +158,8 @@
     editingId = person.id;
     editingVersion = person.version;
     name = person.name;
-    grade = person.grade;
+    grade = gradeNow(person);
+    gradeFrom = '';
   }
 
   function cancel(): void {
@@ -176,17 +181,22 @@
       error = 'That name is already in use on this sheet.';
       return;
     }
+    const from = gradeFrom.trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      error = 'Type a from-date (yyyy-mm-dd), or leave it blank for today.';
+      return;
+    }
     busy = true;
     try {
       if (editingId === null) await addPerson(trimmed, grade);
-      else await updatePerson(editingId, trimmed, grade, editingVersion);
+      else await updatePerson(editingId, trimmed, grade, from, editingVersion);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
         // Show what is stored now; saving again saves over these values.
         editingVersion = e.current.version;
         name = e.current.name;
-        grade = e.current.grade;
+        grade = gradeNow(e.current);
         error = 'Someone else saved this person meanwhile; the form now shows their values.';
         return;
       }
@@ -213,6 +223,10 @@
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
+    <label>
+      Grade from
+      <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save'}</button>
     {#if editingId !== null}
       <button type="button" data-testid="person-form-cancel" onclick={cancel}>Cancel</button>
@@ -233,7 +247,7 @@
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name">{person.name}</td>
-          <td data-testid="person-grade">{person.grade}</td>
+          <td data-testid="person-grade">{gradeNow(person)}</td>
           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
           <td data-testid="person-due-total">{personDue(person)}</td>
           <td data-testid="person-overdue-count">{personOverdueCount(person)}</td>
@@ -283,7 +297,7 @@
               <p data-testid="person-error" role="alert">{rowError.message}</p>
             {/if}
           </td>
-          <td><PersonClaims personId={person.id} grade={person.grade} /></td>
+          <td><PersonClaims {person} /></td>
         </tr>
       {/each}
     </tbody>

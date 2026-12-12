@@ -52,7 +52,7 @@ export function periodDue(period: Period, people: Person[]): string {
   for (const c of claims.list) {
     if (!counts(c) || c.date < period.from || c.date > period.to) continue;
     const person = people.find((p) => p.id === c.personId);
-    if (person) sum += claimDueCents(c, person.grade) ?? 0n;
+    if (person) sum += claimDueCents(c, person) ?? 0n;
   }
   return money(Number(sum));
 }

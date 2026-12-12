@@ -367,18 +367,20 @@ public final class ClaimController {
     }
 
     /**
-     * The sheet's rate in force on {@code date} for the grade the person has now: the one whose
-     * from-date is the latest on or before it (no from-date: from the beginning of time); null when
-     * there is none.
+     * The sheet's rate in force on {@code date} for the grade the person has on that date: the one
+     * whose from-date is the latest on or before it (no from-date: from the beginning of time); null
+     * when there is none.
      */
     private static BigDecimal rateOn(Connection c, String sheet, long personId, LocalDate date)
             throws SQLException {
+        String grade = PersonController.gradeOn(
+                PersonController.grades(c, sheet).getOrDefault(personId, List.of()), date);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                        + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
+                "SELECT r.pct FROM rate r WHERE r.sheet_id = ? AND r.grade = ?"
+                        + " AND (r.from_date IS NULL OR r.from_date <= ?)"
                         + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
-            ps.setLong(1, personId);
-            ps.setString(2, sheet);
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
             ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getBigDecimal(1) : null;

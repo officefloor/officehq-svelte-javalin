@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** The people kept on a sheet: each has a name and a grade (A, B or C). */
+/**
+ * The people kept on a sheet: each has a name and a dated grade (A, B or C): each grade recorded is in
+ * force from its from-date (the first one from the beginning of time) until the next one.
+ */
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -28,30 +31,45 @@ public final class PersonController {
     }
 
     /** A person's values as a form sends them; {@code version} is the version an editor loaded. */
-    public record PersonInput(String name, String grade, Integer version) {
+    public record PersonInput(String name, String grade, String gradeFrom, Integer version) {
+    }
+
+    /** A grade recorded for a person, in force from {@code from} (null: from the beginning of time). */
+    public record GradeFrom(String grade, String from) {
     }
 
     /**
      * A person as sent to the screen, with their statements: how many were taken, and the last one's
      * due-total ("n/a" when it had none) and date; both null before the first statement. {@code held}:
      * whether the person is on hold (their OPEN claims then count in no live total). {@code patrons}: the
-     * ids of the people the person has named as their patrons.
+     * ids of the people the person has named as their patrons. {@code grade}: the grade in force on the
+     * sheet's today; {@code grades}: every grade recorded, earliest from-date first.
      */
     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
-            String statedOn, String retiredFrom, boolean held, List<Long> patrons) {
+            String statedOn, String retiredFrom, boolean held, List<Long> patrons, List<GradeFrom> grades) {
 
-        Person(long id, String name, String grade, int version, String retiredFrom, boolean held) {
-            this(id, name, grade, version, 0, null, null, retiredFrom, held, List.of());
+        Person(long id, String name, int version, String retiredFrom, boolean held) {
+            this(id, name, null, version, 0, null, null, retiredFrom, held, List.of(), List.of());
         }
 
         Person withStatements(Statements s) {
             return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held,
-                    patrons);
+                    patrons, grades);
         }
 
         Person withPatrons(List<Long> ids) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    List.copyOf(ids));
+                    List.copyOf(ids), grades);
+        }
+
+        Person withGrades(List<GradeFrom> all, LocalDate today) {
+            return new Person(id, name, PersonController.gradeOn(all, today), version, statements, statedTotal, statedOn,
+                    retiredFrom, held, patrons, List.copyOf(all));
+        }
+
+        /** The person's grade in force on {@code date}. */
+        String gradeOn(LocalDate date) {
+            return PersonController.gradeOn(grades, date);
         }
     }
 
@@ -113,22 +131,24 @@ public final class PersonController {
                 return new StaleEdit("stale", current);
             }
             requireUniqueName(c, sheet, in.name(), personId);
+            LocalDate today = SheetController.today(c, sheet);
+            LocalDate gradeFrom = in.gradeFrom().isEmpty() ? null : LocalDate.parse(in.gradeFrom());
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                    "UPDATE person SET name = ?, version = version + 1"
                             + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, in.name());
-                ps.setString(2, in.grade());
-                ps.setLong(3, personId);
-                ps.setString(4, sheet);
-                ps.setInt(5, in.version());
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.setInt(4, in.version());
                 if (executeUnique(ps) == 0) {
                     return new StaleEdit("stale", person(c, sheet, personId));
                 }
             }
-            Person p = new Person(personId, in.name(), in.grade(), in.version() + 1, current.retiredFrom(),
-                    current.held())
-                    .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE))
-                    .withPatrons(current.patrons());
+            // A save leaving the grade as the row showed it, with no from-date, records no grade.
+            if (gradeFrom != null || !in.grade().equals(current.grade())) {
+                recordGrade(c, sheet, personId, in.grade(), gradeFrom == null ? today : gradeFrom);
+            }
+            Person p = person(c, sheet, personId);
             audit("PERSON_EDITED", sheet, by, p);
             before.audit(c, by);
             return p;
@@ -273,15 +293,18 @@ public final class PersonController {
         Rollup.Snapshot before = Rollup.before(c, sheet); // 404 when the sheet does not exist
         requireUniqueName(c, sheet, name, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                "INSERT INTO person (sheet_id, name) VALUES (?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
-            ps.setString(3, grade);
             executeUnique(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                Person p = new Person(keys.getLong(1), name, grade, 1, null, false);
+                long id = keys.getLong(1);
+                // The first grade a person is given applies from the beginning of time.
+                recordGrade(c, sheet, id, grade, null);
+                Person p = new Person(id, name, 1, null, false)
+                        .withGrades(List.of(new GradeFrom(grade, null)), SheetController.today(c, sheet));
                 audit("PERSON_ADDED", sheet, by, p);
                 before.audit(c, by);
                 return p;
@@ -308,17 +331,79 @@ public final class PersonController {
                 .withPatrons(patrons(c, sheet).getOrDefault(personId, List.of()));
     }
 
+    /**
+     * Records the person's grade from {@code from} (null: from the beginning of time), replacing the
+     * grade already recorded for that from-date and keeping the others.
+     */
+    private static void recordGrade(Connection c, String sheet, long personId, String grade, LocalDate from)
+            throws SQLException {
+        Date d = from == null ? null : Date.valueOf(from);
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date IS NOT DISTINCT FROM ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setDate(3, d);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setString(3, grade);
+            ps.setDate(4, d);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The grades recorded for every person on the sheet, by person id, earliest from-date first. */
+    static Map<Long, List<GradeFrom>> grades(Connection c, String sheet) throws SQLException {
+        Map<Long, List<GradeFrom>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, grade, from_date FROM person_grade WHERE sheet_id = ?"
+                        + " ORDER BY person_id, from_date NULLS FIRST")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new GradeFrom(rs.getString(2), date(rs.getDate(3))));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The grade in force on {@code date}: the one whose from-date is the latest on or before it (no
+     * from-date: from the beginning of time); null when none is.
+     */
+    static String gradeOn(List<GradeFrom> grades, LocalDate date) {
+        String best = null;
+        String bestFrom = null;
+        for (GradeFrom g : grades) {
+            if (g.from() != null && LocalDate.parse(g.from()).isAfter(date)) {
+                continue;
+            }
+            if (best == null || (g.from() != null && (bestFrom == null || g.from().compareTo(bestFrom) > 0))) {
+                best = g.grade();
+                bestFrom = g.from();
+            }
+        }
+        return best;
+    }
+
     private static Person lockedPerson(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT id, name, version, retired_from, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), date(rs.getDate(5)),
-                        rs.getBoolean(6));
+                return new Person(rs.getLong(1), rs.getString(2), rs.getInt(3), date(rs.getDate(4)),
+                        rs.getBoolean(5))
+                        .withGrades(grades(c, sheet).getOrDefault(personId, List.of()),
+                                SheetController.today(c, sheet));
             }
         }
     }
@@ -330,13 +415,21 @@ public final class PersonController {
     private static PersonInput valid(PersonInput in) {
         String name = in == null || in.name() == null ? "" : in.name().trim();
         String grade = in == null || in.grade() == null ? "" : in.grade().trim();
+        String gradeFrom = in == null || in.gradeFrom() == null ? "" : in.gradeFrom().trim();
         if (name.isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
-        return new PersonInput(name, grade, in == null ? null : in.version());
+        if (!gradeFrom.isEmpty()) {
+            try {
+                LocalDate.parse(gradeFrom);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The from-date must be yyyy-mm-dd");
+            }
+        }
+        return new PersonInput(name, grade, gradeFrom, in == null ? null : in.version());
     }
 
     /** Refuses (409) a name already used on the sheet by someone other than {@code self}, ignoring case. */
@@ -376,15 +469,21 @@ public final class PersonController {
     static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4),
-                            date(rs.getDate(5)), rs.getBoolean(6)));
+                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getInt(3), date(rs.getDate(4)),
+                            rs.getBoolean(5)));
                 }
             }
         }
+        if (out.isEmpty()) {
+            return out;
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<GradeFrom>> grades = grades(c, sheet);
+        out.replaceAll(p -> p.withGrades(grades.getOrDefault(p.id(), List.of()), today));
         Map<Long, Statements> statements = statements(c, sheet);
         Map<Long, List<Long>> patrons = patrons(c, sheet);
         out.replaceAll(p -> p.withStatements(statements.getOrDefault(p.id(), Statements.NONE))

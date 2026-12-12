@@ -87,13 +87,13 @@ public final class Rollup {
      * A counted claim's figure: its settled due (late charge frozen in), or its stated due or its due
      * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
      */
-    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade, BigDecimal floor,
-            ClaimController.Late late) {
+    private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
+            BigDecimal floor, ClaimController.Late late) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
         BigDecimal base = cl.stated() ? cl.statedDue()
-                : ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date())), floor);
+                : ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date())), floor);
         return late.withCharge(base, cl.status(), cl.date());
     }
 
@@ -105,9 +105,10 @@ public final class Rollup {
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, p.grade"
+                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.sheet_id = ? AND " + COUNTED_CL
                         + " AND cl.claim_date >= ? AND cl.claim_date <= ?")) {
@@ -118,7 +119,7 @@ public final class Rollup {
                 while (rs.next()) {
                     Counted cl = new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3),
                             rs.getDate(4).toLocalDate(), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7));
-                    BigDecimal f = figure(cl, rates, rs.getString(8), floor, late);
+                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), floor, late);
                     if (f != null) {
                         sum = sum.add(f);
                     }
@@ -148,6 +149,7 @@ public final class Rollup {
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
@@ -166,24 +168,28 @@ public final class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    String grade = rs.getString(3);
+                    List<PersonController.GradeFrom> personGrades = grades.getOrDefault(id, List.of());
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+                    String gradeToday = PersonController.gradeOn(personGrades, today);
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         claimed = claimed.add(cl.amount());
-                        BigDecimal figure = figure(cl, rates, grade, floor, late);
-                        kept |= cl.settledDue() != null || (cl.stated() && figure != null);
+                        BigDecimal figure = figure(cl, rates, personGrades, floor, late);
+                        // A figure of its own: settled, stated, or due at another grade (the one in
+                        // force on the claim's date).
+                        kept |= cl.settledDue() != null || (cl.stated() && figure != null) || (figure != null
+                                && !Objects.equals(PersonController.gradeOn(personGrades, cl.date()), gradeToday));
                         if (figure != null) {
                             due = due.add(figure);
                         }
                     }
-                    boolean na = rateOn(rates, grade, today) == null && !kept;
+                    boolean na = rateOn(rates, gradeToday, today) == null && !kept;
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {
                         dueTotal = dueTotal.add(due);
