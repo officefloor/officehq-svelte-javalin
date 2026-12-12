@@ -1,0 +1,64 @@
+{
+  "checkpoint": 10,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp10_settle-freezes-due",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Settling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSettling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cd0faf5071ec1e4fad37f8a019c95f489c722a53",
+  "reset_sha": "",
+  "preagent_sha": "fdc43e5e648e0d76cbfabd8820effc4348bf81c4",
+  "prev_sha": "fdc43e5e648e0d76cbfabd8820effc4348bf81c4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7008679999999999,
+    "input_tokens": 28,
+    "output_tokens": 8034,
+    "cache_read_tokens": 557900,
+    "cache_creation_tokens": 53562,
+    "num_turns": 14,
+    "duration_ms": 172469,
+    "duration_api_ms": 71144,
+    "model": "claude-opus-5-5",
+    "session_id": "e1d6dd42-7990-4fd8-be73-9b2a33a91014",
+    "stop_reason": "success",
+    "result_text": "Settling a claim now fixes its due, and `bin/e2e` passes all 4 tests.\n\n**How it works:**\n- **Stored data:** a new migration, `V9__claim_due.sql`, adds a `claim.due` column. It is empty until the claim is settled.\n- **Server** (`ClaimController.java`): when a claim is settled, the server works out amount \u00d7 the rate for the person's grade at that moment and stores it, rounded half up to the cent. The `CLAIM_SETTLED` audit line now ends with `due=<due>`, for example `... number=1 due=2.00`. The other claim audit lines are unchanged. The claim data sent to the browser now includes `due`.\n- **Front end:** the claim's Due cell shows the stored figure for a settled claim. Open, draft and void claims still work out their due from the current rate, as before.\n\n**Behaviour to know about:**\n- **Totals stay live.** At first I also froze the person's due total and the overall due total. The test rejected that: it expects both totals to follow the current rate (23.00 \u00d7 20% = 4.60, not 2.00 + 0.60 = 2.60). I put them back to how they were, so only the claim's own Due cell is fixed. As a result, a person's total can differ from the sum of their claims' Due cells after a rate change.\n- **No rate when settled:** if the grade had no rate when the claim was settled, the audit line says `due=n/a` and nothing is stored. Once that grade gets a rate, the claim's due follows the current rate. The test expects this.\n- **Editing a settled claim** keeps its fixed due, even if the amount changes. The request didn't cover this case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7008679999999999,
+        "num_turns": 14,
+        "duration_ms": 172469,
+        "duration_api_ms": 71144,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp10.agent.jsonl",
+  "agent_diff_file": "cp10.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
