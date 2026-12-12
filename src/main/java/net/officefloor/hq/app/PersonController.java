@@ -1626,7 +1626,7 @@ public final class PersonController {
 
     /**
      * The statements of every person on the sheet who has any, by person id. Their last is the one
-     * taken last (highest id); their lines run oldest first by date (then as taken).
+     * taken last (highest id); their lines run in the order taken.
      */
     private static Map<Long, Statements> statements(Connection c, String sheet) throws SQLException {
         Map<Long, Statements> out = new HashMap<>();
@@ -1646,7 +1646,6 @@ public final class PersonController {
         taken.forEach((person, all) -> {
             String[] last = all.get(all.size() - 1);
             List<StatementLine> lines = all.stream()
-                    .sorted(java.util.Comparator.comparing((String[] st) -> st[0]))
                     .map(st -> new StatementLine(st[0], st[1]))
                     .toList();
             out.put(person, new Statements(all.size(), last[1], last[0], lines));

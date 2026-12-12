@@ -53,6 +53,7 @@
     personOverdueCount,
     personOverdueTotal,
     personAgedDue,
+    sheetAgedDue,
     overdueCount,
     sheetOverdueTotal,
     claimDue,
@@ -1228,7 +1229,10 @@
         <td></td>
         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
         <td data-testid="rollup-overdue-total">{figure(sheetOverdueTotal(people.list))}</td>
-        <td colspan={15 - hiddenOf(MIDDLE_COLUMNS)}></td>
+        <td data-testid="rollup-aged-0-30">{figure(sheetAgedDue(people.list, '0-30'))}</td>
+        <td data-testid="rollup-aged-31-60">{figure(sheetAgedDue(people.list, '31-60'))}</td>
+        <td data-testid="rollup-aged-61">{figure(sheetAgedDue(people.list, '61'))}</td>
+        <td colspan={12 - hiddenOf(MIDDLE_COLUMNS)}></td>
         <td data-testid="rollup-settled-total">{figure(sheetSettledTotal(people.list))}</td>
         <td data-testid="rollup-open-total">{figure(sheetOpenTotal(people.list))}</td>
         <td data-testid="rollup-cut-total">{figure(money(sheetCutCents))}</td>

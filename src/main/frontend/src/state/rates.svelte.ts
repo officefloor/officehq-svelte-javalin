@@ -518,10 +518,18 @@ function ageBucket(claim: Claim): AgeBucket {
 
 /** A person's due of their OPEN and PENDING claims that count, in one age bucket (a claim with no
  *  figure adds nothing). */
+function agedDueCents(person: Person, bucket: AgeBucket): bigint {
+  return claimsOf(person.id)
+    .filter((c) => counts(c) && isOpen(c) && ageBucket(c) === bucket)
+    .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
+}
+
+/** A person's due in one age bucket. */
 export function personAgedDue(person: Person, bucket: AgeBucket): string {
-  return shown(
-    claimsOf(person.id)
-      .filter((c) => counts(c) && isOpen(c) && ageBucket(c) === bucket)
-      .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n),
-  );
+  return shown(agedDueCents(person, bucket));
+}
+
+/** The sheet's due in one age bucket: every person's age bucket added up (not trimmed). */
+export function sheetAgedDue(people: Person[], bucket: AgeBucket): string {
+  return shown(people.reduce((sum, p) => sum + agedDueCents(p, bucket), 0n));
 }
