@@ -625,7 +625,10 @@ public final class PersonController {
         // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
         BigDecimal dueTotal = anyFigure
                 || ClaimController.dueNow(c, sheet, person.id(), null, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
-        return new Stated(figures, counted, Rollup.capped(dueTotal, late.settings().capOn(today)));
+        BigDecimal cap = late.settings().capOn(today);
+        BigDecimal cut = cap == null ? null
+                : Rollup.cutTotals(c, sheet).getOrDefault(person.id(), BigDecimal.ZERO.setScale(2));
+        return new Stated(figures, counted, Rollup.capped(dueTotal, cap, cut));
     }
 
     /**

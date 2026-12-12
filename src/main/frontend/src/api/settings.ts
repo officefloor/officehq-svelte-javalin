@@ -66,7 +66,7 @@ export interface Settings {
   gradeGrace: Partial<Record<Grade, number>>;
   /** The rounding mode in force on the sheet's today (half-up or half-even); blank: none. */
   rounding: string;
-  /** The cap with two decimals: the most a person's due-total can be; blank: none. */
+  /** The cap with two decimals: the most a person's due-total plus their cut total can be; blank: none. */
   cap: string;
   /** The proof threshold with two decimals in force on the sheet's today; blank: none. */
   proofThreshold: string;

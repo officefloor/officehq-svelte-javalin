@@ -13,7 +13,7 @@ export interface Sheet {
   latePct: string;
   /** The sheet's policy date (YYYY-MM-DD); blank for the sheet's today. */
   policyDate: string;
-  /** The sheet's cap (two decimals): the most a person's due-total can be; blank for none. */
+  /** The sheet's cap (two decimals): the most a person's due-total plus their cut total can be; blank for none. */
   cap: string;
   /** Every value recorded for the dated settings (floor, late percent, terms, clerk limit, cap), by key. */
   dated: DatedValues;

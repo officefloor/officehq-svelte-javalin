@@ -104,6 +104,7 @@ final class Rollup {
         Late late = Late.of(c, sheet);
         DatedSettings floor = late.settings();
         BigDecimal cap = floor.capOn(today);
+        Map<Long, BigDecimal> cuts = cap == null ? Map.of() : cutTotals(c, sheet);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
@@ -215,7 +216,7 @@ final class Rollup {
             if (rateOn(rates, Grades.on(first, dated, today), today, null) == null && !keepsFigure) {
                 due = null;
             }
-            due = capped(due, cap);
+            due = capped(due, cap, cuts.getOrDefault(id, zero()));
             people.put(id, new Figures(row.name(), claimed, due, overdue,
                     score(settled, overdueCount), overdueCount));
             claimedTotal = claimedTotal.add(claimed);
@@ -822,6 +823,35 @@ final class Rollup {
             }
         }
         return new Preview(count, diff.setScale(2));
+    }
+
+    /**
+     * Each person's cut total: their cuts across every pool they are a member of, added up (a pool
+     * that shows no cuts adds nothing), by person id.
+     */
+    static Map<Long, BigDecimal> cutTotals(Connection c, String sheet) throws SQLException {
+        Map<Long, BigDecimal> by = new HashMap<>();
+        for (PoolController.Pool pool : PoolController.pools(c, sheet)) {
+            for (PoolController.Member m : pool.members()) {
+                if (m.personId() == null || m.cut() == null || m.cut().isEmpty()) {
+                    continue;
+                }
+                by.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
+            }
+        }
+        return by;
+    }
+
+    /**
+     * A due-total held to the sheet's cap less the person's cut total (not below 0.00; null cap: no
+     * cap); n/a (null) is not capped.
+     */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, BigDecimal cutTotal) {
+        if (cap == null) {
+            return dueTotal;
+        }
+        BigDecimal room = cap.subtract(cutTotal).max(zero());
+        return capped(dueTotal, room);
     }
 
     /** A due-total held to the sheet's cap (null: no cap); n/a (null) is not capped. */

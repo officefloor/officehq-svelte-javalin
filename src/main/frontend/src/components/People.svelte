@@ -409,18 +409,28 @@
   });
 
   /**
+   * The most a person's due-total can be: the sheet's cap less their cut total, not below 0;
+   * null when there is no cap.
+   */
+  function roomCents(person: Person): number | null {
+    return capCents === null ? null : Math.max(0, capCents - (cutCentsById.get(person.id) ?? 0));
+  }
+
+  /**
    * A person's due-total as it shows and adds up: the sum of their figures, held to the sheet's cap
-   * when there is one; n/a is not capped.
+   * less their cut total when there is a cap; n/a is not capped.
    */
   function personDueCents(person: Person): number | null {
     const sum = sumDueCents(person);
-    return sum === null || capCents === null || sum <= capCents ? sum : capCents;
+    const room = roomCents(person);
+    return sum === null || room === null || sum <= room ? sum : room;
   }
 
-  /** What the person's figures add up to above the sheet's cap; 0 when within it, or n/a. */
+  /** What the person's figures add up to above the cap less their cut total; 0 when within it, or n/a. */
   function excessCents(person: Person): number {
     const sum = sumDueCents(person);
-    return sum === null || capCents === null || sum <= capCents ? 0 : sum - capCents;
+    const room = roomCents(person);
+    return sum === null || room === null || sum <= room ? 0 : sum - room;
   }
 
   // The sheet's periods; a claim belongs to the one whose dates contain its due-by, or to none.
