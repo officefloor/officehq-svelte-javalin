@@ -353,9 +353,16 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<void> 
 
 /** Changes a claim's status (a rejection carries its reason); rejects when the server refuses the
  *  change. */
+/** Changes a claim's status; `reason` is a rejection's or void's reason, or a settle's as-of date
+ *  (yyyy-mm-dd; blank: the sheet's today). Rejects when the server refuses. */
 export async function changeClaimStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
   const sheet = claims.sheet;
-  const body = action === 'reject' || action === 'void' ? { reason: reason ?? '' } : {};
+  const body =
+    action === 'reject' || action === 'void'
+      ? { reason: reason ?? '' }
+      : action === 'settle'
+        ? { on: reason ?? '' }
+        : {};
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/${action}`, body);
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);

@@ -113,4 +113,28 @@ public final class AsOfController {
             }
         }
     }
+
+    /**
+     * Runs {@code work} on the sheet as the as-of view restores it at the end of {@code date} (its
+     * rates' sheets as of the same date too), on a connection of its own that is rolled back
+     * afterwards, so nothing restored is kept. Call it outside any transaction on the sheet.
+     */
+    static <T> T at(String sheet, LocalDate date, Database.Work<T> work) throws SQLException {
+        ReentrantLock lock = lock(sheet);
+        lock.lock();
+        try (Connection c = Database.pooled()) {
+            c.setAutoCommit(false);
+            try {
+                SheetHistory.view(c, sheet, date);
+                for (String ancestor : RateController.rateSheets(c, sheet)) {
+                    SheetHistory.view(c, ancestor, date);
+                }
+                return work.run(c);
+            } finally {
+                c.rollback();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
 }

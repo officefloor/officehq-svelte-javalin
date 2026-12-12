@@ -76,8 +76,13 @@
   let rejectReasons = $state<Record<number, string>>({});
   // The void reason chosen for each claim from the sheet's list, by claim id.
   let voidChoices = $state<Record<number, string>>({});
+  // The as-of date typed to settle each claim at, by claim id (blank: the sheet's today).
+  let settleDates = $state<Record<number, string>>({});
 
   function refusal(claim: Claim, action: ClaimAction): string {
+    const on = (settleDates[claim.id] ?? '').trim();
+    if (action === 'settle' && on)
+      return `This claim cannot be settled as of ${on}: the date must be on or before the sheet's today and the claim must have existed then; nor can the user who opened it settle it, nor a role not allowed to settle.`;
     if (action === 'settle' && claim.status === 'OPEN' && isDeferred(claim))
       return `This claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`;
     // A due above the proof threshold needs a proof before it is settled or approved.
@@ -114,7 +119,11 @@
       return;
     }
     try {
-      await changeClaimStatus(claim.id, action, action === 'void' ? voidReason : reason);
+      await changeClaimStatus(
+        claim.id,
+        action,
+        action === 'void' ? voidReason : action === 'settle' ? (settleDates[claim.id] ?? '').trim() : reason,
+      );
       if (action === 'reject') delete rejectReasons[claim.id];
       if (action === 'void') {
         delete voidChoices[claim.id];
@@ -122,6 +131,9 @@
       }
     } catch {
       actionError = { id: claim.id, message: refusal(claim, action) };
+    } finally {
+      // A typed settle date is for that one settle only.
+      if (action === 'settle') delete settleDates[claim.id];
     }
   }
 
@@ -728,6 +740,18 @@
         <td>
           {#each ACTIONS as { action, label } (action)}
             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
+            {#if action === 'settle'}
+              <input
+                type="date"
+                data-testid="claim-settle-date"
+                aria-label="Settle as of"
+                value={settleDates[claim.id] ?? ''}
+                oninput={(e) => {
+                  settleDates[claim.id] = e.currentTarget.value;
+                  if (actionError?.id === claim.id) actionError = null;
+                }}
+              />
+            {/if}
           {/each}
           <select
             data-testid="claim-void-reason"
