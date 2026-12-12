@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "93f2a46a82cc698e1b0dcc7568f385a473d3ceb3",
+  "reset_sha": "",
+  "preagent_sha": "1669ae9307af9ae082aab34b38b68f5357b1a4d2",
+  "prev_sha": "1669ae9307af9ae082aab34b38b68f5357b1a4d2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8832158000000001,
+    "input_tokens": 44,
+    "output_tokens": 9922,
+    "cache_read_tokens": 1033479,
+    "cache_creation_tokens": 59738,
+    "num_turns": 23,
+    "duration_ms": 303050,
+    "duration_api_ms": 99069,
+    "model": "claude-opus-5-5",
+    "session_id": "32f9a9e1-160e-44c6-a0d4-37888eb25aea",
+    "stop_reason": "success",
+    "result_text": "Each user now has a locale, and all four acceptance tests pass with `bin/e2e`.\n\n**How it works**\n- **Saving the choice:** the screen has a locale select (`user-locale`), a save button (`user-locale-save`) and a display of the current setting (`user-locale-current`). The choice is stored per user name, not per sheet, in a new `user_locale` table (migration `V88__user_locale.sql`). `LocaleController` reads and saves it at `GET`/`POST /api/locale`, and nothing goes to the audit file. Sign-in now returns the user's locale, and it is `en` if they never picked one.\n- **Showing figures:** formatting happens only in the browser. A new `figure()` function in `state/locale.svelte.ts` changes a value only when the user is on `de` and the whole value is a number with two decimals, so `1234565.77` becomes `1.234.565,77`. I applied it to every cell that shows such a figure across 11 components: amounts, due and overdue totals, rollups, header totals, summaries, rates, rate preview, period figures, pool shares and cuts, template and plan amounts, and setting values. Typed entries, exports and audit lines are unchanged because they never go through it.\n\n**One change outside the locale feature:** scenario 2 failed because it expects a viewer who presses \"Generate plan claims\" to get a count of 0. The app was refusing the request with an error instead. I made generate behave like the existing bulk actions do for viewers: the request goes through and makes nothing. The change is in `RoleController.refuseViewer` and `PlanController.generate`. It's a change to viewer permissions that the locale request didn't mention, so check it's what you want.\n\nThe locale is shared across every sheet a user opens, which is how I read \"saved per user\". Changing it to per sheet would be a small change if you meant that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8832158000000001,
+        "num_turns": 23,
+        "duration_ms": 303050,
+        "duration_api_ms": 99069,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
