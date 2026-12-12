@@ -1,5 +1,5 @@
 // The active sheet's plans: each makes DRAFT claims for its person (an amount, from a start date,
-// every N days, to an end date) when the screen's generate button is pressed. Loaded with the
+// every N days or monthly on a day of the month, to an end date) when the screen's generate button is pressed. Loaded with the
 // sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { claims, type Claim } from './claims.svelte';
@@ -9,7 +9,8 @@ export interface Plan {
   personId: number;
   amount: string; // two decimals
   start: string;
-  every: number;
+  every: number | null; // null for a monthly plan
+  day: number | null; // day of the month (1 to 31) for a monthly plan, else null
   end: string;
   generated: number; // claims made so far
 }
@@ -18,6 +19,7 @@ export interface PlanInput {
   amount: string;
   start: string;
   every: string;
+  day: string;
   end: string;
 }
 

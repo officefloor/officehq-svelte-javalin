@@ -11,6 +11,7 @@
   let amount = $state('');
   let start = $state('');
   let every = $state('');
+  let day = $state('');
   let end = $state('');
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one plan.
@@ -25,12 +26,22 @@
     const a = amount.trim();
     const s = start.trim();
     const n = every.trim();
+    const m = day.trim();
     const e = end.trim();
     if (!AMOUNT.test(a)) {
       error = 'Type an amount of 0 or more with up to two decimals.';
       return;
     }
-    if (!/^\d+$/.test(n) || Number(n) < 1) {
+    if (n && m) {
+      error = 'Give either every N days or a day of the month, not both.';
+      return;
+    }
+    if (m) {
+      if (!/^\d+$/.test(m) || Number(m) < 1 || Number(m) > 31) {
+        error = 'The day of the month must be a whole number from 1 to 31.';
+        return;
+      }
+    } else if (!/^\d+$/.test(n) || Number(n) < 1) {
       error = 'Every must be a whole number of days, at least 1.';
       return;
     }
@@ -44,10 +55,11 @@
     }
     busy = true;
     try {
-      await addPlan(person.id, { amount: a, start: s, every: n, end: e });
+      await addPlan(person.id, { amount: a, start: s, every: n, day: m, end: e });
       amount = '';
       start = '';
       every = '';
+      day = '';
       end = '';
     } catch (err) {
       const title = err instanceof HttpError ? (err.body as { title?: string } | null)?.title : undefined;
@@ -65,7 +77,11 @@
         <tr data-testid="plan-row-{plan.id}">
           <td data-testid="plan-amount-shown">{plan.amount}</td>
           <td>from <span data-testid="plan-start">{plan.start}</span></td>
-          <td>every <span data-testid="plan-every">{plan.every}</span> days</td>
+          {#if plan.day !== null}
+            <td>monthly on day <span data-testid="plan-day">{plan.day}</span></td>
+          {:else}
+            <td>every <span data-testid="plan-every">{plan.every}</span> days</td>
+          {/if}
           <td>to <span data-testid="plan-end">{plan.end}</span></td>
           <td>made <span data-testid="plan-generated">{plan.generated}</span></td>
         </tr>
@@ -76,6 +92,7 @@
     <input data-testid="plan-form-amount" aria-label="Plan amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} />
     <input type="date" data-testid="plan-form-start" aria-label="Plan start" bind:value={start} oninput={() => (error = '')} />
     <input data-testid="plan-form-every" aria-label="Every N days" inputmode="numeric" bind:value={every} oninput={() => (error = '')} />
+    <input data-testid="plan-form-day" aria-label="Or monthly on day" placeholder="or day of month" inputmode="numeric" bind:value={day} oninput={() => (error = '')} />
     <input type="date" data-testid="plan-form-end" aria-label="Plan end" bind:value={end} oninput={() => (error = '')} />
     <button type="submit" data-testid="plan-form-submit">Add plan</button>
     {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
