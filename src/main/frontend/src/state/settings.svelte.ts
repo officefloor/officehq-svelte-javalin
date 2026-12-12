@@ -204,3 +204,6 @@ export async function delegate(user: string, from: string, to: string): Promise<
   if (settings.sheet !== sheet) return;
   settings.delegations.push(saved);
 }
+
+/** A pot the server accepts: 0 or more, up to two decimals; blank for none. */
+export const POT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;

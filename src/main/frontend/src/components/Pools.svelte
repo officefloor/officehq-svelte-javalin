@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { pools, addPool, addPoolMember, poolTotalCents, type Pool, type PoolMember } from '../state/pools.svelte';
+  import { pools, addPool, addPoolMember, poolTotalCents, poolCuts, type Pool, type PoolMember } from '../state/pools.svelte';
   import { people, isRetired } from '../state/people.svelte';
+  import { settings } from '../state/settings.svelte';
 
   let name = $state('');
   let formError = $state('');
@@ -93,6 +94,7 @@
 
   <ul data-testid="pool-list">
     {#each pools.list as pool (pool.name)}
+      {@const cuts = poolCuts(pool, settings.values['pot'] ?? '', retired)}
       <li data-testid="pool-row-{pool.name}">
         <strong>{pool.name}</strong>
         — total share <span data-testid="pool-total-share">{(total(pool) / 100).toFixed(2)}</span>,
@@ -101,6 +103,7 @@
           {#each pool.members as m (m.personId)}
             <li data-testid="pool-member-{pool.name}-{m.personId}">
               {memberName(m)}: <span data-testid="pool-share">{m.share}</span>{retired(m) ? ' (retired)' : ''}
+              — cut <span data-testid="pool-cut">{cuts?.get(m.personId) ?? ''}</span>
             </li>
           {/each}
         </ul>

@@ -42,7 +42,8 @@ import java.util.regex.Pattern;
  * in force on that date is overdue only once its due-by plus the grace is before the sheet's today, and
  * its late charge's 30-day boundaries count from there (the due-by shown is unchanged);
  * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
- * to-date plus the grace days is before the new today is closed.
+ * to-date plus the grace days is before the new today is closed;
+ * {@code pot}, two decimals or blank (none), not dated: shared out as cuts among a balanced pool's members.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
@@ -67,6 +68,9 @@ public final class SettingController {
     /** The grace days: whole days after a period's to-date before a today change closes it; blank
      *  (the start) means off. Not dated. */
     public static final String GRACE_DAYS = "grace-days";
+    /** The pot: two decimals, shared out as cuts among each balanced pool's members; blank (the
+     *  start) means none. Not dated. */
+    public static final String POT = "pot";
     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
      *  before it is settled or approved; blank (the start) means none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
@@ -245,6 +249,8 @@ public final class SettingController {
             out.put(ENTRY_DATE, entry == null ? "" : entry.toString());
             Integer grace = graceDays(c, sheet);
             out.put(GRACE_DAYS, grace == null ? "" : grace.toString());
+            BigDecimal pot = pot(c, sheet);
+            out.put(POT, pot == null ? "" : pot.toPlainString());
             for (String action : RoleController.STANDING.keySet()) {
                 out.put(PERM + action, RoleController.permission(c, sheet, action));
             }
@@ -300,6 +306,26 @@ public final class SettingController {
             Database.transaction(c -> {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
                     ps.setObject(1, days);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                return null;
+            });
+            ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (POT.equals(key)) {
+            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
+                throw new BadRequestResponse("The pot must be 0.00 or more, with up to two decimals, or blank");
+            }
+            BigDecimal pot = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
+            String shown = pot == null ? "" : pot.toPlainString();
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, pot);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("No such sheet");
@@ -527,6 +553,20 @@ public final class SettingController {
                 }
                 int d = rs.getInt(1);
                 return rs.wasNull() ? null : d;
+            }
+        }
+    }
+
+    /** The sheet's pot, two decimals; null when blank (none). */
+    static BigDecimal pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                BigDecimal pot = rs.getBigDecimal(1);
+                return pot == null ? null : pot.setScale(2);
             }
         }
     }

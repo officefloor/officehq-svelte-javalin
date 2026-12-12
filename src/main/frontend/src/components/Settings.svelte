@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, POT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -10,6 +10,7 @@
   let periodNumberingFrom = $state('');
   let entryDate = $state('');
   let graceDays = $state('');
+  let pot = $state('');
   let cap = $state('');
   let proofThreshold = $state('');
   let noteThreshold = $state('');
@@ -23,7 +24,7 @@
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, cap: false, proofThreshold: false, noteThreshold: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, pot: false, cap: false, proofThreshold: false, noteThreshold: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -56,6 +57,7 @@
     const pn = periodNumberingFrom.trim();
     const ed = entryDate.trim();
     const gd = graceDays.trim();
+    const pt0 = pot.trim();
     const cp = cap.trim();
     const pt = proofThreshold.trim();
     const nt = noteThreshold.trim();
@@ -89,6 +91,10 @@
     }
     if (changed.graceDays && !GRACE_DAYS.test(gd)) {
       settingsError = 'Type grace days as 0 or more whole days, or leave it blank to close periods only by hand.';
+      return;
+    }
+    if (changed.pot && !POT.test(pt0)) {
+      settingsError = 'Type a pot of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
     }
     if (changed.cap && !CAP.test(cp)) {
@@ -195,6 +201,10 @@
       if (changed.graceDays) {
         await saveSetting('grace-days', gd);
         changed.graceDays = false;
+      }
+      if (changed.pot) {
+        await saveSetting('pot', pt0);
+        changed.pot = false;
       }
       if (changed.cap) {
         await saveSetting('cap', cp, from('cap'));
@@ -553,6 +563,27 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-grace-days-current">{settings.values['grace-days'] ?? ''}</strong></span>
+    <label>
+      Pot
+      <input
+        data-testid="setting-pot"
+        inputmode="decimal"
+        placeholder="none"
+        bind:value={pot}
+        oninput={() => {
+          settingsError = '';
+          changed.pot = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets none: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.pot = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-pot-current">{settings.values['pot'] ?? ''}</strong></span>
     <label>
       Cap
       <input

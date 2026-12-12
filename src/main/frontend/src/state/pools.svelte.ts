@@ -53,3 +53,40 @@ export async function addPoolMember(pool: string, personId: number, share: strin
 export function poolTotalCents(pool: Pool, retired: (m: PoolMember) => boolean): number {
   return pool.members.reduce((sum, m) => sum + (retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
 }
+
+function halfEvenDiv(n: bigint, d: bigint): bigint {
+  const q = n / d;
+  const r2 = (n % d) * 2n;
+  return r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q;
+}
+
+/** Each member's cut of the pot (two decimals), by person id, in a balanced pool; null when the pool
+ *  is unbalanced or there is no pot. A member's cut is the pot times their share / 100, rounded half
+ *  to even; a retired member cuts 0.00. The remainder (the pot minus the cuts) goes to the member with
+ *  the largest share, the earliest added on a tie, so the cuts total exactly the pot. */
+export function poolCuts(pool: Pool, pot: string, retired: (m: PoolMember) => boolean): Map<number, string> | null {
+  if (pot.trim() === '' || poolTotalCents(pool, retired) !== 10000) return null;
+  const potCents = BigInt(Math.round(Number(pot) * 100));
+  const cents = new Map<number, bigint>();
+  let sum = 0n;
+  let top: PoolMember | null = null;
+  for (const m of pool.members) {
+    if (retired(m)) {
+      cents.set(m.personId, 0n);
+      continue;
+    }
+    const share = BigInt(Math.round(Number(m.share) * 100));
+    const cut = halfEvenDiv(potCents * share, 10000n);
+    cents.set(m.personId, cut);
+    sum += cut;
+    if (top === null || Number(m.share) > Number(top.share)) top = m;
+  }
+  if (top !== null) cents.set(top.personId, cents.get(top.personId)! + potCents - sum);
+  const out = new Map<number, string>();
+  for (const [id, c] of cents) {
+    const neg = c < 0n;
+    const a = neg ? -c : c;
+    out.set(id, `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`);
+  }
+  return out;
+}
