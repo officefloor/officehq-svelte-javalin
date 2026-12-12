@@ -9,7 +9,7 @@ import { templates, fetchTemplates } from './templates.svelte';
 import { plans, fetchPlans } from './plans.svelte';
 import { pools, fetchPools, type PoolMember } from './pools.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
-import { descendants, clearDescendants, fetchDescendants, fetchOwnTotals } from './descendants.svelte';
+import { descendants, clearDescendants, fetchDescendants } from './descendants.svelte';
 import { view } from './view.svelte';
 import { sheetToday } from './session.svelte';
 
@@ -192,7 +192,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.sheet = '';
   watches.ids = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, inheritedList, descendantTotals, ownTotals] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, inheritedList, descendantTotals] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -210,7 +210,6 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchPools(sheet),
     fetchInherited(sheet),
     fetchDescendants(sheet),
-    view.asOf ? fetchOwnTotals(sheet) : Promise.resolve(null),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
@@ -232,7 +231,6 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.sheet = sheet;
   watches.ids = watchIds;
   descendants.totals = descendantTotals;
-  descendants.own = ownTotals;
   people.list = list;
 }
 

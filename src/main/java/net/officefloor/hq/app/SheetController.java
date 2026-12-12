@@ -181,16 +181,4 @@ public final class SheetController {
             ctx.json(Rollup.descendants(c, sheet));
         }
     }
-
-    /**
-     * GET /api/sheet-totals/{id} — the sheet's own figures as it stands now (never as of a date): how
-     * many people, and its due- and overdue-total. The consolidated figures of an as-of screen take
-     * the sheet's own part from here.
-     */
-    public static void ownTotals(Context ctx) throws SQLException {
-        String sheet = ctx.pathParam("id").trim();
-        try (Connection c = Database.dataSource().getConnection()) {
-            ctx.json(Rollup.own(c, sheet));
-        }
-    }
 }

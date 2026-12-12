@@ -243,6 +243,42 @@ public final class Rollup {
     }
 
     /**
+     * Each person's carried figure for the period of the dates {@code from} to {@code to}, by person id
+     * (only people with one): the figures (as they are now) of their claims that counted with the status
+     * they had at the end of {@code to}, then OPEN or PENDING, whose due-by falls in a period of the
+     * sheet that ends before {@code from} (a claim with no figure adds nothing), as the screen works a
+     * person's carried figure for a period.
+     */
+    static Map<Long, BigDecimal> carriedByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        Map<Long, BigDecimal> out = new HashMap<>();
+        RateController.Chain rates = RateController.chain(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+        String then = statusAsOf(to);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COUNTED_COLUMNS
+                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                        + " WHERE cl.sheet_id = ? AND " + countedWith(then)
+                        + " AND " + then + " IN ('OPEN', 'PENDING')"
+                        + " AND EXISTS (SELECT 1 FROM period hp WHERE hp.sheet_id = cl.sheet_id"
+                        + " AND hp.from_date <= cl.due_by AND cl.due_by <= hp.to_date AND hp.to_date < ?)")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(from));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Counted cl = counted(rs);
+                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), late, numbered);
+                    if (f != null) {
+                        out.merge(cl.personId(), f, BigDecimal::add);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
      * One claim's figure as the screen works it now (whatever its status): its settled due, or its
      * stated due or live due, with its late charge on top when overdue; null when it has none.
      */
@@ -405,12 +441,6 @@ public final class Rollup {
             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
         }
         return new Descendants(count, money(due), money(overdue));
-    }
-
-    /** The sheet's own figures as it stands now: how many people, and its due- and overdue-total. Reads only. */
-    static Descendants own(Connection c, String sheet) throws SQLException {
-        Snapshot s = take(c, sheet);
-        return new Descendants(s.people().size(), s.dueTotal(), s.overdueTotal());
     }
 
     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */

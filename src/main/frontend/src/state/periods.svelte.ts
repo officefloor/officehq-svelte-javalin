@@ -19,6 +19,9 @@ export interface Period {
   closedDue: Record<string, string> | null;
   // The most OPEN or PENDING claims a person may have in it; null for no cap.
   cap: number | null;
+  // Each person's carried figure fixed with closedDue, by person id (a person missing: 0.00); null
+  // while it is open (or when it was fixed before carried figures were: then live).
+  closedCarried: Record<string, string> | null;
 }
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -166,10 +169,15 @@ export function classicPeriodDue(period: Period, people: Person[]): string {
   return money(Number(sum));
 }
 
-/** A person's carried figure for a period: the figures (as shown now) of their claims that count,
+/** A person's carried figure for a period: the one fixed when it was closed or soft-closed (0.00 for
+ *  a person added after); while open, the figures (as shown now) of their claims that count,
  *  which belong to a period ending before this one starts and were still OPEN or PENDING at the end
  *  of this period's last day (by the status log, as the period figures count). */
 export function personPeriodCarriedCents(period: Period, person: Person): bigint {
+  if ((period.closed || period.soft) && period.closedCarried) {
+    const fixed = period.closedCarried[String(person.id)];
+    return fixed === undefined ? 0n : BigInt(cents(fixed));
+  }
   let sum = 0n;
   for (const c of claims.list) {
     if (c.personId !== person.id) continue;

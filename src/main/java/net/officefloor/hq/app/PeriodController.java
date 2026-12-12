@@ -38,10 +38,31 @@ public final class PeriodController {
      * person missing from it was added later: 0.00), or null while it is open. {@code soft} tells
      * whether it is soft-closed: its figures are fixed as for a closed one, but its claims can still
      * change ({@code closed} is false). {@code cap} is the most OPEN or PENDING claims a person may
-     * have in it, or null for no cap.
+     * have in it, or null for no cap. {@code closedCarried} each person's carried figure for it fixed
+     * with {@code closedDue} (a person missing from it: 0.00), or null while it is open (or when it
+     * was fixed before carried figures were).
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
-            Map<String, String> closedDue, boolean soft, Integer cap) {
+            Map<String, String> closedDue, boolean soft, Integer cap, Map<String, String> closedCarried) {
+    }
+
+    /** Each person's carried figure fixed when the period was closed, by person id; null when it kept none. */
+    private static Map<String, String> closedCarried(Connection c, long periodId) throws SQLException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, carried FROM period_person_due WHERE period_id = ? ORDER BY person_id")) {
+            ps.setLong(1, periodId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal carried = rs.getBigDecimal(2);
+                    if (carried == null) {
+                        return null;
+                    }
+                    out.put(Long.toString(rs.getLong(1)), ClaimController.money(carried));
+                }
+            }
+        }
+        return out;
     }
 
     /** Each person's due-total fixed when the period was closed, by person id. */
@@ -75,7 +96,7 @@ public final class PeriodController {
                             rs.getDate(3).toLocalDate().toString(), closed,
                             ClaimController.money(rs.getBigDecimal(5)),
                             closed || soft ? closedDue(c, rs.getLong(6)) : null, soft,
-                            rs.getObject(8, Integer.class)));
+                            rs.getObject(8, Integer.class), closed || soft ? closedCarried(c, rs.getLong(6)) : null));
                 }
             }
         }
@@ -128,7 +149,7 @@ public final class PeriodController {
             } else {
                 Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + from, "to=" + to, "cap=" + cap);
             }
-            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap);
+            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap, null);
         });
         ctx.status(201).json(added);
     }
@@ -226,7 +247,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + first, "to=" + last);
-            made.add(new Period(name, first.toString(), last.toString(), false, null, null, false, null));
+            made.add(new Period(name, first.toString(), last.toString(), false, null, null, false, null, null));
         }
         return new Generated(made.size(), made);
     }
@@ -266,7 +287,7 @@ public final class PeriodController {
                 }
             }
             String shown = fix(c, sheet, by, name, from, to, periodId, false);
-            return new Period(name, from.toString(), to.toString(), true, shown, closedDue(c, periodId), false, cap);
+            return new Period(name, from.toString(), to.toString(), true, shown, closedDue(c, periodId), false, cap, closedCarried(c, periodId));
         });
         ctx.json(closed);
     }
@@ -309,7 +330,7 @@ public final class PeriodController {
             }
             String shown = fixFigures(c, sheet, from, to, periodId, true);
             Audit.change("PERIOD_SOFT_CLOSED", sheet, by, "period=" + name, "total=" + shown);
-            return new Period(name, from.toString(), to.toString(), false, shown, closedDue(c, periodId), true, cap);
+            return new Period(name, from.toString(), to.toString(), false, shown, closedDue(c, periodId), true, cap, closedCarried(c, periodId));
         });
         ctx.json(soft);
     }
@@ -363,7 +384,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.change("PERIOD_REOPENED", sheet, by, "period=" + name);
-            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap);
+            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap, null);
         });
         ctx.json(reopened);
     }
@@ -385,7 +406,7 @@ public final class PeriodController {
     }
 
     /**
-     * Fixes each person's due-total for a period that is not closed as it is now, replacing any fixed
+     * Fixes each person's due-total and carried figure for a period that is not closed as they are now, replacing any fixed
      * by a soft close, and marks it closed, or soft-closed when {@code soft}; returns its total as shown.
      */
     private static String fixFigures(Connection c, String sheet, LocalDate from, LocalDate to, long periodId,
@@ -395,14 +416,16 @@ public final class PeriodController {
             ps.executeUpdate();
         }
         Map<Long, BigDecimal> dues = Rollup.dueBetweenByPerson(c, sheet, from, to);
+        Map<Long, BigDecimal> carried = Rollup.carriedByPerson(c, sheet, from, to);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO period_person_due (period_id, person_id, due) VALUES (?, ?, ?)")) {
+                "INSERT INTO period_person_due (period_id, person_id, due, carried) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, BigDecimal> e : dues.entrySet()) {
                 total = total.add(e.getValue());
                 ps.setLong(1, periodId);
                 ps.setLong(2, e.getKey());
                 ps.setBigDecimal(3, e.getValue());
+                ps.setBigDecimal(4, carried.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2)));
                 ps.addBatch();
             }
             ps.executeBatch();

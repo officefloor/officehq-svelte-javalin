@@ -40,7 +40,7 @@ public final class SheetHistory {
     private static final Set<String> PERSON_KEEP = Set.of("ID", "SHEET_ID", "NAME", "NAME_KEY");
     private static final Set<String> ROW_KEEP = Set.of("ID");
     /** Columns the database computes itself: never written back. */
-    private static final Set<String> GENERATED = Set.of("NAME_KEY", "ALIAS_KEY");
+    private static final Set<String> GENERATED = Set.of("NAME_KEY", "ALIAS_KEY", "LIVE_NAME_KEY");
 
     private SheetHistory() {
     }
@@ -287,7 +287,7 @@ public final class SheetHistory {
         StringJoiner set = new StringJoiner(", ");
         List<Object> values = new ArrayList<>();
         for (Map.Entry<String, Object> e : row.entrySet()) {
-            if (!keep.contains(e.getKey())) {
+            if (!keep.contains(e.getKey()) && !GENERATED.contains(e.getKey())) {
                 set.add("\"" + e.getKey() + "\" = ?");
                 values.add(e.getValue());
             }
