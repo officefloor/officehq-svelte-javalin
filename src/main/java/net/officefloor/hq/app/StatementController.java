@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * A person's statements. Taking one records the person's due-total at that moment and binds every
- * claim of theirs that counts (SETTLED, or OPEN or PENDING unless dated within one of their holds,
+ * claim of theirs that counts (SETTLED, or OPEN or PENDING unless their retirement date is reached,
  * and not deferred past today) to the figure it shows then, late charge and floor included: from then
  * on the claim shows and totals that figure, whatever later rate or grade changes or the sheet's
  * today would make it, until the
@@ -153,14 +153,13 @@ public final class StatementController {
         int counted = 0;
         Map<Long, BigDecimal> bind = new HashMap<>();
         for (ClaimController.Claim claim : claims(c, sheet, personId)) {
-            // OPEN and PENDING claims dated within a hold, or of a person whose retirement date is
+            // OPEN and PENDING claims of a person whose retirement date is
             // reached (and not already bound), count in no total, so a statement leaves them unbound.
             // A claim deferred past today counts in no total either, bound before or not.
             if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), today)
                     || (ClaimController.isOpen(claim.status())
                     && !ClaimController.bound(claim.status(), claim.stated())
-                    && (claim.held() || person.heldOn(LocalDate.parse(claim.date()))
-                            || (person.retiredFrom() != null && !LocalDate.parse(person.retiredFrom()).isAfter(today))))) {
+                    && ((person.retiredFrom() != null && !LocalDate.parse(person.retiredFrom()).isAfter(today))))) {
                 continue;
             }
             counted++;

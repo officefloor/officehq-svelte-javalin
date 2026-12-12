@@ -430,7 +430,7 @@ export function isOverdue(claim: Claim): boolean {
   return isOpen(claim) && !isDeferred(claim) && lateFrom(claim) < sheetToday();
 }
 
-/** A person's overdue claims that count (not on hold): how many, and their figures added up (a
+/** A person's overdue claims that count: how many, and their figures added up (a
  *  claim with no figure adds nothing). */
 function overdueOf(person: Person): { count: number; cents: bigint } {
   const overdue = claimsOf(person.id).filter((c) => counts(c) && isOverdue(c));

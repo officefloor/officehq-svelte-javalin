@@ -1,6 +1,6 @@
 // The claims on the active sheet, newest first. Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { people, heldOn } from './people.svelte';
+import { people } from './people.svelte';
 import { session, sheetToday } from './session.svelte';
 import { settings } from './settings.svelte';
 
@@ -216,22 +216,21 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** Whether the claim is held itself, dated within one of its person's holds, or its person's
- *  retirement date is reached (the sheet's today on or after it). */
-function heldClaim(claim: Claim): boolean {
-  if (claim.held) return true;
+/** Whether the claim's person's retirement date is reached (the sheet's today on or after it).
+ *  A hold (the claim's own or its person's) takes a claim out of no total: it only affects pool cuts. */
+function retiredClaim(claim: Claim): boolean {
   const person = people.list.find((p) => p.id === claim.personId);
   if (person === undefined) return false;
-  return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= sheetToday());
+  return person.retiredFrom !== null && person.retiredFrom <= sheetToday();
 }
 
-/** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
- *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward due-total and every due total
- *  (a held claim still counts in claimed — see `countsClaimed`);
+/** Only SETTLED claims, and OPEN or PENDING claims not of a person whose retirement date is reached
+ *  (or bound by a statement whatever their date), count toward due-total and every due total
+ *  (held claims, and claims of a held person, count like any other);
  *  a deferred claim counts in none. Claimed further leaves out corrections. */
 export function counts(claim: Claim): boolean {
   if (isDeferred(claim)) return false;
-  return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !heldClaim(claim)));
+  return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !retiredClaim(claim)));
 }
 
 /** How many days back from the sheet's today (today included) a claim keeps its person active. */
@@ -247,8 +246,7 @@ export function isActive(personId: number): boolean {
   return claimsOf(personId).some((c) => isOpen(c) && counts(c) && c.date >= since && c.date <= today);
 }
 
-/** Whether a claim's amount counts in claimed and the claimed-total: as `counts`, but a hold (the
- *  claim's own or its person's) does not take it out — only its due leaves the totals while held. */
+/** Whether a claim's amount counts in claimed and the claimed-total: as `counts`. */
 function countsClaimed(claim: Claim): boolean {
   if (isDeferred(claim)) return false;
   if (claim.status === 'SETTLED') return true;

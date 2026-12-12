@@ -138,12 +138,12 @@ export function statusAsOf(claim: Claim, date: string): ClaimStatus | null {
   return status;
 }
 
-/** Whether a claim counts in a period's figures: counted by the live rules (deferred, held, …) as
+/** Whether a claim counts in a period's figures: counted by the live rules (deferred, retired, …) as
  *  if it had the status it had at the end of the period's last day; a claim added after counts not. */
 function countsInPeriod(claim: Claim, period: Period): boolean {
   const status = statusAsOf(claim, period.to);
   if (status === null) return false;
-  // A hold leaves out only a claim still live now: one settled or voided since counts by the status
+  // A retirement leaves out only a claim still live now: one settled or voided since counts by the status
   // it had then.
   if (!isOpen(claim) && isOpen({ ...claim, status })) return !isDeferred(claim);
   return counts({ ...claim, status });

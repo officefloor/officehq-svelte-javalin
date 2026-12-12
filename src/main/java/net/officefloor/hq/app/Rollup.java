@@ -33,16 +33,15 @@ public final class Rollup {
 
     /**
      * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
-     * SETTLED ones, and OPEN or PENDING ones unless held themselves, dated within one of their person's holds, or their
-     * person's retirement date is reached (the sheet's today on or after it), and not bound by a statement (a stated claim); a claim deferred past the sheet's
+     * SETTLED ones, and OPEN or PENDING ones unless their
+     * person's retirement date is reached (a hold takes a claim out of no total) (the sheet's today on or after it), and not bound by a statement (a stated claim); a claim deferred past the sheet's
      * today counts in none.
      */
     static final String COUNTED_CL = countedWith("cl.status");
 
     /**
      * The claims (alias {@code cl}, joined to their person {@code p}) whose amount counts in claimed
-     * and the claimed-total: as {@link #COUNTED_CL}, but a hold (the claim's own or its person's) does
-     * not take a claim out — only its due leaves the totals while held.
+     * and the claimed-total: as {@link #COUNTED_CL}.
      */
     static final String CLAIMED_CL = "((cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
             + "cl.stated OR NOT " + PersonController.RETIRED_NOW_P + "))) AND NOT "
@@ -51,8 +50,8 @@ public final class Rollup {
     /** {@link #COUNTED_CL} with the claim's status taken from the SQL expression {@code status}. */
     private static String countedWith(String status) {
         return "((" + status + " = 'SETTLED' OR (" + status + " IN ('OPEN', 'PENDING') AND ("
-                + "cl.stated OR NOT (cl.held OR " + PersonController.HELD_ON_CL + " OR " + PersonController.RETIRED_NOW_P + ")"
-                // A hold leaves out only a claim still live now: one settled or voided since counts
+                + "cl.stated OR NOT " + PersonController.RETIRED_NOW_P
+                // A retirement leaves out only a claim still live now: one settled or voided since counts
                 // by the status it had then.
                 + " OR cl.status NOT IN ('OPEN', 'PENDING')))) AND NOT "
                 + ClaimController.DEFERRED_CL + ")";
@@ -422,7 +421,7 @@ public final class Rollup {
                         if (cl.amount().signum() >= 0) {
                             claimed = claimed.add(cl.amount());
                         }
-                        // A held claim counts in claimed only: its due leaves the totals while held.
+                        // A claim not counted (deferred, retired) counts in claimed only.
                         if (!cl.dueCounts()) {
                             continue;
                         }
