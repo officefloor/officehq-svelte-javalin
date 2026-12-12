@@ -138,8 +138,8 @@ function plusDays(date: string, days: number): string {
 }
 
 /** A figure with its late charge on top: for every full 30 days the claim is overdue, the late
- *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure, each
- *  rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
+ *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure plus the
+ *  charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
  *  follows today. */
 function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
   // A correction has no late charge.
@@ -150,7 +150,7 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
   for (let k = 1; k <= n; k++) {
     const pct = BigInt(cents(latePctOn(plusDays(lateFrom(claim), 30 * k))));
     if (pct === 0n) continue;
-    const product = figure * pct;
+    const product = total * pct;
     total += product < 0n ? -rounded(-product, rounding) : rounded(product, rounding);
   }
   return total;

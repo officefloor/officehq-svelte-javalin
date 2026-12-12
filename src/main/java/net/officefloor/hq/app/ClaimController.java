@@ -1353,7 +1353,7 @@ public final class ClaimController {
         /**
          * The figure with its late charge on top: for every full 30 days the claim is overdue, the
          * late percent in force on that boundary date (its due-by plus grace plus 30, 60, 90 ... days) of the
-         * figure, each rounded like the claim, added up; a boundary whose percent is 0.00 adds
+         * figure plus the charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary whose percent is 0.00 adds
          * nothing; then raised to the floor in force on the claim's date {@code date}. A null figure
          * stays null; a correction ({@code amount} below zero) has no late charge and no floor.
          */
@@ -1369,7 +1369,7 @@ public final class ClaimController {
             for (int k = 1; k <= n; k++) {
                 BigDecimal pct = settings.latePct(dueBy.plusDays(30L * k));
                 if (pct != null && pct.signum() != 0) {
-                    total = total.add(due(figure, pct, mode));
+                    total = total.add(due(total, pct, mode));
                 }
             }
             return floored(total, floor(date));
