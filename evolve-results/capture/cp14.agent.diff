@@ -1,0 +1,439 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 0d06231..8725322 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,8 +1,9 @@
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
+-/** A non-2xx reply; `status` lets callers tell e.g. a conflict (409) from other failures. */
++/** A non-2xx reply; `status` lets callers tell e.g. a conflict (409) from other failures, and
++ *  `body` is the reply's JSON body when it had one (null otherwise). */
+ export class HttpError extends Error {
+-  constructor(message: string, readonly status: number) {
++  constructor(message: string, readonly status: number, readonly body: unknown = null) {
+     super(message);
+   }
+ }
+@@ -10,7 +11,8 @@ export class HttpError extends Error {
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const res = await fetch(path, init);
+   if (!res.ok) {
+-    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
++    const body: unknown = await res.json().catch(() => null);
++    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, body);
+   }
+   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+ }
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index b5132c4..0f5b23d 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -2,7 +2,7 @@
+ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+ 
+-/** A claim; `number` is given when it is opened (none for a draft or a voided claim); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null for a draft or a voided claim), who cannot settle it. */
++/** A claim; `number` is given when it is opened (none for a draft or a voided claim); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it. */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null; due: string | null; openedBy: string | null };
+ export type ClaimAction = 'open' | 'settle' | 'void';
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 31223a7..cca82c4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,9 @@
+ <script lang="ts">
+   import { HttpError } from '../api/http';
+   import { session } from '../session.svelte';
+-  import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
++  import {
++    people, loadPeople, addPerson, updatePerson, StalePersonError, GRADES, type Grade, type Person,
++  } from '../people.svelte';
+   import { claims, loadClaims, claimsOf, sumAmounts } from '../claims.svelte';
+   import { loadRates, personDueCents, showDue } from '../rates.svelte';
+   import PersonRow from './PersonRow.svelte';
+@@ -19,6 +21,10 @@
+   });
+ 
+   let editingId = $state<number | null>(null);
++  // The version of the person the editor loaded; a save is refused if the store has moved on.
++  let editingVersion = 0;
++  // A submit still waiting for its answer: a second submit meanwhile is ignored.
++  let submitting = false;
+   let name = $state('');
+   let grade = $state<Grade>('A');
+   let formError = $state('');
+@@ -41,6 +47,7 @@
+ 
+   function openEditor(p: Person): void {
+     editingId = p.id;
++    editingVersion = p.version;
+     name = p.name;
+     grade = p.grade;
+     formError = '';
+@@ -48,24 +55,36 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (submitting) return;
+     formError = '';
+     if (!name.trim()) {
+       formError = 'A name is required.';
+       return;
+     }
++    submitting = true;
+     try {
+       if (editingId === null) {
+         await addPerson(name, grade);
+       } else {
+-        await updatePerson(editingId, name, grade);
++        await updatePerson(editingId, name, grade, editingVersion);
+       }
+       reset();
+     } catch (e) {
++      if (e instanceof StalePersonError) {
++        // Show what is stored now; the editor stays on the version it loaded, so saving again
++        // needs the editor opened again.
++        name = e.current.name;
++        grade = e.current.grade;
++        formError = 'Someone else has saved this person since you opened it. Open it again to edit.';
++        return;
++      }
+       if (e instanceof HttpError && e.status === 409) {
+         formError = 'That name is already in use on this sheet.';
+         return;
+       }
+       formError = editingId === null ? 'Could not add the person.' : 'Could not save the person.';
++    } finally {
++      submitting = false;
+     }
+   }
+ </script>
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 643209b..4ad80df 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -16,6 +16,8 @@
+   let date = $state('');
+   let note = $state('');
+   let formError = $state('');
++  // A submit still waiting for its answer: a second submit meanwhile is ignored.
++  let submitting = false;
+   // The refusal of the last action taken on a claim, shown on that claim's row.
+   let rowError = $state<{ id: number; message: string } | null>(null);
+ 
+@@ -60,6 +62,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (submitting) return;
+     formError = '';
+     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
+     if (!input.amount) {
+@@ -74,6 +77,7 @@
+       formError = 'Type the date as yyyy-mm-dd.';
+       return;
+     }
++    submitting = true;
+     try {
+       if (editingId === null) {
+         await addClaim(person.id, input);
+@@ -86,6 +90,8 @@
+       formError = e instanceof HttpError && e.status === 400
+         ? `Could not ${what} the claim: check the amount and date.`
+         : `Could not ${what} the claim.`;
++    } finally {
++      submitting = false;
+     }
+   }
+ </script>
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 69dedb7..c85ec81 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -7,9 +7,12 @@
+   let pct = $state('');
+   let from = $state('');
+   let formError = $state('');
++  // A submit still waiting for its answer: a second submit meanwhile is ignored.
++  let submitting = false;
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (submitting) return;
+     formError = '';
+     const value = pct.trim();
+     if (!PCT.test(value)) {
+@@ -21,12 +24,15 @@
+       formError = 'The from-date must be a date, yyyy-mm-dd.';
+       return;
+     }
++    submitting = true;
+     try {
+       await setRate(grade, value, fromValue);
+       pct = '';
+       from = '';
+     } catch {
+       formError = 'Could not set the rate.';
++    } finally {
++      submitting = false;
+     }
+   }
+ </script>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 508759d..764f0ce 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -7,6 +7,19 @@
+   let signinError = $state('');
+   let sheetError = $state('');
+   let todayInput = $state('');
++  // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
++  const pending = { signIn: false, sheet: false, today: false };
++
++  async function once(key: keyof typeof pending, event: SubmitEvent, run: () => Promise<void>): Promise<void> {
++    event.preventDefault();
++    if (pending[key]) return;
++    pending[key] = true;
++    try {
++      await run();
++    } finally {
++      pending[key] = false;
++    }
++  }
+ 
+   async function submitSignIn(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+@@ -53,14 +66,14 @@
+ </script>
+ 
+ {#if !session.user}
+-  <form data-testid="signin-form" onsubmit={submitSignIn}>
++  <form data-testid="signin-form" onsubmit={(e) => once('signIn', e, () => submitSignIn(e))}>
+     <label>Name <input data-testid="signin-name" bind:value={name} oninput={() => (signinError = '')} /></label>
+     <button type="submit" data-testid="signin-submit">Sign in</button>
+     {#if signinError}<p data-testid="signin-error" role="alert">{signinError}</p>{/if}
+   </form>
+ {:else}
+   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
+-  <form data-testid="sheet-form" onsubmit={submitSheet}>
++  <form data-testid="sheet-form" onsubmit={(e) => once('sheet', e, () => submitSheet(e))}>
+     <label>Sheet id <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
+     <button type="submit" data-testid="sheet-load">Load</button>
+     {#if sheetError}<p data-testid="sheet-error" role="alert">{sheetError}</p>{/if}
+@@ -68,7 +81,7 @@
+   {#if session.sheet}
+     <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+     <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
+-    <form data-testid="sheet-today-form" onsubmit={submitToday}>
++    <form data-testid="sheet-today-form" onsubmit={(e) => once('today', e, () => submitToday(e))}>
+       <label>Change today <input data-testid="sheet-today-input" placeholder="yyyy-mm-dd" bind:value={todayInput} oninput={() => (sheetError = '')} /></label>
+       <button type="submit" data-testid="sheet-today-save">Set today</button>
+     </form>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f6afee3..60fde5b 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -1,10 +1,11 @@
+ // The people on the active sheet, in the order they were added. Shared reactive state.
+-import { getJson, postJson } from './api/http';
++import { getJson, postJson, HttpError } from './api/http';
+ import { session } from './session.svelte';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ export const GRADES: Grade[] = ['A', 'B', 'C'];
+-export type Person = { id: number; name: string; grade: Grade };
++/** A person; `version` is raised by the store on every saved edit. */
++export type Person = { id: number; name: string; grade: Grade; version: number };
+ 
+ export const people = $state({ sheet: '', list: [] as Person[] });
+ 
+@@ -30,9 +31,32 @@ export async function addPerson(name: string, grade: Grade): Promise<Person> {
+   return p;
+ }
+ 
+-export async function updatePerson(id: number, name: string, grade: Grade): Promise<Person> {
+-  const sheet = session.sheet;
+-  const p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade }, session.user);
++/** Thrown when the person was saved by someone else since `version` was loaded; carries the
++ *  person as the store holds it now (already put in the list). */
++export class StalePersonError extends Error {
++  constructor(readonly current: Person) {
++    super('The person was saved by someone else in the meantime');
++  }
++}
++
++function replace(sheet: string, p: Person): void {
+   if (session.sheet === sheet) people.list = people.list.map((x) => (x.id === p.id ? p : x));
++}
++
++/** Saves an edit made to `version` of the person; a stale version rejects with StalePersonError. */
++export async function updatePerson(id: number, name: string, grade: Grade, version: number): Promise<Person> {
++  const sheet = session.sheet;
++  let p: Person;
++  try {
++    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, version }, session.user);
++  } catch (e) {
++    const body = e instanceof HttpError ? (e.body as { error?: string; person?: Person } | null) : null;
++    if (e instanceof HttpError && e.status === 409 && body?.error === 'stale' && body.person) {
++      replace(sheet, body.person);
++      throw new StalePersonError(body.person);
++    }
++    throw e;
++  }
++  replace(sheet, p);
+   return p;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7069450..c441681 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -189,8 +189,8 @@ public final class ClaimController {
+             if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
+                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+             }
+-            // Opening records who opened it; voiding clears it with the number.
+-            String newOpenedBy = "OPEN".equals(t.to()) ? user : "VOID".equals(t.to()) ? null : openedBy;
++            // Opening records who opened it; it is kept from then on, also when the claim is voided.
++            String newOpenedBy = "OPEN".equals(t.to()) ? user : openedBy;
+             // The number the audit line carries: the one given on opening, or the one the claim had.
+             Long auditNumber = "open".equals(ctx.pathParam("action")) ? Long.valueOf(nextNumber(c, sheet)) : number;
+             Long newNumber = "VOID".equals(t.to()) ? null : auditNumber;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 2c467b0..a522a61 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -29,11 +29,11 @@ public final class PersonController {
+         List<Map<String, Object>> people = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++                        "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    people.add(person(rs.getLong(1), rs.getString(2), rs.getString(3)));
++                    people.add(person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
+                 }
+             }
+         }
+@@ -67,11 +67,15 @@ public final class PersonController {
+             // Written only once the change has been accepted; committed after the record is kept.
+             Audit.change("PERSON_ADDED", sheet, user, "name=" + f.name, "grade=" + f.grade);
+             c.commit();
+-            ctx.json(person(id, f.name, f.grade));
++            ctx.json(person(id, f.name, f.grade, 1));
+         }
+     }
+ 
+-    /** POST /api/sheets/{id}/people/{personId} {name, grade} — edits a person. */
++    /**
++     * POST /api/sheets/{id}/people/{personId} {name, grade, version} — edits a person. The version is
++     * the one the editor loaded; when someone else has saved the person since, the edit is refused
++     * with 409 {error: "stale", person} carrying the person as stored now, and nothing is written.
++     */
+     public static void update(Context ctx) throws SQLException {
+         String sheet = sheet(ctx);
+         long personId;
+@@ -81,15 +85,27 @@ public final class PersonController {
+             throw new NotFoundResponse("No such person");
+         }
+         Fields f = fields(ctx);
++        int version = version(ctx);
+         String user = text(ctx.header("X-User"));
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
++                        "UPDATE person SET name = ?, grade = ?, version = version + 1"
++                                + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
+             ps.setString(1, f.name);
+             ps.setString(2, f.grade);
+             ps.setLong(3, personId);
+             ps.setString(4, sheet);
++            ps.setInt(5, version);
+             c.setAutoCommit(false);
++            Map<String, Object> current = find(c, sheet, personId);
++            if (current == null) {
++                throw new NotFoundResponse("No such person");
++            }
++            if (((Integer) current.get("version")) != version) {
++                c.rollback();
++                stale(ctx, current);
++                return;
++            }
+             requireUniqueName(c, sheet, f.name, personId);
+             int updated;
+             try {
+@@ -98,12 +114,47 @@ public final class PersonController {
+                 throw failure(e, "Could not save the person");
+             }
+             if (updated == 0) {
+-                throw new NotFoundResponse("No such person");
++                // Saved by someone else between the read and the write.
++                c.rollback();
++                stale(ctx, find(c, sheet, personId));
++                return;
+             }
+             Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + f.grade);
+             c.commit();
+         }
+-        ctx.json(person(personId, f.name, f.grade));
++        ctx.json(person(personId, f.name, f.grade, version + 1));
++    }
++
++    private static void stale(Context ctx, Map<String, Object> current) {
++        if (current == null) {
++            throw new NotFoundResponse("No such person");
++        }
++        Map<String, Object> body = new LinkedHashMap<>();
++        body.put("error", "stale");
++        body.put("message", "Someone else has saved this person since it was opened");
++        body.put("person", current);
++        ctx.status(409).json(body);
++    }
++
++    /** The person as stored now, or null when there is no such person on the sheet. */
++    private static Map<String, Object> find(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)) : null;
++            }
++        }
++    }
++
++    private static int version(Context ctx) {
++        Object v = ctx.bodyAsClass(Map.class).get("version");
++        try {
++            return v instanceof Number n ? n.intValue() : Integer.parseInt(text(v));
++        } catch (NumberFormatException e) {
++            throw new BadRequestResponse("The version of the person being edited is required");
++        }
+     }
+ 
+     private static final String NAME_IN_USE = "That name is already in use on this sheet";
+@@ -156,11 +207,12 @@ public final class PersonController {
+         return sheet;
+     }
+ 
+-    private static Map<String, Object> person(long id, String name, String grade) {
++    private static Map<String, Object> person(long id, String name, String grade, int version) {
+         Map<String, Object> p = new LinkedHashMap<>();
+         p.put("id", id);
+         p.put("name", name);
+         p.put("grade", grade);
++        p.put("version", version);
+         return p;
+     }
+ 
+diff --git a/src/main/resources/db/migration/V12__person_version.sql b/src/main/resources/db/migration/V12__person_version.sql
+new file mode 100644
+index 0000000..366be3c
+--- /dev/null
++++ b/src/main/resources/db/migration/V12__person_version.sql
+@@ -0,0 +1,3 @@
++-- A person's version: raised by one on every saved edit, so an editor that loaded an older
++-- version can be refused (someone else saved the person in the meantime).
++ALTER TABLE person ADD COLUMN version INT NOT NULL DEFAULT 1;
