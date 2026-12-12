@@ -1,0 +1,64 @@
+{
+  "checkpoint": 82,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp82_settled-and-open-totals",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their settled-total (the due of their SETTLED claims that count, at\ntheir frozen figures, corrections included) and their open-total (the due of their OPEN and\nPENDING claims that count: a held, deferred or retired-and-excluded claim is left out as it is\nfrom the due-total). Show the sheet's settled-total and open-total too, each simply everyone's\nfigure added up (not trimmed). The two must add up to the person's untrimmed due-total before the\ncap.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their settled-total (the due of their SETTLED claims that count, at\ntheir frozen figures, corrections included) and their open-total (the due of their OPEN and\nPENDING claims that count: a held, deferred or retired-and-excluded claim is left out as it is\nfrom the due-total). Show the sheet's settled-total and open-total too, each simply everyone's\nfigure added up (not trimmed). The two must add up to the person's untrimmed due-total before the\ncap.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7e65323566dd34fa19bf5a0be50fdcd2fd618cb0",
+  "reset_sha": "",
+  "preagent_sha": "1ab258e9b9e03ff9a878190af37b32191ea69465",
+  "prev_sha": "1ab258e9b9e03ff9a878190af37b32191ea69465",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3484705999999999,
+    "input_tokens": 16,
+    "output_tokens": 3469,
+    "cache_read_tokens": 203133,
+    "cache_creation_tokens": 29800,
+    "num_turns": 9,
+    "duration_ms": 151470,
+    "duration_api_ms": 33484,
+    "model": "claude-opus-5-5",
+    "session_id": "711e362e-b0e8-4708-bbde-540c94f1d7b5",
+    "stop_reason": "success",
+    "result_text": "Each person now shows a settled-total and an open-total, and the sheet shows both totals too. All 4 acceptance tests pass in `bin/e2e`.\n\nThis was a front-end change only. The spec expects no new audit records and the browser already has every figure needed, so nothing changed on the server or in stored data.\n\n- **The calculation** (`state/rates.svelte.ts`): both totals use the same claim figures and the same counting rule as the existing due-total.\n  - **Settled-total:** the person's SETTLED claims that count, at their frozen figures, corrections included.\n  - **Open-total:** the person's OPEN and PENDING claims that count. Held, deferred and retired-and-excluded claims are left out, just as they are from the due-total.\n\n  The two add up to the person's due-total before the cap. The sheet's totals are everyone's figures added up, with no trimming.\n- **The display** (`components/People.svelte`): two new columns, \"Settled total\" and \"Open total\", come right after \"Backing\" in each person's row. The sheet's figures sit in the table footer as `rollup-settled-total` and `rollup-open-total`.\n\nOne existing quirk I didn't touch: the footer was already one column out of line with the header (its \"Claimed total\" sits under \"Terms\"). I placed the two new footer cells to line up under their own headers and left the older offset as it was.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3484705999999999,
+        "num_turns": 9,
+        "duration_ms": 151470,
+        "duration_api_ms": 33484,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp82.agent.jsonl",
+  "agent_diff_file": "cp82.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

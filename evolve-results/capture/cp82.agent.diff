@@ -1,0 +1,83 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3e7cda9..d831d48 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -24,6 +24,10 @@
+   import { claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims } from '../state/claims.svelte';
+   import {
+     personDue,
++    personSettledTotal,
++    personOpenTotal,
++    sheetSettledTotal,
++    sheetOpenTotal,
+     personBacking,
+     personExcess,
+     sheetDueTotal,
+@@ -465,7 +469,7 @@
+   </div>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shown as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+@@ -513,6 +517,8 @@
+           </td>
+           <td data-testid="person-patrons">{patronNames(person)}</td>
+           <td data-testid="person-backing">{personBacking(person, people.list)}</td>
++          <td data-testid="person-settled-total">{personSettledTotal(person)}</td>
++          <td data-testid="person-open-total">{personOpenTotal(person)}</td>
+           {#each periods.list as p (p.name)}
+             <td data-testid="person-period-{p.name}-due-total">{personPeriodDue(p, person)}</td>
+           {/each}
+@@ -591,7 +597,10 @@
+         <td></td>
+         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
+         <td data-testid="rollup-overdue-total">{sheetOverdueTotal(people.list)}</td>
+-        <td colspan={14 + periods.list.length}></td>
++        <td colspan="14"></td>
++        <td data-testid="rollup-settled-total">{sheetSettledTotal(people.list)}</td>
++        <td data-testid="rollup-open-total">{sheetOpenTotal(people.list)}</td>
++        <td colspan={2 + periods.list.length}></td>
+       </tr>
+     </tfoot>
+   </table>
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 6b219c1..22052a4 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -276,6 +276,33 @@ export function overdueTotal(people: Person[]): string {
+   return shown(people.reduce((sum, p) => sum + overdueOf(p).cents, 0n));
+ }
+ 
++/** A person's figures of their counted claims of one kind: SETTLED ones (at their frozen figures,
++ *  corrections included) or OPEN and PENDING ones (a claim with no figure adds nothing). The two
++ *  add up to the person's due-total before the cap. */
++function splitCents(person: Person, settled: boolean): bigint {
++  return claimsOf(person.id)
++    .filter((c) => counts(c) && (settled ? c.status === 'SETTLED' : isOpen(c)))
++    .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
++}
++
++export function personSettledTotal(person: Person): string {
++  return shown(splitCents(person, true));
++}
++
++export function personOpenTotal(person: Person): string {
++  return shown(splitCents(person, false));
++}
++
++/** The sheet's settled-total: everyone's settled-total added up (not trimmed). */
++export function sheetSettledTotal(people: Person[]): string {
++  return shown(people.reduce((sum, p) => sum + splitCents(p, true), 0n));
++}
++
++/** The sheet's open-total: everyone's open-total added up (not trimmed). */
++export function sheetOpenTotal(people: Person[]): string {
++  return shown(people.reduce((sum, p) => sum + splitCents(p, false), 0n));
++}
++
+ /** Adds up figures, leaving out the single highest and single lowest when there are three or more. */
+ function trimmedSum(figures: bigint[]): bigint {
+   const sum = figures.reduce((a, b) => a + b, 0n);
