@@ -2,6 +2,10 @@
   import { HttpError } from '../api/http';
   import { session } from '../session.svelte';
   import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+  import { claims, loadClaims, claimsOf, sumAmounts } from '../claims.svelte';
+  import PersonRow from './PersonRow.svelte';
+
+  const claimedTotal = $derived(sumAmounts(claims.list));
 
   let editingId = $state<number | null>(null);
   let name = $state('');
@@ -13,7 +17,8 @@
     void session.loadCount;
     const sheet = session.sheet;
     reset();
-    loadPeople(sheet).catch(() => (formError = 'Could not read the people on this sheet.'));
+    Promise.all([loadClaims(sheet), loadPeople(sheet)])
+      .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
 
   function reset(): void {
@@ -70,16 +75,11 @@
     {#if formError}<p data-testid="person-form-error" role="alert">{formError}</p>{/if}
   </form>
 
-  <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th></th></tr></thead>
-    <tbody>
-      {#each people.list as p (p.id)}
-        <tr data-testid="person-row-{p.id}">
-          <td data-testid="person-name">{p.name}</td>
-          <td data-testid="person-grade">{p.grade}</td>
-          <td><button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button></td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+  <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+
+  <ul data-testid="people-list">
+    {#each people.list as p (p.id)}
+      <PersonRow person={p} claims={claimsOf(p.id)} onEdit={openEditor} />
+    {/each}
+  </ul>
 </section>

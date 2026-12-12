@@ -1,0 +1,57 @@
+// The claims on the active sheet, newest first. Shared reactive state.
+import { getJson, postJson } from './api/http';
+import { session } from './session.svelte';
+
+/** A claim; `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd. */
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+export type ClaimInput = { amount: string; date: string; note: string };
+
+export const claims = $state({ sheet: '', list: [] as Claim[] });
+
+/** An amount as entered: 0.00 or more, with up to two decimals. */
+export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+function base(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}`;
+}
+
+/** Re-read the claims of `sheet` from the store. A reply for a sheet no longer active is dropped. */
+export async function loadClaims(sheet: string): Promise<void> {
+  if (claims.sheet !== sheet) {
+    claims.sheet = sheet;
+    claims.list = [];
+  }
+  if (!sheet) return;
+  const list = await getJson<Claim[]>(`${base(sheet)}/claims`);
+  if (session.sheet === sheet) claims.list = list;
+}
+
+export async function addClaim(personId: number, input: ClaimInput): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/people/${personId}/claims`, input, session.user);
+  if (session.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
+  return c;
+}
+
+export async function updateClaim(id: number, input: ClaimInput): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}`, input, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** The claims of one person, newest first. */
+export function claimsOf(personId: number): Claim[] {
+  return claims.list.filter((c) => c.personId === personId);
+}
+
+/** Two-decimal amounts added up exactly (in cents), shown with two decimals. */
+export function sumAmounts(list: Claim[]): string {
+  let cents = 0n;
+  for (const c of list) {
+    const [whole, frac = ''] = c.amount.split('.');
+    cents += BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
+  }
+  const frac = (cents % 100n).toString().padStart(2, '0');
+  return `${cents / 100n}.${frac}`;
+}

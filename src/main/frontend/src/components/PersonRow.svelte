@@ -1,0 +1,105 @@
+<script lang="ts">
+  import { HttpError } from '../api/http';
+  import type { Person } from '../people.svelte';
+  import { addClaim, updateClaim, sumAmounts, AMOUNT, type Claim } from '../claims.svelte';
+
+  let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+
+  const claimed = $derived(sumAmounts(claims));
+
+  let editingId = $state<number | null>(null);
+  let amount = $state('');
+  let date = $state('');
+  let note = $state('');
+  let formError = $state('');
+
+  function reset(): void {
+    editingId = null;
+    amount = '';
+    date = '';
+    note = '';
+    formError = '';
+  }
+
+  function openEditor(c: Claim): void {
+    editingId = c.id;
+    amount = c.amount;
+    date = c.date;
+    note = c.note;
+    formError = '';
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    formError = '';
+    const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
+    if (!input.amount) {
+      formError = 'An amount is required.';
+      return;
+    }
+    if (!AMOUNT.test(input.amount)) {
+      formError = 'The amount must be 0.00 or more, with up to two decimals.';
+      return;
+    }
+    if (input.date && !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+      formError = 'Type the date as yyyy-mm-dd.';
+      return;
+    }
+    try {
+      if (editingId === null) {
+        await addClaim(person.id, input);
+      } else {
+        await updateClaim(editingId, input);
+      }
+      reset();
+    } catch (e) {
+      const what = editingId === null ? 'add' : 'save';
+      formError = e instanceof HttpError && e.status === 400
+        ? `Could not ${what} the claim: check the amount and date.`
+        : `Could not ${what} the claim.`;
+    }
+  }
+</script>
+
+<li data-testid="person-row-{person.id}" class="person">
+  <div class="person-head">
+    <span data-testid="person-name">{person.name}</span>
+    <span>Grade <span data-testid="person-grade">{person.grade}</span></span>
+    <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
+    <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
+  </div>
+
+  <form data-testid="claim-form" onsubmit={submit} oninput={() => (formError = '')}>
+    <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} /></label>
+    <label>Date <input data-testid="claim-form-date" placeholder="yyyy-mm-dd" bind:value={date} /></label>
+    <label>Note <input data-testid="claim-form-note" bind:value={note} /></label>
+    <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
+    {#if formError}<p data-testid="claim-form-error" role="alert">{formError}</p>{/if}
+  </form>
+
+  <table data-testid="claims-list">
+    <thead><tr><th>Amount</th><th>Date</th><th>Note</th><th></th></tr></thead>
+    <tbody>
+      {#each claims as c (c.id)}
+        <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
+          <td data-testid="claim-amount">{c.amount}</td>
+          <td data-testid="claim-date">{c.date}</td>
+          <td data-testid="claim-note">{c.note}</td>
+          <td>
+            {#if editingId === c.id}
+              <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
+            {:else}
+              <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
+            {/if}
+          </td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</li>
+
+<style>
+  .person { margin-bottom: 1rem; }
+  .person-head { display: flex; gap: 1rem; align-items: baseline; }
+  .editing { background: #fff6d5; }
+</style>
