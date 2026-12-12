@@ -30,7 +30,7 @@
   import { listTreePeople } from '../api/sheets';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkHoldPeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -1675,6 +1675,7 @@
     else delete selectedPeople[id];
     bulkGradeError = '';
     bulkRetireError = '';
+    bulkHoldError = '';
     delete personErrors[id]; // the next action on the row clears its error
   }
 
@@ -1752,6 +1753,52 @@
       bulkRetireError = 'Could not retire the selected people.';
     } finally {
       bulkRetiring = false;
+    }
+  }
+
+  // The bulk hold bar: a from-date (blank: the sheet's today), a to-date (blank: no end), and the last result.
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let bulkHeld = $state<number | null>(null);
+  let bulkHoldError = $state('');
+  let bulkHolding = $state(false);
+
+  /** Hold every selected person over the chosen dates, in list order, as each row's hold does. */
+  async function bulkHold(): Promise<void> {
+    if (bulkHolding) return; // a second press before the first has answered
+    bulkHeld = null;
+    bulkHoldError = '';
+    const ids = people.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkHoldError = 'Select at least one person.';
+      return;
+    }
+    const from = bulkHoldFrom.trim();
+    const to = bulkHoldTo.trim();
+    const isDate = (d: string) => d === '' || /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (!isDate(from) || !isDate(to)) {
+      bulkHoldError = 'Type a hold\'s dates as YYYY-MM-DD.';
+      return;
+    }
+    if (from !== '' && to !== '' && to < from) {
+      bulkHoldError = 'A hold\'s to-date is on or after its from-date.';
+      return;
+    }
+    bulkHolding = true;
+    try {
+      const done = await bulkHoldPeople(sheetId, ids, from, to);
+      for (const saved of done.people) {
+        const i = people.findIndex((p) => p.id === saved.id);
+        if (i >= 0) people[i] = saved;
+      }
+      selectedPeople = {};
+      bulkHoldFrom = '';
+      bulkHoldTo = '';
+      bulkHeld = done.held;
+    } catch {
+      bulkHoldError = 'Could not hold the selected people.';
+    } finally {
+      bulkHolding = false;
     }
   }
 
@@ -2370,6 +2417,24 @@
     {/if}
     {#if bulkRetireError}
       <p role="alert" data-testid="person-error">{bulkRetireError}</p>
+    {/if}
+  </div>
+
+  <div data-testid="bulk-hold-bar">
+    <label>
+      Hold selected people from
+      <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
+    </label>
+    <label>
+      To
+      <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-hold" disabled={bulkHolding} onclick={bulkHold}>Hold selected</button>
+    {#if bulkHeld !== null}
+      <span>Held <strong data-testid="bulk-held">{bulkHeld}</strong></span>
+    {/if}
+    {#if bulkHoldError}
+      <p role="alert" data-testid="person-error">{bulkHoldError}</p>
     {/if}
   </div>
 

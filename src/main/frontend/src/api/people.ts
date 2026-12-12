@@ -250,6 +250,17 @@ export function bulkRetirePeople(sheetId: string, ids: number[], from: string): 
   return postJson<BulkRetired>(`${base(sheetId)}/retire`, { ids, from });
 }
 
+/** What a bulk hold returns: how many people were held, and each as they now show. */
+export interface BulkHeld {
+  held: number;
+  people: Person[];
+}
+
+/** Hold each of the people from `from` (blank for the sheet's today) to `to` (blank for no end), in list order. */
+export function bulkHoldPeople(sheetId: string, ids: number[], from: string, to: string): Promise<BulkHeld> {
+  return postJson<BulkHeld>(`${base(sheetId)}/hold`, { ids, from, to });
+}
+
 /** Give the person an alias: another name they go by, unique among the sheet's names and aliases. */
 export function addAlias(sheetId: string, id: number, alias: string): Promise<Person> {
   return postJson<Person>(`${base(sheetId)}/${id}/aliases`, { alias });

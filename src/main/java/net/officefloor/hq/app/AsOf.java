@@ -226,7 +226,7 @@ final class AsOf {
         }
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/claims-open") || path.endsWith("/claims-settle")
-                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/rates/preview")
+                || path.endsWith("/people/grade") || path.endsWith("/people/retire") || path.endsWith("/people/hold") || path.endsWith("/rates/preview")
                 || path.endsWith("/plans/generate")) {
             return;
         }

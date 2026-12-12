@@ -1135,6 +1135,65 @@ public final class PersonController {
         }
     }
 
+    /** Body of POST /api/sheets/{id}/people/hold: the people to hold, the from-date (blank: today) and to-date (blank: no end). */
+    public record BulkHoldRequest(List<Long> ids, String from, String to) {
+    }
+
+    /** What a bulk hold returns: how many people were held, and each as they now show, in list order. */
+    public record BulkHeld(int held, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/hold — add the hold to each selected person, in list order, from
+     * the from-date (blank: the sheet's today) to the optional to-date, exactly as the row's hold
+     * does: each is a PERSON_HELD record followed by its rollup lines. All or nothing: an unknown
+     * person, a bad date or a to-date before the from-date refuses the lot. A viewer, anyone on an
+     * archived sheet, or a screen shown as of a date holds no one.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkHoldRequest body = ctx.bodyAsClass(BulkHoldRequest.class);
+        if (body == null || body.ids() == null || body.ids().isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        LocalDate given = date(body.from());
+        LocalDate to = date(body.to());
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.of(ctx) != null) {
+                ctx.json(new BulkHeld(0, List.of()));
+                return;
+            }
+        }
+        List<Person> people = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            LocalDate from = given == null ? SheetController.today(c, sheet) : given;
+            if (to != null && to.isBefore(from)) {
+                c.rollback();
+                throw new BadRequestResponse("A hold's to-date is on or after its from-date");
+            }
+            List<Long> ids = inListOrder(c, sheet, new ArrayList<>(new java.util.TreeSet<>(body.ids())));
+            for (long id : ids) {
+                Rollup.Snapshot before = Rollup.take(c, sheet);
+                Person person = lockPerson(c, sheet, id);
+                if (person == null) {
+                    c.rollback();
+                    throw new NotFoundResponse("No such person");
+                }
+                Holds.add(c, id, from, to);
+                people.add(lockPerson(c, sheet, id));
+                lines.add(Audit.entry("PERSON_HELD", sheet, user, "name=" + person.name(), "from=" + from));
+                lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            }
+            Audit.commitAndRecord(c, lines);
+        }
+        ctx.json(new BulkHeld(people.size(), people));
+    }
+
     /** A date the request gives; null when blank. A bad date is refused. */
     private static LocalDate date(String value) {
         if (value == null || value.isBlank()) {
