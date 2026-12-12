@@ -21,8 +21,11 @@ public final class SearchController {
     private SearchController() {
     }
 
-    /** One person found: the sheet they are on, their name and their due-total as that sheet shows it. */
-    public record Line(String sheet, String name, String dueTotal) {
+    /**
+     * One person found: the sheet they are on, their name, their grade in force on that sheet's today
+     * and their due-total as that sheet shows it.
+     */
+    public record Line(String sheet, String name, String grade, String dueTotal) {
     }
 
     /**
@@ -42,11 +45,14 @@ public final class SearchController {
             for (String s : sheets) {
                 Map<Long, List<String>> aliases = aliases(c, s);
                 Rollup.Snapshot snap = Rollup.current(c, s);
+                java.time.LocalDate today = SheetController.today(c, s);
+                Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, s);
                 for (Map.Entry<Long, Rollup.Figures> e : snap.people().entrySet()) {
                     Rollup.Figures f = e.getValue();
                     if (matches(f.name(), text) || aliases.getOrDefault(e.getKey(), List.of()).stream()
                             .anyMatch(a -> matches(a, text))) {
-                        out.add(new Line(s, f.name(), f.dueTotal()));
+                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
+                        out.add(new Line(s, f.name(), grade, f.dueTotal()));
                     }
                 }
             }

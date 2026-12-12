@@ -18,3 +18,8 @@ export function gradeOn(person: Person, date: string): Grade {
 export function gradeNow(person: Person): Grade {
   return gradeOn(person, sheetToday());
 }
+
+/** The person's name as the screen shows it: `<name> (<grade in force on the sheet's today>)`. */
+export function nameWithGrade(person: Person): string {
+  return `${person.name} (${gradeNow(person)})`;
+}

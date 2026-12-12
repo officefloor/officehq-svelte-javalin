@@ -4,7 +4,7 @@
   import { getJson } from '../api/http';
   import { session } from '../state/session.svelte';
 
-  type Line = { sheet: string; name: string; dueTotal: string };
+  type Line = { sheet: string; name: string; grade: string | null; dueTotal: string };
 
   let text = $state('');
   let lines = $state<Line[]>([]);
@@ -46,7 +46,7 @@
   </form>
   <ul>
     {#each lines as line, i (i)}
-      <li data-testid="search-line">{line.sheet} {line.name} {line.dueTotal}</li>
+      <li data-testid="search-line">{line.sheet} {line.grade ? `${line.name} (${line.grade})` : line.name} {line.dueTotal}</li>
     {/each}
   </ul>
 </section>

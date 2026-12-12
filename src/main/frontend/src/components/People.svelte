@@ -57,7 +57,7 @@
     sheetOverdueTotal,
     claimDue,
   } from '../state/rates.svelte';
-  import { gradeNow } from '../state/grades';
+  import { gradeNow, nameWithGrade } from '../state/grades';
   import { showsColumn, type PeopleColumn } from '../state/columns.svelte';
 
   // The switchable columns the totals row spans before its first figure and between its figures.
@@ -128,9 +128,9 @@
   /** The person's patrons as `<name> <share>`, sorted by name, comma and space separated. */
   function patronNames(person: Person): string {
     return patronShares(person, people.list)
-      .map(({ patron, share }) => ({ name: patron.name, share: money(Number(share)) }))
+      .map(({ patron, share }) => ({ name: patron.name, shown: nameWithGrade(patron), share: money(Number(share)) }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      .map((p) => `${p.name} ${p.share}`)
+      .map((p) => `${p.shown} ${p.share}`)
       .join(', ');
   }
 
@@ -1015,7 +1015,7 @@
               onchange={(e) => setPersonSelected(person.id, e.currentTarget.checked)}
             />
           </td>
-          <td data-testid="person-name">{person.name}</td>
+          <td data-testid="person-name">{nameWithGrade(person)}</td>
           {#if showsColumn('aliases')}<td data-testid="person-aliases">{person.aliases.join(', ')}</td>{/if}
           <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
           <td data-testid="person-origin">{person.origin ?? ''}</td>

@@ -3,6 +3,7 @@
   import { crews, addCrew, addCrewMember, type Crew, type CrewPerson } from '../state/crews.svelte';
   import { people } from '../state/people.svelte';
   import { pools } from '../state/pools.svelte';
+  import { nameWithGrade } from '../state/grades';
   import { crewDueTotal } from '../state/rates.svelte';
 
   let name = $state('');
@@ -17,6 +18,12 @@
 
   function nameOf(m: CrewPerson): string {
     return people.list.find((p) => p.id === m.personId)?.name ?? m.name;
+  }
+
+  /** The crew's lead as the screen shows a person: with their grade in force today. */
+  function leadOf(m: CrewPerson): string {
+    const person = people.list.find((p) => p.id === m.personId);
+    return person ? nameWithGrade(person) : m.name;
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -104,7 +111,7 @@
     {#each crews.list as crew (crew.name)}
       <li data-testid="crew-row-{crew.name}">
         <strong>{crew.name}</strong>
-        — lead <span data-testid="crew-lead">{nameOf(crew.lead)}</span>,
+        — lead <span data-testid="crew-lead">{leadOf(crew.lead)}</span>,
         due-total <span data-testid="crew-due-total">{figure(crewDueTotal(crew))}</span>
         <ul>
           {#each crew.members as m (m.personId)}
