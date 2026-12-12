@@ -2,6 +2,7 @@
 import { getJson, postJson, HttpError } from './api/http';
 import { claims, loadClaims, isDeferred, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
+import { SvelteSet } from 'svelte/reactivity';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -119,6 +120,9 @@ export function isActive(person: Person, list: Claim[]): boolean {
 
 export const people = $state({ sheet: '', list: [] as Person[] });
 
+/** The ids of the people ticked for a bulk action on the active sheet. */
+export const selectedPeople = new SvelteSet<number>();
+
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }
@@ -128,6 +132,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   if (people.sheet !== sheet) {
     people.sheet = sheet;
     people.list = [];
+    selectedPeople.clear();
   }
   if (!sheet) return;
   const list = await getJson<Person[]>(`${base(sheet)}?user=${encodeURIComponent(session.user)}`);
@@ -228,4 +233,17 @@ export async function pasteClaims(text: string): Promise<number> {
     `/api/sheets/${encodeURIComponent(sheet)}/paste`, { text }, session.user);
   if (session.sheet === sheet) await loadClaims(sheet);
   return r.added;
+}
+
+/** Gives the selected people `grade` from `gradeFrom` (blank: the sheet's today) together, each in
+ *  list order as the person form would. One change: a refusal writes nothing. Answers how many were
+ *  changed; the selection is cleared and the people re-read. */
+export async function bulkGrade(ids: number[], grade: Grade, gradeFrom: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ graded: number }>(`${base(sheet)}/grade`, { ids, grade, gradeFrom }, session.user);
+  if (session.sheet === sheet) {
+    selectedPeople.clear();
+    await loadPeople(sheet);
+  }
+  return r.graded;
 }

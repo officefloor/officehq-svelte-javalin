@@ -207,6 +207,76 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/grade {ids, grade, gradeFrom} — gives the selected people the grade
+     * from the from-date (blank: the sheet's today) together. Each, in list order, is given it exactly
+     * as the person form would (the grade recorded from the date, the version raised, PERSON_EDITED and
+     * the rollup lines). An empty selection, an unknown person, a bad grade or a bad date refuses the
+     * whole change before anything is written. Answers {graded}, the number of people changed.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String grade = text(body.get("grade"));
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        String fromText = text(body.get("gradeFrom"));
+        LocalDate gradeFrom;
+        try {
+            gradeFrom = fromText.isEmpty() ? null : LocalDate.parse(fromText);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestResponse("Type the from-date as yyyy-mm-dd");
+        }
+        java.util.TreeSet<Long> ids = new java.util.TreeSet<>();
+        if (body.get("ids") instanceof List<?> list) {
+            for (Object o : list) {
+                try {
+                    ids.add(o instanceof Number n ? n.longValue() : Long.parseLong(text(o)));
+                } catch (NumberFormatException e) {
+                    throw new BadRequestResponse("No such person");
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                // Everything is checked before the first line is written: a refusal changes nothing.
+                for (long personId : ids) {
+                    if (find(c, sheet, personId) == null) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                }
+                LocalDate from = gradeFrom == null ? SheetController.today(c, sheet) : gradeFrom;
+                // The people list is in the order they were added: by id.
+                for (long personId : ids) {
+                    Rollup.Snapshot before = Rollup.before(c, sheet);
+                    Map<String, Object> current = find(c, sheet, personId);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, personId);
+                        ps.setString(2, sheet);
+                        ps.executeUpdate();
+                    }
+                    recordGrade(c, sheet, personId, from, grade);
+                    Map<String, Object> saved = find(c, sheet, personId);
+                    Audit.change("PERSON_EDITED", sheet, user, "name=" + current.get("name"),
+                            "grade=" + saved.get("grade"));
+                    Rollup.audit(c, sheet, user, before);
+                }
+                c.commit();
+                ctx.json(Map.of("graded", ids.size()));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/people/{personId}/statement {asOf?} — takes the person's statement: records
      * their due-total, binds each of their claims that counts (OPEN, PENDING or SETTLED) to the figure it
      * has, and unbinds the others. With no as-of date it is taken now. With one (on or before the

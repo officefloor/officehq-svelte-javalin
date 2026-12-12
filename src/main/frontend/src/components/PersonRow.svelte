@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, type Person,
+    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -574,6 +574,9 @@
 
 <li data-testid="person-row-{person.id}" class="person">
   <div class="person-head">
+    <input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+      checked={selectedPeople.has(person.id)}
+      onchange={(e) => (e.currentTarget.checked ? selectedPeople.add(person.id) : selectedPeople.delete(person.id))} />
     <span data-testid="person-name">{person.name}</span>
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>

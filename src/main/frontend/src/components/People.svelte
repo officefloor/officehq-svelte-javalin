@@ -2,7 +2,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
+    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
@@ -76,6 +76,10 @@
     bulkError = '';
     settleResult = null;
     settleError = '';
+    bulkGradeValue = 'A';
+    bulkGradeFrom = '';
+    bulkGraded = null;
+    bulkGradeError = '';
     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
       .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
@@ -115,6 +119,39 @@
       settleError = 'Could not settle the selected claims.';
     } finally {
       settleRunning = false;
+    }
+  }
+
+  // The bulk grade: the selected people get the grade from the from-date (blank: the sheet's
+  // today); the last count is gone while one runs.
+  let bulkGradeValue = $state<Grade>('A');
+  let bulkGradeFrom = $state('');
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGrading = false;
+
+  async function gradeSelected(): Promise<void> {
+    if (bulkGrading) return;
+    bulkGraded = null;
+    bulkGradeError = '';
+    const from = bulkGradeFrom.trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      bulkGradeError = 'Type the from-date as yyyy-mm-dd.';
+      return;
+    }
+    // Only people with a row can be selected: a ticked person since hidden is left out.
+    const ids = shown.filter((p) => selectedPeople.has(p.id)).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkGradeError = 'Select at least one person.';
+      return;
+    }
+    bulkGrading = true;
+    try {
+      bulkGraded = await bulkGrade(ids, bulkGradeValue, from);
+    } catch {
+      bulkGradeError = 'Could not change the grade of the selected people.';
+    } finally {
+      bulkGrading = false;
     }
   }
 
@@ -325,6 +362,18 @@
       refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong>
     {/if}
     {#if settleError}<span data-testid="bulk-settle-error" role="alert">{settleError}</span>{/if}
+  </p>
+
+  <p oninput={() => (bulkGradeError = '')}>
+    <label>Grade
+      <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>from <input data-testid="bulk-grade-from" placeholder="today" bind:value={bulkGradeFrom} /></label>
+    <button type="button" data-testid="bulk-grade-apply" onclick={gradeSelected}>Grade selected ({selectedPeople.size})</button>
+    {#if bulkGraded !== null}Changed <strong data-testid="bulk-graded">{bulkGraded}</strong>{/if}
+    {#if bulkGradeError}<span data-testid="person-error" role="alert">{bulkGradeError}</span>{/if}
   </p>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
