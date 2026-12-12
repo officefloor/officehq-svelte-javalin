@@ -181,8 +181,8 @@ public final class SettingController {
     }
 
     /** A policy version: its number (from 1, in the order made), the setting whose change made it
-     *  and its from-date (null: none, in force on every date). */
-    public record PolicyVersion(int number, String key, String from) {
+     *  its from-date (null: none, in force on every date) and the value the change set. */
+    public record PolicyVersion(int number, String key, String from, String value) {
     }
 
     /** What the settings panel loads: the values in force on the sheet's today, the starting values
@@ -198,12 +198,13 @@ public final class SettingController {
     static List<PolicyVersion> policyVersions(Connection c, String sheet) throws SQLException {
         List<PolicyVersion> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT version_no, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY version_no")) {
+                "SELECT version_no, setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ? ORDER BY version_no")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
-                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toLocalDate().toString()));
+                    out.add(new PolicyVersion(rs.getInt(1), rs.getString(2), from == null ? null : from.toLocalDate().toString(),
+                            rs.getString(4)));
                 }
             }
         }
@@ -211,14 +212,16 @@ public final class SettingController {
     }
 
     /** Records a change to a policy setting as the sheet's next policy version. */
-    private static void addPolicyVersion(Connection c, String sheet, String key, LocalDate from) throws SQLException {
+    private static void addPolicyVersion(Connection c, String sheet, String key, LocalDate from, String value)
+            throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date)"
-                        + " SELECT ?, COALESCE(MAX(version_no), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_value)"
+                        + " SELECT ?, COALESCE(MAX(version_no), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, key);
             ps.setObject(3, from == null ? null : Date.valueOf(from));
-            ps.setString(4, sheet);
+            ps.setString(4, value);
+            ps.setString(5, sheet);
             ps.executeUpdate();
         }
     }
@@ -820,7 +823,7 @@ public final class SettingController {
                 ps.executeUpdate();
             }
             if (POLICY_KEYS.contains(key)) {
-                addPolicyVersion(c, sheet, key, f);
+                addPolicyVersion(c, sheet, key, f, value);
             }
             if (fromGiven != null) {
                 Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + value, "from=" + fromGiven);

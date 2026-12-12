@@ -95,8 +95,8 @@ public final class CloneController {
                 + " FROM sheet WHERE id = ?", to, sheet);
         exec(c, "INSERT INTO setting_dated (sheet_id, setting_key, from_date, setting_value)"
                 + " SELECT ?, setting_key, from_date, setting_value FROM setting_dated WHERE sheet_id = ?", to, sheet);
-        exec(c, "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date)"
-                + " SELECT ?, version_no, setting_key, from_date FROM policy_version WHERE sheet_id = ?", to, sheet);
+        exec(c, "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_value)"
+                + " SELECT ?, version_no, setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ?", to, sheet);
         exec(c, "INSERT INTO grade_terms (sheet_id, grade, terms_days)"
                 + " SELECT ?, grade, terms_days FROM grade_terms WHERE sheet_id = ?", to, sheet);
         exec(c, "INSERT INTO sheet_permission (sheet_id, action, roles)"

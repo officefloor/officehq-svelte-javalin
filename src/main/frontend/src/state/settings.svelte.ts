@@ -32,11 +32,12 @@ export interface Dated {
 }
 
 /** A policy version: its number (from 1, in the order made), the policy setting whose change made
- *  it and its from-date (null: none, in force on every date). */
+ *  it, its from-date (null: none, in force on every date) and the value the change set. */
 export interface PolicyVersion {
   number: number;
   key: string;
   from: string | null;
+  value: string;
 }
 
 /** The policy settings, versioned together: every change to one of them is a new policy version. */
@@ -241,7 +242,7 @@ export async function saveSetting(key: string, value: string, from = ''): Promis
     return;
   }
   if (POLICY_KEYS.includes(saved.key)) {
-    settings.versions.push({ number: settings.versions.length + 1, key: saved.key, from: saved.from });
+    settings.versions.push({ number: settings.versions.length + 1, key: saved.key, from: saved.from, value: saved.value });
   }
   const list = settings.dated[saved.key] ?? (settings.dated[saved.key] = []);
   const i = list.findIndex((r) => r.from === saved.from);

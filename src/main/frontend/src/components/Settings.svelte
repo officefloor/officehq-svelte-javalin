@@ -4,6 +4,7 @@
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
   import { HttpError } from '../api/http';
+  import PolicyViewer from './PolicyViewer.svelte';
 
   let clerkLimit = $state('');
   let floor = $state('');
@@ -465,6 +466,7 @@
 <section data-testid="settings">
   <h2>Settings</h2>
   <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
+  <PolicyViewer />
 
   <form data-testid="settings-form" onsubmit={submitSettings}>
     <label>
