@@ -1,0 +1,668 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index acd5bfc..1cbab67 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -25,11 +25,14 @@
+     overdueCount,
+     overdueTotal,
+   } from '../state/rates.svelte';
++  import { gradeNow } from '../state/grades';
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+ 
+   let name = $state('');
+   let grade = $state<Grade>('A');
++  // The date the grade is recorded from; blank is the sheet's today.
++  let gradeFrom = $state('');
+   let editingId = $state<number | null>(null);
+   // The version of the person the editor loaded, sent back with the save.
+   let editingVersion = 0;
+@@ -145,6 +148,7 @@
+   function reset(): void {
+     name = '';
+     grade = 'A';
++    gradeFrom = '';
+     editingId = null;
+   }
+ 
+@@ -154,7 +158,8 @@
+     editingId = person.id;
+     editingVersion = person.version;
+     name = person.name;
+-    grade = person.grade;
++    grade = gradeNow(person);
++    gradeFrom = '';
+   }
+ 
+   function cancel(): void {
+@@ -176,17 +181,22 @@
+       error = 'That name is already in use on this sheet.';
+       return;
+     }
++    const from = gradeFrom.trim();
++    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
++      error = 'Type a from-date (yyyy-mm-dd), or leave it blank for today.';
++      return;
++    }
+     busy = true;
+     try {
+       if (editingId === null) await addPerson(trimmed, grade);
+-      else await updatePerson(editingId, trimmed, grade, editingVersion);
++      else await updatePerson(editingId, trimmed, grade, from, editingVersion);
+       reset();
+     } catch (e) {
+       if (e instanceof StaleEdit) {
+         // Show what is stored now; saving again saves over these values.
+         editingVersion = e.current.version;
+         name = e.current.name;
+-        grade = e.current.grade;
++        grade = gradeNow(e.current);
+         error = 'Someone else saved this person meanwhile; the form now shows their values.';
+         return;
+       }
+@@ -213,6 +223,10 @@
+         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+       </select>
+     </label>
++    <label>
++      Grade from
++      <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (error = '')} />
++    </label>
+     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save'}</button>
+     {#if editingId !== null}
+       <button type="button" data-testid="person-form-cancel" onclick={cancel}>Cancel</button>
+@@ -233,7 +247,7 @@
+       {#each shown as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+           <td data-testid="person-name">{person.name}</td>
+-          <td data-testid="person-grade">{person.grade}</td>
++          <td data-testid="person-grade">{gradeNow(person)}</td>
+           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
+           <td data-testid="person-due-total">{personDue(person)}</td>
+           <td data-testid="person-overdue-count">{personOverdueCount(person)}</td>
+@@ -283,7 +297,7 @@
+               <p data-testid="person-error" role="alert">{rowError.message}</p>
+             {/if}
+           </td>
+-          <td><PersonClaims personId={person.id} grade={person.grade} /></td>
++          <td><PersonClaims {person} /></td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index bfc6146..4645e01 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -10,9 +10,10 @@
+   } from '../state/claims.svelte';
+   import { claimDue, dueBy, isOverdue } from '../state/rates.svelte';
+   import { periodOf } from '../state/periods.svelte';
+-  import type { Grade } from '../state/people.svelte';
++  import type { Person } from '../state/people.svelte';
+ 
+-  let { personId, grade }: { personId: number; grade: Grade } = $props();
++  let { person }: { person: Person } = $props();
++  const personId = $derived(person.id);
+ 
+   const list = $derived(claimsOf(personId));
+ 
+@@ -125,7 +126,7 @@
+         <td data-testid="claim-amount">{claim.amount}</td>
+         <td data-testid="claim-date">{claim.date}</td>
+         <td data-testid="claim-note">{claim.note}</td>
+-        <td data-testid="claim-due">{claimDue(claim, grade)}</td>
++        <td data-testid="claim-due">{claimDue(claim, person)}</td>
+         <td data-testid="claim-status">{claim.status}</td>
+         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
+         <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
+diff --git a/src/main/frontend/src/state/grades.ts b/src/main/frontend/src/state/grades.ts
+new file mode 100644
+index 0000000..a13c5dd
+--- /dev/null
++++ b/src/main/frontend/src/state/grades.ts
+@@ -0,0 +1,20 @@
++// A person's dated grade: each grade recorded is in force from its from-date (the first one from
++// the beginning of time) until the person's next from-date.
++import type { Grade, Person } from './people.svelte';
++import { session } from './session.svelte';
++
++/** The person's grade in force on `date`: the one whose from-date is the latest on or before it (no
++ *  from-date: from the beginning of time). */
++export function gradeOn(person: Person, date: string): Grade {
++  let best: { grade: Grade; from: string | null } | null = null;
++  for (const g of person.grades) {
++    if (g.from !== null && g.from > date) continue;
++    if (best === null || (best.from ?? '') < (g.from ?? '')) best = g;
++  }
++  return best?.grade ?? person.grade;
++}
++
++/** The person's grade in force on the sheet's today: the grade the list shows. */
++export function gradeNow(person: Person): Grade {
++  return gradeOn(person, session.today);
++}
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 491d664..1917d38 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -11,7 +11,11 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
+ export interface Person {
+   id: number;
+   name: string;
++  /** The grade in force on the sheet's today when the server sent the person. */
+   grade: Grade;
++  /** Every grade recorded for the person, each in force from its from-date (null: from the
++   *  beginning of time), earliest first. */
++  grades: { grade: Grade; from: string | null }[];
+   /** The version of the stored values; a save sends back the version its editor loaded. */
+   version: number;
+   /** How many statements the person has had. */
+@@ -93,13 +97,20 @@ function replace(person: Person): void {
+   if (i >= 0) people.list[i] = person;
+ }
+ 
+-/** Saves a person against the version its editor loaded; rejects with StaleEdit when someone else
+- *  saved the person since. */
+-export async function updatePerson(id: number, name: string, grade: Grade, version: number): Promise<void> {
++/** Saves a person against the version its editor loaded, recording the grade from `gradeFrom`
++ *  (blank: the sheet's today; with the grade left as the row showed it, records no grade); rejects
++ *  with StaleEdit when someone else saved the person since. */
++export async function updatePerson(
++  id: number,
++  name: string,
++  grade: Grade,
++  gradeFrom: string,
++  version: number,
++): Promise<void> {
+   const sheet = people.sheet;
+   let saved: Person;
+   try {
+-    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, version });
++    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, version });
+   } catch (e) {
+     const body = e instanceof HttpError ? (e.body as { error?: string; current?: Person } | null) : null;
+     if (body?.error === 'stale' && body.current) {
+diff --git a/src/main/frontend/src/state/periods.svelte.ts b/src/main/frontend/src/state/periods.svelte.ts
+index 76e7c22..eda9c83 100644
+--- a/src/main/frontend/src/state/periods.svelte.ts
++++ b/src/main/frontend/src/state/periods.svelte.ts
+@@ -52,7 +52,7 @@ export function periodDue(period: Period, people: Person[]): string {
+   for (const c of claims.list) {
+     if (!counts(c) || c.date < period.from || c.date > period.to) continue;
+     const person = people.find((p) => p.id === c.personId);
+-    if (person) sum += claimDueCents(c, person.grade) ?? 0n;
++    if (person) sum += claimDueCents(c, person) ?? 0n;
+   }
+   return money(Number(sum));
+ }
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index b2eac55..367988a 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -4,6 +4,7 @@
+ import { getJson, postJson } from '../api/http';
+ import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
+ import type { Grade, Person } from './people.svelte';
++import { gradeOn, gradeNow } from './grades';
+ import { session } from './session.svelte';
+ import { settings, termsDays, latePct } from './settings.svelte';
+ 
+@@ -106,9 +107,11 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
+ }
+ 
+ /** A claim's figure in whole cents: its settled due (late charge frozen in), or the figure its
+- *  person's last statement bound it to or its live due at the rate in force on the claim's date (at
+- *  least the sheet's floor), with its late charge on top when overdue; null when it has none. */
+-export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
++ *  person's last statement bound it to or its live due at the rate in force on the claim's date for
++ *  the person's grade on that date (at least the sheet's floor), with its late charge on top when
++ *  overdue; null when it has none. */
++export function claimDueCents(claim: Claim, person: Person): bigint | null {
++  const grade = gradeOn(person, claim.date);
+   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
+   const base = claim.stated
+     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
+@@ -117,17 +120,21 @@ export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
+ }
+ 
+ /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */
+-export function claimDue(claim: Claim, grade: Grade): string {
+-  return shown(claimDueCents(claim, grade));
++export function claimDue(claim: Claim, person: Person): string {
++  return shown(claimDueCents(claim, person));
+ }
+ 
+ /** A person's due-total: the sum of their counted claims' figures (a claim with no figure adds
+  *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted claim keeps a
+- *  figure (settled or stated). */
++ *  figure (settled, stated, or due at another grade: the one in force on the claim's date). */
+ function personDueCents(person: Person): bigint | null {
+   const counted = claimsOf(person.id).filter(counts);
+-  if (rateOf(person.grade) === null && !counted.some(keepsFigure)) return null;
+-  return counted.reduce((sum, c) => sum + (claimDueCents(c, person.grade) ?? 0n), 0n);
++  const now = gradeNow(person);
++  // A due at another grade (the one in force on the claim's date) is a figure of its own too.
++  const ownFigure = (c: Claim) =>
++    keepsFigure(c) || (gradeOn(person, c.date) !== now && claimDueCents(c, person) !== null);
++  if (rateOf(now) === null && !counted.some(ownFigure)) return null;
++  return counted.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
+ }
+ 
+ export function personDue(person: Person): string {
+@@ -163,7 +170,7 @@ function overdueOf(person: Person): { count: number; cents: bigint } {
+   const overdue = claimsOf(person.id).filter((c) => counts(c) && isOverdue(c));
+   return {
+     count: overdue.length,
+-    cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, person.grade) ?? 0n), 0n),
++    cents: overdue.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n),
+   };
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 54d499d..425b7bb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -367,18 +367,20 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * The sheet's rate in force on {@code date} for the grade the person has now: the one whose
+-     * from-date is the latest on or before it (no from-date: from the beginning of time); null when
+-     * there is none.
++     * The sheet's rate in force on {@code date} for the grade the person has on that date: the one
++     * whose from-date is the latest on or before it (no from-date: from the beginning of time); null
++     * when there is none.
+      */
+     private static BigDecimal rateOn(Connection c, String sheet, long personId, LocalDate date)
+             throws SQLException {
++        String grade = PersonController.gradeOn(
++                PersonController.grades(c, sheet).getOrDefault(personId, List.of()), date);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+-                        + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
++                "SELECT r.pct FROM rate r WHERE r.sheet_id = ? AND r.grade = ?"
++                        + " AND (r.from_date IS NULL OR r.from_date <= ?)"
+                         + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
+-            ps.setLong(1, personId);
+-            ps.setString(2, sheet);
++            ps.setString(1, sheet);
++            ps.setString(2, grade);
+             ps.setDate(3, Date.valueOf(date));
+             try (ResultSet rs = ps.executeQuery()) {
+                 return rs.next() ? rs.getBigDecimal(1) : null;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 233a3f6..08abf7e 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -19,7 +19,10 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+ 
+-/** The people kept on a sheet: each has a name and a grade (A, B or C). */
++/**
++ * The people kept on a sheet: each has a name and a dated grade (A, B or C): each grade recorded is in
++ * force from its from-date (the first one from the beginning of time) until the next one.
++ */
+ public final class PersonController {
+ 
+     private static final Set<String> GRADES = Set.of("A", "B", "C");
+@@ -28,30 +31,45 @@ public final class PersonController {
+     }
+ 
+     /** A person's values as a form sends them; {@code version} is the version an editor loaded. */
+-    public record PersonInput(String name, String grade, Integer version) {
++    public record PersonInput(String name, String grade, String gradeFrom, Integer version) {
++    }
++
++    /** A grade recorded for a person, in force from {@code from} (null: from the beginning of time). */
++    public record GradeFrom(String grade, String from) {
+     }
+ 
+     /**
+      * A person as sent to the screen, with their statements: how many were taken, and the last one's
+      * due-total ("n/a" when it had none) and date; both null before the first statement. {@code held}:
+      * whether the person is on hold (their OPEN claims then count in no live total). {@code patrons}: the
+-     * ids of the people the person has named as their patrons.
++     * ids of the people the person has named as their patrons. {@code grade}: the grade in force on the
++     * sheet's today; {@code grades}: every grade recorded, earliest from-date first.
+      */
+     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
+-            String statedOn, String retiredFrom, boolean held, List<Long> patrons) {
++            String statedOn, String retiredFrom, boolean held, List<Long> patrons, List<GradeFrom> grades) {
+ 
+-        Person(long id, String name, String grade, int version, String retiredFrom, boolean held) {
+-            this(id, name, grade, version, 0, null, null, retiredFrom, held, List.of());
++        Person(long id, String name, int version, String retiredFrom, boolean held) {
++            this(id, name, null, version, 0, null, null, retiredFrom, held, List.of(), List.of());
+         }
+ 
+         Person withStatements(Statements s) {
+             return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held,
+-                    patrons);
++                    patrons, grades);
+         }
+ 
+         Person withPatrons(List<Long> ids) {
+             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
+-                    List.copyOf(ids));
++                    List.copyOf(ids), grades);
++        }
++
++        Person withGrades(List<GradeFrom> all, LocalDate today) {
++            return new Person(id, name, PersonController.gradeOn(all, today), version, statements, statedTotal, statedOn,
++                    retiredFrom, held, patrons, List.copyOf(all));
++        }
++
++        /** The person's grade in force on {@code date}. */
++        String gradeOn(LocalDate date) {
++            return PersonController.gradeOn(grades, date);
+         }
+     }
+ 
+@@ -113,22 +131,24 @@ public final class PersonController {
+                 return new StaleEdit("stale", current);
+             }
+             requireUniqueName(c, sheet, in.name(), personId);
++            LocalDate today = SheetController.today(c, sheet);
++            LocalDate gradeFrom = in.gradeFrom().isEmpty() ? null : LocalDate.parse(in.gradeFrom());
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE person SET name = ?, grade = ?, version = version + 1"
++                    "UPDATE person SET name = ?, version = version + 1"
+                             + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
+                 ps.setString(1, in.name());
+-                ps.setString(2, in.grade());
+-                ps.setLong(3, personId);
+-                ps.setString(4, sheet);
+-                ps.setInt(5, in.version());
++                ps.setLong(2, personId);
++                ps.setString(3, sheet);
++                ps.setInt(4, in.version());
+                 if (executeUnique(ps) == 0) {
+                     return new StaleEdit("stale", person(c, sheet, personId));
+                 }
+             }
+-            Person p = new Person(personId, in.name(), in.grade(), in.version() + 1, current.retiredFrom(),
+-                    current.held())
+-                    .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE))
+-                    .withPatrons(current.patrons());
++            // A save leaving the grade as the row showed it, with no from-date, records no grade.
++            if (gradeFrom != null || !in.grade().equals(current.grade())) {
++                recordGrade(c, sheet, personId, in.grade(), gradeFrom == null ? today : gradeFrom);
++            }
++            Person p = person(c, sheet, personId);
+             audit("PERSON_EDITED", sheet, by, p);
+             before.audit(c, by);
+             return p;
+@@ -273,15 +293,18 @@ public final class PersonController {
+         Rollup.Snapshot before = Rollup.before(c, sheet); // 404 when the sheet does not exist
+         requireUniqueName(c, sheet, name, null);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
++                "INSERT INTO person (sheet_id, name) VALUES (?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
+-            ps.setString(3, grade);
+             executeUnique(ps);
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+-                Person p = new Person(keys.getLong(1), name, grade, 1, null, false);
++                long id = keys.getLong(1);
++                // The first grade a person is given applies from the beginning of time.
++                recordGrade(c, sheet, id, grade, null);
++                Person p = new Person(id, name, 1, null, false)
++                        .withGrades(List.of(new GradeFrom(grade, null)), SheetController.today(c, sheet));
+                 audit("PERSON_ADDED", sheet, by, p);
+                 before.audit(c, by);
+                 return p;
+@@ -308,17 +331,79 @@ public final class PersonController {
+                 .withPatrons(patrons(c, sheet).getOrDefault(personId, List.of()));
+     }
+ 
++    /**
++     * Records the person's grade from {@code from} (null: from the beginning of time), replacing the
++     * grade already recorded for that from-date and keeping the others.
++     */
++    private static void recordGrade(Connection c, String sheet, long personId, String grade, LocalDate from)
++            throws SQLException {
++        Date d = from == null ? null : Date.valueOf(from);
++        try (PreparedStatement ps = c.prepareStatement(
++                "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date IS NOT DISTINCT FROM ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setDate(3, d);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setString(3, grade);
++            ps.setDate(4, d);
++            ps.executeUpdate();
++        }
++    }
++
++    /** The grades recorded for every person on the sheet, by person id, earliest from-date first. */
++    static Map<Long, List<GradeFrom>> grades(Connection c, String sheet) throws SQLException {
++        Map<Long, List<GradeFrom>> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, grade, from_date FROM person_grade WHERE sheet_id = ?"
++                        + " ORDER BY person_id, from_date NULLS FIRST")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                            .add(new GradeFrom(rs.getString(2), date(rs.getDate(3))));
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The grade in force on {@code date}: the one whose from-date is the latest on or before it (no
++     * from-date: from the beginning of time); null when none is.
++     */
++    static String gradeOn(List<GradeFrom> grades, LocalDate date) {
++        String best = null;
++        String bestFrom = null;
++        for (GradeFrom g : grades) {
++            if (g.from() != null && LocalDate.parse(g.from()).isAfter(date)) {
++                continue;
++            }
++            if (best == null || (g.from() != null && (bestFrom == null || g.from().compareTo(bestFrom) > 0))) {
++                best = g.grade();
++                bestFrom = g.from();
++            }
++        }
++        return best;
++    }
++
+     private static Person lockedPerson(Connection c, String sheet, long personId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                "SELECT id, name, version, retired_from, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+             ps.setLong(1, personId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (!rs.next()) {
+                     throw new NotFoundResponse("No such person");
+                 }
+-                return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), date(rs.getDate(5)),
+-                        rs.getBoolean(6));
++                return new Person(rs.getLong(1), rs.getString(2), rs.getInt(3), date(rs.getDate(4)),
++                        rs.getBoolean(5))
++                        .withGrades(grades(c, sheet).getOrDefault(personId, List.of()),
++                                SheetController.today(c, sheet));
+             }
+         }
+     }
+@@ -330,13 +415,21 @@ public final class PersonController {
+     private static PersonInput valid(PersonInput in) {
+         String name = in == null || in.name() == null ? "" : in.name().trim();
+         String grade = in == null || in.grade() == null ? "" : in.grade().trim();
++        String gradeFrom = in == null || in.gradeFrom() == null ? "" : in.gradeFrom().trim();
+         if (name.isBlank()) {
+             throw new BadRequestResponse("A name is required");
+         }
+         if (!GRADES.contains(grade)) {
+             throw new BadRequestResponse("The grade must be A, B or C");
+         }
+-        return new PersonInput(name, grade, in == null ? null : in.version());
++        if (!gradeFrom.isEmpty()) {
++            try {
++                LocalDate.parse(gradeFrom);
++            } catch (DateTimeParseException e) {
++                throw new BadRequestResponse("The from-date must be yyyy-mm-dd");
++            }
++        }
++        return new PersonInput(name, grade, gradeFrom, in == null ? null : in.version());
+     }
+ 
+     /** Refuses (409) a name already used on the sheet by someone other than {@code self}, ignoring case. */
+@@ -376,15 +469,21 @@ public final class PersonController {
+     static List<Person> people(Connection c, String sheet) throws SQLException {
+         List<Person> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4),
+-                            date(rs.getDate(5)), rs.getBoolean(6)));
++                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getInt(3), date(rs.getDate(4)),
++                            rs.getBoolean(5)));
+                 }
+             }
+         }
++        if (out.isEmpty()) {
++            return out;
++        }
++        LocalDate today = SheetController.today(c, sheet);
++        Map<Long, List<GradeFrom>> grades = grades(c, sheet);
++        out.replaceAll(p -> p.withGrades(grades.getOrDefault(p.id(), List.of()), today));
+         Map<Long, Statements> statements = statements(c, sheet);
+         Map<Long, List<Long>> patrons = patrons(c, sheet);
+         out.replaceAll(p -> p.withStatements(statements.getOrDefault(p.id(), Statements.NONE))
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 6eeefa2..ca82921 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -87,13 +87,13 @@ public final class Rollup {
+      * A counted claim's figure: its settled due (late charge frozen in), or its stated due or its due
+      * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
+      */
+-    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade, BigDecimal floor,
+-            ClaimController.Late late) {
++    private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
++            BigDecimal floor, ClaimController.Late late) {
+         if (cl.settledDue() != null) {
+             return cl.settledDue();
+         }
+         BigDecimal base = cl.stated() ? cl.statedDue()
+-                : ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date())), floor);
++                : ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date())), floor);
+         return late.withCharge(base, cl.status(), cl.date());
+     }
+ 
+@@ -105,9 +105,10 @@ public final class Rollup {
+         List<Rate> rates = rates(c, sheet);
+         BigDecimal floor = SettingController.floor(c, sheet);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, p.grade"
++                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
+                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                         + " WHERE cl.sheet_id = ? AND " + COUNTED_CL
+                         + " AND cl.claim_date >= ? AND cl.claim_date <= ?")) {
+@@ -118,7 +119,7 @@ public final class Rollup {
+                 while (rs.next()) {
+                     Counted cl = new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3),
+                             rs.getDate(4).toLocalDate(), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7));
+-                    BigDecimal f = figure(cl, rates, rs.getString(8), floor, late);
++                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), floor, late);
+                     if (f != null) {
+                         sum = sum.add(f);
+                     }
+@@ -148,6 +149,7 @@ public final class Rollup {
+         List<Rate> rates = rates(c, sheet);
+         BigDecimal floor = SettingController.floor(c, sheet);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+         Map<Long, List<Counted>> claims = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
+@@ -166,24 +168,28 @@ public final class Rollup {
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     long id = rs.getLong(1);
+-                    String grade = rs.getString(3);
++                    List<PersonController.GradeFrom> personGrades = grades.getOrDefault(id, List.of());
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
++                    String gradeToday = PersonController.gradeOn(personGrades, today);
+                     boolean kept = false;
+                     for (Counted cl : claims.getOrDefault(id, List.of())) {
+                         claimed = claimed.add(cl.amount());
+-                        BigDecimal figure = figure(cl, rates, grade, floor, late);
+-                        kept |= cl.settledDue() != null || (cl.stated() && figure != null);
++                        BigDecimal figure = figure(cl, rates, personGrades, floor, late);
++                        // A figure of its own: settled, stated, or due at another grade (the one in
++                        // force on the claim's date).
++                        kept |= cl.settledDue() != null || (cl.stated() && figure != null) || (figure != null
++                                && !Objects.equals(PersonController.gradeOn(personGrades, cl.date()), gradeToday));
+                         if (figure != null) {
+                             due = due.add(figure);
+                         }
+                     }
+-                    boolean na = rateOn(rates, grade, today) == null && !kept;
++                    boolean na = rateOn(rates, gradeToday, today) == null && !kept;
+                     claimedTotal = claimedTotal.add(claimed);
+                     if (!na) {
+                         dueTotal = dueTotal.add(due);
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index d790bf4..c25436a 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -63,8 +63,11 @@ public final class StatementController {
+                     figure = new BigDecimal(claim.statedDue());
+                     kept = true;
+                 } else {
++                    String grade = person.gradeOn(LocalDate.parse(claim.date()));
+                     figure = ClaimController.floored(ClaimController.due(new BigDecimal(claim.amount()),
+-                            rateOn(c, sheet, person.grade(), LocalDate.parse(claim.date()))), floor);
++                            rateOn(c, sheet, grade, LocalDate.parse(claim.date()))), floor);
++                    // A due at another grade (the one in force on the claim's date) is a figure of its own.
++                    kept |= figure != null && !grade.equals(person.grade());
+                 }
+                 // The statement binds the figure under any late charge; its due-total counts the charge
+                 // the claim has today (a settled claim's is frozen into its figure already).
+diff --git a/src/main/resources/db/migration/V23__person_grade_dated.sql b/src/main/resources/db/migration/V23__person_grade_dated.sql
+new file mode 100644
+index 0000000..fc96bf8
+--- /dev/null
++++ b/src/main/resources/db/migration/V23__person_grade_dated.sql
+@@ -0,0 +1,13 @@
++-- A person's grade is dated: each record holds a grade in force from its from-date (NULL: from the
++-- beginning of time, the first grade the person was given) until the person's next from-date. One
++-- record per person and from-date (enforced by the server, since NULL from-dates are distinct in a
++-- unique key). The grades a person already had apply from the beginning of time.
++CREATE TABLE person_grade (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    grade     CHAR(1)      NOT NULL CHECK (grade IN ('A', 'B', 'C')),
++    from_date DATE
++);
++CREATE INDEX person_grade_sheet ON person_grade (sheet_id, person_id, from_date);
++INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT sheet_id, id, grade, NULL FROM person;
++ALTER TABLE person DROP COLUMN grade;
