@@ -1,0 +1,43 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index de3b3cf..0399238 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -7,8 +7,9 @@
+     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+     selectedClaims,
+   } from '../claims.svelte';
++  import { session } from '../session.svelte';
+   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
+-  import { claimDueCents, personDueCents, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
++  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
+ 
+   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+ 
+@@ -21,12 +22,23 @@
+   // The counting claims that are OPEN past their due-by.
+   const overdue = $derived(overdueOf(live, person));
+ 
+-  // The people this person names as patrons, by name; backing is their due-totals added up (n/a skipped).
++  // The people this person names as patrons, by name; backing is the frozen figures of their SETTLED
++  // claims dated within the BACKING_DAYS days up to and including the sheet's today, added up.
+   const patrons = $derived(people.list.filter((p) => person.patrons.includes(p.id)));
+   const patronNames = $derived(patrons.map((p) => p.name).sort((a, b) => a.localeCompare(b)).join(', '));
+-  const backing = $derived(
+-    showHundredths(patrons.reduce((sum, p) => sum + (personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n), 0n)),
+-  );
++  const BACKING_DAYS = 90;
++  const backing = $derived.by(() => {
++    const today = session.today;
++    if (!today) return showHundredths(0n);
++    const from = new Date(Date.parse(`${today}T00:00:00Z`) - (BACKING_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
++    let cents = 0n;
++    for (const p of patrons) {
++      for (const c of claimsOf(p.id)) {
++        if (c.status === 'SETTLED' && c.due !== null && c.date >= from && c.date <= today) cents += hundredths(c.due);
++      }
++    }
++    return showHundredths(cents);
++  });
+   // Anyone else on the sheet may be chosen; one already named is refused by the store.
+   const candidates = $derived(people.list.filter((p) => p.id !== person.id));
+ 
