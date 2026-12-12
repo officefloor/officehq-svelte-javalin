@@ -1,0 +1,220 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 994f9b8..42eeb0f 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, GRACE_DAYS, CAP, PROOF_THRESHOLD, GRADE_TERMS, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
++  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, GRACE_DAYS, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+   import { GRADES, type Grade } from '../state/people.svelte';
+ 
+   let clerkLimit = $state('');
+@@ -11,11 +11,12 @@
+   let graceDays = $state('');
+   let cap = $state('');
+   let proofThreshold = $state('');
++  let noteThreshold = $state('');
+   // Each grade's own terms (blank: the sheet's terms).
+   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+   const gradeTermsChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
+   // The fields typed in since the last save: only those are saved.
+-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, graceDays: false, cap: false, proofThreshold: false };
++  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, graceDays: false, cap: false, proofThreshold: false, noteThreshold: false };
+   // The from-date typed for each dated key (blank: the sheet's today).
+   let froms = $state<Record<string, string>>({});
+   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
+@@ -49,6 +50,7 @@
+     const gd = graceDays.trim();
+     const cp = cap.trim();
+     const pt = proofThreshold.trim();
++    const nt = noteThreshold.trim();
+     if (changed.clerkLimit && !LIMIT.test(limit)) {
+       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
+       return;
+@@ -85,6 +87,10 @@
+       settingsError = 'Type a proof threshold of 0.00 or more, with up to two decimals, or leave it blank for none.';
+       return;
+     }
++    if (changed.noteThreshold && !NOTE_THRESHOLD.test(nt)) {
++      settingsError = 'Type a note threshold of 0.00 or more, with up to two decimals, or leave it blank for none.';
++      return;
++    }
+     for (const g of GRADES) {
+       if (gradeTermsChanged[g] && !GRADE_TERMS.test(gradeTerms[g].trim())) {
+         settingsError = `Type grade ${g}'s terms as 0 or more whole days, or leave it blank for the sheet's terms.`;
+@@ -104,6 +110,7 @@
+       'late-pct': changed.latePct,
+       cap: changed.cap,
+       'proof-threshold': changed.proofThreshold,
++      'note-threshold': changed.noteThreshold,
+     };
+     for (const g of GRADES) pending[`terms-${g}`] = gradeTermsChanged[g];
+     for (const [key, on] of Object.entries(pending)) {
+@@ -164,6 +171,11 @@
+         froms['proof-threshold'] = '';
+         changed.proofThreshold = false;
+       }
++      if (changed.noteThreshold) {
++        await saveSetting('note-threshold', nt, from('note-threshold'));
++        froms['note-threshold'] = '';
++        changed.noteThreshold = false;
++      }
+       for (const a of PERM_ACTIONS) {
+         if (permsChanged[a]) {
+           await saveSetting(`perm-${a}`, (perms[a] ?? '').trim());
+@@ -510,6 +522,39 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-proof-threshold-current">{settingNow('proof-threshold')}</strong></span>
++    <label>
++      Note threshold
++      <input
++        data-testid="setting-note-threshold"
++        inputmode="decimal"
++        placeholder="none"
++        bind:value={noteThreshold}
++        oninput={() => {
++          settingsError = '';
++          changed.noteThreshold = true;
++        }}
++        onkeydown={(e) => {
++          // Clearing the field, even one already blank, sets no threshold: no input event fires then.
++          if (e.key === 'Delete' || e.key === 'Backspace') {
++            settingsError = '';
++            changed.noteThreshold = true;
++          }
++        }}
++      />
++    </label>
++    <label>
++      From
++      <input
++        type="date"
++        data-testid="setting-note-threshold-from"
++        bind:value={froms['note-threshold']}
++        oninput={() => {
++          settingsError = '';
++          changed.noteThreshold = true;
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-note-threshold-current">{settingNow('note-threshold')}</strong></span>
+     {#each PERM_ACTIONS as a (a)}
+       <label>
+         Who may {a}
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index 9a4b89c..b828be2 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -50,7 +50,7 @@ export const settings = $state({
+ });
+ 
+ /** The settings that carry a figure, and so are dated. */
+-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'];
++export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'];
+ 
+ /** A from-date the server accepts: yyyy-mm-dd, or blank for the sheet's today. */
+ export const FROM = /^(\d{4}-\d{2}-\d{2})?$/;
+@@ -80,6 +80,9 @@ export const CAP = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+ /** A proof threshold the server accepts: 0 or more, up to two decimals; blank for none. */
+ export const PROOF_THRESHOLD = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+ 
++/** A note threshold the server accepts: 0 or more, up to two decimals; blank for none. */
++export const NOTE_THRESHOLD = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
++
+ /** A floor the server accepts: 0 or more, up to two decimals. */
+ export const FLOOR = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})$/;
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8c9c5b3..3040a57 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -520,6 +520,20 @@ public final class ClaimController {
+                                         was.corrects()))),
+                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
+                         LocalDate.parse(was.dueBy()));
++        // A claim whose due is above the note threshold in force on its date is opened only with a note.
++        if (opening && (was.note() == null || was.note().isBlank())) {
++            LocalDate date = LocalDate.parse(was.date());
++            BigDecimal threshold = late.settings().noteThreshold(date);
++            if (threshold != null) {
++                BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
++                                rateOn(c, sheet, was.personId(), date),
++                                late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
++                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()));
++                if (due != null && due.compareTo(threshold) > 0) {
++                    throw new ConflictResponse("A claim whose due is above the note threshold needs a note to be opened");
++                }
++            }
++        }
+         // A claim whose due is above the proof threshold in force on its date is settled or approved
+         // only once it has a proof; checked before the clerk limit, so it never goes PENDING without one.
+         if ("SETTLED".equals(t.to()) && settledDue != null && was.proofs() == 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 525e684..1ed727f 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -32,6 +32,8 @@ import java.util.regex.Pattern;
+  * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be;
+  * {@code proof-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
+  * the claim's date cannot be settled or approved while it has no proof;
++ * {@code note-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
++ * the claim's date cannot be opened with an empty note;
+  * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
+  * to-date plus the grace days is before the new today is closed.
+  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
+@@ -57,6 +59,9 @@ public final class SettingController {
+     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
+      *  before it is settled or approved; blank (the start) means none. */
+     public static final String PROOF_THRESHOLD = "proof-threshold";
++    /** The note threshold: a claim whose due is above the one in force on its date cannot be opened
++     *  with an empty note; blank (the start) means none. */
++    public static final String NOTE_THRESHOLD = "note-threshold";
+     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
+     public static final String GRADE_TERMS = "terms-";
+     /** The key prefix of the permission matrix: {@code perm-<action>}, the roles that may take the
+@@ -86,7 +91,7 @@ public final class SettingController {
+     /** Whether a key's value is dated: every setting that carries a figure. */
+     static boolean isDated(String key) {
+         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
+-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
++                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
+     }
+ 
+     /**
+@@ -126,6 +131,11 @@ public final class SettingController {
+             return money(PROOF_THRESHOLD, date);
+         }
+ 
++        /** The note threshold in force on {@code date}; null when there is none. */
++        BigDecimal noteThreshold(LocalDate date) {
++            return money(NOTE_THRESHOLD, date);
++        }
++
+         /** The late percent in force on {@code date}. */
+         BigDecimal latePct(LocalDate date) {
+             return money(LATE_PCT, date);
+@@ -220,7 +230,7 @@ public final class SettingController {
+     }
+ 
+     private static List<String> datedKeys() {
+-        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD));
++        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD));
+         for (String g : GRADES) {
+             keys.add(GRADE_TERMS + g);
+         }
+@@ -330,10 +340,12 @@ public final class SettingController {
+                 throw new BadRequestResponse("A grade's terms must be a whole number of days, 0 or more, or blank");
+             }
+             value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
+-        } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)) {
++        } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
++                || NOTE_THRESHOLD.equals(key)) {
+             if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
+                 throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap"
+-                        : PROOF_THRESHOLD.equals(key) ? "proof threshold" : "clerk limit")
++                        : PROOF_THRESHOLD.equals(key) ? "proof threshold"
++                        : NOTE_THRESHOLD.equals(key) ? "note threshold" : "clerk limit")
+                         + " must be 0.00 or more, with up to two decimals, or blank");
+             }
+             value = raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString();
