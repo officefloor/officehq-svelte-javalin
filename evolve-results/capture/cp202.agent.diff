@@ -1,0 +1,128 @@
+diff --git a/src/main/frontend/src/components/SnapshotCompare.svelte b/src/main/frontend/src/components/SnapshotCompare.svelte
+new file mode 100644
+index 0000000..8e58db8
+--- /dev/null
++++ b/src/main/frontend/src/components/SnapshotCompare.svelte
+@@ -0,0 +1,68 @@
++<script lang="ts">
++  // Two snapshot dates compared: per person in list order, `<name> <then> <now>`. `then` is the
++  // due-total of the SNAPSHOT written when the sheet's today left the from-date (empty when there
++  // is none); `now` likewise for the to-date, or the person's due-total now when it is blank.
++  // A line is trimmed, so an empty figure leaves no trailing space.
++  import { people, type SnapshotLine } from '../state/people.svelte';
++  import { personDue } from '../state/rates.svelte';
++  import { session } from '../state/session.svelte';
++  import { getJson } from '../api/http';
++
++  let fromInput = $state('');
++  let toInput = $state('');
++  // The dates of the last comparison pressed, with the snapshot lines by person id as the store
++  // held them then; null before the first, and while a comparison is being read.
++  let compared = $state<{ from: string; to: string; snaps: Record<string, SnapshotLine[]> } | null>(null);
++  let compareError = $state('');
++  let seq = 0;
++
++  /** The due-total of the last SNAPSHOT written for the person on leaving `day`; '' when none. */
++  function snapshotOn(lines: SnapshotLine[] | undefined, day: string): string {
++    if (!day) return '';
++    let found = '';
++    for (const s of lines ?? []) if (s.day === day) found = s.dueTotal;
++    return found;
++  }
++
++  const lines = $derived.by(() => {
++    if (!compared) return [];
++    const { from, to, snaps } = compared;
++    return people.list.map((person) => {
++      const mine = snaps[String(person.id)];
++      const then = snapshotOn(mine, from);
++      const now = to ? snapshotOn(mine, to) : personDue(person);
++      return { key: person.id, text: [person.name, then, now].join(' ').trim() };
++    });
++  });
++
++  async function compare(): Promise<void> {
++    const from = fromInput.trim();
++    const to = toInput.trim();
++    const mine = ++seq;
++    compared = null;
++    compareError = '';
++    try {
++      const snaps = await getJson<Record<string, SnapshotLine[]>>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/snapshots`,
++      );
++      if (mine === seq) compared = { from, to, snaps };
++    } catch {
++      if (mine === seq) compareError = 'Could not read the snapshots.';
++    }
++  }
++</script>
++
++<section data-testid="snapshot-compare-section">
++  <h2>Compare snapshots</h2>
++  <label>From <input type="date" data-testid="snapshot-from" bind:value={fromInput} /></label>
++  <label>To <input type="date" data-testid="snapshot-to" bind:value={toInput} /></label>
++  <button type="button" data-testid="snapshot-compare" onclick={compare}>Compare</button>
++  {#if compareError}<p data-testid="snapshot-error">{compareError}</p>{/if}
++  {#if compared}
++    <ul>
++      {#each lines as line (line.key)}
++        <li data-testid="snapshot-line">{line.text}</li>
++      {/each}
++    </ul>
++  {/if}
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 2dea9f6..1adc034 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -24,6 +24,7 @@
+   import UserLocale from '../components/UserLocale.svelte';
+   import ColumnChooser from '../components/ColumnChooser.svelte';
+   import Duplicates from '../components/Duplicates.svelte';
++  import SnapshotCompare from '../components/SnapshotCompare.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -232,6 +233,7 @@
+     <Crews />
+     <Summary />
+     <Duplicates />
++    <SnapshotCompare />
+     <TreeSearch />
+     <AuditViewer />
+     <Activity />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e0f4ff7..401534b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -55,6 +55,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
++            config.routes.get("/api/sheets/{id}/snapshots", PersonController::snapshotList);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people-bulk/grade", PersonController::bulkGrade);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index bde9077..fb83703 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -202,6 +202,17 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/snapshots — the snapshot lines of every person on the sheet who has any,
++     * by person id, oldest first, re-read from the store (for comparing two snapshot dates).
++     */
++    public static void snapshotList(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(snapshots(c, sheet));
++        }
++    }
++
+     /** POST /api/sheets/{id}/people — adds a person. */
+     public static void add(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
