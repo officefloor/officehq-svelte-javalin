@@ -142,6 +142,7 @@
     { action: 'void', label: 'Void' },
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
+    { action: 'resettle', label: 'Re-settle' },
   ];
 
   // The reason typed for rejecting each claim, by claim id.

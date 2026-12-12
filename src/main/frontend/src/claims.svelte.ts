@@ -8,7 +8,7 @@ import { hundredths, showHundredths } from './rates.svelte';
 /** A PENDING claim is one a clerk settled above the clerk limit, waiting for a steward to approve it (SETTLED) or reject it (back to OPEN); it counts like an OPEN one, at its live figure. */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: string | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null; corrects: string | null; dueBy: string; log: string[] };
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
@@ -57,7 +57,7 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<Claim>
   return c;
 }
 
-/** Opens, settles, voids, approves or rejects (with a reason) a claim; the store refuses a change its status does not allow. */
+/** Opens, settles, voids, approves or rejects (with a reason) a claim, or (a steward) re-settles a SETTLED one at today's figure; the store refuses a change its status does not allow. */
 export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
   const sheet = session.sheet;
   const body = action === 'reject' ? { reason } : {};

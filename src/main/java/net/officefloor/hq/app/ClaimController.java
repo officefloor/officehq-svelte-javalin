@@ -211,6 +211,15 @@ public final class ClaimController {
     public static void changeStatus(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
         long claimId = id(ctx.pathParam("claimId"), "No such claim");
+        if ("resettle".equals(ctx.pathParam("action"))) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                Map<String, Object> claim = resettle(c, sheet, text(ctx.header("X-User")), claimId);
+                c.commit();
+                ctx.json(claim);
+            }
+            return;
+        }
         Transition t = TRANSITIONS.get(ctx.pathParam("action"));
         if (t == null) {
             throw new NotFoundResponse("No such action");
@@ -421,6 +430,79 @@ public final class ClaimController {
         Rollup.audit(c, sheet, user, before);
         return withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, to, newNumber, due,
                 newOpenedBy, f.corrects, dueBy), stated, statedDue));
+    }
+
+    /**
+     * A steward re-settles a SETTLED claim (not in a closed period), inside the caller's transaction:
+     * its due is frozen again at the figure it would have today as an OPEN claim bound by no
+     * statement (today's rates, grades, floor and late charge). Writes a SETTLED log line,
+     * CLAIM_RESETTLED with the old and new figures, and the rollup.
+     */
+    private static Map<String, Object> resettle(Connection c, String sheet, String user, long claimId)
+            throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        long personId;
+        String personName;
+        Fields f;
+        String status;
+        String number;
+        BigDecimal oldDue;
+        String openedBy;
+        boolean stated;
+        BigDecimal statedDue;
+        LocalDate dueBy;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, "
+                        + "cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personId = rs.getLong(1);
+                personName = rs.getString(2);
+                f = new Fields(rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
+                        rs.getString(12));
+                status = rs.getString(6);
+                number = rs.getString(7);
+                oldDue = rs.getBigDecimal(8);
+                openedBy = rs.getString(9);
+                stated = rs.getBoolean(10);
+                statedDue = rs.getBigDecimal(11);
+                dueBy = rs.getDate(13).toLocalDate();
+            }
+        }
+        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("Only a steward can re-settle a claim", Map.of("reason", "NOT_STEWARD"));
+        }
+        PeriodController.refuseIfClosed(c, sheet, f.date);
+        if (!"SETTLED".equals(status)) {
+            throw new ConflictResponse("A " + status + " claim cannot be re-settled");
+        }
+        LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
+        String grade = PersonController.gradeOn(c, personId, f.date);
+        BigDecimal due = withLate(liveDue(c, sheet, grade, f.amount, f.date, roundDate), "OPEN", dueBy, roundDate,
+                Late.of(c, sheet));
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+            ps.setBigDecimal(1, due);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        Audit.change("CLAIM_RESETTLED", sheet, user, "person=" + personName,
+                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + number,
+                "old=" + (oldDue == null ? "n/a" : oldDue.setScale(2).toPlainString()),
+                "new=" + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+        log(c, sheet, claimId, "SETTLED", user);
+        Rollup.audit(c, sheet, user, before);
+        return withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, "SETTLED", number, due,
+                openedBy, f.corrects, dueBy), stated, statedDue));
     }
 
     /**
