@@ -17,6 +17,9 @@ export interface Rate {
   from: string | null;
   /** Applies through this date (yyyy-mm-dd); null: no end. */
   to: string | null;
+  /** How many versions the rate has: setting a rate for a grade and from-date that already has one
+   *  adds a version; the newest (this one) is the one in force. */
+  version: number;
 }
 
 /** `list` the sheet's own rates; `inherited` its ancestors' rates, one list per level, nearest first. */
@@ -49,7 +52,8 @@ export async function reloadInherited(): Promise<void> {
 }
 
 /** Sets a grade's rate from a from-date (blank: from the beginning of time) through a to-date
- *  (blank: no end), replacing the rate the grade already has for that from-date. */
+ *  (blank: no end). When the grade already has a rate for that from-date, it is kept as an older
+ *  version and this one, the newest, is in force. */
 export async function setRate(grade: Grade, pct: string, from: string, to: string): Promise<void> {
   const sheet = rates.sheet;
   const saved = await postJson<Rate>(base(sheet), { grade, pct, from, to });

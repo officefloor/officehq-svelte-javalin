@@ -176,7 +176,7 @@
   </p>
 
   <table data-testid="rate-list">
-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th></tr></thead>
     <tbody>
       {#each sorted as r (`${r.grade}-${r.from ?? 'start'}`)}
         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
@@ -184,6 +184,7 @@
           <td data-testid="rate-from">{r.from ?? 'start'}</td>
           <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{r.pct}</td>
+          <td data-testid="rate-version">{r.version}</td>
         </tr>
       {/each}
     </tbody>
