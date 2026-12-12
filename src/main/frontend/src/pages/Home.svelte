@@ -168,6 +168,7 @@
     session.parent = sheet.parent;
     session.fiscalStartMonth = sheet.fiscalStartMonth;
     session.reviewSla = sheet.reviewSla;
+    session.pendingSla = sheet.pendingSla;
     session.scoreMid = sheet.scoreMid;
     session.scoreHigh = sheet.scoreHigh;
     session.grades = sheet.grades;

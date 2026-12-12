@@ -95,7 +95,7 @@ public final class SettingsController {
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+            String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
     }
 
     /**
@@ -120,7 +120,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold,
             String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding,
             String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
     }
 
     /** Body of POST /api/sheets/{id}/roles. */
@@ -389,6 +389,17 @@ public final class SettingsController {
                 reviewSla = Integer.parseInt(text);
             }
         }
+        boolean setPendingSla = body != null && body.pendingSla() != null;
+        Integer pendingSla = null;
+        if (setPendingSla) {
+            String text = body.pendingSla().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The pending SLA is a whole number of days, 0 or more, or blank for none");
+                }
+                pendingSla = Integer.parseInt(text);
+            }
+        }
         boolean setScoreMid = body != null && body.scoreMid() != null;
         Integer scoreMid = setScoreMid ? scoreThreshold(body.scoreMid(), "mid") : null;
         boolean setScoreHigh = body != null && body.scoreHigh() != null;
@@ -578,6 +589,15 @@ public final class SettingsController {
                 }
                 lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=review-sla",
                         "value=" + (reviewSla == null ? "" : reviewSla.toString())));
+            }
+            if (setPendingSla) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pending_sla = ? WHERE id = ?")) {
+                    ps.setObject(1, pendingSla, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.entry("SETTING_CHANGED", sheet, user, "key=pending-sla",
+                        "value=" + (pendingSla == null ? "" : pendingSla.toString())));
             }
             if (setScoreMid) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_mid = ? WHERE id = ?")) {
@@ -898,6 +918,20 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's pending SLA in days; null when blank (none). */
+    static Integer pendingSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pending_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int days = rs.getInt(1);
+                return rs.wasNull() ? null : days;
+            }
+        }
+    }
+
     /** The sheet's review SLA in days; null when blank (none). */
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
@@ -1057,7 +1091,8 @@ public final class SettingsController {
                 Objects.requireNonNullElse(defaultGradeSet(c, sheet), ""),
                 scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
                 scoreLog(c, sheet) ? "on" : "",
-                maxOpen(c, sheet) == null ? "" : String.valueOf(maxOpen(c, sheet)));
+                maxOpen(c, sheet) == null ? "" : String.valueOf(maxOpen(c, sheet)),
+                pendingSla(c, sheet) == null ? "" : String.valueOf(pendingSla(c, sheet)));
     }
 
     /** Whether the sheet's score log is on. */

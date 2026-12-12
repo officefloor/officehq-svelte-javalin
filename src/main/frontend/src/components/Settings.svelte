@@ -97,6 +97,9 @@
   // The review SLA in days (blank: none), as typed; the one in force is session.reviewSla. Not dated.
   let reviewSlaInput = $state('');
   let reviewSlaTyped = $state(false);
+  // The pending SLA in days (blank: none), as typed; the one in force is session.pendingSla. Not dated.
+  let pendingSlaInput = $state('');
+  let pendingSlaTyped = $state(false);
   // The score thresholds (whole numbers, blank: unset), as typed; those in force are session.scoreMid
   // and session.scoreHigh. Not dated.
   let scoreMidInput = $state('');
@@ -158,7 +161,7 @@
   }
   // The setting field last focused: saved when none was typed into (clearing an already blank
   // field types nothing, yet is meant to save it).
-  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'max-open' | 'review-sla' | 'score-mid' | 'score-high' | 'score-log' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
+  type SettingKey = 'limit' | 'floor' | 'terms' | 'late' | 'policy' | 'numbering' | 'grace' | 'escalate' | 'max-open' | 'review-sla' | 'pending-sla' | 'score-mid' | 'score-high' | 'score-log' | 'proof-kinds' | 'default-grade' | 'entry' | 'pot' | 'alert-threshold' | 'parent' | 'fiscal' | 'cap' | 'proof-threshold' | 'note-threshold' | 'review-threshold' | 'rounding' | `terms-${Grade}` | `grace-${Grade}` | `proof-threshold-${Grade}` | `clerk-limit-${Grade}` | `perm-${PermAction}`;
   let lastFocused = $state<SettingKey>('limit');
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -197,6 +200,8 @@
       maxOpenNow = s.maxOpen;
       reviewSlaInput = s.reviewSla;
       session.reviewSla = s.reviewSla;
+      pendingSlaInput = s.pendingSla;
+      session.pendingSla = s.pendingSla;
       scoreMidInput = s.scoreMid;
       session.scoreMid = s.scoreMid;
       scoreHighInput = s.scoreHigh;
@@ -240,7 +245,7 @@
     const text = limitInput.trim();
     const floor = floorInput.trim();
     const terms = termsInput.trim();
-    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || maxOpenTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
+    const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || maxOpenTyped || reviewSlaTyped || pendingSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
       || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || session.grades.some((g) => gradeTermsTyped[g]) || session.grades.some((g) => gradeGraceTyped[g]) || session.grades.some((g) => gradeProofTyped[g]) || session.grades.some((g) => gradeLimitTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
@@ -259,6 +264,8 @@
     const sendMaxOpen = maxOpenTyped || touched('max-open');
     const reviewSla = reviewSlaInput.trim();
     const sendReviewSla = reviewSlaTyped || touched('review-sla');
+    const pendingSla = pendingSlaInput.trim();
+    const sendPendingSla = pendingSlaTyped || touched('pending-sla');
     const scoreMid = scoreMidInput.trim();
     const sendScoreMid = scoreMidTyped || touched('score-mid');
     const scoreHigh = scoreHighInput.trim();
@@ -295,7 +302,7 @@
     const sendGradeLimits = session.grades.filter((g) => gradeLimitTyped[g] || touched(`clerk-limit-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
-      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendMaxOpen && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
+      || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendMaxOpen && !sendReviewSla && !sendPendingSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
         && sendGraces.length === 0 && sendGradeProofs.length === 0 && sendGradeLimits.length === 0 && sendPerms.length === 0);
     if (sendLimit && text !== '' && !isLimit(text)) {
       settingsError = 'A clerk limit is an amount of 0.00 or more with at most two decimals, or blank.';
@@ -391,6 +398,10 @@
       settingsError = 'The review SLA is a whole number of days, 0 or more, or blank for none.';
       return;
     }
+    if (sendPendingSla && pendingSla !== '' && !isTerms(pendingSla)) {
+      settingsError = 'The pending SLA is a whole number of days, 0 or more, or blank for none.';
+      return;
+    }
     if (sendScoreMid && scoreMid !== '' && !isScoreThreshold(scoreMid)) {
       settingsError = 'The mid score threshold is a whole number, or blank for none.';
       return;
@@ -464,6 +475,7 @@
         ...(sendEscalate ? { escalateAfter: escalate } : {}),
         ...(sendMaxOpen ? { maxOpen } : {}),
         ...(sendReviewSla ? { reviewSla } : {}),
+        ...(sendPendingSla ? { pendingSla } : {}),
         ...(sendScoreMid ? { scoreMid } : {}),
         ...(sendScoreHigh ? { scoreHigh } : {}),
         ...(sendScoreLog ? { scoreLog } : {}),
@@ -503,6 +515,7 @@
       escalateNow = s.escalateAfter;
       maxOpenNow = s.maxOpen;
       session.reviewSla = s.reviewSla;
+      session.pendingSla = s.pendingSla;
       session.scoreMid = s.scoreMid;
       session.scoreHigh = s.scoreHigh;
       scoreLogNow = s.scoreLog;
@@ -531,6 +544,7 @@
       if (sendEscalate) escalateTyped = false;
       if (sendMaxOpen) maxOpenTyped = false;
       if (sendReviewSla) reviewSlaTyped = false;
+      if (sendPendingSla) pendingSlaTyped = false;
       if (sendScoreMid) scoreMidTyped = false;
       if (sendScoreHigh) scoreHighTyped = false;
       if (sendScoreLog) scoreLogTyped = false;
@@ -907,6 +921,21 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-review-sla-current">{session.reviewSla}</strong></span>
+    <label>
+      Pending SLA (days)
+      <input
+        data-testid="setting-pending-sla"
+        inputmode="numeric"
+        placeholder="none"
+        bind:value={pendingSlaInput}
+        onfocus={() => (lastFocused = 'pending-sla')}
+        oninput={() => {
+          settingsError = '';
+          pendingSlaTyped = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-pending-sla-current">{session.pendingSla}</strong></span>
     <label>
       Score threshold, mid
       <input

@@ -137,6 +137,32 @@ export function reviewDay(claim: Claim): string | null {
 }
 
 /**
+ * The claim's pending day (YYYY-MM-DD): the sheet's today when it last went to PENDING, read from
+ * its status log; null when it never did.
+ */
+export function pendingDay(claim: Claim): string | null {
+  const log = claim.log ?? [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const m = /^PENDING by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(log[i]);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Whether a claim is pending-late: it is PENDING and its pending day plus the sheet's pending SLA
+ * (days; blank: none, never late) is before the sheet's today.
+ */
+export function isPendingLate(claim: Claim, today: string, pendingSla: string): boolean {
+  if (claim.status !== 'PENDING' || pendingSla.trim() === '' || today === '') return false;
+  const day = pendingDay(claim);
+  if (day === null) return false;
+  const until = new Date(`${day}T00:00:00Z`);
+  until.setUTCDate(until.getUTCDate() + Number(pendingSla));
+  return until.toISOString().slice(0, 10) < today;
+}
+
+/**
  * Whether a claim is review-late: it is in REVIEW and its review day plus the sheet's review SLA
  * (days; blank: none, never late) is before the sheet's today.
  */

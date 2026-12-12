@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { CLAIM_STATUSES, countByStatus, formatCents, isReviewLate, type Claim } from '../api/claims';
+  import { CLAIM_STATUSES, countByStatus, formatCents, isReviewLate, isPendingLate, type Claim } from '../api/claims';
   import { session } from '../session.svelte';
   import { gradeOn, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
@@ -92,6 +92,8 @@
 
   // How many REVIEW claims are review-late (see isReviewLate).
   const reviewLateCount = $derived(claims.filter((c) => isReviewLate(c, today, session.reviewSla)).length);
+  // How many PENDING claims are pending-late (see isPendingLate).
+  const pendingLateCount = $derived(claims.filter((c) => isPendingLate(c, today, session.pendingSla)).length);
 
   const sortedPeriods = $derived([...periods].sort((a, b) => a.from.localeCompare(b.from)));
 
@@ -142,6 +144,10 @@
       <tr>
         <td>Review late</td>
         <td data-testid="summary-review-late-count">{reviewLateCount}</td>
+      </tr>
+      <tr>
+        <td>Pending late</td>
+        <td data-testid="summary-pending-late-count">{pendingLateCount}</td>
       </tr>
     </tbody>
   </table>

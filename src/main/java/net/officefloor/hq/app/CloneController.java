@@ -94,8 +94,8 @@ public final class CloneController {
     /** Creates the clone's sheet row with this sheet's today and undated settings. */
     private static void startClone(Connection c, String sheet, String target, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO sheet (id, cloned_from, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open) "
-                        + "SELECT ?, id, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open "
+                "INSERT INTO sheet (id, cloned_from, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, pending_sla) "
+                        + "SELECT ?, id, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, alert_threshold, fiscal_start_month, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, pending_sla "
                         + "FROM sheet WHERE id = ?")) {
             ps.setString(1, target);
             ps.setString(2, user);

@@ -34,6 +34,7 @@
     type Claim,
     type ClaimAction,
     isReviewLate,
+    isPendingLate,
   } from '../api/claims';
   import { addComment } from '../api/comments';
   import { claimTimeline } from '../api/audit';
@@ -1044,7 +1045,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Proofs</th><th>Review late</th><th>Review assigned</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Proofs</th><th>Review late</th><th>Pending late</th><th>Review assigned</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -1124,6 +1125,7 @@
                 onclick={() => addProof(claim)}>Add proof</button>
             </td>
             <td data-testid="claim-review-late">{isReviewLate(claim, session.today, session.reviewSla) ? 'yes' : 'no'}</td>
+            <td data-testid="claim-pending-late">{isPendingLate(claim, session.today, session.pendingSla) ? 'yes' : 'no'}</td>
             <td>
               <span data-testid="claim-review-assigned">{claim.reviewAssigned ?? ''}</span>
               <input data-testid="claim-review-user" aria-label="Assign review to" placeholder="User"
