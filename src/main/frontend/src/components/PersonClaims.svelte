@@ -9,6 +9,7 @@
     reassignClaim,
     resettleClaim,
     deferClaim,
+    remindClaim,
     redateClaim,
     addClaimProof,
     splitClaim,
@@ -135,6 +136,21 @@
           claim.status !== 'OPEN'
             ? `A ${claim.status} claim cannot be deferred.`
             : 'Could not defer the claim: the date must be after today, and the claim not in a closed period.',
+      };
+    }
+  }
+
+  async function remind(claim: Claim): Promise<void> {
+    actionError = null;
+    try {
+      await remindClaim(claim.id);
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'OPEN' && claim.status !== 'PENDING'
+            ? `A ${claim.status} claim cannot be reminded.`
+            : 'Could not remind the claim: it was already reminded today, or your role may not change the sheet.',
       };
     }
   }
@@ -350,6 +366,7 @@
         <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</td>
+        <td data-testid="claim-reminded">{claim.remindedOn ?? ''}</td>
         <td data-testid="claim-proofs">{claim.proofs}</td>
         <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
@@ -387,6 +404,7 @@
             }}
           />
           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
+          <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
           <input
             type="date"
             data-testid="claim-date-new"

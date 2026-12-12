@@ -40,6 +40,8 @@ export interface Claim {
   splitFrom: string | null;
   /** Whether the claim was added while its period was soft-closed. */
   lateEntry: boolean;
+  /** The sheet's today (yyyy-mm-dd) the claim was last reminded on; null when never reminded. */
+  remindedOn: string | null;
 }
 
 /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
@@ -240,6 +242,16 @@ export async function resettleClaim(id: number): Promise<void> {
 export async function deferClaim(id: number, until: string): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/defer`, { until });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Reminds an OPEN or PENDING claim, once per sheet's today: its reminded date becomes the sheet's
+ *  today. Rejects when the server refuses. */
+export async function remindClaim(id: number): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/remind`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

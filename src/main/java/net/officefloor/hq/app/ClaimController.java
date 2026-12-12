@@ -100,16 +100,26 @@ public final class ClaimController {
      * else the sheet's in force on that date.
      * {@code deferredUntil} is the date the claim was last deferred to (null when never); it is
      * deferred while that date is after the sheet's today. {@code proofs} is the claim's proofs count.
+     * {@code remindedOn} is the sheet's today the claim was last reminded on (null when never).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
-            boolean lateEntry) {
+            boolean lateEntry, String remindedOn) {
 
-        /** The claim with its status log. */
-        Claim withLog(List<LogEntry> entries) {
+        /** A claim whose reminded date is not known here; {@link ClaimController#withLog} reads it from the store. */
+        Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String settledDue, String openedBy, boolean stated, String statedDue,
+                String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+                boolean lateEntry) {
+            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null);
+        }
+
+        /** The claim with its status log and reminded date. */
+        Claim withLog(List<LogEntry> entries, String reminded) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry);
+                    statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded);
         }
     }
 
@@ -186,9 +196,20 @@ public final class ClaimController {
         return out;
     }
 
-    /** The claim with its status log read from the store. */
+    /** The claim with its status log and reminded date read from the store. */
     static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
-        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()));
+        String reminded = null;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT reminded_on FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claim.id());
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    reminded = date(rs.getDate(1));
+                }
+            }
+        }
+        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded);
     }
 
     /** The claims, each with its status log read from the store. */
@@ -196,14 +217,14 @@ public final class ClaimController {
         Map<Long, List<LogEntry>> all = logs(c, sheet, null);
         List<Claim> out = new ArrayList<>();
         for (Claim claim : claims) {
-            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of())));
+            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn()));
         }
         return out;
     }
 
     /** The columns {@link #row} reads, in order. */
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry";
+            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim row(ResultSet rs) throws SQLException {
@@ -211,7 +232,7 @@ public final class ClaimController {
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
-                rs.getInt(15), rs.getString(16), rs.getBoolean(17));
+                rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)));
     }
 
     /** A date as yyyy-mm-dd, or null. */
@@ -782,6 +803,40 @@ public final class ClaimController {
             Audit.change("CLAIM_DEFERRED", sheet, by, fields.toArray(String[]::new));
             before.audit(c, by);
             return withLog(c, sheet, claim);
+        });
+        ctx.json(saved);
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/remind — reminds an OPEN or PENDING claim, once per
+     * sheet's today: the claim's reminded date becomes the sheet's today and REMIND is audited, naming
+     * the claim like every claim line. Refused (404/409) before anything is written.
+     */
+    public static void remind(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Claim saved = Database.transaction(c -> {
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            if (!isOpen(was.status())) {
+                throw new ConflictResponse("A " + was.status() + " claim cannot be reminded");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status = ?"
+                            + " AND (reminded_on IS NULL OR reminded_on <> ?)")) {
+                ps.setDate(1, Date.valueOf(today));
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, was.status());
+                ps.setDate(5, Date.valueOf(today));
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was already reminded today");
+                }
+            }
+            audit("REMIND", sheet, by, stored.person(), was);
+            return withLog(c, sheet, was);
         });
         ctx.json(saved);
     }
