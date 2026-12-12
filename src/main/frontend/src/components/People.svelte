@@ -11,6 +11,7 @@
   import Periods from './Periods.svelte';
   import { loadPeriods } from '../periods.svelte';
   import Settings from './Settings.svelte';
+  import Summary from './Summary.svelte';
   import { loadSettings } from '../settings.svelte';
 
   // Retired people have no row unless "show retired" is on; their claims count in every total.
@@ -163,6 +164,8 @@
 <Periods />
 
 <Settings />
+
+<Summary />
 
 <section data-testid="people">
   <h2>People</h2>
