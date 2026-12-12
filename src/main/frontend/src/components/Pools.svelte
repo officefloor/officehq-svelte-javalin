@@ -2,6 +2,7 @@
   import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
   import { people, poolMemberRetired, poolMemberHeld } from '../state/people.svelte';
   import { settings } from '../state/settings.svelte';
+  import { downloadCsv } from '../csv';
 
   let name = $state('');
   let formError = $state('');
@@ -22,6 +23,19 @@
   function memberName(m: PoolMember): string {
     if (m.pool !== null) return `pool:${m.pool}`;
     return people.list.find((x) => x.id === m.personId)?.name ?? m.name;
+  }
+
+  /** Downloads every pool's members as a CSV file: pools in the order added, each pool's members
+   *  in the order added, with the names and cuts as the pool rows show them. */
+  function exportPools(): void {
+    const lines = [['pool', 'member', 'share', 'cut']];
+    for (const pool of pools.list) {
+      const cuts = cutsByPool.get(pool.name) ?? null;
+      for (const m of pool.members) {
+        lines.push([pool.name, memberName(m), m.share, cuts?.get(memberKey(m)) ?? '']);
+      }
+    }
+    downloadCsv(lines, 'pools.csv');
   }
 
   function total(pool: Pool): number {
@@ -116,6 +130,8 @@
     <button type="submit" data-testid="pool-form-submit">Add pool</button>
     {#if formError}<p data-testid="pool-form-error" role="alert">{formError}</p>{/if}
   </form>
+
+  <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools CSV</button>
 
   <ul data-testid="pool-list">
     {#each pools.list as pool (pool.name)}

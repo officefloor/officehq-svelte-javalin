@@ -1,5 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
+  import { downloadCsv } from '../csv';
   import {
     people,
     peopleView,
@@ -242,12 +243,6 @@
   // The retire date typed on each row; blank is the sheet's today.
   let retireDates = $state<Record<number, string>>({});
 
-  /** A CSV value: wrapped in double quotes (any quote inside doubled) when it holds a comma, a
-   *  quote or a line break. */
-  function csvValue(value: string): string {
-    return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
-  }
-
   /** Downloads every person, retired ones included, in list order, as a CSV file. */
   function exportPeople(): void {
     const lines = [['name', 'grade', 'retired-from', 'due-total']];
@@ -275,19 +270,6 @@
       }
     }
     downloadCsv(lines, 'claims.csv');
-  }
-
-  /** Downloads the lines as a CSV file of the given name, each line ending in a line feed. */
-  function downloadCsv(lines: string[][], filename: string): void {
-    const csv = lines.map((line) => line.map(csvValue).join(',') + '\n').join('');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   // The last bulk open's counts; cleared while the next one runs.
