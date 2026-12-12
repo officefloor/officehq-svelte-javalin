@@ -253,7 +253,7 @@ public final class PersonController {
                         counted++;
                         bound.put(id, figure);
                         // The statement binds the figure; the late charge keeps following today.
-                        BigDecimal shown = ClaimController.withLate(figure, status, rs.getDate(9).toLocalDate(),
+                        BigDecimal shown = ClaimController.withLate(figure, status, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate(),
                                 rs.getDate(8).toLocalDate(), late);
                         if (shown != null) {
                             total = total.add(shown);

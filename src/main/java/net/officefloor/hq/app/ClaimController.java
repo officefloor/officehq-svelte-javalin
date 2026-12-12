@@ -100,7 +100,7 @@ public final class ClaimController {
             Fields f) throws SQLException {
         // The due-by is fixed now: the claim's date plus the terms of its person's grade in force on that date.
         LocalDate dueBy = f.date.plusDays(SettingsController.termsOf(c, sheet,
-                PersonController.gradeOn(c, personId, f.date)));
+                PersonController.gradeOn(c, personId, f.date), f.date));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
@@ -388,7 +388,7 @@ public final class ClaimController {
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
             boolean bound = stated && !"PENDING".equals(status);
             due = withLate(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), status,
-                    dueBy, roundDate, Late.of(c, sheet));
+                    f.date, dueBy, roundDate, Late.of(c, sheet));
             // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within
             // any); one above it goes to PENDING for a steward to approve.
             if ("settle".equals(action) && due != null
@@ -484,7 +484,7 @@ public final class ClaimController {
         }
         LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
         String grade = PersonController.gradeOn(c, personId, f.date);
-        BigDecimal due = withLate(liveDue(c, sheet, grade, f.amount, f.date, roundDate), "OPEN", dueBy, roundDate,
+        BigDecimal due = withLate(liveDue(c, sheet, grade, f.amount, f.date, roundDate), "OPEN", f.date, dueBy, roundDate,
                 Late.of(c, sheet));
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
@@ -546,7 +546,7 @@ public final class ClaimController {
                         : rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
                         : liveDue(c, sheet, PersonController.gradeOn(c, rs.getLong(1), date), rs.getBigDecimal(2), date,
                                 roundDate);
-                return withLate(figure, status, rs.getDate(9).toLocalDate(), roundDate, Late.of(c, sheet));
+                return withLate(figure, status, date, rs.getDate(9).toLocalDate(), roundDate, Late.of(c, sheet));
             }
         }
     }
@@ -702,7 +702,7 @@ public final class ClaimController {
      */
     static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date,
             LocalDate roundDate) throws SQLException {
-        return liveDue(pct(c, sheet, grade, date), SettingsController.floor(c, sheet), amount,
+        return liveDue(pct(c, sheet, grade, date), SettingsController.floor(c, sheet, date), amount,
                 rounding(SettingsController.policyDate(c, sheet), roundDate));
     }
 
@@ -715,11 +715,21 @@ public final class ClaimController {
         return amount.signum() < 0 ? due : floored(due, floor);
     }
 
-    /** What a late charge needs to know of the sheet: its today, late percent and policy date. */
-    record Late(LocalDate today, BigDecimal pct, LocalDate policyDate) {
+    /** What a late charge needs to know of the sheet: its today, its dated settings and policy date. */
+    record Late(LocalDate today, SettingsController.History settings, LocalDate policyDate) {
         static Late of(Connection c, String sheet) throws SQLException {
             return new Late(SheetController.today(c, sheet),
-                    SettingsController.latePct(c, sheet), SettingsController.policyDate(c, sheet));
+                    SettingsController.history(c, sheet), SettingsController.policyDate(c, sheet));
+        }
+
+        /** The late percent in force on a claim's date. */
+        BigDecimal pct(LocalDate claimDate) {
+            return settings.latePct(claimDate);
+        }
+
+        /** The floor in force on a claim's date. */
+        BigDecimal floor(LocalDate claimDate) {
+            return settings.floor(claimDate);
         }
 
         /** How a claim rounding by {@code roundDate} rounds. */
@@ -732,10 +742,13 @@ public final class ClaimController {
      * A claim's figure with its late charge on top: an OPEN or PENDING claim whose due-by (fixed when it was
      * created) is before today gains the late percent of the figure for every full 30 days it is
      * overdue, rounded as the policy date says for {@code roundDate}. A figure that is n/a stays n/a;
-     * a correction's (at or below zero) gains no late charge.
+     * a correction's (at or below zero) gains no late charge. The late percent is the one in force on
+     * the claim's date.
      */
-    static BigDecimal withLate(BigDecimal figure, String status, LocalDate dueBy, LocalDate roundDate, Late late) {
-        if (figure == null || figure.signum() <= 0 || !("OPEN".equals(status) || "PENDING".equals(status)) || late.pct().signum() == 0) {
+    static BigDecimal withLate(BigDecimal figure, String status, LocalDate date, LocalDate dueBy, LocalDate roundDate,
+            Late late) {
+        BigDecimal pct = late.pct(date);
+        if (figure == null || figure.signum() <= 0 || !("OPEN".equals(status) || "PENDING".equals(status)) || pct.signum() == 0) {
             return figure;
         }
         if (!dueBy.isBefore(late.today())) {
@@ -745,7 +758,7 @@ public final class ClaimController {
         if (periods == 0) {
             return figure;
         }
-        BigDecimal charge = figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+        BigDecimal charge = figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
                 .setScale(2, late.rounding(roundDate));
         return figure.add(charge);
     }

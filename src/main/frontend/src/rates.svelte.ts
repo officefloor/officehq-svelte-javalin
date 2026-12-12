@@ -3,7 +3,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, type Claim } from './claims.svelte';
-import { settings } from './settings.svelte';
+import { settings, floorOn, latePctOn } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
  *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
@@ -112,7 +112,7 @@ function roundsHalfUp(c: Claim): boolean {
 
 /** A claim's figure: the due fixed when it was settled, otherwise the one its person's last
  *  statement bound it to, otherwise worked out from the rate of the grade the person had on the
- *  claim's date, in force on that date, rounded as the policy date says, and raised to the sheet's floor (a due that is n/a stays n/a;
+ *  claim's date, in force on that date, rounded as the policy date says, and raised to the sheet's floor in force on its date (a due that is n/a stays n/a;
  *  a correction's is not floored). */
 function figureCents(c: Claim, person: Person): bigint | null {
   if (c.due !== null) return hundredths(c.due);
@@ -120,7 +120,7 @@ function figureCents(c: Claim, person: Person): bigint | null {
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : hundredths(c.statedDue);
   const live = dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date), roundsHalfUp(c));
   if (live === null || isCorrection(c)) return live;
-  const floor = hundredths(settings.floor);
+  const floor = hundredths(floorOn(c.date));
   return live < floor ? floor : live;
 }
 
@@ -129,14 +129,14 @@ function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
-/** A claim's late charge in cents: an overdue claim gains the sheet's late percent of its figure
+/** A claim's late charge in cents: an overdue claim gains the sheet's late percent in force on its date of its figure
  *  for every full 30 days it is overdue, rounded as the policy date says. Never bound by a statement: it keeps
  *  following the sheet's today until settling freezes it into the due. A correction gains none. */
 function lateCents(c: Claim, figure: bigint): bigint {
   if (!isOverdue(c) || figure <= 0n) return 0n;
   const periods = BigInt(Math.floor(daysBetween(dueBy(c), session.today) / 30));
   if (periods === 0n) return 0n;
-  return dueCents(showHundredths(figure * periods), settings.latePct, roundsHalfUp(c)) ?? 0n;
+  return dueCents(showHundredths(figure * periods), latePctOn(c.date), roundsHalfUp(c)) ?? 0n;
 }
 
 /** A claim's due: its figure (see figureCents) with its late charge on top. */

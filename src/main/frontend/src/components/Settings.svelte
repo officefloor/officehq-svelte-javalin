@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { settings, setRole, saveSettings, ROLES, LIMIT, DAYS, DATE, type Role } from '../settings.svelte';
+  import { settings, setRole, saveSettings, loadSettings, ROLES, LIMIT, DAYS, DATE, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
+  import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
   import { GRADES, type Grade } from '../people.svelte';
 
@@ -19,6 +20,19 @@
   let latePct = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
+  // The from-date of each dated setting: blank means the sheet's today.
+  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '' });
+  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '' };
+  // The values in force follow the sheet's today: re-read them when it changes.
+  let seenToday = '';
+  $effect(() => {
+    const today = session.today;
+    const sheet = session.sheet;
+    if (!sheet || !today || today === seenToday) return;
+    const first = seenToday === '';
+    seenToday = today;
+    if (!first) loadSettings(sheet).catch(() => {});
+  });
   let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
@@ -89,7 +103,16 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const values: { clerkLimit?: string; floor?: string; cap?: string; terms?: string; 'terms-A'?: string; 'terms-B'?: string; 'terms-C'?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
+    const values: SettingsValues = {};
+    const dated = (key: DatedKey): boolean => {
+      const value = from[key].trim();
+      if (value && !DATE.test(value)) {
+        settingsError = 'A from-date must be a date (yyyy-mm-dd).';
+        return false;
+      }
+      if (value) values[`${key}From`] = value;
+      return true;
+    };
     if (touched.limit) {
       const value = limit.trim();
       if (value && !LIMIT.test(value)) {
@@ -97,6 +120,7 @@
         return;
       }
       values.clerkLimit = value;
+      if (!dated('clerkLimit')) return;
     }
     if (touched.floor) {
       const value = floor.trim();
@@ -105,6 +129,7 @@
         return;
       }
       values.floor = value;
+      if (!dated('floor')) return;
     }
     if (touched.cap) {
       const value = cap.trim();
@@ -113,6 +138,7 @@
         return;
       }
       values.cap = value;
+      if (!dated('cap')) return;
     }
     if (touched.terms) {
       const value = terms.trim();
@@ -121,6 +147,7 @@
         return;
       }
       values.terms = value;
+      if (!dated('terms')) return;
     }
     for (const g of GRADES) {
       if (!gradeTermsTouched[g]) continue;
@@ -130,6 +157,7 @@
         return;
       }
       values[`terms-${g}`] = value;
+      if (!dated(`terms-${g}`)) return;
     }
     if (touched.latePct) {
       const value = latePct.trim();
@@ -138,6 +166,7 @@
         return;
       }
       values.latePct = value;
+      if (!dated('latePct')) return;
     }
     if (touched.policyDate) {
       const value = policyDate.trim();
@@ -160,6 +189,7 @@
       await saveSettings(values);
       touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
       gradeTermsTouched = { A: false, B: false, C: false };
+      from = { ...NO_FROM };
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -176,33 +206,57 @@
         onfocus={() => (touched.limit = true)} oninput={() => (touched.limit = true)} />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></span>
+    <label>From
+      <input data-testid="setting-clerk-limit-from" placeholder="the sheet's today" bind:value={from['clerkLimit']}
+        oninput={() => (touched.limit = true)} />
+    </label>
     <label>Floor
       <input data-testid="setting-floor" inputmode="decimal" placeholder="1.00" bind:value={floor}
         onfocus={() => (touched.floor = true)} oninput={() => (touched.floor = true)} />
     </label>
     <span>In force: <strong data-testid="setting-floor-current">{settings.floor}</strong></span>
+    <label>From
+      <input data-testid="setting-floor-from" placeholder="the sheet's today" bind:value={from['floor']}
+        oninput={() => (touched.floor = true)} />
+    </label>
     <label>Cap
       <input data-testid="setting-cap" inputmode="decimal" placeholder="no cap" bind:value={cap}
         onfocus={() => (touched.cap = true)} oninput={() => (touched.cap = true)} />
     </label>
     <span>In force: <strong data-testid="setting-cap-current">{settings.cap ?? ''}</strong></span>
+    <label>From
+      <input data-testid="setting-cap-from" placeholder="the sheet's today" bind:value={from['cap']}
+        oninput={() => (touched.cap = true)} />
+    </label>
     <label>Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" placeholder="14" bind:value={terms}
         onfocus={() => (touched.terms = true)} oninput={() => (touched.terms = true)} />
     </label>
     <span>In force: <strong data-testid="setting-terms-current">{settings.terms}</strong></span>
+    <label>From
+      <input data-testid="setting-terms-from" placeholder="the sheet's today" bind:value={from['terms']}
+        oninput={() => (touched.terms = true)} />
+    </label>
     {#each GRADES as g (g)}
       <label>Terms of grade {g} (days)
         <input data-testid="setting-terms-{g}" inputmode="numeric" placeholder="the sheet's terms" bind:value={gradeTerms[g]}
           onfocus={() => (gradeTermsTouched[g] = true)} oninput={() => (gradeTermsTouched[g] = true)} />
       </label>
       <span>Own terms: <strong data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</strong></span>
+      <label>From
+        <input data-testid="setting-terms-{g}-from" placeholder="the sheet's today" bind:value={from[`terms-${g}`]}
+          oninput={() => (gradeTermsTouched[g] = true)} />
+      </label>
     {/each}
     <label>Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" placeholder="0.00" bind:value={latePct}
         onfocus={() => (touched.latePct = true)} oninput={() => (touched.latePct = true)} />
     </label>
     <span>In force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></span>
+    <label>From
+      <input data-testid="setting-late-pct-from" placeholder="the sheet's today" bind:value={from['latePct']}
+        oninput={() => (touched.latePct = true)} />
+    </label>
     <label>Policy date
       <input data-testid="setting-policy-date" placeholder="the sheet's today" bind:value={policyDate}
         onfocus={() => (touched.policyDate = true)} oninput={() => (touched.policyDate = true)} />

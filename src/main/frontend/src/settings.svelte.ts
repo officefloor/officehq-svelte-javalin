@@ -15,9 +15,15 @@ export const DEFAULT_LATE_PCT = '0.00';
 export type GradeTerms = Record<Grade, number | null>;
 const NO_GRADE_TERMS: GradeTerms = { A: null, B: null, C: null };
 
-type Saved = { clerkLimit: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string };
+/** The values recorded of a dated setting, oldest from-date first; a null value is one cleared (the starting value). */
+export type DatedValues = { from: string; value: string | null }[];
+type Dated = { floor: DatedValues; 'late-pct': DatedValues };
+const NO_DATED: Dated = { floor: [], 'late-pct': [] };
 
-/** `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
+type Saved = { dated: Dated;  clerkLimit: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string };
+
+/** Every value is the one in force on the sheet's today.
+ *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
  *  figure a claim's live due is at least (1.00 until it is set); `cap` is the two-decimal figure a person's
  *  due-total is at most, or null when there is none; `terms` is the number of days after
  *  its date a claim is due by (14 until it is set), for a grade without terms of its own in `gradeTerms`; a claim's due-by is fixed when it is created; `latePct` is the two-decimal percent of its figure an
@@ -26,7 +32,24 @@ type Saved = { clerkLimit: string | null; floor: string; cap: string | null; ter
  *  or '' when blank: then it is the sheet's today; `periodNumberingFrom` is the yyyy-mm-dd date from
  *  which (while the sheet's today is on or after it) a claim opened is numbered within its period, or
  *  '' when off. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', roles: [] as RoleEntry[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', dated: { ...NO_DATED } as Dated, roles: [] as RoleEntry[] });
+
+/** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
+function inForceOn(values: DatedValues, date: string, start: string): string {
+  let found: string | null = null;
+  for (const v of values) if (v.from <= date) found = v.value;
+  return found ?? start;
+}
+
+/** The floor in force on a date (a claim's: on its date). */
+export function floorOn(date: string): string {
+  return inForceOn(settings.dated.floor, date, DEFAULT_FLOOR);
+}
+
+/** The late percent in force on a date (a claim's: on its date). */
+export function latePctOn(date: string): string {
+  return inForceOn(settings.dated['late-pct'], date, DEFAULT_LATE_PCT);
+}
 
 /** A clerk limit as entered: 0.00 or more, with up to two decimals. */
 export const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -53,6 +76,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePct = DEFAULT_LATE_PCT;
     settings.policyDate = '';
     settings.periodNumberingFrom = '';
+    settings.dated = { ...NO_DATED };
     settings.roles = [];
   }
   if (!sheet) return;
@@ -66,6 +90,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.latePct = s.latePct;
     settings.policyDate = s.policyDate;
     settings.periodNumberingFrom = s.periodNumberingFrom;
+    settings.dated = s.dated;
     settings.roles = s.roles;
   }
 }
@@ -78,9 +103,16 @@ export async function setRole(user: string, role: Role): Promise<void> {
   }
 }
 
-/** Saves the settings given: a blank clerk limit or cap means none, a blank floor, terms or late percent the
+/** The settings that carry a figure: each is recorded from a from-date (`<key>From`, blank: the sheet's today). */
+export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'terms-B', 'terms-C', 'latePct'] as const;
+export type DatedKey = (typeof DATED_KEYS)[number];
+
+/** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
+export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom', string>>;
+
+/** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit or cap means none, a blank floor, terms or late percent the
  *  default, blank terms of a grade the sheet's terms, a blank policy date the sheet's today, a blank period numbering from-date turns it off. */
-export async function saveSettings(values: { clerkLimit?: string; floor?: string; cap?: string; terms?: string; 'terms-A'?: string; 'terms-B'?: string; 'terms-C'?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<void> {
+export async function saveSettings(values: SettingsValues): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<Saved>(`${base(sheet)}/settings`, values, session.user);
   if (session.sheet === sheet) {
@@ -92,5 +124,6 @@ export async function saveSettings(values: { clerkLimit?: string; floor?: string
     settings.latePct = r.latePct;
     settings.policyDate = r.policyDate;
     settings.periodNumberingFrom = r.periodNumberingFrom;
+    settings.dated = r.dated;
   }
 }

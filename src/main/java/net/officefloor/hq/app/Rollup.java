@@ -101,9 +101,8 @@ public final class Rollup {
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
-        BigDecimal floor = SettingsController.floor(c, sheet);
-        BigDecimal cap = SettingsController.cap(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        BigDecimal cap = late.settings().cap(today);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -135,10 +134,10 @@ public final class Rollup {
                     LocalDate roundDate = rs.getDate(8).toLocalDate();
                     BigDecimal figure = fixed != null ? fixed
                             : stated ? rs.getBigDecimal(6)
-                            : liveDue(rates, floor, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
+                            : liveDue(rates, late.floor(rs.getDate(3).toLocalDate()), grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
-                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(9).toLocalDate(),
+                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate(),
                             rs.getDate(8).toLocalDate(), late);
                     claimed.merge(person, amount, BigDecimal::add);
                     // Overdue: OPEN or PENDING with its due-by before today; its due (n/a adds nothing) counts.
@@ -205,7 +204,6 @@ public final class Rollup {
             }
         }
         List<Rate> rates = rates(c, sheet);
-        BigDecimal floor = SettingsController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
@@ -221,9 +219,9 @@ public final class Rollup {
                     BigDecimal fixed = rs.getBigDecimal(4);
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
-                            : liveDue(rates, floor, gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
+                            : liveDue(rates, late.floor(rs.getDate(3).toLocalDate()), gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
-                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(9).toLocalDate(),
+                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate(),
                             rs.getDate(8).toLocalDate(), late);
                     if (figure != null) {
                         byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
