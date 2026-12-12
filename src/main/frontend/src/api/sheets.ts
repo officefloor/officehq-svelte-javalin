@@ -112,6 +112,14 @@ export function searchTree(id: string, text: string): Promise<TreeSearchHit[]> {
   return getJson<TreeSearchHit[]>(`/api/sheets/${encodeURIComponent(id)}/search?q=${encodeURIComponent(text)}`);
 }
 
+/**
+ * Every person over the sheet and every other sheet of its tree: the sheet's own people first in list
+ * order, then the other sheets' by sheet id.
+ */
+export function listTreePeople(id: string): Promise<TreeSearchHit[]> {
+  return getJson<TreeSearchHit[]>(`/api/sheets/${encodeURIComponent(id)}/tree-people`);
+}
+
 /** One group of a person's duplicate claims: two or more of the same date and amount. */
 export interface DuplicateClaims {
   personId: number;

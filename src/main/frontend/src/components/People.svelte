@@ -27,6 +27,7 @@
   import { shows } from '../columns.svelte';
   import { loadMyRole, settingOn, type RoleName } from '../api/settings';
   import { downloadCsv, toCsv } from '../csv';
+  import { listTreePeople } from '../api/sheets';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
   import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
@@ -1353,6 +1354,14 @@
     downloadCsv(`periods-${sheetId}.csv`, toCsv([['person', 'period', 'figure', 'carried'], ...rows]));
   }
 
+  /** Download the people of the whole tree as CSV: this sheet's people first in list order, then
+   *  the other sheets' of its tree by sheet id, each with their grade today and due-total. */
+  async function exportTree(): Promise<void> {
+    await loaded;
+    const rows = (await listTreePeople(sheetId)).map((p) => [p.sheet, p.name, p.grade, p.dueTotal]);
+    downloadCsv(`tree-${sheetId}.csv`, toCsv([['sheet', 'name', 'grade', 'due-total'], ...rows]));
+  }
+
   /** Download the person's statement as CSV: the claims their last statement bound, oldest first,
    *  with the bound figure as the claim shows it. */
   async function exportStatement(person: Person): Promise<void> {
@@ -2388,6 +2397,7 @@
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods (CSV)</button>
+  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree people (CSV)</button>
 
   {#if listError}
     <p role="alert" data-testid="people-error">{listError}</p>

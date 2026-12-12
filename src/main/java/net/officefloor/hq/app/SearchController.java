@@ -36,11 +36,30 @@ final class SearchController {
     /** GET /api/sheets/{id}/search?q=... — the people of the sheet's tree matching the text. */
     static void search(Context ctx) throws SQLException {
         SheetController.user(ctx);
+        String sheet = sheetOf(ctx);
+        String text = java.util.Objects.requireNonNullElse(ctx.queryParam("q"), "").strip().toLowerCase(Locale.ROOT);
+        ctx.json(treePeople(sheet, text));
+    }
+
+    /**
+     * GET /api/sheets/{id}/tree-people — every person of the sheet's tree (for the tree export), in
+     * the same order and with the same figures as a search.
+     */
+    static void treePeople(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        ctx.json(treePeople(sheetOf(ctx), null));
+    }
+
+    private static String sheetOf(Context ctx) {
         String sheet = ctx.pathParam("id").trim();
         if (sheet.isEmpty()) {
             throw new BadRequestResponse("A sheet id is required");
         }
-        String text = java.util.Objects.requireNonNullElse(ctx.queryParam("q"), "").strip().toLowerCase(Locale.ROOT);
+        return sheet;
+    }
+
+    /** The people of the sheet's tree whose name or an alias contains the text (lower case); all when null. */
+    private static List<Found> treePeople(String sheet, String text) throws SQLException {
         List<Found> found = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             List<String> sheets = new ArrayList<>();
@@ -49,19 +68,19 @@ final class SearchController {
                 sheets.addAll(Parents.tree(c, sheet).stream().sorted().toList());
             }
             for (String id : sheets) {
-                Set<Long> aliasMatches = aliasMatches(c, id, text);
+                Set<Long> aliasMatches = text == null ? Set.of() : aliasMatches(c, id, text);
                 Map<Long, String> grades = gradesToday(c, id);
                 Rollup.Snapshot at = Rollup.take(c, id);
                 for (Map.Entry<Long, Rollup.Figures> e : at.people().entrySet()) {
                     Rollup.Figures f = e.getValue();
-                    if (f.name().toLowerCase(Locale.ROOT).contains(text) || aliasMatches.contains(e.getKey())) {
+                    if (text == null || f.name().toLowerCase(Locale.ROOT).contains(text) || aliasMatches.contains(e.getKey())) {
                         BigDecimal due = f.dueTotal();
                         found.add(new Found(id, e.getKey(), f.name(), grades.get(e.getKey()), due == null ? "n/a" : due.toPlainString()));
                     }
                 }
             }
         }
-        ctx.json(found);
+        return found;
     }
 
     /** The grade in force on the sheet's today of each of its people, by id. */
