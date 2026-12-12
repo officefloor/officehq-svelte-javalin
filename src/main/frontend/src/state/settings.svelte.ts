@@ -3,14 +3,18 @@
 import { getJson, postJson } from '../api/http';
 import { session } from './session.svelte';
 
-export type RoleName = 'clerk' | 'steward';
+/** A viewer sees every screen and figure and may change nothing. */
+export type RoleName = 'clerk' | 'steward' | 'viewer';
 
 export interface Role {
   user: string;
   role: RoleName;
 }
 
-export const ROLES: RoleName[] = ['clerk', 'steward'];
+export const ROLES: RoleName[] = ['clerk', 'steward', 'viewer'];
+
+/** The roles a permission entry may list: a viewer takes no action. */
+export const ACTING_ROLES: RoleName[] = ['clerk', 'steward'];
 
 /** A dated setting's record: its value ('' when blank), in force from `from` (yyyy-mm-dd). */
 export interface Dated {
@@ -111,7 +115,7 @@ export function validRoles(raw: string): boolean {
   return raw
     .split(',')
     .map((r) => r.trim())
-    .every((r) => r === '' || (ROLES as string[]).includes(r));
+    .every((r) => r === '' || (ACTING_ROLES as string[]).includes(r));
 }
 
 function base(sheet: string): string {

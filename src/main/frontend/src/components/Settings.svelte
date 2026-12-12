@@ -173,7 +173,7 @@
       return;
     }
     if (!(ROLES as string[]).includes(r)) {
-      roleError = `The role must be ${ROLES.join(' or ')}.`;
+      roleError = `The role must be ${ROLES.slice(0, -1).join(', ')} or ${ROLES[ROLES.length - 1]}.`;
       return;
     }
     roleBusy = true;

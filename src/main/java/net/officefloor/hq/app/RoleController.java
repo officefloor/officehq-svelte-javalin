@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -13,12 +14,16 @@ import java.util.Map;
 import java.util.List;
 import java.util.Set;
 
-/** The roles a sheet assigns to user names: {@code clerk} (the default for any name) or {@code steward}. */
+/** The roles a sheet assigns to user names: {@code clerk} (the default for any name), {@code steward}
+ *  or {@code viewer} (sees everything, changes nothing). */
 public final class RoleController {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    public static final String VIEWER = "viewer";
+    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    /** The roles a permission entry may list: a viewer takes no action. */
+    private static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
 
     private RoleController() {
     }
@@ -54,7 +59,7 @@ public final class RoleController {
             throw new BadRequestResponse("A user name is required");
         }
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("The role must be clerk or steward");
+            throw new BadRequestResponse("The role must be clerk, steward or viewer");
         }
         Role saved = Database.transaction(c -> {
             SheetController.today(c, sheet); // 404 when the sheet does not exist
@@ -91,7 +96,7 @@ public final class RoleController {
             if (r.isEmpty()) {
                 continue;
             }
-            if (!ROLES.contains(r)) {
+            if (!ACTING_ROLES.contains(r)) {
                 throw new BadRequestResponse("A permission lists roles from clerk and steward, comma separated, or is blank");
             }
             roles.add(r);
@@ -128,6 +133,38 @@ public final class RoleController {
         String entry = permission(c, sheet, action);
         List<String> roles = entry.isEmpty() ? STANDING.get(action) : List.of(entry.split(","));
         return roles.contains(roleOf(c, sheet, user));
+    }
+
+    /** Whether the user is a viewer on the sheet. */
+    static boolean viewer(Connection c, String sheet, String user) throws SQLException {
+        return VIEWER.equals(roleOf(c, sheet, user));
+    }
+
+    /** Whether the signed-in user of the request is a viewer on the request's sheet. */
+    static boolean viewer(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = SessionController.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            return viewer(c, sheet, user);
+        }
+    }
+
+    /**
+     * Before every change to a sheet: a viewer is refused (403) and nothing is written. Loading a
+     * sheet is not a change; a bulk change by a viewer goes through with nothing done (each bulk
+     * handler counts every selected claim as refused).
+     */
+    public static void refuseViewer(Context ctx) throws SQLException {
+        if (!"POST".equals(ctx.method().name())) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.contains("/claims-bulk/")) {
+            return;
+        }
+        if (viewer(ctx)) {
+            throw new ForbiddenResponse("A viewer may not change the sheet");
+        }
     }
 
     /** The user's role on the sheet: {@code clerk} unless one was assigned. */

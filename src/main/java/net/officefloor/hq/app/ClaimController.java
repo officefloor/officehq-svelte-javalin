@@ -385,6 +385,9 @@ public final class ClaimController {
         BulkInput body = ctx.bodyAsClass(BulkInput.class);
         Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
         wanted.remove(null);
+        if (RoleController.viewer(ctx)) {
+            return new Bulk(List.of(), wanted.size()); // a viewer's bulk change does nothing
+        }
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
