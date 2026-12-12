@@ -34,7 +34,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, personTagsOf } from '../state/claims.svelte';
+  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, personTagsOf } from '../state/claims.svelte';
   import {
     personDue,
     personDueCents,
@@ -357,6 +357,39 @@
       reassignError = 'Could not move the claims.';
     } finally {
       reassignBusy = false;
+    }
+  }
+
+  // The bulk re-date's date, and the last one's counts; cleared while the next one runs.
+  let redateDate = $state('');
+  let redateResult = $state<{ redated: number; refused: number } | null>(null);
+  let redateError = $state('');
+  let redateBusy = false;
+
+  /** Re-dates every ticked claim that can be re-dated to the chosen date; the rest are left as they are. */
+  async function bulkRedate(): Promise<void> {
+    if (redateBusy) return;
+    redateResult = null;
+    redateError = '';
+    const ids = [...claimSelection.ids];
+    if (ids.length === 0) {
+      redateError = 'Tick the claims to re-date.';
+      return;
+    }
+    const date = redateDate.trim();
+    if (!date) {
+      redateError = 'Choose the new date.';
+      return;
+    }
+    redateBusy = true;
+    try {
+      const { redated, refused } = await bulkRedateClaims(ids, date);
+      claimSelection.ids = [];
+      redateResult = { redated, refused };
+    } catch {
+      redateError = 'Could not re-date the claims.';
+    } finally {
+      redateBusy = false;
     }
   }
 
@@ -790,6 +823,22 @@
         refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong></span>
     {/if}
     {#if reassignError}<p data-testid="bulk-reassign-error" role="alert">{reassignError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-redate-bar">
+    <input
+      type="date"
+      data-testid="bulk-redate-date"
+      aria-label="Re-date selected claims to"
+      bind:value={redateDate}
+      oninput={() => (redateError = '')}
+    />
+    <button type="button" data-testid="bulk-redate" onclick={bulkRedate}>Re-date selected claims</button>
+    {#if redateResult}
+      <span>Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
+        refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
+    {/if}
+    {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
   </div>
 
   <div data-testid="bulk-grade-bar">

@@ -480,6 +480,29 @@ export async function bulkReassignClaims(ids: number[], personId: number): Promi
   return result;
 }
 
+export interface BulkRedateResult {
+  redated: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/** Re-dates every given claim that can be re-dated to `date`, by the single re-date's rules, in
+ *  list order; the rest are left as they are. Puts the re-dated claims on the list. */
+export async function bulkRedateClaims(ids: number[], date: string): Promise<BulkRedateResult> {
+  const sheet = claims.sheet;
+  const result = await postJson<BulkRedateResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-bulk/redate`, {
+    ids,
+    date,
+  });
+  if (claims.sheet === sheet) {
+    for (const saved of result.claims) {
+      const i = claims.list.findIndex((c) => c.id === saved.id);
+      if (i >= 0) claims.list[i] = saved;
+    }
+  }
+  return result;
+}
+
 export interface PasteResult {
   added: number;
   claims: Claim[];
