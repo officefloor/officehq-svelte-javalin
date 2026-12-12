@@ -1,0 +1,64 @@
+{
+  "checkpoint": 22,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp22_hold",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a1e9ee7d6b31dceeebb6cc0296cf9c5d76bca8c3",
+  "reset_sha": "",
+  "preagent_sha": "dd48fa515a641bdf71204f793f8f5e02b30dc081",
+  "prev_sha": "dd48fa515a641bdf71204f793f8f5e02b30dc081",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9383412,
+    "input_tokens": 36,
+    "output_tokens": 9372,
+    "cache_read_tokens": 890266,
+    "cache_creation_tokens": 71588,
+    "num_turns": 19,
+    "duration_ms": 144604,
+    "duration_api_ms": 84381,
+    "model": "claude-opus-5-5",
+    "session_id": "8b54b291-353f-48a8-bb29-166e910f4f1f",
+    "stop_reason": "success",
+    "result_text": "You can now put a person on hold and take them off it again. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Stored data:** a new migration, `V17__person_held.sql`, adds a `held` column to `person`. It defaults to false.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/hold`, takes `{held: true|false}`. It writes `PERSON_HELD name=<name>` or `PERSON_RELEASED name=<name>`, then the usual `ROLLUP`/`TOTALS` lines if any figures moved. If the person is already in the state asked for, it refuses (409), so a click from an out-of-date screen changes nothing.\n- **Which claims count:** SETTLED claims always count; OPEN claims count only if their person isn't held. This one rule now drives the audited figures in `Rollup.java` and the due-total fixed when a period is closed.\n- **Screen:** each person's row shows `person-hold` (yes/no) and a Hold/Release button (`person-hold-toggle`). A refusal shows in `person-error`. The `counts()` function in `claims.svelte.ts` follows the same rule, so the person's figures, the sheet's totals and an open period's total all leave out a held person's OPEN claims. Each claim's own due still shows on its row.\n\n**Two things to check**\n- **Statements (my call, not in the request or the test):** a statement taken while someone is held leaves out their OPEN claims and doesn't fix those claims to a figure. My reasoning was that a statement records the person's due-total as it is at that moment. If you'd rather statements ignore holds, it's a one-line change in `StatementController.java`.\n- **Circular import:** `claims.svelte.ts` now imports `people` from `people.svelte.ts`, which already imported `claims.svelte.ts`. It works because `people` is only read when a function runs, not when the modules load, but you may prefer to restructure it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9383412,
+        "num_turns": 19,
+        "duration_ms": 144604,
+        "duration_api_ms": 84381,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp22.agent.jsonl",
+  "agent_diff_file": "cp22.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
