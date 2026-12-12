@@ -26,7 +26,8 @@
 
   const cutsByPool = $derived(allPoolCuts(pools.list, settings.values['pot'] ?? '', retired, poolMemberHeld));
 
-  // Each period ended on or before the sheet's today, with its pools' cuts as they stood at its end.
+  // Each period ended on or before the sheet's today, with its pools' cuts as they stood at its end,
+  // and each closed or soft-closed period, with its pools' cuts fixed as they stood when it closed.
   let history = $state<PeriodPools[]>([]);
   const pastCuts = $derived(history.map((past) => ({ period: past.period, cuts: periodPoolCuts(past) })));
 

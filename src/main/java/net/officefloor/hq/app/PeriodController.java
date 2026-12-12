@@ -532,7 +532,7 @@ public final class PeriodController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?"
+                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_pools = NULL WHERE sheet_id = ? AND name = ?"
                             + " AND (closed = TRUE OR soft = TRUE)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
@@ -630,7 +630,9 @@ public final class PeriodController {
 
     /**
      * Fixes each person's due-total and carried figure for a period that is not closed as they are now, replacing any fixed
-     * by a soft close, and marks it closed, or soft-closed when {@code soft}; returns its total as shown.
+     * by a soft close, together with every pool member's cut as it stands now (see
+     * {@link PoolController#fixedNow}), and marks it closed, or soft-closed when {@code soft}; returns
+     * its total as shown.
      */
     private static String fixFigures(Connection c, String sheet, LocalDate from, LocalDate to, long periodId,
             boolean soft) throws SQLException {
@@ -657,11 +659,12 @@ public final class PeriodController {
             ps.executeBatch();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE period SET closed = ?, soft = ?, closed_total = ? WHERE id = ? AND closed = FALSE")) {
+                "UPDATE period SET closed = ?, soft = ?, closed_total = ?, closed_pools = ? WHERE id = ? AND closed = FALSE")) {
             ps.setBoolean(1, !soft);
             ps.setBoolean(2, soft);
             ps.setBigDecimal(3, total);
-            ps.setLong(4, periodId);
+            ps.setString(4, PoolController.fixedNow(c, sheet));
+            ps.setLong(5, periodId);
             if (ps.executeUpdate() == 0) {
                 throw new ConflictResponse("The period was changed by someone else");
             }

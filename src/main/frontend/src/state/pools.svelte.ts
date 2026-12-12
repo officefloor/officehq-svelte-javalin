@@ -193,8 +193,9 @@ export function poolCuts(
   return out;
 }
 
-/** The sheet as it stood at the end of a period whose to-date is on or before the sheet's today:
- *  that day as the sheet's today, the pot then ('' when none), the pools and their members then,
+/** The sheet as it stood at the end of a period whose to-date is on or before the sheet's today, or,
+ *  for a closed or soft-closed period, as it stood when it was closed (its cuts fixed then, live
+ *  again once it is reopened): that day as the sheet's today, the pot then ('' when none), the pools and their members then,
  *  and the people with a hold in force that day. */
 export interface PeriodPools {
   period: string;
@@ -204,7 +205,7 @@ export interface PeriodPools {
   held: number[];
 }
 
-/** Each ended period's pools (see PeriodPools), by from-date; read from the store. */
+/** Each ended, closed or soft-closed period's pools (see PeriodPools), by from-date; read from the store. */
 export function fetchPoolHistory(sheet: string): Promise<PeriodPools[]> {
   return getJson<PeriodPools[]>(`${base(sheet)}/history`);
 }

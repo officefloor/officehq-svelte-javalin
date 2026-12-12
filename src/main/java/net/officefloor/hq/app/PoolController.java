@@ -62,16 +62,18 @@ public final class PoolController {
     }
 
     /**
-     * The sheet as it stood at the end of a period (its to-date as the sheet's today): the pools and
+     * The sheet as it stood at the end of a period (its to-date as the sheet's today), or, for a
+     * closed or soft-closed period, when it was closed (that day as the sheet's today): the pools and
      * their members then, the pot then (blank: none), and the people with a hold in force that day.
      */
     public record PeriodPools(String period, String today, String pot, List<Pool> pools, List<Long> held) {
     }
 
     /**
-     * GET /api/sheets/{id}/pools/history — for every period whose to-date is on or before the sheet's
-     * today, by from-date, the pools as they stood at the end of it (see {@link SheetHistory#view}),
-     * each computed on the sheet restored and then rolled back.
+     * GET /api/sheets/{id}/pools/history — by from-date, every period that is closed or soft-closed,
+     * with the pools as they stood when it was (see {@link #fixedNow}), and every other period whose
+     * to-date is on or before the sheet's today, with the pools as they stood at the end of it (see
+     * {@link SheetHistory#view}), each computed on the sheet restored and then rolled back.
      */
     public static void history(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -82,25 +84,34 @@ public final class PoolController {
             c.setAutoCommit(false);
             try {
                 LocalDate today = SheetController.today(c, sheet);
-                Map<String, LocalDate> ends = new LinkedHashMap<>();
+                record Ended(String name, LocalDate to, String fixed) {
+                }
+                List<Ended> ends = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date")) {
+                        "SELECT name, to_date, CASE WHEN closed OR soft THEN closed_pools END FROM period"
+                                + " WHERE sheet_id = ? AND (to_date <= ? OR ((closed OR soft) AND closed_pools IS NOT NULL))"
+                                + " ORDER BY from_date")) {
                     ps.setString(1, sheet);
                     ps.setObject(2, today);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
-                            ends.put(rs.getString(1), rs.getObject(2, LocalDate.class));
+                            ends.add(new Ended(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3)));
                         }
                     }
                 }
                 List<PeriodPools> out = new ArrayList<>();
-                for (Map.Entry<String, LocalDate> e : ends.entrySet()) {
+                for (Ended e : ends) {
+                    if (e.fixed() != null) {
+                        PeriodPools fixed = readFixed(e.fixed());
+                        out.add(new PeriodPools(e.name(), fixed.today(), fixed.pot(), fixed.pools(), fixed.held()));
+                        continue;
+                    }
                     java.sql.Savepoint past = c.setSavepoint();
                     try {
-                        SheetHistory.view(c, sheet, e.getValue());
+                        SheetHistory.view(c, sheet, e.to());
                         BigDecimal pot = SettingController.pot(c, sheet);
-                        out.add(new PeriodPools(e.getKey(), e.getValue().toString(),
-                                pot == null ? "" : pot.toPlainString(), pools(c, sheet), held(c, sheet, e.getValue())));
+                        out.add(new PeriodPools(e.name(), e.to().toString(),
+                                pot == null ? "" : pot.toPlainString(), pools(c, sheet), held(c, sheet, e.to())));
                     } finally {
                         c.rollback(past);
                     }
@@ -112,6 +123,35 @@ public final class PoolController {
             }
         } finally {
             lock.unlock();
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    /**
+     * The pools of the sheet as they stand now, as stored on a period when it is closed or
+     * soft-closed (JSON of {@link PeriodPools}, its period left blank): the sheet's today, the pot
+     * now, the pools and their members now and the people with a hold in force today. Every pool
+     * member's cut for the period is fixed by it, as it stood at that moment.
+     */
+    static String fixedNow(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        BigDecimal pot = SettingController.pot(c, sheet);
+        PeriodPools now = new PeriodPools("", today.toString(), pot == null ? "" : pot.toPlainString(),
+                pools(c, sheet), held(c, sheet, today));
+        try {
+            return JSON.writeValueAsString(now);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Could not keep the pools", e);
+        }
+    }
+
+    private static PeriodPools readFixed(String json) {
+        try {
+            return JSON.readValue(json, PeriodPools.class);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Could not read the kept pools", e);
         }
     }
 
