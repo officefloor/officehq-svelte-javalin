@@ -216,7 +216,7 @@ function keepsFigure(claim: Claim): boolean {
   return claim.settledDue !== null || (isBound(claim) && claim.statedDue !== null);
 }
 
-/** A figure (with its late charge) raised to the sheet's floor in force on the claim's date `date`; null (no rate) stays null. */
+/** A rate figure (before its late charge) raised to the sheet's floor in force on the claim's date `date`; null (no rate) stays null. */
 function floored(due: bigint | null, date: string): bigint | null {
   if (due === null) return null;
   const floor = BigInt(cents(floorOn(date)));
@@ -257,7 +257,8 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
 /** A claim's figure in whole cents: its settled due (late charge and floor frozen in), the figure
  *  its person's last statement bound it to (late charge and floor included), or the greater of the
  *  sheet's floor in force on the claim's date and its due at the rate in force on the claim's date
- *  for the person's grade on that date with its late charge on top when overdue; null when it has none.
+ *  for the person's grade on that date, with its late charge (worked out on that floored figure) on
+ *  top when overdue; null when it has none.
  *  A correction has no late charge and no floor. */
 export function claimDueCents(claim: Claim, person: Person): bigint | null {
   const grade = gradeOn(person, claim.date);
@@ -267,8 +268,8 @@ export function claimDueCents(claim: Claim, person: Person): bigint | null {
   if (isBound(claim)) return claim.statedDue === null ? null : BigInt(cents(claim.statedDue));
   const rounding = roundingOn(roundingDate(claim));
   const base = dueCents(cents(claim.amount), rateOn(grade, claim.date, claim.id), rounding);
-  const charged = withLateCharge(claim, base);
-  return isCorrection(claim) ? charged : floored(charged, claim.date);
+  // The floor applies first; the late charge is worked out on the floored figure.
+  return withLateCharge(claim, isCorrection(claim) ? base : floored(base, claim.date));
 }
 
 /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */

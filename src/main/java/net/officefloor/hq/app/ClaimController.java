@@ -2430,10 +2430,11 @@ public final class ClaimController {
         }
 
         /**
-         * The figure with its late charge on top: for every full 30 days the claim is overdue, the
+         * The figure raised to the floor in force on the claim's date {@code date}, with its late charge
+         * (worked out on that floored figure) on top: for every full 30 days the claim is overdue, the
          * late percent in force on that boundary date (its due-by plus grace plus 30, 60, 90 ... days) of the
          * figure plus the charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary whose percent is 0.00 adds
-         * nothing; then raised to the floor in force on the claim's date {@code date}. A null figure
+         * nothing. A null figure
          * stays null; a correction ({@code amount} below zero) has no late charge and no floor. A claim
          * {@code claimId} whose late charge was waived has none, whatever its overdue state.
          */
@@ -2445,14 +2446,15 @@ public final class ClaimController {
             LocalDate dueBy = graced(personId, date, shownDueBy);
             int n = waived.contains(claimId) ? 0 : periods(status, dueBy);
             RoundingMode mode = mode(date);
-            BigDecimal total = figure;
+            // The floor first, then the late charge worked out on the floored figure.
+            BigDecimal total = floored(figure, floor(date));
             for (int k = 1; k <= n; k++) {
                 BigDecimal pct = settings.latePct(dueBy.plusDays(30L * k));
                 if (pct != null && pct.signum() != 0) {
                     total = total.add(due(total, pct, mode));
                 }
             }
-            return floored(total, floor(date));
+            return total;
         }
     }
 
@@ -2464,7 +2466,7 @@ public final class ClaimController {
         return due(amount, pct, mode);
     }
 
-    /** A live due raised to the sheet's floor; null (no rate) stays null. */
+    /** A rate figure raised to the sheet's floor; null (no rate) stays null. */
     static BigDecimal floored(BigDecimal due, BigDecimal floor) {
         return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }

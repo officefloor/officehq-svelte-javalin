@@ -197,7 +197,7 @@ public final class Rollup {
 
     /**
      * A counted claim's figure: its settled due (late charge frozen in), its stated due (as shown when
-     * bound, late charge included), or its due at the rate on its date, with its late charge on top when overdue, then raised to the sheet's floor.
+     * bound, late charge included), or its due at the rate on its date raised to the sheet's floor, with its late charge (on that floored figure) on top when overdue.
      */
     private static BigDecimal figure(Counted cl, RateController.Chain rates, List<PersonController.GradeFrom> grades,
             ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
