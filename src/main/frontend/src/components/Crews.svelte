@@ -1,8 +1,8 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
   import { crews, addCrew, addCrewMember, type Crew, type CrewPerson } from '../state/crews.svelte';
-  import { people, type Person } from '../state/people.svelte';
-  import { dueTotal } from '../state/rates.svelte';
+  import { people } from '../state/people.svelte';
+  import { crewDueTotal } from '../state/rates.svelte';
 
   let name = $state('');
   let lead = $state('');
@@ -16,12 +16,6 @@
 
   function nameOf(m: CrewPerson): string {
     return people.list.find((p) => p.id === m.personId)?.name ?? m.name;
-  }
-
-  /** The crew's lead and members as they stand on the sheet now. */
-  function crewPeople(crew: Crew): Person[] {
-    const ids = [crew.lead.personId, ...crew.members.map((m) => m.personId)];
-    return people.list.filter((p) => ids.includes(p.id));
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -106,7 +100,7 @@
       <li data-testid="crew-row-{crew.name}">
         <strong>{crew.name}</strong>
         — lead <span data-testid="crew-lead">{nameOf(crew.lead)}</span>,
-        due-total <span data-testid="crew-due-total">{figure(dueTotal(crewPeople(crew)))}</span>
+        due-total <span data-testid="crew-due-total">{figure(crewDueTotal(crew))}</span>
         <ul>
           {#each crew.members as m (m.personId)}
             <li data-testid="crew-member-line">{nameOf(m)}</li>

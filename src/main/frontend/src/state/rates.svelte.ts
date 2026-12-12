@@ -7,6 +7,7 @@ import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, personTagsOf, type Claim } from './claims.svelte';
 import { people, type Grade, type Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
+import { crews, type Crew } from './crews.svelte';
 import { sheetToday } from './session.svelte';
 import { latePctOn, floorOn, policyDate, settingNow, graceOn, roundingModeOn } from './settings.svelte';
 
@@ -382,7 +383,29 @@ export function monthDueTotal(month: string, everyone: Person[]): string {
 
 /** Every person's due-total added up; a person whose due-total is n/a is skipped. */
 export function dueTotal(people: Person[]): string {
-  return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
+  return shown(peopleDueCents(people));
+}
+
+function peopleDueCents(everyone: Person[]): bigint {
+  return everyone.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n);
+}
+
+/** A crew's lead and members as they stand on the sheet now. */
+export function crewPeople(crew: Crew): Person[] {
+  const ids = [crew.lead.personId, ...crew.members.map((m) => m.personId)];
+  return people.list.filter((p) => ids.includes(p.id));
+}
+
+/** A crew's due-total: the due-totals of its lead and members added up. */
+export function crewDueTotal(crew: Crew): string {
+  return dueTotal(crewPeople(crew));
+}
+
+/** The due-totals of the crews a person leads, added up; blank when they lead none. */
+export function leadCrewTotal(person: Person): string {
+  const led = crews.list.filter((c) => c.lead.personId === person.id);
+  if (led.length === 0) return '';
+  return shown(led.reduce((sum, c) => sum + peopleDueCents(crewPeople(c)), 0n));
 }
 
 /** A claim's due-by (yyyy-mm-dd), fixed by the server when the claim was created. */
