@@ -247,7 +247,9 @@ public final class PersonController {
                                         rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate());
                         // A claim dated under another grade than today's keeps its live figure too.
                         boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, today));
-                        anyFixed |= figure != null && (due != null || stated || otherGrade);
+                        // So does one dated on or before today under a rate that has since ended.
+                        boolean past = !rs.getDate(3).toLocalDate().isAfter(today);
+                        anyFixed |= figure != null && (due != null || stated || otherGrade || past);
                         counted++;
                         bound.put(id, figure);
                         // The statement binds the figure; the late charge keeps following today.
@@ -260,7 +262,7 @@ public final class PersonController {
                 }
             }
             // As the due-total is shown: n/a when the grade in force today has no rate today and no claim
-            // keeps a figure (settled, stated, or dated under another grade).
+            // keeps a figure (settled, stated, dated under another grade, or dated on or before today).
             if (ClaimController.pct(c, sheet, gradeOn(grades, today), today) == null && !anyFixed) {
                 total = null;
             }

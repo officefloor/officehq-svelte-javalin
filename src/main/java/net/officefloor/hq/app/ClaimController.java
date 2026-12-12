@@ -655,17 +655,23 @@ public final class ClaimController {
 
     /**
      * The rate of a grade in force on a date: the one with the latest from-date on or before it (a
-     * rate with no from-date applies from the beginning of time), or null when none applies.
+     * rate with no from-date applies from the beginning of time), or null when none applies — also when
+     * that rate's to-date is before the date.
      */
     static BigDecimal pct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pct FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?) "
+                "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?) "
                         + "ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
             ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getBigDecimal(1) : null;
+                if (!rs.next()) {
+                    return null;
+                }
+                // The rate that would apply has ended before the date: none applies.
+                Date to = rs.getDate(2);
+                return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
             }
         }
     }

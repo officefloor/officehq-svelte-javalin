@@ -6,8 +6,9 @@ import { claims, counts, isCorrection, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
- *  from the beginning of time when `from` is null. */
-export type Rate = { grade: Grade; pct: string; from: string | null };
+ *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
+ *  `to` is null. */
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
 export const rates = $state({ sheet: '', list: [] as Rate[] });
 
@@ -32,11 +33,11 @@ export async function loadRates(sheet: string): Promise<void> {
   if (session.sheet === sheet) rates.list = list;
 }
 
-/** Sets the rate of `grade` from `from` (blank: from the beginning of time), replacing the one
- *  already set for that grade and from-date. */
-export async function setRate(grade: Grade, pct: string, from: string): Promise<Rate> {
+/** Sets the rate of `grade` from `from` (blank: from the beginning of time) through `to` (blank: no
+ *  end), replacing the one already set for that grade and from-date. */
+export async function setRate(grade: Grade, pct: string, from: string, to: string): Promise<Rate> {
   const sheet = session.sheet;
-  const r = await postJson<Rate>(base(sheet), { grade, pct, from }, session.user);
+  const r = await postJson<Rate>(base(sheet), { grade, pct, from, to }, session.user);
   if (session.sheet === sheet) {
     rates.list = [...rates.list.filter((x) => !(x.grade === r.grade && x.from === r.from)), r];
   }
@@ -51,13 +52,14 @@ export function ratesOf(grade: Grade): Rate[] {
 }
 
 /** The rate of `grade` in force on `date` (yyyy-mm-dd): the one with the latest from-date on or
- *  before it, or undefined when none applies. */
+ *  before it, or undefined when none applies — also when that rate's to-date is before the date. */
 export function rateOn(grade: Grade | undefined, date: string): string | undefined {
   if (grade === undefined) return undefined;
   let found: Rate | undefined;
   for (const r of ratesOf(grade)) {
     if (r.from === null || r.from <= date) found = r;
   }
+  if (found?.to != null && found.to < date) return undefined;
   return found?.pct;
 }
 
@@ -145,7 +147,7 @@ export function claimDueCents(c: Claim, person: Person): bigint | null {
 
 /** A person's due-total: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.
  *  When their grade in force today has no rate today it is null (n/a), unless a settled or stated
- *  claim, or one dated under another grade, keeps a figure:
+ *  claim, or one dated under another grade or on or before today (under a rate since ended), keeps a figure:
  *  then it is the sum of the figures there are. */
 export function personDueCents(list: Claim[], person: Person): bigint | null {
   const counting = list.filter(counts);
@@ -153,7 +155,7 @@ export function personDueCents(list: Claim[], person: Person): bigint | null {
   // A figure is kept by a settled or stated claim, or by one dated under another grade than today's.
   const bound = (c: Claim) => c.stated && c.status !== 'PENDING';
   const keeps = (c: Claim) => c.due !== null || (bound(c) && c.statedDue !== null)
-    || (!bound(c) && gradeOn(person, c.date) !== today && figureCents(c, person) !== null);
+    || (!bound(c) && (gradeOn(person, c.date) !== today || c.date <= session.today) && figureCents(c, person) !== null);
   if (rateOf(today) === undefined && !counting.some(keeps)) return null;
   let cents = 0n;
   for (const c of counting) cents += claimDueCents(c, person) ?? 0n;

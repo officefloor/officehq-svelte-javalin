@@ -90,7 +90,7 @@ public final class Rollup {
         return value == null ? "n/a" : value.setScale(2).toPlainString();
     }
 
-    private record Rate(String grade, BigDecimal pct, LocalDate from) {
+    private record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
     }
 
     private static Snapshot take(Connection c, String sheet) throws SQLException {
@@ -135,7 +135,9 @@ public final class Rollup {
                             rs.getDate(8).toLocalDate(), late);
                     claimed.merge(person, amount, BigDecimal::add);
                     due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
-                    anyFixed.merge(person, figure != null && (fixed != null || stated || otherGrade), Boolean::logicalOr);
+                    // So does one dated on or before today under a rate that has since ended.
+                    boolean past = !rs.getDate(3).toLocalDate().isAfter(today);
+                    anyFixed.merge(person, figure != null && (fixed != null || stated || otherGrade || past), Boolean::logicalOr);
                 }
             }
         }
@@ -146,7 +148,7 @@ public final class Rollup {
             long id = e.getKey();
             BigDecimal personClaimed = claimed.getOrDefault(id, BigDecimal.ZERO);
             // As the due-total is shown: n/a when the grade in force today has no rate today and no claim
-            // keeps a figure (settled, stated, or dated under another grade).
+            // keeps a figure (settled, stated, dated under another grade, or dated on or before today).
             BigDecimal personDue = pct(rates, gradeOn(grades, id, today), today) == null && !anyFixed.getOrDefault(id, false)
                     ? null : due.getOrDefault(id, BigDecimal.ZERO);
             people.put(id, new Figures(e.getValue(), personClaimed, personDue));
@@ -197,12 +199,14 @@ public final class Rollup {
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate()));
+                    Date to = rs.getDate(4);
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate(),
+                            to == null ? null : to.toLocalDate()));
                 }
             }
         }
@@ -231,6 +235,6 @@ public final class Rollup {
                 found = r;
             }
         }
-        return found == null ? null : found.pct;
+        return found == null || (found.to != null && found.to.isBefore(date)) ? null : found.pct;
     }
 }

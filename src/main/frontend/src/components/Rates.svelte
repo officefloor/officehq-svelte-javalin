@@ -6,6 +6,7 @@
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
+  let to = $state('');
   let formError = $state('');
   // A submit still waiting for its answer: a second submit meanwhile is ignored.
   let submitting = false;
@@ -24,11 +25,21 @@
       formError = 'The from-date must be a date, yyyy-mm-dd.';
       return;
     }
+    const toValue = to.trim();
+    if (toValue && !/^\d{4}-\d{2}-\d{2}$/.test(toValue)) {
+      formError = 'The to-date must be a date, yyyy-mm-dd.';
+      return;
+    }
+    if (fromValue && toValue && toValue < fromValue) {
+      formError = 'The to-date must not be before the from-date.';
+      return;
+    }
     submitting = true;
     try {
-      await setRate(grade, value, fromValue);
+      await setRate(grade, value, fromValue, toValue);
       pct = '';
       from = '';
+      to = '';
     } catch {
       formError = 'Could not set the rate.';
     } finally {
@@ -47,18 +58,20 @@
     </label>
     <label>Rate % <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} /></label>
     <label>From <input data-testid="rate-form-from" type="date" bind:value={from} /></label>
+    <label>To <input data-testid="rate-form-to" type="date" bind:value={to} /></label>
     <button type="submit" data-testid="rate-form-submit">Set rate</button>
     {#if formError}<p data-testid="rate-form-error" role="alert">{formError}</p>{/if}
   </form>
 
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>From</th><th>Rate %</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th></tr></thead>
     <tbody>
       {#each GRADES as g (g)}
         {#each ratesOf(g) as r (r.from ?? 'start')}
           <tr data-testid="rate-row-{g}-{r.from ?? 'start'}">
             <td data-testid="rate-grade">{g}</td>
             <td data-testid="rate-from">{r.from ?? 'start'}</td>
+            <td data-testid="rate-to">{r.to ?? ''}</td>
             <td data-testid="rate-pct">{r.pct}</td>
           </tr>
         {/each}
