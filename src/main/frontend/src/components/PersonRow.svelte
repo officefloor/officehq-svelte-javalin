@@ -34,6 +34,8 @@
         id: c.id,
         message: e instanceof HttpError && e.status === 409
           ? `A ${c.status} claim cannot be changed that way.`
+          : e instanceof HttpError && e.status === 403
+          ? 'The user who opened a claim cannot settle it.'
           : `Could not ${action} the claim.`,
       };
     }
@@ -106,7 +108,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th>Opened by</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -116,6 +118,7 @@
           <td data-testid="claim-note">{c.note}</td>
           <td data-testid="claim-due">{showDue(claimDueCents(c, person.grade))}</td>
           <td data-testid="claim-status">{c.status}</td>
+          <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td>
             {#each ACTIONS as a (a.action)}
               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
