@@ -1,0 +1,204 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index c3cc5de..7da5da5 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { rates, setRate, rateOf, PCT, NA } from '../state/rates.svelte';
++  import { rates, setRate, rateOf, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
+   import { GRADES, type Grade } from '../state/people.svelte';
+ 
+   let grade = $state<Grade>('A');
+@@ -10,6 +10,35 @@
+   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
+   let busy = false;
+ 
++  // The preview of a candidate rate: cleared whenever its grade or rate changes or it is pressed.
++  let previewGrade = $state<Grade>('A');
++  let previewPct = $state('');
++  let preview = $state<RatePreview | null>(null);
++  let previewError = $state('');
++  let previewRun = 0;
++
++  function resetPreview(): void {
++    previewRun++;
++    preview = null;
++    previewError = '';
++  }
++
++  async function runPreview(): Promise<void> {
++    resetPreview();
++    const run = previewRun;
++    const p = previewPct.trim();
++    if (!PCT.test(p)) {
++      previewError = 'Type a rate: a percent of 0.00 or more, with up to two decimals.';
++      return;
++    }
++    try {
++      const result = await previewRate(previewGrade, p);
++      if (run === previewRun) preview = result;
++    } catch {
++      if (run === previewRun) previewError = 'Could not preview the rate.';
++    }
++  }
++
+   // By grade, then from-date, the rate from the start first.
+   const sorted = $derived(
+     [...rates.list].sort(
+@@ -80,6 +109,27 @@
+     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+   </form>
+ 
++  <div data-testid="rate-preview-form">
++    <label>
++      Grade
++      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={resetPreview}>
++        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <label>
++      Candidate rate (%)
++      <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} oninput={resetPreview} />
++    </label>
++    <button type="button" data-testid="rate-preview" onclick={runPreview}>Preview</button>
++    {#if preview}
++      <p>
++        Claims whose due would change: <strong data-testid="rate-preview-count">{preview.count}</strong>;
++        difference: <strong data-testid="rate-preview-diff">{preview.diff}</strong>
++      </p>
++    {/if}
++    {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
++  </div>
++
+   <p data-testid="rate-current">
+     In force today:
+     {#each GRADES as g (g)}
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 8da2022..da1be78 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -44,6 +44,19 @@ export async function setRate(grade: Grade, pct: string, from: string, to: strin
+   else rates.list.push(saved);
+ }
+ 
++/** What a candidate rate for a grade would move: how many OPEN and PENDING claims would show a
++ *  different due, and the sum of new due minus current due (two decimals). */
++export interface RatePreview {
++  count: number;
++  diff: string;
++}
++
++/** Previews a candidate rate for a grade on every date; nothing is saved. */
++export function previewRate(grade: Grade, pct: string): Promise<RatePreview> {
++  const q = new URLSearchParams({ grade, pct });
++  return getJson<RatePreview>(`${base(rates.sheet)}/preview?${q}`);
++}
++
+ /** The grade's rate whose from-date is the latest on or before `date` (a rate with no from-date
+  *  applies from the beginning of time), whether or not it has ended; null when there is none. */
+ function latestRate(grade: Grade, date: string): Rate | null {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a87c4f0..113a5dd 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -83,6 +83,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
++            config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
+             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
+             config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 00c7a23..3308b8e 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -130,4 +130,25 @@ public final class RateController {
+         });
+         ctx.json(saved);
+     }
++
++    /**
++     * GET /api/sheets/{id}/rates/preview?grade=&pct= — how many OPEN and PENDING claims of people on
++     * the grade (on the claim's date) would show a different due were the percent the grade's rate on
++     * every date, and the sum of the differences. Saves nothing and audits nothing.
++     */
++    public static void preview(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String grade = ctx.queryParam("grade") == null ? "" : ctx.queryParam("grade").trim();
++        String raw = ctx.queryParam("pct") == null ? "" : ctx.queryParam("pct").trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("The grade must be A, B or C");
++        }
++        if (!PCT.matcher(raw).matches()) {
++            throw new BadRequestResponse("The rate must be a percent of 0.00 or more, with up to two decimals");
++        }
++        BigDecimal pct = new BigDecimal(raw).setScale(2);
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(Rollup.preview(c, sheet, grade, pct));
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 191ed2e..9a89fc2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -227,6 +227,58 @@ public final class Rollup {
+         }
+     }
+ 
++    /** What a candidate rate for a grade would move: how many claims' dues, and by how much in all. */
++    public record Preview(int count, String diff) {
++    }
++
++    /**
++     * The OPEN and PENDING claims whose person has {@code grade} on the claim's date that would show
++     * a different due were {@code pct} the grade's rate on every date: how many, and the sum of new
++     * due minus current due (a claim with no due counts as 0.00 for the sum). A claim bound by a
++     * statement, or with a settled due, keeps its figure. Reads only.
++     */
++    static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
++        List<Rate> rates = rates(c, sheet);
++        List<Rate> candidate = new ArrayList<>();
++        for (Rate r : rates) {
++            if (!Objects.equals(r.grade(), grade)) {
++                candidate.add(r);
++            }
++        }
++        candidate.add(new Rate(grade, pct, null, null));
++        ClaimController.Late late = ClaimController.Late.of(c, sheet);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
++        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
++        int count = 0;
++        BigDecimal diff = BigDecimal.ZERO.setScale(2);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT " + COUNTED_COLUMNS + " FROM claim cl WHERE cl.sheet_id = ?"
++                        + " AND cl.status IN ('OPEN', 'PENDING')")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Counted cl = counted(rs);
++                    if (cl.settledDue() != null || ClaimController.bound(cl.status(), cl.stated())) {
++                        continue;
++                    }
++                    List<PersonController.GradeFrom> personGrades = grades.getOrDefault(cl.personId(), List.of());
++                    if (!Objects.equals(PersonController.gradeOn(personGrades, cl.date()), grade)) {
++                        continue;
++                    }
++                    BigDecimal now = figure(cl, rates, personGrades, late, numbered);
++                    BigDecimal then = figure(cl, candidate, personGrades, late, numbered);
++                    boolean same = now == null ? then == null : then != null && now.compareTo(then) == 0;
++                    if (!same) {
++                        count++;
++                        diff = diff.add(then == null ? BigDecimal.ZERO : then)
++                                .subtract(now == null ? BigDecimal.ZERO : now);
++                    }
++                }
++            }
++        }
++        return new Preview(count, money(diff));
++    }
++
+     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+         List<Rate> rates = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
