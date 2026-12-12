@@ -20,6 +20,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let editingId = $state<number | null>(null);
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
@@ -52,6 +53,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     editingId = null;
   }
 
@@ -67,6 +69,7 @@
     amount = claim.amount;
     date = claim.date;
     note = claim.note;
+    corrects = claim.corrects === null ? '' : String(claim.corrects);
   }
 
   function cancel(): void {
@@ -80,14 +83,19 @@
     error = '';
     const a = amount.trim();
     if (!AMOUNT.test(a)) {
-      error = 'Type an amount of 0.00 or more, with up to two decimals.';
+      error = 'Type an amount with up to two decimals.';
+      return;
+    }
+    const k = corrects.trim();
+    if (a.startsWith('-') && Number(a) < 0 && !/^\d+$/.test(k)) {
+      error = 'A negative amount is a correction: type the number of the settled claim it corrects.';
       return;
     }
     if (date.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
       error = 'Type a date (yyyy-mm-dd), or leave it blank for today.';
       return;
     }
-    const input = { amount: a, date: date.trim(), note: note.trim() };
+    const input = { amount: a, date: date.trim(), note: note.trim(), corrects: k };
     busy = true;
     try {
       if (editingId === null) await addClaim(personId, input);
@@ -114,6 +122,10 @@
     Note
     <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} />
   </label>
+  <label>
+    Corrects claim no.
+    <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (error = '')} />
+  </label>
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>
@@ -126,6 +138,7 @@
         <td data-testid="claim-amount">{claim.amount}</td>
         <td data-testid="claim-date">{claim.date}</td>
         <td data-testid="claim-note">{claim.note}</td>
+        <td data-testid="claim-corrects">{claim.corrects ?? ''}</td>
         <td data-testid="claim-due">{claimDue(claim, person)}</td>
         <td data-testid="claim-status">{claim.status}</td>
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>

@@ -2,7 +2,7 @@
 // from-date), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
+import { cents, money, claimsOf, counts, isCorrection, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { session } from './session.svelte';
@@ -58,10 +58,12 @@ export function rateOf(grade: Grade): string | null {
   return rateOn(grade, session.today);
 }
 
-/** amount × rate / 100 in whole cents, rounded half to even; null when there is no rate. Exact
- *  integer arithmetic: cents × hundredths-of-a-percent, divided by 10000. */
+/** amount × rate / 100 in whole cents, rounded half to even (a negative amount rounds like its
+ *  positive); null when there is no rate. Exact integer arithmetic: cents × hundredths-of-a-percent,
+ *  divided by 10000. */
 function dueCents(amountCents: number, pct: string | null): bigint | null {
   if (pct === null) return null;
+  if (amountCents < 0) return -(dueCents(-amountCents, pct) as bigint);
   const product = BigInt(amountCents) * BigInt(cents(pct));
   const whole = product / 10000n;
   const rest = product % 10000n;
@@ -96,7 +98,8 @@ function latePeriods(claim: Claim): number {
 /** A figure with its late charge on top: the sheet's late percent of the figure for every full 30
  *  days the claim is overdue, rounded like a due. Never bound by a statement: it follows today. */
 function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
-  const n = latePeriods(claim);
+  // A correction has no late charge.
+  const n = isCorrection(claim) ? 0 : latePeriods(claim);
   if (figure === null || n === 0) return figure;
   const pct = BigInt(cents(latePct())) * BigInt(n);
   const product = figure * pct;
@@ -115,7 +118,9 @@ export function claimDueCents(claim: Claim, person: Person): bigint | null {
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
   const base = claim.stated
     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
-    : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
+    : isCorrection(claim)
+      ? dueCents(cents(claim.amount), rateOn(grade, claim.date)) // a correction has no floor
+      : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
   return withLateCharge(claim, base);
 }
 

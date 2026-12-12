@@ -93,8 +93,8 @@ public final class Rollup {
             return cl.settledDue();
         }
         BigDecimal base = cl.stated() ? cl.statedDue()
-                : ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date())), floor);
-        return late.withCharge(base, cl.status(), cl.date());
+                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), floor);
+        return late.withCharge(base, cl.amount(), cl.status(), cl.date());
     }
 
     /**

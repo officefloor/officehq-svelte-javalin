@@ -33,7 +33,7 @@ public final class QuickAddController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
-        ClaimController.ClaimInput claimInput = new ClaimController.ClaimInput(body.amount(), "", "");
+        ClaimController.ClaimInput claimInput = new ClaimController.ClaimInput(body.amount(), "", "", "");
         QuickAdded added = Database.transaction(c -> {
             Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole quick-add
             ClaimController.check(c, sheet, claimInput);

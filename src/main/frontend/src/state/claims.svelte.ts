@@ -20,6 +20,8 @@ export interface Claim {
   stated: boolean;
   /** The figure the claim was bound to (two decimals); null when it had none. */
   statedDue: string | null;
+  /** A correction's (negative amount's) number of the SETTLED claim it corrects; null otherwise. */
+  corrects: number | null;
 }
 
 /** DRAFT → OPEN → SETTLED; a DRAFT or OPEN claim can be voided. SETTLED and VOID are final. */
@@ -29,8 +31,13 @@ export type ClaimAction = 'open' | 'settle' | 'void';
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
 
-/** An amount the server accepts: 0 or more, up to two decimals. */
-export const AMOUNT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+/** An amount the server accepts: up to two decimals; a negative amount is a correction. */
+export const AMOUNT = /^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+
+/** Whether a claim is a correction: its amount is below zero. */
+export function isCorrection(claim: Claim): boolean {
+  return cents(claim.amount) < 0;
+}
 
 export function fetchClaims(sheet: string): Promise<Claim[]> {
   return getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`);
@@ -38,12 +45,15 @@ export function fetchClaims(sheet: string): Promise<Claim[]> {
 
 /** Amounts in whole cents, so sums carry no floating-point drift. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.split('.');
-  return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  const negative = amount.startsWith('-');
+  const [whole, frac = ''] = (negative ? amount.slice(1) : amount).split('.');
+  const c = Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -c : c;
 }
 
 export function money(totalCents: number): string {
-  return `${Math.floor(totalCents / 100)}.${String(totalCents % 100).padStart(2, '0')}`;
+  const abs = Math.abs(totalCents);
+  return `${totalCents < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
 export function claimsOf(personId: number): Claim[] {
@@ -78,6 +88,8 @@ export interface ClaimInput {
   amount: string;
   date: string;
   note: string;
+  /** The number of the settled claim a correction corrects; blank for any other claim. */
+  corrects: string;
 }
 
 export async function addClaim(personId: number, input: ClaimInput): Promise<void> {
