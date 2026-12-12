@@ -84,6 +84,7 @@
           {/if}
           <td>to <span data-testid="plan-end">{plan.end}</span></td>
           <td>made <span data-testid="plan-generated">{plan.generated}</span></td>
+          <td>next <span data-testid="plan-next-dates">{plan.next.join(', ')}</span></td>
         </tr>
       {/each}
     </tbody>

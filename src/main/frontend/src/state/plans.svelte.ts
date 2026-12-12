@@ -13,6 +13,7 @@ export interface Plan {
   day: number | null; // day of the month (1 to 31) for a monthly plan, else null
   end: string;
   generated: number; // claims made so far
+  next: string[]; // first five plan dates after the sheet's today, on or before the end
 }
 
 export interface PlanInput {
