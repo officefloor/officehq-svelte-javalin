@@ -1,0 +1,137 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index d6f9b51..c6d0053 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -3,6 +3,7 @@
+   import { crews, addCrew, addCrewMember, type Crew, type CrewPerson } from '../state/crews.svelte';
+   import { people } from '../state/people.svelte';
+   import { pools } from '../state/pools.svelte';
++  import { nameWithGrade } from '../state/grades';
+   import { crewDueTotal } from '../state/rates.svelte';
+ 
+   let name = $state('');
+@@ -19,6 +20,12 @@
+     return people.list.find((p) => p.id === m.personId)?.name ?? m.name;
+   }
+ 
++  /** The crew's lead as the screen shows a person: with their grade in force today. */
++  function leadOf(m: CrewPerson): string {
++    const person = people.list.find((p) => p.id === m.personId);
++    return person ? nameWithGrade(person) : m.name;
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (busy) return;
+@@ -104,7 +111,7 @@
+     {#each crews.list as crew (crew.name)}
+       <li data-testid="crew-row-{crew.name}">
+         <strong>{crew.name}</strong>
+-        — lead <span data-testid="crew-lead">{nameOf(crew.lead)}</span>,
++        — lead <span data-testid="crew-lead">{leadOf(crew.lead)}</span>,
+         due-total <span data-testid="crew-due-total">{figure(crewDueTotal(crew))}</span>
+         <ul>
+           {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5430c40..0bc5cfb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -57,7 +57,7 @@
+     sheetOverdueTotal,
+     claimDue,
+   } from '../state/rates.svelte';
+-  import { gradeNow } from '../state/grades';
++  import { gradeNow, nameWithGrade } from '../state/grades';
+   import { showsColumn, type PeopleColumn } from '../state/columns.svelte';
+ 
+   // The switchable columns the totals row spans before its first figure and between its figures.
+@@ -128,9 +128,9 @@
+   /** The person's patrons as `<name> <share>`, sorted by name, comma and space separated. */
+   function patronNames(person: Person): string {
+     return patronShares(person, people.list)
+-      .map(({ patron, share }) => ({ name: patron.name, share: money(Number(share)) }))
++      .map(({ patron, share }) => ({ name: patron.name, shown: nameWithGrade(patron), share: money(Number(share)) }))
+       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+-      .map((p) => `${p.name} ${p.share}`)
++      .map((p) => `${p.shown} ${p.share}`)
+       .join(', ');
+   }
+ 
+@@ -1015,7 +1015,7 @@
+               onchange={(e) => setPersonSelected(person.id, e.currentTarget.checked)}
+             />
+           </td>
+-          <td data-testid="person-name">{person.name}</td>
++          <td data-testid="person-name">{nameWithGrade(person)}</td>
+           {#if showsColumn('aliases')}<td data-testid="person-aliases">{person.aliases.join(', ')}</td>{/if}
+           <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
+           <td data-testid="person-origin">{person.origin ?? ''}</td>
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index 8fbcbbe..ed59a18 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -4,7 +4,7 @@
+   import { getJson } from '../api/http';
+   import { session } from '../state/session.svelte';
+ 
+-  type Line = { sheet: string; name: string; dueTotal: string };
++  type Line = { sheet: string; name: string; grade: string | null; dueTotal: string };
+ 
+   let text = $state('');
+   let lines = $state<Line[]>([]);
+@@ -46,7 +46,7 @@
+   </form>
+   <ul>
+     {#each lines as line, i (i)}
+-      <li data-testid="search-line">{line.sheet} {line.name} {line.dueTotal}</li>
++      <li data-testid="search-line">{line.sheet} {line.grade ? `${line.name} (${line.grade})` : line.name} {line.dueTotal}</li>
+     {/each}
+   </ul>
+ </section>
+diff --git a/src/main/frontend/src/state/grades.ts b/src/main/frontend/src/state/grades.ts
+index 8e12033..5f5f4ad 100644
+--- a/src/main/frontend/src/state/grades.ts
++++ b/src/main/frontend/src/state/grades.ts
+@@ -18,3 +18,8 @@ export function gradeOn(person: Person, date: string): Grade {
+ export function gradeNow(person: Person): Grade {
+   return gradeOn(person, sheetToday());
+ }
++
++/** The person's name as the screen shows it: `<name> (<grade in force on the sheet's today>)`. */
++export function nameWithGrade(person: Person): string {
++  return `${person.name} (${gradeNow(person)})`;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index fe5fb4c..688f492 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -21,8 +21,11 @@ public final class SearchController {
+     private SearchController() {
+     }
+ 
+-    /** One person found: the sheet they are on, their name and their due-total as that sheet shows it. */
+-    public record Line(String sheet, String name, String dueTotal) {
++    /**
++     * One person found: the sheet they are on, their name, their grade in force on that sheet's today
++     * and their due-total as that sheet shows it.
++     */
++    public record Line(String sheet, String name, String grade, String dueTotal) {
+     }
+ 
+     /**
+@@ -42,11 +45,14 @@ public final class SearchController {
+             for (String s : sheets) {
+                 Map<Long, List<String>> aliases = aliases(c, s);
+                 Rollup.Snapshot snap = Rollup.current(c, s);
++                java.time.LocalDate today = SheetController.today(c, s);
++                Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, s);
+                 for (Map.Entry<Long, Rollup.Figures> e : snap.people().entrySet()) {
+                     Rollup.Figures f = e.getValue();
+                     if (matches(f.name(), text) || aliases.getOrDefault(e.getKey(), List.of()).stream()
+                             .anyMatch(a -> matches(a, text))) {
+-                        out.add(new Line(s, f.name(), f.dueTotal()));
++                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
++                        out.add(new Line(s, f.name(), grade, f.dueTotal()));
+                     }
+                 }
+             }
