@@ -993,6 +993,7 @@ public final class ClaimController {
         Integer sheetNumber = null;
         String number = was.number();
         if (opening) {
+            PeriodController.requireUnderCap(c, sheet, was.personId(), LocalDate.parse(was.dueBy()));
             number = takeNumber(c, sheet, LocalDate.parse(was.dueBy())).label();
         }
         // Settling fixes the due at the rate its person's grade has on the claim's date, with its

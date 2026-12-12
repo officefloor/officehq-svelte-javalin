@@ -112,8 +112,8 @@ public final class CloneController {
 
         Map<Long, Long> people = copyPeople(c, sheet, to);
         copyPools(c, sheet, to, people);
-        exec(c, "INSERT INTO period (sheet_id, name, from_date, to_date)"
-                + " SELECT ?, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY id", to, sheet);
+        exec(c, "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap)"
+                + " SELECT ?, name, from_date, to_date, claim_cap FROM period WHERE sheet_id = ? ORDER BY id", to, sheet);
         copyClaims(c, sheet, to, people);
     }
 

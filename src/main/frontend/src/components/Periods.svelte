@@ -8,6 +8,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
   let busy = false;
@@ -126,12 +127,18 @@
       error = 'The to-date must be on or after the from-date.';
       return;
     }
+    const c = cap.trim();
+    if (c && !/^[1-9]\d{0,8}$/.test(c)) {
+      error = 'The cap must be a whole number of at least 1, or blank for none.';
+      return;
+    }
     busy = true;
     try {
-      await addPeriod(n, f, t);
+      await addPeriod(n, f, t, c);
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch {
       error = 'Could not add the period: its name is taken or it overlaps another period.';
     } finally {
@@ -155,6 +162,10 @@
     <label>
       To
       <input type="date" data-testid="period-form-to" bind:value={to} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Open-claim cap
+      <input data-testid="period-form-cap" inputmode="numeric" placeholder="none" bind:value={cap} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="period-form-submit">Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
@@ -183,7 +194,7 @@
   </form>
 
   <table data-testid="period-list">
-    <thead><tr><th>Period</th><th>From</th><th>To</th><th>FY</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
+    <thead><tr><th>Period</th><th>From</th><th>To</th><th>FY</th><th>Cap</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each sorted as p (p.name)}
         <tr data-testid="period-row-{p.name}">
@@ -191,6 +202,7 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYear(p.from)}</td>
+          <td data-testid="period-cap">{p.cap ?? ''}</td>
           <td data-testid="period-due-total">{periodDue(p, people.list)}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td>

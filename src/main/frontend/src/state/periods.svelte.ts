@@ -17,6 +17,8 @@ export interface Period {
   // Each person's due-total fixed when it was closed, by person id (a person missing was added later:
   // 0.00); null while it is open.
   closedDue: Record<string, string> | null;
+  // The most OPEN or PENDING claims a person may have in it; null for no cap.
+  cap: number | null;
 }
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -29,9 +31,9 @@ export function fetchPeriods(sheet: string): Promise<Period[]> {
   return getJson<Period[]>(base(sheet));
 }
 
-export async function addPeriod(name: string, from: string, to: string): Promise<void> {
+export async function addPeriod(name: string, from: string, to: string, cap: string): Promise<void> {
   const sheet = periods.sheet;
-  const added = await postJson<Period>(base(sheet), { name, from, to });
+  const added = await postJson<Period>(base(sheet), { name, from, to, cap });
   if (periods.sheet === sheet) periods.list.push(added);
 }
 
