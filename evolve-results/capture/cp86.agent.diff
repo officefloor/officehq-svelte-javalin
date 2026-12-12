@@ -1,0 +1,83 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 2edbe2d..6f6f262 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -450,6 +450,67 @@
+     }
+   }
+ 
++  // The amount typed in each claim's own amount entry, by claim id.
++  let inlineAmounts = $state<Record<number, string>>({});
++  let savingInline = false;
++
++  /** The claim's own save button: changes a DRAFT's amount by the claim form's rules, keeping its date,
++   *  note and correction; a refusal shows the claim's error. */
++  async function saveInline(c: Claim): Promise<void> {
++    if (savingInline) return;
++    rowError = null;
++    personError = '';
++    patronError = '';
++    const typed = (inlineAmounts[c.id] ?? '').trim();
++    const negative = typed.startsWith('-') && /[1-9]/.test(typed);
++    const refusal = settings.roles.some((r) => r.user === session.user && r.role === 'viewer')
++      ? 'A viewer may change nothing.'
++      : c.lockedBy !== null && c.lockedBy !== session.user
++      ? `${c.lockedBy} is editing this claim.`
++      : c.status !== 'DRAFT'
++      ? 'Only a DRAFT claim can be edited; void it and add a new one.'
++      : periodOf(c.dueBy)?.closed
++      ? 'The claim is due inside a closed period, so it cannot be edited.'
++      : !typed
++      ? 'An amount is required.'
++      : !SIGNED_AMOUNT.test(typed)
++      ? 'The amount must be a number with up to two decimals.'
++      : negative && !c.corrects
++      ? 'A negative amount is a correction: give the number of the settled claim it corrects.'
++      : !negative && c.corrects
++      ? 'Only a negative amount corrects a claim.'
++      : null;
++    if (refusal !== null) {
++      rowError = { id: c.id, message: refusal };
++      return;
++    }
++    savingInline = true;
++    try {
++      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects ?? '' });
++      // The save releases the claim's lock, so an editor this user had open on it closes.
++      delete inlineAmounts[c.id];
++    } catch (e) {
++      rowError = {
++        id: c.id,
++        message: isClaimLocked(e)
++          ? 'Someone else is editing this claim.'
++          : isPersonRetired(e)
++          ? 'Could not save the claim: the person is retired before its date.'
++          : isPeriodClosed(e)
++          ? 'The claim is due inside a closed period, so it cannot be edited.'
++          : isNotAllowed(e) || (e instanceof HttpError && e.status === 403)
++          ? 'Your role may not edit the claim.'
++          : e instanceof HttpError && e.status === 409
++          ? 'Only a DRAFT claim can be edited; void it and add a new one.'
++          : e instanceof HttpError && e.status === 400
++          ? 'Could not save the claim: check the amount.'
++          : 'Could not save the claim.',
++      };
++    } finally {
++      savingInline = false;
++    }
++  }
++
+   // The form follows the editor: filled from the claim when it opens, cleared when it closes.
+   $effect(() => {
+     const id = editingId;
+@@ -729,6 +790,10 @@
+               {#each candidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+             </select>
+             <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
++            <input data-testid="claim-inline-amount" aria-label="New amount" placeholder="Amount"
++              inputmode="decimal" value={inlineAmounts[c.id] ?? ''}
++              oninput={(e) => { inlineAmounts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
++            <button type="button" data-testid="claim-inline-save" onclick={() => saveInline(c)}>Save amount</button>
+             {#if editingId === c.id}
+               <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
+             {:else}
