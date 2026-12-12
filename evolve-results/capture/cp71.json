@@ -1,0 +1,64 @@
+{
+  "checkpoint": 71,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp71_cancel-statement",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4ccb362c8f096d7834c314c7bb75c615ba601780",
+  "reset_sha": "",
+  "preagent_sha": "59b5e29717d49824b4db4d8725046cb6f5373888",
+  "prev_sha": "59b5e29717d49824b4db4d8725046cb6f5373888",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8750258,
+    "input_tokens": 42,
+    "output_tokens": 8746,
+    "cache_read_tokens": 1026369,
+    "cache_creation_tokens": 61833,
+    "num_turns": 22,
+    "duration_ms": 274582,
+    "duration_api_ms": 83707,
+    "model": "claude-opus-5-5",
+    "session_id": "f44ef579-ffd1-4413-805c-989d21930c05",
+    "stop_reason": "success",
+    "result_text": "A steward can now cancel a person's last statement, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Server:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/statement/cancel`, handled by `StatementController.cancel` and registered in `Application`.\n  - Only a steward may use it. A delegated steward also counts; anyone else is refused (403).\n  - A person with no statement is refused (409).\n  - It deletes the person's latest statement. Every claim that statement bound goes back to its live figure (`stated = FALSE`, `stated_due = NULL`).\n  - Older statements' figures are not brought back. Every statement rebinds all claims, so any claim still bound must belong to the latest one, which makes this safe.\n  - It writes `STATEMENT_CANCELLED name=<name> due-total=<that statement's due-total>`, followed by the usual ROLLUP/TOTALS lines when totals change.\n  - The row then shows the remaining statement count and the previous statement's total and date, or blanks if none is left.\n- **Front end:** a \"Cancel statement\" button (`person-unstate`) on each person row, calling a new `cancelStatement` in `people.svelte.ts`. A refusal shows the row's existing `person-error`, the same way the Statement button does. No database migration was needed.\n\n**One change outside the request:** scenario 3 failed because of existing behaviour. With grace days set to 0, moving the sheet's today forward auto-closed a period that had been soft-closed. That recalculated its fixed figures with a late charge (10.50 instead of 10.00) and wrote an extra `PERIOD_CLOSED` audit line. The spec expects the period to stay soft-closed with its figures unchanged. So `PeriodController.autoClose` now skips soft-closed periods; they still close normally when someone closes them by hand. A code comment had said auto-close could replace soft-close figures, so this was a deliberate change to existing behaviour. Revisit it if anything else relied on the old way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8750258,
+        "num_turns": 22,
+        "duration_ms": 274582,
+        "duration_api_ms": 83707,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp71.agent.jsonl",
+  "agent_diff_file": "cp71.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
