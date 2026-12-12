@@ -465,8 +465,8 @@ public final class ClaimController {
                 number = sheetNumber.toString();
             }
         }
-        // Settling fixes the due at the rate its person's grade has on the claim's date (at least
-        // the sheet's floor); none when
+        // Settling fixes the due at the rate its person's grade has on the claim's date, with its
+        // late charge, at least the sheet's floor; none when
         // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
         // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim is
         // bound by no statement, so approving it freezes its live figure.
@@ -476,7 +476,6 @@ public final class ClaimController {
                         ? new BigDecimal(was.statedDue())
                         : liveDue(new BigDecimal(was.amount()),
                                 rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())),
-                                late.floor(LocalDate.parse(was.date())),
                                 late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
                                         was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
@@ -566,7 +565,7 @@ public final class ClaimController {
             BigDecimal amount = new BigDecimal(was.amount());
             Late late = Late.of(c, sheet);
             BigDecimal settledDue = late.withCharge(
-                    liveDue(amount, rateOn(c, sheet, was.personId(), date), late.floor(date),
+                    liveDue(amount, rateOn(c, sheet, was.personId(), date),
                             late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
                     amount, "OPEN", date, LocalDate.parse(was.dueBy()));
             try (PreparedStatement ps = c.prepareStatement(
@@ -1070,8 +1069,8 @@ public final class ClaimController {
          * The figure with its late charge on top: for every full 30 days the claim is overdue, the
          * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the
          * figure, each rounded like the claim, added up; a boundary whose percent is 0.00 adds
-         * nothing. A null figure stays null; a correction ({@code amount} below zero) has no late
-         * charge.
+         * nothing; then raised to the floor in force on the claim's date {@code date}. A null figure
+         * stays null; a correction ({@code amount} below zero) has no late charge and no floor.
          */
         BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy) {
             if (figure == null || isCorrection(amount)) {
@@ -1086,17 +1085,16 @@ public final class ClaimController {
                     total = total.add(due(figure, pct, mode));
                 }
             }
-            return total;
+            return floored(total, floor(date));
         }
     }
 
     /**
-     * A claim's live due at {@code pct}: raised to the sheet's floor, except a correction's, which has
-     * no floor; null without a rate.
+     * A claim's rate figure at {@code pct}, before any late charge and the floor (both applied by
+     * {@link Late#withCharge}); null without a rate.
      */
-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
-        BigDecimal due = due(amount, pct, mode);
-        return isCorrection(amount) ? due : floored(due, floor);
+    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, RoundingMode mode) {
+        return due(amount, pct, mode);
     }
 
     /** A live due raised to the sheet's floor; null (no rate) stays null. */

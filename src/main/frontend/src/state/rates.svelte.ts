@@ -118,7 +118,7 @@ function keepsFigure(claim: Claim): boolean {
   return claim.settledDue !== null || (isBound(claim) && claim.statedDue !== null);
 }
 
-/** A live due raised to the sheet's floor in force on the claim's date `date`; null (no rate) stays null. */
+/** A figure (with its late charge) raised to the sheet's floor in force on the claim's date `date`; null (no rate) stays null. */
 function floored(due: bigint | null, date: string): bigint | null {
   if (due === null) return null;
   const floor = BigInt(cents(floorOn(date)));
@@ -156,20 +156,20 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
   return total;
 }
 
-/** A claim's figure in whole cents: its settled due (late charge frozen in), or the figure its
- *  person's last statement bound it to or its live due at the rate in force on the claim's date for
- *  the person's grade on that date (at least the sheet's floor), with its late charge on top when
- *  overdue; null when it has none. */
+/** A claim's figure in whole cents: its settled due (late charge and floor frozen in), or the
+ *  greater of the sheet's floor in force on the claim's date and its rate figure (the one its
+ *  person's last statement bound it to, or its due at the rate in force on the claim's date for the
+ *  person's grade on that date) with its late charge on top when overdue; null when it has none.
+ *  A correction has no late charge and no floor. */
 export function claimDueCents(claim: Claim, person: Person): bigint | null {
   const grade = gradeOn(person, claim.date);
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
   const rounding = roundingOn(roundingDate(claim));
   const base = isBound(claim)
     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
-    : isCorrection(claim)
-      ? dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding) // a correction has no floor
-      : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding), claim.date);
-  return withLateCharge(claim, base);
+    : dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding);
+  const charged = withLateCharge(claim, base);
+  return isCorrection(claim) ? charged : floored(charged, claim.date);
 }
 
 /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */
