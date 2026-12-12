@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { rates, setRate, rateOf, PCT, NA } from '../state/rates.svelte';
+  import { rates, setRate, rateOf, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let grade = $state<Grade>('A');
@@ -9,6 +9,35 @@
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
   let busy = false;
+
+  // The preview of a candidate rate: cleared whenever its grade or rate changes or it is pressed.
+  let previewGrade = $state<Grade>('A');
+  let previewPct = $state('');
+  let preview = $state<RatePreview | null>(null);
+  let previewError = $state('');
+  let previewRun = 0;
+
+  function resetPreview(): void {
+    previewRun++;
+    preview = null;
+    previewError = '';
+  }
+
+  async function runPreview(): Promise<void> {
+    resetPreview();
+    const run = previewRun;
+    const p = previewPct.trim();
+    if (!PCT.test(p)) {
+      previewError = 'Type a rate: a percent of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    try {
+      const result = await previewRate(previewGrade, p);
+      if (run === previewRun) preview = result;
+    } catch {
+      if (run === previewRun) previewError = 'Could not preview the rate.';
+    }
+  }
 
   // By grade, then from-date, the rate from the start first.
   const sorted = $derived(
@@ -79,6 +108,27 @@
     <button type="submit" data-testid="rate-form-submit">Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
   </form>
+
+  <div data-testid="rate-preview-form">
+    <label>
+      Grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={resetPreview}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Candidate rate (%)
+      <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} oninput={resetPreview} />
+    </label>
+    <button type="button" data-testid="rate-preview" onclick={runPreview}>Preview</button>
+    {#if preview}
+      <p>
+        Claims whose due would change: <strong data-testid="rate-preview-count">{preview.count}</strong>;
+        difference: <strong data-testid="rate-preview-diff">{preview.diff}</strong>
+      </p>
+    {/if}
+    {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
+  </div>
 
   <p data-testid="rate-current">
     In force today:

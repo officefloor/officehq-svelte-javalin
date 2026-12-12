@@ -130,4 +130,25 @@ public final class RateController {
         });
         ctx.json(saved);
     }
+
+    /**
+     * GET /api/sheets/{id}/rates/preview?grade=&pct= — how many OPEN and PENDING claims of people on
+     * the grade (on the claim's date) would show a different due were the percent the grade's rate on
+     * every date, and the sum of the differences. Saves nothing and audits nothing.
+     */
+    public static void preview(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String grade = ctx.queryParam("grade") == null ? "" : ctx.queryParam("grade").trim();
+        String raw = ctx.queryParam("pct") == null ? "" : ctx.queryParam("pct").trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        if (!PCT.matcher(raw).matches()) {
+            throw new BadRequestResponse("The rate must be a percent of 0.00 or more, with up to two decimals");
+        }
+        BigDecimal pct = new BigDecimal(raw).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(Rollup.preview(c, sheet, grade, pct));
+        }
+    }
 }

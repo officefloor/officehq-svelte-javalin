@@ -227,6 +227,58 @@ public final class Rollup {
         }
     }
 
+    /** What a candidate rate for a grade would move: how many claims' dues, and by how much in all. */
+    public record Preview(int count, String diff) {
+    }
+
+    /**
+     * The OPEN and PENDING claims whose person has {@code grade} on the claim's date that would show
+     * a different due were {@code pct} the grade's rate on every date: how many, and the sum of new
+     * due minus current due (a claim with no due counts as 0.00 for the sum). A claim bound by a
+     * statement, or with a settled due, keeps its figure. Reads only.
+     */
+    static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
+        List<Rate> rates = rates(c, sheet);
+        List<Rate> candidate = new ArrayList<>();
+        for (Rate r : rates) {
+            if (!Objects.equals(r.grade(), grade)) {
+                candidate.add(r);
+            }
+        }
+        candidate.add(new Rate(grade, pct, null, null));
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+        int count = 0;
+        BigDecimal diff = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COUNTED_COLUMNS + " FROM claim cl WHERE cl.sheet_id = ?"
+                        + " AND cl.status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Counted cl = counted(rs);
+                    if (cl.settledDue() != null || ClaimController.bound(cl.status(), cl.stated())) {
+                        continue;
+                    }
+                    List<PersonController.GradeFrom> personGrades = grades.getOrDefault(cl.personId(), List.of());
+                    if (!Objects.equals(PersonController.gradeOn(personGrades, cl.date()), grade)) {
+                        continue;
+                    }
+                    BigDecimal now = figure(cl, rates, personGrades, late, numbered);
+                    BigDecimal then = figure(cl, candidate, personGrades, late, numbered);
+                    boolean same = now == null ? then == null : then != null && now.compareTo(then) == 0;
+                    if (!same) {
+                        count++;
+                        diff = diff.add(then == null ? BigDecimal.ZERO : then)
+                                .subtract(now == null ? BigDecimal.ZERO : now);
+                    }
+                }
+            }
+        }
+        return new Preview(count, money(diff));
+    }
+
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {

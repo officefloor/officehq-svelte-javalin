@@ -83,6 +83,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+            config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
             config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);

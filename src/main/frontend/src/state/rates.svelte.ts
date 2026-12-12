@@ -44,6 +44,19 @@ export async function setRate(grade: Grade, pct: string, from: string, to: strin
   else rates.list.push(saved);
 }
 
+/** What a candidate rate for a grade would move: how many OPEN and PENDING claims would show a
+ *  different due, and the sum of new due minus current due (two decimals). */
+export interface RatePreview {
+  count: number;
+  diff: string;
+}
+
+/** Previews a candidate rate for a grade on every date; nothing is saved. */
+export function previewRate(grade: Grade, pct: string): Promise<RatePreview> {
+  const q = new URLSearchParams({ grade, pct });
+  return getJson<RatePreview>(`${base(rates.sheet)}/preview?${q}`);
+}
+
 /** The grade's rate whose from-date is the latest on or before `date` (a rate with no from-date
  *  applies from the beginning of time), whether or not it has ended; null when there is none. */
 function latestRate(grade: Grade, date: string): Rate | null {
