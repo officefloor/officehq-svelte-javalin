@@ -248,6 +248,11 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
+/** How many of the person's claims have the given status: each person row shows its OPEN and SETTLED counts. */
+export function personStatusCount(personId: number, status: ClaimStatus): number {
+  return claims.list.filter((c) => c.personId === personId && c.status === status).length;
+}
+
 /** Whether the claim's person's retirement date is reached (the sheet's today on or after it).
  *  A hold (the claim's own or its person's) takes a claim out of no total: it only affects pool cuts. */
 function retiredClaim(claim: Claim): boolean {
