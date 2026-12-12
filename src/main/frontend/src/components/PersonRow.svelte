@@ -1,8 +1,10 @@
 <script lang="ts">
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit } from '../api/http';
-  import { takeStatement, retirePerson, holdPerson, liveClaims, type Person } from '../people.svelte';
   import {
-    addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
+    takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, type Person,
+  } from '../people.svelte';
+  import {
+    claimsOf, addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
   import { periodOf } from '../periods.svelte';
   import { claimDueCents, personDueCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
@@ -15,6 +17,41 @@
   const dueTotal = $derived(showDue(personDueCents(live, person.grade)));
   // The counting claims that are OPEN past their due-by.
   const overdue = $derived(overdueOf(live, person.grade));
+
+  // The people this person names as patrons, by name; backing is their due-totals added up (n/a skipped).
+  const patrons = $derived(people.list.filter((p) => person.patrons.includes(p.id)));
+  const patronNames = $derived(patrons.map((p) => p.name).sort((a, b) => a.localeCompare(b)).join(', '));
+  const backing = $derived(
+    showHundredths(patrons.reduce((sum, p) => sum + (personDueCents(liveClaims(p, claimsOf(p.id)), p.grade) ?? 0n), 0n)),
+  );
+  // Anyone else on the sheet may be chosen; one already named is refused by the store.
+  const candidates = $derived(people.list.filter((p) => p.id !== person.id));
+
+  let patronChoice = $state('');
+  let patronError = $state('');
+  let naming = false;
+
+  async function namePatron(): Promise<void> {
+    if (naming) return;
+    patronError = '';
+    personError = '';
+    rowError = null;
+    if (!patronChoice) {
+      patronError = 'Choose a patron.';
+      return;
+    }
+    naming = true;
+    try {
+      await addPatron(person.id, Number(patronChoice));
+      patronChoice = '';
+    } catch (e) {
+      patronError = e instanceof HttpError && e.status === 409
+        ? 'That person is already a patron.'
+        : 'Could not add the patron.';
+    } finally {
+      naming = false;
+    }
+  }
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -34,6 +71,7 @@
     if (stating) return;
     stating = true;
     personError = '';
+    patronError = '';
     try {
       await takeStatement(person.id);
     } catch {
@@ -49,6 +87,7 @@
     if (holding) return;
     holding = true;
     personError = '';
+    patronError = '';
     rowError = null;
     try {
       await holdPerson(person.id, !person.held);
@@ -65,6 +104,7 @@
   async function retire(): Promise<void> {
     if (retiring) return;
     personError = '';
+    patronError = '';
     rowError = null;
     const d = retireDate.trim();
     if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
@@ -91,6 +131,7 @@
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     rowError = null;
     personError = '';
+    patronError = '';
     try {
       await changeClaimStatus(c.id, action);
     } catch (e) {
@@ -120,6 +161,7 @@
 
   function openEditor(c: Claim): void {
     rowError = null;
+    patronError = '';
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -132,6 +174,7 @@
     if (submitting) return;
     formError = '';
     rowError = null;
+    patronError = '';
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
     if (!input.amount) {
       formError = 'An amount is required.';
@@ -193,6 +236,14 @@
     <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
+    <span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>
+    <span>Backing <span data-testid="person-backing">{backing}</span></span>
+    <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
+      <option value="">Choose a patron…</option>
+      {#each candidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+    </select>
+    <button type="button" data-testid="person-patron-add" onclick={namePatron}>Add patron</button>
+    {#if patronError}<p data-testid="person-patron-error" role="alert">{patronError}</p>{/if}
     {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}
   </div>
 

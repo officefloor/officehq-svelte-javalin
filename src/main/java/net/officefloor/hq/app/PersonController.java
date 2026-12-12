@@ -39,6 +39,10 @@ public final class PersonController {
                     people.add(person(rs));
                 }
             }
+            Map<Long, List<Long>> patrons = patronsOn(c, sheet);
+            for (Map<String, Object> p : people) {
+                p.put("patrons", patrons.getOrDefault((Long) p.get("id"), List.of()));
+            }
         }
         ctx.json(people);
     }
@@ -94,7 +98,7 @@ public final class PersonController {
             ps.setString(1, sheet);
             ps.setString(2, name.trim());
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? person(rs) : null;
+                return rs.next() ? withPatrons(c, sheet, person(rs)) : null;
             }
         }
     }
@@ -378,6 +382,95 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/patrons {patronId} — names another person on the sheet
+     * as the person's patron. Refuses the person themselves (400) and a patron already named (409).
+     */
+    public static void addPatron(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        long patronId;
+        try {
+            patronId = Long.parseLong(text(ctx.bodyAsClass(Map.class).get("patronId")));
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("Choose a patron");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Map<String, Object> current = find(c, sheet, personId);
+                if (current == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                Map<String, Object> patron = find(c, sheet, patronId);
+                if (patron == null) {
+                    throw new BadRequestResponse("No such patron on the sheet");
+                }
+                if (patronId == personId) {
+                    throw new BadRequestResponse("A person cannot be their own patron");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setLong(3, patronId);
+                    ps.executeUpdate();
+                } catch (SQLException e) {
+                    if ("23505".equals(e.getSQLState())) {
+                        throw new ConflictResponse("That patron is already named");
+                    }
+                    throw e;
+                }
+                Map<String, Object> saved = find(c, sheet, personId);
+                Audit.change("PATRON_ADDED", sheet, user, "name=" + current.get("name"), "patron=" + patron.get("name"));
+                c.commit();
+                ctx.json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** The person with the ids of their patrons put in. */
+    private static Map<String, Object> withPatrons(Connection c, String sheet, Map<String, Object> person)
+            throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, (Long) person.get("id"));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        person.put("patrons", ids);
+        return person;
+    }
+
+    /** The patron ids of each person on the sheet. */
+    private static Map<Long, List<Long>> patronsOn(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Long>> patrons = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    patrons.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+                }
+            }
+        }
+        return patrons;
+    }
+
     /** Refuses (409, reason PERSON_RETIRED) a claim dated after the person's retirement date. */
     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -414,7 +507,7 @@ public final class PersonController {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? person(rs) : null;
+                return rs.next() ? withPatrons(c, sheet, person(rs)) : null;
             }
         }
     }
@@ -504,6 +597,7 @@ public final class PersonController {
         p.put("statementDate", statementDate == null ? null : statementDate.toString());
         p.put("retiredFrom", null);
         p.put("held", false);
+        p.put("patrons", List.of());
         return p;
     }
 

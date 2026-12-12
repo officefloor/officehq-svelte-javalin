@@ -17,6 +17,8 @@ export type Person = {
   /** Whether the person is on hold: while held, their OPEN claims count in no live total (their
    *  SETTLED claims still do). */
   held: boolean;
+  /** The ids of the other people on the sheet this person has named as their patrons. */
+  patrons: number[];
 };
 
 /** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
@@ -34,6 +36,14 @@ export async function retirePerson(id: number, date: string): Promise<Person> {
 export async function holdPerson(id: number, held: boolean): Promise<Person> {
   const sheet = session.sheet;
   const p = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held }, session.user);
+  replace(sheet, p);
+  return p;
+}
+
+/** Names `patronId` as a patron of the person. */
+export async function addPatron(id: number, patronId: number): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId }, session.user);
   replace(sheet, p);
   return p;
 }
