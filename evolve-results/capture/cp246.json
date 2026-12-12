@@ -1,0 +1,64 @@
+{
+  "checkpoint": 246,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp246_claim-counts-per-person",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person the count of their OPEN claims and of their SETTLED claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person the count of their OPEN claims and of their SETTLED claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4c9c3bfbcaf610f672b0655cea16163d8f7639dc",
+  "reset_sha": "",
+  "preagent_sha": "67beb72b8e5632d651a83552750f872d7b125fe5",
+  "prev_sha": "67beb72b8e5632d651a83552750f872d7b125fe5",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40113139999999997,
+    "input_tokens": 6,
+    "output_tokens": 406,
+    "cache_read_tokens": 82442,
+    "cache_creation_tokens": 1949,
+    "num_turns": 2,
+    "duration_ms": 4979,
+    "duration_api_ms": 36957,
+    "model": "claude-opus-5-5",
+    "session_id": "0c73719d-58cc-4607-9472-732730652f2c",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows how many of their claims are open and how many are settled, and all 4 acceptance tests in `bin/e2e` pass.\n\nThe change is a few lines in `src/main/frontend/src/components/People.svelte`. Each row has \"claims open N settled N\", using the test's IDs `person-claims-OPEN-count` and `person-claims-SETTLED-count`. The numbers come from the claims the screen already loads for the sheet, counted with the existing `countByStatus` helper. Draft, pending, review, voided and deleted claims aren't counted. A person with no claims shows 0 and 0.\n\nI didn't change the server, the database or the audit file. The claims the screen already loads have everything the counts need, and the test expects no new audit records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40113139999999997,
+        "num_turns": 2,
+        "duration_ms": 4979,
+        "duration_api_ms": 36957,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp246.agent.jsonl",
+  "agent_diff_file": "cp246.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
