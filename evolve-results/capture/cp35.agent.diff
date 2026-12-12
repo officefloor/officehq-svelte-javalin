@@ -1,0 +1,551 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index bf0c53e..3e644ed 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -71,7 +71,7 @@
+     amount = claim.amount;
+     date = claim.date;
+     note = claim.note;
+-    corrects = claim.corrects === null ? '' : String(claim.corrects);
++    corrects = claim.corrects ?? '';
+   }
+ 
+   function cancel(): void {
+@@ -89,7 +89,7 @@
+       return;
+     }
+     const k = corrects.trim();
+-    if (a.startsWith('-') && Number(a) < 0 && !/^\d+$/.test(k)) {
++    if (a.startsWith('-') && Number(a) < 0 && !/^(\d+|\S.*-\d+)$/.test(k)) {
+       error = 'A negative amount is a correction: type the number of the settled claim it corrects.';
+       return;
+     }
+@@ -126,7 +126,7 @@
+   </label>
+   <label>
+     Corrects claim no.
+-    <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (error = '')} />
++    <input data-testid="claim-form-corrects" bind:value={corrects} oninput={() => (error = '')} />
+   </label>
+   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
+   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index bfd27aa..5939a05 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,13 +1,14 @@
+ <script lang="ts">
+-  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, ROLES } from '../state/settings.svelte';
++  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ROLES } from '../state/settings.svelte';
+ 
+   let clerkLimit = $state('');
+   let floor = $state('');
+   let terms = $state('');
+   let latePct = $state('');
+   let policyDate = $state('');
++  let periodNumberingFrom = $state('');
+   // The fields typed in since the last save: only those are saved.
+-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false };
++  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
+   let settingsError = $state('');
+   let user = $state('');
+   let role = $state('');
+@@ -27,6 +28,7 @@
+     const t = terms.trim();
+     const lp = latePct.trim();
+     const pd = policyDate.trim();
++    const pn = periodNumberingFrom.trim();
+     if (changed.clerkLimit && !LIMIT.test(limit)) {
+       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
+       return;
+@@ -47,6 +49,10 @@
+       settingsError = 'Type a policy date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
+       return;
+     }
++    if (changed.periodNumberingFrom && !PERIOD_NUMBERING_FROM.test(pn)) {
++      settingsError = 'Type a period numbering date as yyyy-mm-dd, or leave it blank to number claims across the sheet.';
++      return;
++    }
+     settingsBusy = true;
+     try {
+       if (changed.clerkLimit) {
+@@ -69,6 +75,10 @@
+         await saveSetting('policy-date', pd);
+         changed.policyDate = false;
+       }
++      if (changed.periodNumberingFrom) {
++        await saveSetting('period-numbering-from', pn);
++        changed.periodNumberingFrom = false;
++      }
+     } catch {
+       settingsError = 'Could not save the settings.';
+     } finally {
+@@ -187,6 +197,26 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-policy-date-current">{settings.values['policy-date'] ?? ''}</strong></span>
++    <label>
++      Period numbering from
++      <input
++        data-testid="setting-period-numbering-from"
++        placeholder="off"
++        bind:value={periodNumberingFrom}
++        oninput={() => {
++          settingsError = '';
++          changed.periodNumberingFrom = true;
++        }}
++        onkeydown={(e) => {
++          // Clearing the field, even one already blank, turns it off: no input event fires then.
++          if (e.key === 'Delete' || e.key === 'Backspace') {
++            settingsError = '';
++            changed.periodNumberingFrom = true;
++          }
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-period-numbering-from-current">{settings.values['period-numbering-from'] ?? ''}</strong></span>
+     <button type="submit" data-testid="settings-save">Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index e336eb9..57b159e 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -9,8 +9,10 @@ export interface Claim {
+   date: string; // yyyy-mm-dd
+   note: string;
+   status: ClaimStatus;
+-  /** The claim's number on the sheet, given when it is opened; null for a draft (and for a claim voided before voids kept their number). */
+-  number: number | null;
++  /** The claim's number, given when it is opened: the sheet's next (1, 2, ...) or, under period
++   *  numbering, the next within its period (P1-1, or X-1 in no period); null for a draft (and for a
++   *  claim voided before voids kept their number). */
++  number: string | null;
+   /** The due fixed when the claim was settled (two decimals); null while its due is live — an
+    *  unsettled claim, or one settled while its grade had no rate. */
+   settledDue: string | null;
+@@ -21,7 +23,7 @@ export interface Claim {
+   /** The figure the claim was bound to (two decimals); null when it had none. */
+   statedDue: string | null;
+   /** A correction's (negative amount's) number of the SETTLED claim it corrects; null otherwise. */
+-  corrects: number | null;
++  corrects: string | null;
+ }
+ 
+ /** DRAFT → OPEN → SETTLED; a DRAFT or OPEN claim can be voided. SETTLED and VOID are final. */
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index dc9621f..35cc7b6 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -1,4 +1,4 @@
+-// The active sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles it assigns to user names.
++// The active sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering date) and the roles it assigns to user names.
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+ import { session } from './session.svelte';
+@@ -47,6 +47,9 @@ export function policyDate(): string {
+   return settings.values['policy-date'] || session.today;
+ }
+ 
++/** A period numbering date the server accepts: yyyy-mm-dd, or blank for off. */
++export const PERIOD_NUMBERING_FROM = /^(\d{4}-\d{2}-\d{2})?$/;
++
+ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}`;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e40b798..1854cae 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -56,12 +56,12 @@ public final class ClaimController {
+      * is the figure it was bound to (null when it had none).
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+-            Integer number, String settledDue, String openedBy, boolean stated, String statedDue,
+-            Integer corrects) {
++            String number, String settledDue, String openedBy, boolean stated, String statedDue,
++            String corrects) {
+     }
+ 
+     /** {@code corrects} is the number of the claim a correction corrects; null for any other claim. */
+-    record Valid(BigDecimal amount, LocalDate date, String note, Integer corrects) {
++    record Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
+     }
+ 
+     /** Whether an amount is a correction's: below zero. */
+@@ -88,14 +88,14 @@ public final class ClaimController {
+ 
+     /** The columns {@link #row} reads, in order. */
+     static final String COLUMNS =
+-            "id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects";
++            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects";
+ 
+     /** A claim from a row selected with {@link #COLUMNS}. */
+     static Claim row(ResultSet rs) throws SQLException {
+         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+-                rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+-                money(rs.getBigDecimal(11)), rs.getObject(12, Integer.class));
++                rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
++                money(rs.getBigDecimal(11)), rs.getString(12));
+     }
+ 
+     /** POST /api/sheets/{id}/people/{personId}/claims — adds a claim; a blank date is the sheet's today. */
+@@ -269,8 +269,18 @@ public final class ClaimController {
+             throw new ConflictResponse("The user who opened a claim cannot settle it");
+         }
+         String openedBy = "OPEN".equals(t.to()) ? by : was.openedBy();
+-        // Opening gives the sheet's next number; voiding and settling keep it (never reused).
+-        Integer number = "OPEN".equals(t.to()) ? Integer.valueOf(nextNumber(c, sheet)) : was.number();
++        // Opening gives the next number — the sheet's, or within the claim's period once period
++        // numbering is in force; voiding and settling keep it (never reused).
++        Integer sheetNumber = null;
++        String number = was.number();
++        if ("OPEN".equals(t.to())) {
++            if (periodNumbering(c, sheet)) {
++                number = nextPeriodNumber(c, sheet, LocalDate.parse(was.date()));
++            } else {
++                sheetNumber = nextNumber(c, sheet);
++                number = sheetNumber.toString();
++            }
++        }
+         // Settling fixes the due at the rate its person's grade has on the claim's date (at least
+         // the sheet's floor); none when
+         // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
+@@ -296,14 +306,18 @@ public final class ClaimController {
+             }
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
++                "UPDATE claim SET status = ?, claim_label = ?, settled_due = ?, opened_by = ?,"
++                        + " claim_number = CASE WHEN ? THEN ? ELSE claim_number END"
++                        + " WHERE id = ? AND sheet_id = ? AND status = ?")) {
+             ps.setString(1, t.to());
+-            ps.setObject(2, number);
++            ps.setString(2, number);
+             ps.setBigDecimal(3, settledDue);
+             ps.setString(4, openedBy);
+-            ps.setLong(5, claimId);
+-            ps.setString(6, sheet);
+-            ps.setString(7, was.status());
++            ps.setBoolean(5, "OPEN".equals(t.to()));
++            ps.setObject(6, sheetNumber, java.sql.Types.INTEGER);
++            ps.setLong(7, claimId);
++            ps.setString(8, sheet);
++            ps.setString(9, was.status());
+             if (ps.executeUpdate() == 0) {
+                 throw new ConflictResponse("The claim was changed by someone else");
+             }
+@@ -311,7 +325,7 @@ public final class ClaimController {
+         Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), t.to(), number,
+                 money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects());
+         // A numbered claim's audit line carries its number; a settled one ends with its due.
+-        Integer auditNumber = number;
++        String auditNumber = number;
+         if ("SETTLED".equals(t.to())) {
+             Audit.change(t.event(), sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),
+                     "date=" + claim.date(), "number=" + auditNumber,
+@@ -329,7 +343,7 @@ public final class ClaimController {
+     /** The claim {@code claimId} on the sheet with its person's name; 404 when there is none. */
+     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_number,"
++                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
+                         + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects"
+                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+@@ -341,8 +355,8 @@ public final class ClaimController {
+                 }
+                 Claim claim = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                         rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+-                        rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)), rs.getString(9),
+-                        rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getObject(12, Integer.class));
++                        rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
++                        rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12));
+                 return new Stored(claim, rs.getString(6));
+             }
+         }
+@@ -354,7 +368,7 @@ public final class ClaimController {
+     }
+ 
+     /** A claim with a number carries {@code number=} at the end of its audit line. */
+-    private static void audit(String event, String sheet, String by, String person, Claim claim, Integer number) {
++    private static void audit(String event, String sheet, String by, String person, Claim claim, String number) {
+         if (number == null) {
+             Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date());
+         } else {
+@@ -384,7 +398,51 @@ public final class ClaimController {
+         }
+     }
+ 
+-    private static Claim claim(long id, long personId, Valid in, String status, Integer number,
++    /** Whether period numbering is in force: the setting is a date and the sheet's today is on or after it. */
++    private static boolean periodNumbering(Connection c, String sheet) throws SQLException {
++        LocalDate from = SettingController.periodNumberingFrom(c, sheet);
++        return from != null && !SheetController.today(c, sheet).isBefore(from);
++    }
++
++    /**
++     * Takes the next number within the period holding {@code date} ({@code <name>-<n>}), or within
++     * the sequence of claims in no period ({@code X-<n>}). The sequence row is locked by the update
++     * until the transaction ends, so two claims opened at once get different numbers.
++     */
++    private static String nextPeriodNumber(Connection c, String sheet, LocalDate date) throws SQLException {
++        String prefix = "X";
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(date));
++            ps.setDate(3, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    prefix = rs.getString(1);
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "MERGE INTO period_number_seq s USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(200)))) v (sheet_id, prefix)"
++                        + " ON s.sheet_id = v.sheet_id AND s.prefix = v.prefix"
++                        + " WHEN MATCHED THEN UPDATE SET last_number = s.last_number + 1"
++                        + " WHEN NOT MATCHED THEN INSERT (sheet_id, prefix, last_number) VALUES (v.sheet_id, v.prefix, 1)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, prefix);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT last_number FROM period_number_seq WHERE sheet_id = ? AND prefix = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, prefix);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                return prefix + "-" + rs.getInt(1);
++            }
++        }
++    }
++
++    private static Claim claim(long id, long personId, Valid in, String status, String number,
+             String settledDue, String openedBy, boolean stated, String statedDue) {
+         return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number,
+                 settledDue, openedBy, stated, statedDue, in.corrects());
+@@ -404,16 +462,16 @@ public final class ClaimController {
+      * The date a claim rounds by: its own date, or for a correction the date of the claim (of the
+      * same person) it corrects, when there is one.
+      */
+-    static LocalDate roundingDate(Connection c, String sheet, long personId, LocalDate date, Integer corrects)
++    static LocalDate roundingDate(Connection c, String sheet, long personId, LocalDate date, String corrects)
+             throws SQLException {
+         if (corrects == null) {
+             return date;
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT claim_date FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ?")) {
++                "SELECT claim_date FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_label = ?")) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+-            ps.setInt(3, corrects);
++            ps.setString(3, corrects);
+             try (ResultSet rs = ps.executeQuery()) {
+                 return rs.next() ? rs.getDate(1).toLocalDate() : date;
+             }
+@@ -510,12 +568,15 @@ public final class ClaimController {
+             throw new BadRequestResponse("The amount must be a number with up to two decimals");
+         }
+         BigDecimal value = new BigDecimal(amount).setScale(2);
+-        Integer number = null;
++        String number = null;
+         if (isCorrection(value)) {
+-            if (!corrects.matches("\\d{1,9}")) {
++            if (corrects.matches("\\d{1,9}")) {
++                number = Integer.valueOf(corrects).toString();
++            } else if (corrects.matches("\\S.{0,198}-\\d{1,9}")) {
++                number = corrects;
++            } else {
+                 throw new BadRequestResponse("A negative amount must name the number of the settled claim it corrects");
+             }
+-            number = Integer.valueOf(corrects);
+         } else if (!corrects.isEmpty()) {
+             throw new BadRequestResponse("Only a negative amount corrects a claim");
+         }
+@@ -537,10 +598,10 @@ public final class ClaimController {
+             return;
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
++                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_label = ? AND status = 'SETTLED'")) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+-            ps.setInt(3, in.corrects());
++            ps.setString(3, in.corrects());
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (!rs.next()) {
+                     throw new ConflictResponse("A correction must name a settled claim of the same person");
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 40f622b..a535be4 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -80,7 +80,7 @@ public final class Rollup {
+     }
+ 
+     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
+-            BigDecimal statedDue, Integer corrects) {
++            BigDecimal statedDue, String corrects) {
+     }
+ 
+     /** The columns {@link #counted} reads, in order. */
+@@ -89,18 +89,18 @@ public final class Rollup {
+ 
+     private static Counted counted(ResultSet rs) throws SQLException {
+         return new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
+-                rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getObject(8, Integer.class));
++                rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getString(8));
+     }
+ 
+     /** Each numbered claim's date, by person and number: what a correction rounds by. */
+-    private static Map<Long, Map<Integer, LocalDate>> numberedDates(Connection c, String sheet) throws SQLException {
+-        Map<Long, Map<Integer, LocalDate>> out = new HashMap<>();
++    private static Map<Long, Map<String, LocalDate>> numberedDates(Connection c, String sheet) throws SQLException {
++        Map<Long, Map<String, LocalDate>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT person_id, claim_number, claim_date FROM claim WHERE sheet_id = ? AND claim_number IS NOT NULL")) {
++                "SELECT person_id, claim_label, claim_date FROM claim WHERE sheet_id = ? AND claim_label IS NOT NULL")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    out.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getInt(2), rs.getDate(3).toLocalDate());
++                    out.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getString(2), rs.getDate(3).toLocalDate());
+                 }
+             }
+         }
+@@ -108,7 +108,7 @@ public final class Rollup {
+     }
+ 
+     /** The date a counted claim rounds by: its own, or for a correction the corrected claim's. */
+-    private static LocalDate roundingDate(Counted cl, Map<Long, Map<Integer, LocalDate>> numbered) {
++    private static LocalDate roundingDate(Counted cl, Map<Long, Map<String, LocalDate>> numbered) {
+         if (cl.corrects() == null) {
+             return cl.date();
+         }
+@@ -120,7 +120,7 @@ public final class Rollup {
+      * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
+      */
+     private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
+-            BigDecimal floor, ClaimController.Late late, Map<Long, Map<Integer, LocalDate>> numbered) {
++            BigDecimal floor, ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
+         if (cl.settledDue() != null) {
+             return cl.settledDue();
+         }
+@@ -139,7 +139,7 @@ public final class Rollup {
+         BigDecimal floor = SettingController.floor(c, sheet);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+-        Map<Long, Map<Integer, LocalDate>> numbered = numberedDates(c, sheet);
++        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + COUNTED_COLUMNS
+@@ -183,7 +183,7 @@ public final class Rollup {
+         BigDecimal floor = SettingController.floor(c, sheet);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+-        Map<Long, Map<Integer, LocalDate>> numbered = numberedDates(c, sheet);
++        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+         Map<Long, List<Counted>> claims = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + COUNTED_COLUMNS
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 05817f5..be86c8e 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -21,7 +21,9 @@ import java.util.regex.Pattern;
+  * start), added to a claim's date to give its due-by; {@code late-pct}, two decimals (0.00 to start),
+  * the percent of an overdue claim's figure added for every full 30 days it is overdue;
+  * {@code policy-date}, yyyy-mm-dd or blank (the sheet's today): a claim dated before it rounds its live
+- * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date).
++ * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date);
++ * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a
++ * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period).
+  */
+ public final class SettingController {
+ 
+@@ -30,6 +32,7 @@ public final class SettingController {
+     public static final String TERMS = "terms";
+     public static final String LATE_PCT = "late-pct";
+     public static final String POLICY_DATE = "policy-date";
++    public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
+     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
+     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
+@@ -52,6 +55,8 @@ public final class SettingController {
+             out.put(LATE_PCT, latePct(c, sheet).toPlainString());
+             LocalDate policy = policyDate(c, sheet);
+             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
++            LocalDate numbering = periodNumberingFrom(c, sheet);
++            out.put(PERIOD_NUMBERING_FROM, numbering == null ? "" : numbering.toString());
+         }
+         ctx.json(out);
+     }
+@@ -100,6 +105,17 @@ public final class SettingController {
+             }
+             column = "policy_date";
+             stored = d;
++        } else if (PERIOD_NUMBERING_FROM.equals(key)) {
++            LocalDate d = null;
++            if (!raw.isEmpty()) {
++                try {
++                    d = LocalDate.parse(raw);
++                } catch (DateTimeParseException e) {
++                    throw new BadRequestResponse("The period numbering date must be yyyy-mm-dd, or blank");
++                }
++            }
++            column = "period_numbering_from";
++            stored = d;
+         } else {
+             throw new BadRequestResponse("No such setting");
+         }
+@@ -175,6 +191,20 @@ public final class SettingController {
+         }
+     }
+ 
++    /** The date period numbering starts from; null when blank (off). */
++    static LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++                Date d = rs.getDate(1);
++                return d == null ? null : d.toLocalDate();
++            }
++        }
++    }
++
+     /** The sheet's clerk limit, two decimals; null when there is none. */
+     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V26__period_numbering.sql b/src/main/resources/db/migration/V26__period_numbering.sql
+new file mode 100644
+index 0000000..72e8624
+--- /dev/null
++++ b/src/main/resources/db/migration/V26__period_numbering.sql
+@@ -0,0 +1,20 @@
++-- Period numbering: from this date (NULL: blank, off) a claim opened while the sheet's today is on or
++-- after it is numbered within its period, <period name>-<n>, or X-<n> when it is in no period.
++ALTER TABLE sheet ADD COLUMN period_numbering_from DATE;
++
++-- A claim's number as shown: the sheet-wide number (claim_number) as text, or its number within its
++-- period (claim_number NULL then). NULL while the claim has none. Unique on the sheet.
++ALTER TABLE claim ADD COLUMN claim_label VARCHAR(220);
++UPDATE claim SET claim_label = CAST(claim_number AS VARCHAR) WHERE claim_number IS NOT NULL;
++CREATE UNIQUE INDEX claim_sheet_label ON claim (sheet_id, claim_label);
++
++-- A correction names the claim it corrects by its shown number.
++ALTER TABLE claim ALTER COLUMN corrects SET DATA TYPE VARCHAR(220);
++
++-- The last number given within each period's sequence (keyed by its prefix: the period's name, or X).
++CREATE TABLE period_number_seq (
++    sheet_id    VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    prefix      VARCHAR(200) NOT NULL,
++    last_number INT          NOT NULL,
++    PRIMARY KEY (sheet_id, prefix)
++);
