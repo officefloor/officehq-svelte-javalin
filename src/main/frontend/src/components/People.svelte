@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { HttpError } from '../api/http';
+  import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, loadPeople, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
+    people, view, loadPeople, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
@@ -10,6 +10,9 @@
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import { loadPeriods } from '../periods.svelte';
+
+  // Retired people have no row unless "show retired" is on; their claims count in every total.
+  const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
   const claimedTotal = $derived(sumAmounts(claims.list));
 
@@ -72,7 +75,9 @@
       quickAmount = '';
     } catch (e) {
       const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
-      quickError = message ? `${message}.` : 'Could not add the claim.';
+      quickError = isPersonRetired(e)
+        ? 'Could not add the claim: the person is retired before that date.'
+        : message ? `${message}.` : 'Could not add the claim.';
     } finally {
       quickSubmitting = false;
     }
@@ -159,8 +164,10 @@
   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
 
+  <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+
   <ul data-testid="people-list">
-    {#each people.list as p (p.id)}
+    {#each shown as p (p.id)}
       <PersonRow person={p} claims={claimsOf(p.id)} onEdit={openEditor} />
     {/each}
   </ul>

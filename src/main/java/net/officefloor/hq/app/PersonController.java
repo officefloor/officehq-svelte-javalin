@@ -275,6 +275,73 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/retire {date} — retires the person from the date (a
+     * blank date is the sheet's today). A person with a retirement date counts as retired at once.
+     */
+    public static void retire(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        String dateText = text(ctx.bodyAsClass(Map.class).get("date"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Map<String, Object> current = find(c, sheet, personId);
+                if (current == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                LocalDate from;
+                if (dateText.isEmpty()) {
+                    from = SheetController.today(c, sheet);
+                } else {
+                    try {
+                        from = LocalDate.parse(dateText);
+                    } catch (java.time.format.DateTimeParseException e) {
+                        throw new BadRequestResponse("Type the date as yyyy-mm-dd");
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    ps.setDate(1, Date.valueOf(from));
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Map<String, Object> saved = find(c, sheet, personId);
+                Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.get("name"), "from=" + from);
+                c.commit();
+                ctx.json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** Refuses (409, reason PERSON_RETIRED) a claim dated after the person's retirement date. */
+    static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Date retired = rs.getDate(1);
+                    if (retired != null && date.isAfter(retired.toLocalDate())) {
+                        throw new ConflictResponse("The person is retired from " + retired.toLocalDate(),
+                                Map.of("reason", "PERSON_RETIRED"));
+                    }
+                }
+            }
+        }
+    }
+
     private static void stale(Context ctx, Map<String, Object> current) {
         if (current == null) {
             throw new NotFoundResponse("No such person");
@@ -358,12 +425,15 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "id, name, grade, version, statement_count, stated_total, statement_date";
+            "id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
 
     private static Map<String, Object> person(ResultSet rs) throws SQLException {
         Date date = rs.getDate(7);
-        return person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
+        Date retired = rs.getDate(8);
+        Map<String, Object> p = person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
                 rs.getBigDecimal(6), date == null ? null : date.toLocalDate());
+        p.put("retiredFrom", retired == null ? null : retired.toLocalDate().toString());
+        return p;
     }
 
     /** A person; the stated total and date are those of their last statement (null before the first). */
@@ -377,6 +447,7 @@ public final class PersonController {
         p.put("statementCount", statementCount);
         p.put("statedTotal", statedTotal == null ? null : statedTotal.setScale(2).toPlainString());
         p.put("statementDate", statementDate == null ? null : statementDate.toString());
+        p.put("retiredFrom", null);
         return p;
     }
 

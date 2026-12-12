@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed } from '../api/http';
-  import { takeStatement, type Person } from '../people.svelte';
+  import { HttpError, isPeriodClosed, isPersonRetired } from '../api/http';
+  import { takeStatement, retirePerson, type Person } from '../people.svelte';
   import {
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
@@ -36,6 +36,29 @@
       personError = 'Could not take the statement.';
     } finally {
       stating = false;
+    }
+  }
+
+  let retireDate = $state('');
+  let retiring = false;
+
+  async function retire(): Promise<void> {
+    if (retiring) return;
+    personError = '';
+    rowError = null;
+    const d = retireDate.trim();
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      personError = 'Type the retirement date as yyyy-mm-dd.';
+      return;
+    }
+    retiring = true;
+    try {
+      await retirePerson(person.id, d);
+      retireDate = '';
+    } catch {
+      personError = 'Could not retire the person.';
+    } finally {
+      retiring = false;
     }
   }
 
@@ -110,12 +133,14 @@
       reset();
     } catch (e) {
       const what = editingId === null ? 'add' : 'save';
-      if (editingId !== null && e instanceof HttpError && e.status === 409) {
+      if (editingId !== null && e instanceof HttpError && e.status === 409 && !isPersonRetired(e)) {
         // Only a DRAFT can be edited: an open claim is voided and added again instead.
         rowError = { id: editingId, message: 'Only a DRAFT claim can be edited; void it and add a new one.' };
         return;
       }
-      formError = isPeriodClosed(e)
+      formError = isPersonRetired(e)
+        ? `Could not ${what} the claim: the person is retired before that date.`
+        : isPeriodClosed(e)
         ? `Could not ${what} the claim: it is dated inside a closed period.`
         : e instanceof HttpError && e.status === 400
         ? `Could not ${what} the claim: check the amount and date.`
@@ -135,6 +160,11 @@
     <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
     <span>Last stated <span data-testid="person-stated-total">{person.statementCount === 0 ? '' : (person.statedTotal ?? NA)}</span>
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
+    <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
+      from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
+    <label>Retire from <input data-testid="person-retire-date" placeholder="yyyy-mm-dd" bind:value={retireDate}
+      oninput={() => (personError = '')} /></label>
+    <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
     {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}

@@ -43,6 +43,9 @@ public final class QuickAddController {
                 PeriodController.refuseIfClosed(c, sheet, f.date());
                 Map<String, Object> person = PersonController.findByName(c, sheet, name);
                 boolean created = person == null;
+                if (!created) {
+                    PersonController.refuseIfRetired(c, sheet, ((Number) person.get("id")).longValue(), f.date());
+                }
                 if (created) {
                     person = PersonController.insert(c, sheet, user, name, "A");
                     Rollup.audit(c, sheet, user, before);

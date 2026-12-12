@@ -11,7 +11,21 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
 export type Person = {
   id: number; name: string; grade: Grade; version: number;
   statementCount: number; statedTotal: string | null; statementDate: string | null;
+  /** The date the person is retired from (yyyy-mm-dd); null while not retired. A person with a
+   *  date set counts as retired at once, whatever the date. */
+  retiredFrom: string | null;
 };
+
+/** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
+export const view = $state({ showRetired: false });
+
+/** Retires the person from `date` (blank: the sheet's today). */
+export async function retirePerson(id: number, date: string): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }, session.user);
+  replace(sheet, p);
+  return p;
+}
 
 export const people = $state({ sheet: '', list: [] as Person[] });
 

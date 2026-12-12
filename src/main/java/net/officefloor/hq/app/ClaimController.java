@@ -81,6 +81,7 @@ public final class ClaimController {
             String personName = personName(c, sheet, personId);
             Fields f = fields(ctx, c, sheet);
             PeriodController.refuseIfClosed(c, sheet, f.date);
+            PersonController.refuseIfRetired(c, sheet, personId, f.date);
             Map<String, Object> claim = insert(c, sheet, user, personId, personName, f);
             Rollup.audit(c, sheet, user, before);
             c.commit();
@@ -158,6 +159,7 @@ public final class ClaimController {
             }
             Fields f = fields(ctx, c, sheet);
             PeriodController.refuseIfClosed(c, sheet, f.date);
+            PersonController.refuseIfRetired(c, sheet, personId, f.date);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount);
