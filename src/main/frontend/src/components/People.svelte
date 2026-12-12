@@ -30,7 +30,7 @@
   import { listTreePeople } from '../api/sheets';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkHoldPeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkHoldPeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, undoMerge, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -1606,6 +1606,29 @@
     }
   }
 
+  /** Undo the last merge into the person (whoever made it, on the day it was made); then re-read the sheet. */
+  async function mergeUndo(person: Person): Promise<void> {
+    if (merging === person.id) return; // a second press before the first has answered
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    merging = person.id;
+    try {
+      await undoMerge(sheetId, person.id);
+      [people, claims, patrons] = await Promise.all([listPeople(sheetId), listClaims(sheetId), listPatrons(sheetId)]);
+      await reloadPlans();
+      poolsVersion++;
+    } catch (e) {
+      personErrors[person.id] =
+        e instanceof HttpError && e.status === 403
+          ? 'Only whoever made the merge can undo it.'
+          : e instanceof HttpError && e.status === 409
+            ? 'This merge cannot be undone: there is none, it was made on an earlier day, or the name is now in use.'
+            : 'Could not undo the merge.';
+    } finally {
+      merging = null;
+    }
+  }
+
   // The sheet id typed on each row to transfer that person to, by person id, and the row being transferred.
   let transferTo = $state<Record<number, string>>({});
   let transferring = $state<number | null>(null);
@@ -2596,6 +2619,8 @@
               </select>
               <button type="button" data-testid="person-merge" disabled={merging === person.id}
                 onclick={() => merge(person)}>Merge</button>
+              <button type="button" data-testid="person-merge-undo" disabled={merging === person.id}
+                onclick={() => mergeUndo(person)}>Undo merge</button>
               <input type="text" data-testid="person-transfer-to" aria-label="Transfer {person.name} to sheet"
                 placeholder="Sheet id" bind:value={transferTo[person.id]}
                 oninput={() => delete personErrors[person.id]} />
