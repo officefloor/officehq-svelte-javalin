@@ -38,8 +38,9 @@ public final class PersonController {
     /** POST /api/sheets/{id}/people — adds a person. */
     public static void add(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
-        try (Connection c = Database.dataSource().getConnection()) {
+        Person added = Database.transaction(c -> {
             SheetController.today(c, sheet); // 404 when the sheet does not exist
             requireUniqueName(c, sheet, in.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
@@ -51,18 +52,22 @@ public final class PersonController {
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), in.name(), in.grade()));
+                    Person p = new Person(keys.getLong(1), in.name(), in.grade());
+                    audit("PERSON_ADDED", sheet, by, p);
+                    return p;
                 }
             }
-        }
+        });
+        ctx.status(201).json(added);
     }
 
     /** POST /api/sheets/{id}/people/{personId} — saves a person's name and grade. */
     public static void update(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
-        try (Connection c = Database.dataSource().getConnection()) {
+        Person saved = Database.transaction(c -> {
             requireUniqueName(c, sheet, in.name(), personId);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
@@ -74,8 +79,15 @@ public final class PersonController {
                     throw new NotFoundResponse("No such person");
                 }
             }
-            ctx.json(new Person(personId, in.name(), in.grade()));
-        }
+            Person p = new Person(personId, in.name(), in.grade());
+            audit("PERSON_EDITED", sheet, by, p);
+            return p;
+        });
+        ctx.json(saved);
+    }
+
+    private static void audit(String event, String sheet, String by, Person p) {
+        Audit.change(event, sheet, by, "name=" + p.name(), "grade=" + p.grade());
     }
 
     private static PersonInput valid(PersonInput in) {

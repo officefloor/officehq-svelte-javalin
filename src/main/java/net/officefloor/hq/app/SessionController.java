@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.UnauthorizedResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -9,6 +10,8 @@ import java.util.Map;
 
 /** Sign-in (a name, no password) and loading a sheet by id. */
 public final class SessionController {
+
+    private static final String USER = "user";
 
     private SessionController() {
     }
@@ -23,7 +26,17 @@ public final class SessionController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
+        ctx.sessionAttribute(USER, name);
         ctx.json(Map.of("name", name));
+    }
+
+    /** The signed-in user of this request's session; refuses (401) when nobody is signed in. */
+    public static String user(Context ctx) {
+        String user = ctx.sessionAttribute(USER);
+        if (user == null || user.isBlank()) {
+            throw new UnauthorizedResponse("Sign in first");
+        }
+        return user;
     }
 
     /** POST /api/sheets/{id}/load — loads a sheet, starting an empty one if the id is new. */

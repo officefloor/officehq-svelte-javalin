@@ -2,6 +2,8 @@ package net.officefloor.hq.app;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
 import javax.sql.DataSource;
 
 /**
@@ -18,6 +20,30 @@ public final class Database {
 
     public static DataSource dataSource() {
         return DATA_SOURCE;
+    }
+
+    /** Work done on one connection inside a transaction. */
+    @FunctionalInterface
+    public interface Work<T> {
+        T run(Connection c) throws SQLException;
+    }
+
+    /**
+     * Runs {@code work} in one transaction: it commits only if {@code work} returns normally, and
+     * rolls back on any exception (a refusal, a failed audit write), so nothing is half-saved.
+     */
+    public static <T> T transaction(Work<T> work) throws SQLException {
+        try (Connection c = DATA_SOURCE.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                T result = work.run(c);
+                c.commit();
+                return result;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
     }
 
     private static HikariDataSource create() {
