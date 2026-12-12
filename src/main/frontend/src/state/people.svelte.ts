@@ -113,7 +113,9 @@ export class StaleEdit extends Error {
   }
 }
 
-export const people = $state({ sheet: '', list: [] as Person[] });
+/** `quickAdded`: the ids of the people the signed-in user quick-added on this screen since the
+ *  sheet was loaded; a restricted user is shown them until the sheet is loaded again. */
+export const people = $state({ sheet: '', list: [] as Person[], quickAdded: [] as number[] });
 
 /** The ids of the people the signed-in user watches on the active sheet. */
 export const watches = $state({ sheet: '', ids: [] as number[] });
@@ -219,6 +221,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   const load = ++loads;
   people.sheet = sheet;
   people.list = [];
+  people.quickAdded = [];
   claims.sheet = sheet;
   claims.list = [];
   claims.locks = {};
@@ -480,7 +483,10 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
     { name, amount },
   );
   if (people.sheet !== sheet) return;
-  if (added.personAdded) people.list.push(added.person);
+  if (added.personAdded) {
+    people.list.push(added.person);
+    people.quickAdded.push(added.person.id);
+  }
   claims.list.unshift(added.claim);
 }
 

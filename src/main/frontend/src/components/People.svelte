@@ -45,6 +45,7 @@
     personDue,
     personDueCents,
     personSettledTotal,
+    personScore,
     personOpenTotal,
     sheetSettledTotal,
     sheetOpenTotal,
@@ -560,11 +561,12 @@
 
   // Retired people are listed only when "show retired" is on; every total still counts them.
   // A restricted user sees only the people of the crews they lead or belong to (by a person with
-  // their name) and that person themselves; every total still counts everyone.
+  // their name) and that person themselves, and anyone they quick-added since the sheet was
+  // loaded; every total still counts everyone.
   const visibleIds = $derived.by((): Set<number> | null => {
     if (roleOf(session.user) !== 'restricted') return null;
     const own = new Set(people.list.filter((p) => p.name.trim() === session.user.trim()).map((p) => p.id));
-    const ids = new Set(own);
+    const ids = new Set([...own, ...people.quickAdded]);
     for (const crew of crews.list) {
       const inCrew = [crew.lead.personId, ...crew.members.map((m) => m.personId)];
       if (inCrew.some((id) => own.has(id))) for (const id of inCrew) ids.add(id);
@@ -1055,7 +1057,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th><th>Approver</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th><th>Approver</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Score</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -1173,6 +1175,7 @@
           {#if showsColumn('patrons')}<td data-testid="person-patrons">{patronNames(person)}</td>{/if}
           {#if showsColumn('backing')}<td data-testid="person-backing">{figure(personBacking(person, people.list))}</td>{/if}
           <td data-testid="person-settled-total">{figure(personSettledTotal(person))}</td>
+          <td data-testid="person-score">{personScore(person)}</td>
           <td data-testid="person-open-total">{figure(personOpenTotal(person))}</td>
           <td data-testid="person-cut-total">{figure(money(cutCents.get(person.id) ?? 0))}</td>
           {#each periods.list as p (p.name)}

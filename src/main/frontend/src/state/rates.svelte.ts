@@ -539,3 +539,17 @@ export function personAgedDue(person: Person, bucket: AgeBucket): string {
 export function sheetAgedDue(people: Person[], bucket: AgeBucket): string {
   return shown(people.reduce((sum, p) => sum + agedDueCents(p, bucket), 0n));
 }
+
+/** A person's score: their settled figures (the due of their SETTLED claims that count) divided by
+ *  100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole
+ *  number. Exact integer arithmetic on cents. */
+export function personScore(person: Person): string {
+  // In ten-thousandths of a point: settled cents / 100 (to units) / 100 (score) = cents / 10000.
+  const scaled = splitCents(person, true) - 50000n * BigInt(overdueOf(person).count);
+  const negative = scaled < 0n;
+  const magnitude = negative ? -scaled : scaled;
+  let whole = magnitude / 10000n;
+  const rest = magnitude % 10000n;
+  if (rest > 5000n || (rest === 5000n && whole % 2n === 1n)) whole += 1n;
+  return whole === 0n ? '0' : `${negative ? '-' : ''}${whole}`;
+}
