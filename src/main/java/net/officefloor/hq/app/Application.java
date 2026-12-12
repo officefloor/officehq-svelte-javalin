@@ -45,6 +45,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+            config.routes.post("/api/sheets/{id}/paste", PasteController::paste);
             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);

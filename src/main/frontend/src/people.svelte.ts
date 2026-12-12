@@ -1,6 +1,6 @@
 // The people on the active sheet, in the order they were added. Shared reactive state.
 import { getJson, postJson, HttpError } from './api/http';
-import { claims, type Claim } from './claims.svelte';
+import { claims, loadClaims, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -165,4 +165,15 @@ export async function quickAdd(name: string, amount: string): Promise<Claim> {
     if (!claims.list.some((x) => x.id === r.claim.id)) claims.list.unshift(r.claim);
   }
   return r.claim;
+}
+
+/** The paste box: lines of `name,amount,date,note`, each a DRAFT claim for the named person, added in
+ *  order. One change: if any line fails the claim form's rules, nothing is added. Answers how many
+ *  were added; the sheet's claims are re-read so they show in the store's order. */
+export async function pasteClaims(text: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ added: number }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/paste`, { text }, session.user);
+  if (session.sheet === sheet) await loadClaims(sheet);
+  return r.added;
 }

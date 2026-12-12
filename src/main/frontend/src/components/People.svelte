@@ -2,7 +2,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
+    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
@@ -66,6 +66,9 @@
     quickName = '';
     quickAmount = '';
     quickError = '';
+    pasteText = '';
+    pasteAdded = null;
+    pasteError = '';
     bulkResult = null;
     bulkError = '';
     settleResult = null;
@@ -146,6 +149,32 @@
         : message ? `${message}.` : 'Could not add the claim.';
     } finally {
       quickSubmitting = false;
+    }
+  }
+
+  // The paste box: lines of name,amount,date,note; the last paste's count is gone while one runs.
+  let pasteText = $state('');
+  let pasteAdded = $state<number | null>(null);
+  let pasteError = $state('');
+  let pasting = false;
+
+  async function submitPaste(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pasting) return;
+    pasteAdded = null;
+    pasteError = '';
+    if (!pasteText.trim()) {
+      pasteError = 'Paste at least one line of name,amount,date,note.';
+      return;
+    }
+    pasting = true;
+    try {
+      pasteAdded = await pasteClaims(pasteText);
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      pasteError = message ? `Nothing was added: ${message}.` : 'Nothing was added.';
+    } finally {
+      pasting = false;
     }
   }
 
@@ -241,6 +270,15 @@
     <label>Amount <input data-testid="quick-amount" inputmode="decimal" bind:value={quickAmount} /></label>
     <button type="submit" data-testid="quick-submit">Quick add</button>
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+  </form>
+
+  <form data-testid="paste-box" onsubmit={submitPaste} oninput={() => (pasteError = '')}>
+    <label>Paste claims (name,amount,date,note per line)
+      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText}></textarea>
+    </label>
+    <button type="submit" data-testid="paste-submit">Add claims</button>
+    {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
+    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 
   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
