@@ -32,6 +32,8 @@ import java.util.regex.Pattern;
  * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be;
  * {@code proof-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
  * the claim's date cannot be settled or approved while it has no proof;
+ * {@code note-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
+ * the claim's date cannot be opened with an empty note;
  * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
  * to-date plus the grace days is before the new today is closed.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
@@ -57,6 +59,9 @@ public final class SettingController {
     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
      *  before it is settled or approved; blank (the start) means none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
+    /** The note threshold: a claim whose due is above the one in force on its date cannot be opened
+     *  with an empty note; blank (the start) means none. */
+    public static final String NOTE_THRESHOLD = "note-threshold";
     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
     public static final String GRADE_TERMS = "terms-";
     /** The key prefix of the permission matrix: {@code perm-<action>}, the roles that may take the
@@ -86,7 +91,7 @@ public final class SettingController {
     /** Whether a key's value is dated: every setting that carries a figure. */
     static boolean isDated(String key) {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
     }
 
     /**
@@ -124,6 +129,11 @@ public final class SettingController {
         /** The proof threshold in force on {@code date}; null when there is none. */
         BigDecimal proofThreshold(LocalDate date) {
             return money(PROOF_THRESHOLD, date);
+        }
+
+        /** The note threshold in force on {@code date}; null when there is none. */
+        BigDecimal noteThreshold(LocalDate date) {
+            return money(NOTE_THRESHOLD, date);
         }
 
         /** The late percent in force on {@code date}. */
@@ -220,7 +230,7 @@ public final class SettingController {
     }
 
     private static List<String> datedKeys() {
-        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD));
+        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD));
         for (String g : GRADES) {
             keys.add(GRADE_TERMS + g);
         }
@@ -330,10 +340,12 @@ public final class SettingController {
                 throw new BadRequestResponse("A grade's terms must be a whole number of days, 0 or more, or blank");
             }
             value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
-        } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)) {
+        } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
+                || NOTE_THRESHOLD.equals(key)) {
             if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
                 throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap"
-                        : PROOF_THRESHOLD.equals(key) ? "proof threshold" : "clerk limit")
+                        : PROOF_THRESHOLD.equals(key) ? "proof threshold"
+                        : NOTE_THRESHOLD.equals(key) ? "note threshold" : "clerk limit")
                         + " must be 0.00 or more, with up to two decimals, or blank");
             }
             value = raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString();

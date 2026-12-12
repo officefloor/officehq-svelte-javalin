@@ -520,6 +520,20 @@ public final class ClaimController {
                                         was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
                         LocalDate.parse(was.dueBy()));
+        // A claim whose due is above the note threshold in force on its date is opened only with a note.
+        if (opening && (was.note() == null || was.note().isBlank())) {
+            LocalDate date = LocalDate.parse(was.date());
+            BigDecimal threshold = late.settings().noteThreshold(date);
+            if (threshold != null) {
+                BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
+                                rateOn(c, sheet, was.personId(), date),
+                                late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
+                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()));
+                if (due != null && due.compareTo(threshold) > 0) {
+                    throw new ConflictResponse("A claim whose due is above the note threshold needs a note to be opened");
+                }
+            }
+        }
         // A claim whose due is above the proof threshold in force on its date is settled or approved
         // only once it has a proof; checked before the clerk limit, so it never goes PENDING without one.
         if ("SETTLED".equals(t.to()) && settledDue != null && was.proofs() == 0) {
