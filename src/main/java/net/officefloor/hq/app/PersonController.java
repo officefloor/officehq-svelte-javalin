@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
@@ -50,10 +51,11 @@ public final class PersonController {
             ps.setString(1, sheet);
             ps.setString(2, f.name);
             ps.setString(3, f.grade);
+            requireUniqueName(c, sheet, f.name, null);
             try {
                 ps.executeUpdate();
             } catch (SQLException e) {
-                throw new BadRequestResponse("Load the sheet first");
+                throw failure(e, "Load the sheet first");
             }
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -79,11 +81,44 @@ public final class PersonController {
             ps.setString(2, f.grade);
             ps.setLong(3, personId);
             ps.setString(4, sheet);
-            if (ps.executeUpdate() == 0) {
+            requireUniqueName(c, sheet, f.name, personId);
+            int updated;
+            try {
+                updated = ps.executeUpdate();
+            } catch (SQLException e) {
+                throw failure(e, "Could not save the person");
+            }
+            if (updated == 0) {
                 throw new NotFoundResponse("No such person");
             }
         }
         ctx.json(person(personId, f.name, f.grade));
+    }
+
+    private static final String NAME_IN_USE = "That name is already in use on this sheet";
+
+    /** Refuses a name another person on the sheet already has, ignoring case (names are stored trimmed). */
+    private static void requireUniqueName(Connection c, String sheet, String name, Long exceptId)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setLong(3, exceptId == null ? -1 : exceptId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse(NAME_IN_USE);
+                }
+            }
+        }
+    }
+
+    /** A write refused by the store: a duplicate name (lost race) is a conflict, anything else a bad request. */
+    private static RuntimeException failure(SQLException e, String otherwise) {
+        if ("23505".equals(e.getSQLState())) {
+            return new ConflictResponse(NAME_IN_USE);
+        }
+        return new BadRequestResponse(otherwise);
     }
 
     private record Fields(String name, String grade) {

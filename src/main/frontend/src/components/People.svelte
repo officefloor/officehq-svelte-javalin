@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { HttpError } from '../api/http';
   import { session } from '../session.svelte';
   import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
 
@@ -43,7 +44,11 @@
         await updatePerson(editingId, name, grade);
       }
       reset();
-    } catch {
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 409) {
+        formError = 'That name is already in use on this sheet.';
+        return;
+      }
       formError = editingId === null ? 'Could not add the person.' : 'Could not save the person.';
     }
   }
