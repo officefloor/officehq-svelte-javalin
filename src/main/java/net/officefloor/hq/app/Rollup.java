@@ -136,16 +136,25 @@ public final class Rollup {
     }
 
     /**
-     * The due-total of the dates {@code from} to {@code to} (inclusive): the figures of the counted
-     * claims dated in them (a claim with no figure adds nothing), as the screen works a period's.
+     * Each person's due-total of the dates {@code from} to {@code to} (inclusive), by person id, every
+     * person on the sheet included (0.00 when they have none): the figures of their counted claims dated
+     * in them (a claim with no figure adds nothing), as the screen works a person's figure for a period.
      */
-    static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+    static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        Map<Long, BigDecimal> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
+                }
+            }
+        }
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
-        BigDecimal sum = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + COUNTED_COLUMNS
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
@@ -159,12 +168,12 @@ public final class Rollup {
                     Counted cl = counted(rs);
                     BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), floor, late, numbered);
                     if (f != null) {
-                        sum = sum.add(f);
+                        out.merge(cl.personId(), f, BigDecimal::add);
                     }
                 }
             }
         }
-        return sum;
+        return out;
     }
 
     /**

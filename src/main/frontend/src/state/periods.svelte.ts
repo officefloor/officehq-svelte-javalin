@@ -2,7 +2,7 @@
 // no two overlap. A claim belongs to the period whose dates contain its date, or to none.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { claims, counts, money } from './claims.svelte';
+import { cents, claims, counts, money } from './claims.svelte';
 import { claimDueCents } from './rates.svelte';
 import type { Person } from './people.svelte';
 
@@ -12,6 +12,9 @@ export interface Period {
   to: string; // yyyy-mm-dd
   closed: boolean;
   closedTotal: string | null; // the due-total fixed when it was closed
+  // Each person's due-total fixed when it was closed, by person id (a person missing was added later:
+  // 0.00); null while it is open.
+  closedDue: Record<string, string> | null;
 }
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -53,15 +56,28 @@ export function periodOf(date: string): Period | null {
   return periods.list.find((p) => p.from <= date && date <= p.to) ?? null;
 }
 
-/** A period's due-total: the one fixed when it was closed; while open, the figures of the counted claims whose date falls in it (a claim with no
- *  figure adds nothing). */
-export function periodDue(period: Period, people: Person[]): string {
-  if (period.closed && period.closedTotal !== null) return period.closedTotal;
+/** A person's due-total for a period: the one fixed when it was closed (0.00 for a person added after); while open,
+ *  the figures of their counted claims whose date falls in it (a claim with no figure adds nothing). */
+export function personPeriodDueCents(period: Period, person: Person): bigint {
+  if (period.closed && period.closedDue !== null) {
+    const fixed = period.closedDue[String(person.id)];
+    return fixed === undefined ? 0n : BigInt(cents(fixed));
+  }
   let sum = 0n;
   for (const c of claims.list) {
-    if (!counts(c) || c.date < period.from || c.date > period.to) continue;
-    const person = people.find((p) => p.id === c.personId);
-    if (person) sum += claimDueCents(c, person) ?? 0n;
+    if (c.personId !== person.id || !counts(c) || c.date < period.from || c.date > period.to) continue;
+    sum += claimDueCents(c, person) ?? 0n;
   }
+  return sum;
+}
+
+export function personPeriodDue(period: Period, person: Person): string {
+  return money(Number(personPeriodDueCents(period, person)));
+}
+
+/** A period's due-total: the sum of the people's figures for it. */
+export function periodDue(period: Period, people: Person[]): string {
+  let sum = 0n;
+  for (const person of people) sum += personPeriodDueCents(period, person);
   return money(Number(sum));
 }

@@ -14,7 +14,9 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive. No two
@@ -30,9 +32,27 @@ public final class PeriodController {
 
     /**
      * A period as sent to the screen; {@code from} and {@code to} are yyyy-mm-dd. {@code closedTotal}
-     * is the due-total fixed when it was closed (two decimals), or null while it is open.
+     * is the due-total fixed when it was closed (two decimals), or null while it is open;
+     * {@code closedDue} each person's due-total for it fixed when it was closed, by person id (a
+     * person missing from it was added later: 0.00), or null while it is open.
      */
-    public record Period(String name, String from, String to, boolean closed, String closedTotal) {
+    public record Period(String name, String from, String to, boolean closed, String closedTotal,
+            Map<String, String> closedDue) {
+    }
+
+    /** Each person's due-total fixed when the period was closed, by person id. */
+    private static Map<String, String> closedDue(Connection c, long periodId) throws SQLException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, due FROM period_person_due WHERE period_id = ? ORDER BY person_id")) {
+            ps.setLong(1, periodId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(Long.toString(rs.getLong(1)), ClaimController.money(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return out;
     }
 
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
@@ -41,13 +61,14 @@ public final class PeriodController {
         List<Period> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                        "SELECT name, from_date, to_date, closed, closed_total, id FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    boolean closed = rs.getBoolean(4);
                     out.add(new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
-                            rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                            ClaimController.money(rs.getBigDecimal(5))));
+                            rs.getDate(3).toLocalDate().toString(), closed,
+                            ClaimController.money(rs.getBigDecimal(5)), closed ? closedDue(c, rs.getLong(6)) : null));
                 }
             }
         }
@@ -94,7 +115,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + from, "to=" + to);
-            return new Period(name, from.toString(), to.toString(), false, null);
+            return new Period(name, from.toString(), to.toString(), false, null, null);
         });
         ctx.status(201).json(added);
     }
@@ -111,8 +132,9 @@ public final class PeriodController {
             Rollup.before(c, sheet);
             LocalDate from;
             LocalDate to;
+            long periodId;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT from_date, to_date, closed FROM period WHERE sheet_id = ? AND name = ?")) {
+                    "SELECT from_date, to_date, closed, id FROM period WHERE sheet_id = ? AND name = ?")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -124,9 +146,23 @@ public final class PeriodController {
                     }
                     from = rs.getDate(1).toLocalDate();
                     to = rs.getDate(2).toLocalDate();
+                    periodId = rs.getLong(4);
                 }
             }
-            BigDecimal total = Rollup.dueBetween(c, sheet, from, to);
+            // Fixes each person's figure for the period; the period's own is their sum.
+            Map<Long, BigDecimal> dues = Rollup.dueBetweenByPerson(c, sheet, from, to);
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period_person_due (period_id, person_id, due) VALUES (?, ?, ?)")) {
+                for (Map.Entry<Long, BigDecimal> e : dues.entrySet()) {
+                    total = total.add(e.getValue());
+                    ps.setLong(1, periodId);
+                    ps.setLong(2, e.getKey());
+                    ps.setBigDecimal(3, e.getValue());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE")) {
                 ps.setBigDecimal(1, total);
@@ -138,7 +174,7 @@ public final class PeriodController {
             }
             String shown = ClaimController.money(total);
             Audit.change("PERIOD_CLOSED", sheet, by, "period=" + name, "total=" + shown);
-            return new Period(name, from.toString(), to.toString(), true, shown);
+            return new Period(name, from.toString(), to.toString(), true, shown, closedDue(c, periodId));
         });
         ctx.json(closed);
     }
@@ -159,8 +195,9 @@ public final class PeriodController {
             }
             LocalDate from;
             LocalDate to;
+            long periodId;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT from_date, to_date, closed FROM period WHERE sheet_id = ? AND name = ?")) {
+                    "SELECT from_date, to_date, closed, id FROM period WHERE sheet_id = ? AND name = ?")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -172,6 +209,7 @@ public final class PeriodController {
                     }
                     from = rs.getDate(1).toLocalDate();
                     to = rs.getDate(2).toLocalDate();
+                    periodId = rs.getLong(4);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -182,8 +220,12 @@ public final class PeriodController {
                     throw new ConflictResponse("The period was changed by someone else");
                 }
             }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_due WHERE period_id = ?")) {
+                ps.setLong(1, periodId);
+                ps.executeUpdate();
+            }
             Audit.change("PERIOD_REOPENED", sheet, by, "period=" + name);
-            return new Period(name, from.toString(), to.toString(), false, null);
+            return new Period(name, from.toString(), to.toString(), false, null, null);
         });
         ctx.json(reopened);
     }
