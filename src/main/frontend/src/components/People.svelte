@@ -22,11 +22,11 @@
     personDue,
     personBacking,
     personExcess,
-    dueTotal,
+    sheetDueTotal,
     personOverdueCount,
     personOverdueTotal,
     overdueCount,
-    overdueTotal,
+    sheetOverdueTotal,
   } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
   import { periods, personPeriodDue } from '../state/periods.svelte';
@@ -463,10 +463,10 @@
       <tr>
         <th colspan="2">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
-        <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
+        <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
         <td></td>
         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
-        <td data-testid="rollup-overdue-total">{overdueTotal(people.list)}</td>
+        <td data-testid="rollup-overdue-total">{sheetOverdueTotal(people.list)}</td>
         <td colspan={11 + periods.list.length}></td>
       </tr>
     </tfoot>

@@ -17,7 +17,8 @@ import java.util.Objects;
 
 /**
  * The sheet's figures as the screen shows them — each person's claimed, due-total and overdue-total,
- * and the sheet's claimed-total, due-total and overdue-total — worked out on the server, so a change can audit the figures it moved.
+ * and the sheet's claimed-total, due-total and overdue-total (the sheet's due- and overdue-totals
+ * leave out the highest and lowest person's figure when three or more have one) — worked out on the server, so a change can audit the figures it moved.
  *
  * <p>A change takes a {@link #before} snapshot first (which locks the sheet's row, so changes to a
  * sheet are rolled up one at a time), makes its change and writes its own audit lines, then calls
@@ -257,8 +258,8 @@ public final class Rollup {
         }
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> dueFigures = new ArrayList<>();
+        List<BigDecimal> overdueFigures = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -289,18 +290,37 @@ public final class Rollup {
                             }
                         }
                     }
-                    overdueTotal = overdueTotal.add(overdue);
+                    overdueFigures.add(overdue);
                     boolean na = rateOn(rates, gradeToday, today) == null && !kept;
                     due = SettingController.capped(due, cap);
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {
-                        dueTotal = dueTotal.add(due);
+                        dueFigures.add(due);
                     }
                     people.put(id, new Figures(rs.getString(2), money(claimed), na ? NA : money(due), money(overdue)));
                 }
             }
         }
-        return new Snapshot(sheet, people, money(claimedTotal), money(dueTotal), money(overdueTotal));
+        return new Snapshot(sheet, people, money(claimedTotal), money(trimmedSum(dueFigures)),
+                money(trimmedSum(overdueFigures)));
+    }
+
+    /** Figures added up, leaving out the single highest and single lowest when there are three or more. */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : figures) {
+            sum = sum.add(f);
+        }
+        if (figures.size() >= 3) {
+            BigDecimal lo = figures.get(0);
+            BigDecimal hi = figures.get(0);
+            for (BigDecimal f : figures) {
+                lo = f.compareTo(lo) < 0 ? f : lo;
+                hi = f.compareTo(hi) > 0 ? f : hi;
+            }
+            sum = sum.subtract(lo).subtract(hi);
+        }
+        return sum;
     }
 
     /**

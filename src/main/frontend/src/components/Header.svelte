@@ -3,7 +3,7 @@
   // worked out by the same function: the status counts are the summary's, the totals the rollup's.
   import { people } from '../state/people.svelte';
   import { statusCounts } from '../state/claims.svelte';
-  import { dueTotal, overdueTotal } from '../state/rates.svelte';
+  import { sheetDueTotal, sheetOverdueTotal } from '../state/rates.svelte';
 
   const byStatus = $derived(statusCounts());
 </script>
@@ -13,8 +13,8 @@
   {#each byStatus as s (s.status)}
     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
   {/each}
-  <span>Due-total <strong data-testid="header-due-total">{dueTotal(people.list)}</strong></span>
-  <span>Overdue-total <strong data-testid="header-overdue-total">{overdueTotal(people.list)}</strong></span>
+  <span>Due-total <strong data-testid="header-due-total">{sheetDueTotal(people.list)}</strong></span>
+  <span>Overdue-total <strong data-testid="header-overdue-total">{sheetOverdueTotal(people.list)}</strong></span>
 </header>
 
 <style>

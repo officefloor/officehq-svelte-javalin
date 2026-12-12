@@ -265,3 +265,28 @@ export function overdueCount(people: Person[]): number {
 export function overdueTotal(people: Person[]): string {
   return shown(people.reduce((sum, p) => sum + overdueOf(p).cents, 0n));
 }
+
+/** Adds up figures, leaving out the single highest and single lowest when there are three or more. */
+function trimmedSum(figures: bigint[]): bigint {
+  const sum = figures.reduce((a, b) => a + b, 0n);
+  if (figures.length < 3) return sum;
+  let lo = figures[0];
+  let hi = figures[0];
+  for (const f of figures) {
+    if (f < lo) lo = f;
+    if (f > hi) hi = f;
+  }
+  return sum - lo - hi;
+}
+
+/** The sheet's due-total: every person's due-total added up (n/a skipped, it is no figure), less
+ *  the highest and the lowest when three or more people have one. */
+export function sheetDueTotal(people: Person[]): string {
+  return shown(trimmedSum(people.map(personDueCents).filter((c): c is bigint => c !== null)));
+}
+
+/** The sheet's overdue-total: every person's overdue-total added up, less the highest and the
+ *  lowest when there are three or more people. */
+export function sheetOverdueTotal(people: Person[]): string {
+  return shown(trimmedSum(people.map((p) => overdueOf(p).cents)));
+}
