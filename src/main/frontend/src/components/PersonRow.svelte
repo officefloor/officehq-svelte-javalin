@@ -4,13 +4,12 @@
   import {
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
-  import { rateOf, dueCents, claimDueCents, showDue } from '../rates.svelte';
+  import { claimDueCents, personDueCents, showDue } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
   const claimed = $derived(sumAmounts(claims));
-  const rate = $derived(rateOf(person.grade));
-  const dueTotal = $derived(showDue(dueCents(claimed, rate)));
+  const dueTotal = $derived(showDue(personDueCents(claims, person.grade)));
 
   let editingId = $state<number | null>(null);
   let amount = $state('');

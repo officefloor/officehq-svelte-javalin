@@ -77,13 +77,15 @@ export function showHundredths(n: bigint): string {
   return `${sign}${a / 100n}.${(a % 100n).toString().padStart(2, '0')}`;
 }
 
-/** amount × pct / 100 in cents, rounded half up (away from zero); null when there is no rate. */
+/** amount × pct / 100 in cents, rounded half to even; null when there is no rate. */
 export function dueCents(amount: string, pct: string | undefined): bigint | null {
   if (pct === undefined) return null;
   const x = hundredths(amount) * hundredths(pct); // cents × 10000
   const neg = x < 0n;
   const a = neg ? -x : x;
-  const r = (a + 5000n) / 10000n;
+  let r = a / 10000n;
+  const rest = a % 10000n;
+  if (rest > 5000n || (rest === 5000n && r % 2n === 1n)) r += 1n;
   return neg ? -r : r;
 }
 
@@ -91,6 +93,17 @@ export function dueCents(amount: string, pct: string | undefined): bigint | null
  *  in force on the claim's date. */
 export function claimDueCents(c: Claim, grade: Grade): bigint | null {
   return c.due !== null ? hundredths(c.due) : dueCents(c.amount, rateOn(grade, c.date));
+}
+
+/** A person's due-total: the figures of their claims that count (OPEN and SETTLED), added up.
+ *  When their grade has no rate today it is null (n/a), unless a settled claim keeps a figure:
+ *  then it is the sum of the figures there are. */
+export function personDueCents(list: Claim[], grade: Grade): bigint | null {
+  const counting = list.filter((c) => c.status === 'OPEN' || c.status === 'SETTLED');
+  if (rateOf(grade) === undefined && !counting.some((c) => c.due !== null)) return null;
+  let cents = 0n;
+  for (const c of counting) cents += claimDueCents(c, grade) ?? 0n;
+  return cents;
 }
 
 export function showDue(cents: bigint | null): string {

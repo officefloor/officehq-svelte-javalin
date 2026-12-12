@@ -3,17 +3,17 @@
   import { session } from '../session.svelte';
   import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts } from '../claims.svelte';
-  import { loadRates, rateOf, dueCents, showDue } from '../rates.svelte';
+  import { loadRates, personDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
 
   const claimedTotal = $derived(sumAmounts(claims.list));
 
-  // Everyone's due-total added up; a person whose grade has no rate is skipped.
+  // Everyone's due-total added up; a person whose due-total is n/a is skipped.
   const dueTotal = $derived.by(() => {
     let cents = 0n;
     for (const p of people.list) {
-      cents += dueCents(sumAmounts(claimsOf(p.id)), rateOf(p.grade)) ?? 0n;
+      cents += personDueCents(claimsOf(p.id), p.grade) ?? 0n;
     }
     return showDue(cents);
   });

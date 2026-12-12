@@ -188,7 +188,7 @@ public final class ClaimController {
             if (settling) {
                 BigDecimal pct = pct(c, sheet, grade, f.date);
                 due = pct == null ? null
-                        : f.amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+                        : f.amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, number = ?, due = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
