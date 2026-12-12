@@ -1,0 +1,64 @@
+{
+  "checkpoint": 131,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp131_plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5b727cd59e97587569dd8b8ee53fdd0e68318098",
+  "reset_sha": "",
+  "preagent_sha": "9beed26089e5e345d11b00b6d969a8defe6f01fc",
+  "prev_sha": "9beed26089e5e345d11b00b6d969a8defe6f01fc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.353824,
+    "input_tokens": 56,
+    "output_tokens": 15972,
+    "cache_read_tokens": 1728600,
+    "cache_creation_tokens": 86055,
+    "num_turns": 29,
+    "duration_ms": 246751,
+    "duration_api_ms": 142504,
+    "model": "claude-opus-5-5",
+    "session_id": "88d61030-0492-4b85-88c7-0edf9b4b3703",
+    "stop_reason": "success",
+    "result_text": "I've added plans and the generate button, and all 4 tests in `bin/e2e` pass.\n\n**What a person can now do**\n- Each person's row has a plan form (amount, start date, every N days, end date) and a list of that person's plans. Each plan shows how many claims it has made so far.\n- A plan is refused, with an error on the row, if the amount has more than two decimals or is negative, if \"every\" isn't a whole number of at least 1, or if the end is before the start. A plan that's accepted writes `PLAN_ADDED name=\u2026 amount=\u2026 start=\u2026 every=\u2026 end=\u2026` to the audit file.\n- A new \"Plans\" section on the screen has the generate button and shows how many claims were made. The count is cleared while a generate is running.\n\n**How generate works**\n- It goes through the sheet's plans in the order they were added. For each plan date from the start up to whichever comes first, the end or the sheet's today, it makes a DRAFT claim if that plan doesn't have one for that date yet. The claim has the plan's amount, that date and an empty note.\n- Each claim goes through the same code as the claim form, so it gets the same checks and the usual `CLAIM_ADDED` audit line. If a date is refused (for example, the person is retired by then, or the claim's due date falls in a closed period), that one claim is undone, no audit line is written for it, and the date is tried again next time.\n- The app records which dates each plan has made a claim for. That is how it avoids repeats and where the \"made so far\" count comes from.\n\n**Where the changes are**\n- New database migration `V76__plan.sql` with two new tables.\n- New `PlanController.java`, with three new endpoints registered in `Application.java`.\n- New `state/plans.svelte.ts`, loaded with the rest of the sheet, plus new `PersonPlans.svelte` and `GeneratePlans.svelte` components added to the people table and the home page.\n\n**Choices you may want to revisit**\n- A plan's link to its person has no database foreign key. The \"show the sheet as of a past date\" feature deletes people added since then, and a foreign key would block that.\n- Plans are not copied when a sheet is cloned. The request didn't ask for it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.353824,
+        "num_turns": 29,
+        "duration_ms": 246751,
+        "duration_api_ms": 142504,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp131.agent.jsonl",
+  "agent_diff_file": "cp131.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
