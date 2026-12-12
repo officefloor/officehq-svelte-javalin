@@ -1,0 +1,129 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 52ec510..547df6f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -26,22 +26,22 @@ import java.util.regex.Pattern;
+  * A person's claims: an amount (up to two decimals), a date, a note and a status. A claim with a
+  * negative amount is a correction: it names, by number, a SETTLED claim of the same person that it
+  * corrects; its due is its amount times the rate, with no floor and no late charge.
+- * A claim starts as DRAFT; it can be opened (OPEN) and then settled (SETTLED); a DRAFT, OPEN or
++ * A claim starts as DRAFT; it can be opened (OPEN) and then settled (SETTLED), taking its number then; a DRAFT, OPEN or
+  * PENDING claim can be voided (VOID). A clerk's settle of a claim whose due is above the clerk limit
+  * puts it PENDING instead: a steward other than its opener approves it (SETTLED) or rejects it with a
+  * reason (back to OPEN). A PENDING claim is otherwise handled like an OPEN one, except that no
+  * statement binds it. SETTLED and VOID are final, except that a steward can re-settle a SETTLED
+  * claim (freezing its due again at today's figure), and can void a SETTLED claim (not in a closed
+  * period) within 7 days of its settlement: it keeps its frozen figure, which then counts in no total. A steward can move a DRAFT, OPEN or PENDING claim
+- * to another person: it keeps its date, takes the next number in its sequence (a draft gets none), loses any figure a statement bound it to and is
++ * to another person: it keeps its date, keeps any number it already has (a claim not yet settled has none), loses any figure a statement bound it to and is
+  * listed as its new person's newest claim. Only a DRAFT can be edited; a voided claim keeps
+  * its number. A DRAFT (not in a closed period) can be deleted (DELETED): it counts nowhere and
+  * cannot be edited, opened or voided; on the same sheet-today it was deleted it can be restored
+  * to a DRAFT, on a later day not.
+  * <p>
+  * A claim whose due is above the review threshold in force on its date goes to REVIEW when opened
+- * instead of OPEN: it records who opened it but takes no number. Only a steward reviews it, making it
+- * OPEN with its number then. A REVIEW claim counts in no total, cannot be edited, settled or split,
++ * instead of OPEN: it records who opened it but has no number. Only a steward reviews it, making it
++ * OPEN, still with no number. A REVIEW claim counts in no total, cannot be edited, settled or split,
+  * and can be voided.
+  */
+ public final class ClaimController {
+@@ -1211,13 +1211,12 @@ public final class ClaimController {
+                 toReview = due != null && due.compareTo(threshold) > 0;
+             }
+         }
+-        // Opening (or a review) gives the next number — the sheet tree's shared sequence, or within the claim's period once period
+-        // numbering is in force; voiding and settling keep it (never reused).
++        // Opening (or a review) is held to the period's cap. A claim takes its number only when it is
++        // settled or approved (below); voiding keeps a settled claim's number (never reused).
+         Integer sheetNumber = null;
+         String number = was.number();
+         if ((opening && !toReview) || reviewing) {
+             PeriodController.requireUnderCap(c, sheet, was.personId(), LocalDate.parse(was.dueBy()));
+-            number = takeNumber(c, sheet, LocalDate.parse(was.dueBy())).label();
+         }
+         // Settling fixes the due at the rate its person's grade has on the claim's date, with its
+         // late charge, at least the sheet's floor; none when
+@@ -1301,6 +1300,12 @@ public final class ClaimController {
+                 settledDue = null;
+             }
+         }
++        // Settling or approving gives the next number — the sheet tree's shared sequence per fiscal
++        // year, or within the claim's period once period numbering is in force — by its due-by then.
++        // A claim numbered before keeps its number.
++        if ("SETTLED".equals(to) && number == null) {
++            number = takeNumber(c, sheet, LocalDate.parse(was.dueBy())).label();
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE claim SET status = ?, claim_label = ?, settled_due = ?, opened_by = ?,"
+                         + " claim_number = CASE WHEN ? THEN ? ELSE claim_number END,"
+@@ -1876,8 +1881,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/reassign — a steward moves a DRAFT, OPEN or PENDING claim
+-     * to another person on the sheet. The claim keeps its date, takes the next number in its sequence
+-     * (a draft has none and gets none), loses any figure a
++     * to another person on the sheet. The claim keeps its date, keeps any number it has
++     * (one not yet settled has none: it is numbered at settlement), loses any figure a
+      * statement bound it to (it is live until its new person's next statement) and is listed as its
+      * new person's newest claim. Refused (400/404/409) before anything is written.
+      */
+@@ -1919,14 +1924,10 @@ public final class ClaimController {
+         PersonController.requireNotRetiredOn(c, sheet, toId, date);
+         // A correction keeps the claim it names when it moves: what it corrects was checked when it
+         // was saved, and is not checked again against its new person.
+-        // A numbered claim takes the next number in the sequence it would be numbered in now (the
+-        // sheet's, or its period's once period numbering is in force); its old one is never reused.
+-        // A draft has none and gets none.
++        // A claim not yet settled has no number to keep: it is numbered when it is settled. One
++        // numbered before numbering moved to settlement keeps its number.
+         Integer sheetNumber = null;
+-        String number = null;
+-        if (was.number() != null) {
+-            number = takeNumber(c, sheet, LocalDate.parse(was.dueBy())).label();
+-        }
++        String number = was.number();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = ?,"
+                         + " claim_label = ?, claim_number = ?"
+@@ -2072,8 +2073,8 @@ public final class ClaimController {
+             // The new claim is a late entry when its own due-by falls in a soft-closed period.
+             boolean late = PeriodController.softClosed(c, sheet, dueBy);
+             Integer sheetNumber = null;
+-            String number;
+-            number = takeNumber(c, sheet, dueBy).label();
++            // The part split off is not settled, so it has no number yet.
++            String number = null;
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, listed, due_by, status,"
+@@ -2106,8 +2107,13 @@ public final class ClaimController {
+                     was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
+             Claim added = new Claim(newId, was.personId(), part.toPlainString(), was.date(), was.note(), "OPEN",
+                     number, null, by, false, null, null, dueBy.toString(), List.of(), null, 0, was.number(), late);
+-            Audit.change("CLAIM_SPLIT", sheet, by, "person=" + stored.person(), "amount=" + original.amount(),
+-                    "date=" + original.date(), "number=" + original.number(), "into=" + number);
++            List<String> splitFields = new ArrayList<>(List.of("person=" + stored.person(),
++                    "amount=" + original.amount(), "date=" + original.date()));
++            if (original.number() != null) {
++                splitFields.add("number=" + original.number());
++            }
++            splitFields.add("into=" + (number == null ? "" : number));
++            Audit.change("CLAIM_SPLIT", sheet, by, splitFields.toArray(String[]::new));
+             audit("CLAIM_OPENED", sheet, by, stored.person(), added);
+             log(c, sheet, newId, "OPEN", by);
+             before.audit(c, by);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index f75b857..581efea 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
+  * {@code policy-date}, yyyy-mm-dd or blank (the sheet's today): a claim dated before it rounds its live
+  * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date);
+  * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a
+- * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period);
++ * claim settled is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period);
+  * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims;
+  * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be;
+  * {@code proof-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
