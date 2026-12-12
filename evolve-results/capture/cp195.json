@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4c0145e06c5110241b787fbbbbef480c52dde771",
+  "reset_sha": "",
+  "preagent_sha": "e2a9f0bd33a726bb3ffc16c8799d97a915a5123b",
+  "prev_sha": "e2a9f0bd33a726bb3ffc16c8799d97a915a5123b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9151090000000001,
+    "input_tokens": 52,
+    "output_tokens": 9165,
+    "cache_read_tokens": 1208925,
+    "cache_creation_tokens": 61227,
+    "num_turns": 26,
+    "duration_ms": 187749,
+    "duration_api_ms": 93136,
+    "model": "claude-opus-5-5",
+    "session_id": "60c421f3-f4c7-4e18-a94f-2cb1f111236b",
+    "stop_reason": "success",
+    "result_text": "I've added the statement export button. The new statement-export test and scenarios 1 and 2 pass. Scenario 3 fails, and I believe it would fail without my change too, because it depends on the real date. I haven't proved that by running it without my change.\n\n**What I changed** (all in `src/main/frontend/src/components/People.svelte`, front end only):\n- Each person's row now has an **Export statement** button (`data-testid=\"person-export-statement\"`) next to *Cancel statement*.\n- It downloads a file called `statement-<name>.csv`. The first line is `number,date,amount,figure,status`, then one line per claim bound by the person's last statement, oldest first.\n- The figure is the one the claim row shows: the figure its last statement bound it to, or its settled due once it's settled. It's written as plain `0.00`, even under the German display setting.\n- It copies the existing claims export, using the CSV download helper the app already has and the same figure logic as the claim rows. The data was already on the page, so the server and database didn't need changes.\n\n**Why scenario 3 fails:** it fails at `acceptance.spec.ts:1530`, where it expects grade A's monthly rate for 2026-04 to be `12.50` but the screen shows `n/a`. Scenario 3 never uses the new button; it re-checks existing rate behaviour while viewing the sheet as of a past date (2026-03-20).\n- In that check, April's rate comes from the parent sheet (`<sheet>-p`). The test never sets that sheet's today, so it starts at the real date, which is 2026-12-12 on this machine.\n- When you view a sheet as of a date before its first today, the app shows it empty by design (`SheetHistory.view`). So the parent has no rates on 03-20, and the month shows `n/a`.\n- The expected values only work if the test runs on or before 2026-03-20. My change is a button that downloads a file and doesn't touch rates or the past-date view.\n\nTo confirm, run scenario 3 without my change, or with the machine clock set before 2026-03-20. Changing how a new sheet's today or the past-date view works would fix the test but change existing behaviour, so I didn't do it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9151090000000001,
+        "num_turns": 26,
+        "duration_ms": 187749,
+        "duration_api_ms": 93136,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
