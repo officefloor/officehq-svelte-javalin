@@ -19,6 +19,8 @@
     lineText,
     redateClaim,
     addClaimProof,
+    PROOF_KINDS,
+    type ProofKind,
     splitClaim,
     isDeferred,
     isReviewLate,
@@ -77,7 +79,9 @@
     if (action === 'settle' && claim.status === 'OPEN' && isDeferred(claim))
       return `This claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`;
     // A due above the proof threshold needs a proof before it is settled or approved.
-    const proof = claim.proofs === 0 ? ' A claim whose due is above the proof threshold needs a proof first.' : '';
+    const proof = claim.proofs === 0
+      ? ' A claim whose due is above the proof threshold needs a proof first.'
+      : ' A claim whose due is above the proof threshold needs a proof of each of the sheet\'s proof kinds first.';
     if (action === 'settle' && claim.status === 'OPEN')
       return 'This claim cannot be settled: the user who opened it cannot settle it, nor a role not allowed to settle.' + proof;
     if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
@@ -134,10 +138,15 @@
     }
   }
 
+  // The kind chosen for each claim's next proof, by claim id (none: a receipt).
+  let proofKind = $state<Record<number, ProofKind | ''>>({});
+
   async function addProof(claim: Claim): Promise<void> {
     actionError = null;
     try {
-      await addClaimProof(claim.id);
+      await addClaimProof(claim.id, proofKind[claim.id] || null);
+      // The choice is for one proof: the next one is chosen afresh.
+      proofKind[claim.id] = '';
     } catch {
       actionError = {
         id: claim.id,
@@ -605,6 +614,8 @@
         <td data-testid="claim-reminded">{claim.remindedOn ?? ''}</td>
         <td data-testid="claim-batch">{claim.batch ?? ''}</td>
         <td data-testid="claim-proofs">{claim.proofs}</td>
+        <td data-testid="claim-proofs-receipt">{claim.proofReceipts}</td>
+        <td data-testid="claim-proofs-photo">{claim.proofPhotos}</td>
         <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
         <td data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</td>
@@ -726,6 +737,20 @@
             }}
           />
           <button type="button" data-testid="claim-redate" onclick={() => redate(claim)}>Re-date</button>
+          <select
+            data-testid="claim-proof-kind"
+            aria-label="Proof kind"
+            value={proofKind[claim.id] ?? ''}
+            onchange={(e) => {
+              proofKind[claim.id] = e.currentTarget.value as ProofKind | '';
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          >
+            <option value="">Kind (receipt)</option>
+            {#each PROOF_KINDS as kind (kind)}
+              <option value={kind}>{kind}</option>
+            {/each}
+          </select>
           <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
           <input
             data-testid="claim-split-amount"

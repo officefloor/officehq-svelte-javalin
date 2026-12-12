@@ -42,6 +42,11 @@ export interface Claim {
   /** How many proofs the claim has. A claim whose due is above the proof threshold in force on its
    *  date cannot be settled or approved while this is 0. */
   proofs: number;
+  /** How many of the claim's proofs are receipts (a proof added with no kind chosen is one). */
+  proofReceipts: number;
+  /** How many of the claim's proofs are photos. While the sheet has proof kinds, a claim above the
+   *  proof threshold needs a proof of each listed kind before it is settled or approved. */
+  proofPhotos: number;
   /** The number of the claim this one was split off; null when it was not split off one. */
   splitFrom: string | null;
   /** Whether the claim was added while its period was soft-closed. */
@@ -415,11 +420,15 @@ export async function redateClaim(id: number, date: string): Promise<void> {
   if (i >= 0) claims.list[i] = saved;
 }
 
-/** Raises a claim's proofs count by one (not on a SETTLED or VOID claim, nor in a closed period).
- *  Rejects when the server refuses. */
-export async function addClaimProof(id: number): Promise<void> {
+/** The kinds a proof may have; a proof added with none chosen is a receipt. */
+export const PROOF_KINDS = ['receipt', 'photo'] as const;
+export type ProofKind = (typeof PROOF_KINDS)[number];
+
+/** Raises a claim's proofs count by one, a proof of `kind` (none chosen: a receipt), not on a
+ *  SETTLED or VOID claim, nor in a closed period. Rejects when the server refuses. */
+export async function addClaimProof(id: number, kind: ProofKind | null): Promise<void> {
   const sheet = claims.sheet;
-  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/proof`, {});
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/proof`, kind ? { kind } : {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

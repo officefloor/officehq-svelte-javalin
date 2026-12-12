@@ -56,7 +56,9 @@ import java.util.regex.Pattern;
  * {@code escalate-after}, whole days or blank (off), not dated: reminding a claim whose previous reminder
  * was at least that many days before the sheet's today escalates it ({@code ESCALATE}), once per claim;
  * {@code review-sla}, whole days or blank (none), not dated: a REVIEW claim whose review day (the sheet's
- * today when it went to REVIEW) plus the SLA is before the sheet's today is review-late.
+ * today when it went to REVIEW) plus the SLA is before the sheet's today is review-late;
+ * {@code proof-kinds}, a comma separated list of proof kinds (receipt, photo) or blank (none), not dated:
+ * while set, a claim above its proof threshold needs a proof of each listed kind to be settled or approved.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
@@ -96,6 +98,15 @@ public final class SettingController {
     /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
      *  blank (the start) means none. Not dated. */
     public static final String PARENT = "parent";
+    /** The proof kinds: a comma separated list of the kinds a claim above its proof threshold needs
+     *  a proof of each of before it is settled or approved; blank (the start) means none. Not dated. */
+    public static final String PROOF_KINDS = "proof-kinds";
+    /** A proof that is a receipt: the kind of a proof added with none chosen. */
+    public static final String PROOF_RECEIPT = "receipt";
+    /** A proof that is a photo. */
+    public static final String PROOF_PHOTO = "photo";
+    /** The kinds a proof may have. */
+    public static final List<String> PROOF_KINDS_ALLOWED = List.of(PROOF_RECEIPT, PROOF_PHOTO);
     /** The fiscal year start month: 1 to 12 (1 to start). Not dated. */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
     private static final Pattern MONTH = Pattern.compile("0?[1-9]|1[0-2]");
@@ -307,6 +318,7 @@ public final class SettingController {
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
+            out.put(PROOF_KINDS, String.join(",", proofKinds(c, sheet)));
             for (String action : RoleController.STANDING.keySet()) {
                 out.put(PERM + action, RoleController.permission(c, sheet, action));
             }
@@ -407,6 +419,34 @@ public final class SettingController {
             Database.transaction(c -> {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, threshold);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                return null;
+            });
+            ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (PROOF_KINDS.equals(key)) {
+            List<String> kinds = new ArrayList<>();
+            if (!raw.isEmpty()) {
+                for (String part : raw.split(",", -1)) {
+                    String kind = part.trim();
+                    if (!PROOF_KINDS_ALLOWED.contains(kind)) {
+                        throw new BadRequestResponse("The proof kinds must be a comma separated list of receipt and photo, or blank");
+                    }
+                    if (!kinds.contains(kind)) {
+                        kinds.add(kind);
+                    }
+                }
+            }
+            String shown = String.join(",", kinds);
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                    ps.setString(1, shown.isEmpty() ? null : shown);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("No such sheet");
@@ -727,6 +767,20 @@ public final class SettingController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
+            }
+        }
+    }
+
+    /** The sheet's proof kinds, in the order they were listed; empty when blank (none). */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                String v = rs.getString(1);
+                return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
             }
         }
     }

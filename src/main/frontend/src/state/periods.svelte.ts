@@ -169,11 +169,11 @@ export function periodChange(period: Period, people: Person[]): string {
   return money(Number(periodDueCents(period, people) - periodDueCents(previous, people)));
 }
 
-/** A period's classic due-total: the figure fixed when it was closed; while open, the figures (as
- *  shown now) of the claims whose due-by falls in it that count by their status now (OPEN, SETTLED
- *  and PENDING; a claim with no figure adds nothing). */
+/** A period's classic due-total: the figure fixed when it was closed or soft-closed; while open, the
+ *  figures (as shown now) of the claims whose due-by falls in it that count by their status now
+ *  (OPEN, SETTLED and PENDING; a claim with no figure adds nothing). */
 export function classicPeriodDue(period: Period, people: Person[]): string {
-  if (period.closed && period.closedTotal !== null) return money(cents(period.closedTotal));
+  if ((period.closed || period.soft) && period.closedTotal !== null) return money(cents(period.closedTotal));
   let sum = 0n;
   for (const person of people) {
     for (const c of claims.list) {

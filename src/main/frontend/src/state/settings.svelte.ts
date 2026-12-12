@@ -237,6 +237,9 @@ export async function delegate(user: string, from: string, to: string): Promise<
   settings.delegations.push(saved);
 }
 
+/** Proof kinds the server accepts: a comma separated list of receipt and photo; blank for none. */
+export const PROOF_KINDS_LIST = /^(\s*(receipt|photo)\s*(,\s*(receipt|photo)\s*)*)?$/;
+
 /** A pot the server accepts: 0 or more, up to two decimals; blank for none. */
 export const POT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
 

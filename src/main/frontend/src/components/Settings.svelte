@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, ESCALATE_AFTER, REVIEW_SLA, FISCAL_START_MONTH, POT, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, ESCALATE_AFTER, REVIEW_SLA, FISCAL_START_MONTH, POT, PROOF_KINDS_LIST, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
   import { HttpError } from '../api/http';
@@ -17,6 +17,7 @@
   let reviewSla = $state('');
   let fiscalStart = $state('');
   let pot = $state('');
+  let proofKinds = $state('');
   let alertThreshold = $state('');
   let parent = $state('');
   let cap = $state('');
@@ -34,7 +35,7 @@
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, proofKinds: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -71,6 +72,7 @@
     const rs = reviewSla.trim();
     const fs = fiscalStart.trim();
     const pt0 = pot.trim();
+    const pk = proofKinds.trim();
     const at = alertThreshold.trim();
     const par = parent.trim();
     const cp = cap.trim();
@@ -124,6 +126,10 @@
     }
     if (changed.pot && !POT.test(pt0)) {
       settingsError = 'Type a pot of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    if (changed.proofKinds && !PROOF_KINDS_LIST.test(pk)) {
+      settingsError = 'Type the proof kinds as a comma separated list of receipt and photo, or leave it blank for none.';
       return;
     }
     if (changed.alertThreshold && !ALERT_THRESHOLD.test(at)) {
@@ -260,6 +266,10 @@
       if (changed.pot) {
         await saveSetting('pot', pt0);
         changed.pot = false;
+      }
+      if (changed.proofKinds) {
+        await saveSetting('proof-kinds', pk);
+        changed.proofKinds = false;
       }
       if (changed.alertThreshold) {
         await saveSetting('alert-threshold', at);
@@ -715,6 +725,26 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-pot-current">{figure(settings.values['pot'] ?? '')}</strong></span>
+    <label>
+      Proof kinds
+      <input
+        data-testid="setting-proof-kinds"
+        placeholder="none (e.g. receipt,photo)"
+        bind:value={proofKinds}
+        oninput={() => {
+          settingsError = '';
+          changed.proofKinds = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets none: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.proofKinds = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-proof-kinds-current">{settings.values['proof-kinds'] ?? ''}</strong></span>
     <label>
       Alert threshold
       <input
