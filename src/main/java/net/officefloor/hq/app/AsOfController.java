@@ -1,0 +1,101 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
+import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * The as-of view: a signed-in user's screen showing a sheet as it stood at the end of a past date.
+ * The screen sends its as-of date (yyyy-mm-dd) on every request in the {@value #HEADER} header; other
+ * users' screens send none and are unaffected. While it is set, every change is refused (409) and
+ * nothing is written, and every read is served from the sheet as restored by
+ * {@link SheetHistory#view} on a connection that is rolled back once the reply is made.
+ */
+public final class AsOfController {
+
+    public static final String HEADER = "X-As-Of";
+
+    private static final String LOCK = "asof-lock";
+
+    /** One view of a sheet restored at a time, so views never wait on each other's rows. */
+    private static final ConcurrentHashMap<String, ReentrantLock> SHEETS = new ConcurrentHashMap<>();
+
+    private AsOfController() {
+    }
+
+    /** The request's as-of date, or null when its screen shows the sheet as it stands. */
+    static LocalDate asOf(Context ctx) {
+        String raw = ctx.header(HEADER);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The as-of date must be yyyy-mm-dd");
+        }
+    }
+
+    /**
+     * Before every sheet request: with an as-of date, a change is refused (loading the sheet is not a
+     * change), and a read is served from the sheet as it stood then.
+     */
+    public static void before(Context ctx) throws SQLException {
+        LocalDate asOf = asOf(ctx);
+        if (asOf == null) {
+            return;
+        }
+        if ("POST".equals(ctx.method().name())) {
+            if (ctx.path().endsWith("/load")) {
+                return;
+            }
+            throw new ConflictResponse("Nothing can be changed while the sheet is shown as of a date");
+        }
+        if (!"GET".equals(ctx.method().name())) {
+            return;
+        }
+        String sheet = ctx.pathParam("id").trim();
+        ReentrantLock lock = SHEETS.computeIfAbsent(sheet, k -> new ReentrantLock());
+        lock.lock();
+        Connection c = null;
+        try {
+            c = Database.pooled();
+            c.setAutoCommit(false);
+            SheetHistory.view(c, sheet, asOf);
+            Database.beginView(c);
+            ctx.attribute(LOCK, lock);
+        } catch (SQLException | RuntimeException e) {
+            if (c != null) {
+                c.rollback();
+                c.close();
+            }
+            lock.unlock();
+            throw e;
+        }
+    }
+
+    /** After every request: a view served is rolled back, leaving the store as it was. */
+    public static void after(Context ctx) throws SQLException {
+        Connection c = Database.endView();
+        ReentrantLock lock = ctx.attribute(LOCK);
+        try {
+            if (c != null) {
+                try {
+                    c.rollback();
+                } finally {
+                    c.close();
+                }
+            }
+        } finally {
+            if (lock != null && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+}

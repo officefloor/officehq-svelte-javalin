@@ -32,7 +32,8 @@ public final class SheetHistory {
 
     /** Tables kept whole: their rows are replaced by the kept ones. */
     private static final List<String> REPLACED = List.of("person_grade", "person_hold", "rate", "setting_dated",
-            "grade_terms");
+            "grade_terms", "statement", "person_patron", "person_watch", "sheet_role", "sheet_delegation",
+            "sheet_permission");
 
     /** Columns never put back: keys, and what decides no figure (and must stay unique). */
     private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY");
@@ -96,6 +97,65 @@ public final class SheetHistory {
         if (data == null) {
             return null;
         }
+        return apply(c, sheet, date, data);
+    }
+
+    /**
+     * Puts the sheet back as it stood at the end of {@code date} for an as-of view, on {@code c} (the
+     * caller rolls it back once it has read from it): from {@code date} on the sheet's today, the
+     * sheet as stored with {@code date} for its today; before its first today, an empty sheet; else
+     * what was kept for that date, without the people added since.
+     */
+    static void view(Connection c, String sheet, LocalDate date) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        if (!date.isBefore(today)) {
+            exec(c, "UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(date), sheet);
+            return;
+        }
+        Past then = restore(c, sheet, date);
+        if (then == null) {
+            then = apply(c, sheet, date, empty(c, sheet));
+        }
+        // People added since go, with what hangs off them (all put back as kept, above).
+        exec(c, "DELETE FROM claim_lock WHERE sheet_id = ?", sheet);
+        List<Long> gone = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (!then.people().contains(rs.getLong(1))) {
+                        gone.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        for (Long id : gone) {
+            exec(c, "DELETE FROM person WHERE id = ?", id);
+        }
+    }
+
+    /** A sheet that stored nothing: no rows, and a new sheet's own settings. */
+    private static Map<String, List<Map<String, Object>>> empty(Connection c, String sheet) throws SQLException {
+        String temp = "~asof-" + java.util.UUID.randomUUID();
+        exec(c, "INSERT INTO sheet (id) VALUES (?)", temp);
+        Map<String, List<Map<String, Object>>> data = new HashMap<>();
+        ArrayList<LinkedHashMap<String, Object>> fresh = rows(c, "SELECT * FROM sheet WHERE id = ?", temp);
+        exec(c, "DELETE FROM sheet WHERE id = ?", temp);
+        for (LinkedHashMap<String, Object> row : fresh) {
+            row.put("ID", sheet);
+        }
+        data.put("sheet", new ArrayList<>(fresh));
+        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due")) {
+            data.put(table, List.of());
+        }
+        for (String table : REPLACED) {
+            data.put(table, List.of());
+        }
+        return data;
+    }
+
+    private static Past apply(Connection c, String sheet, LocalDate date, Map<String, List<Map<String, Object>>> data)
+            throws SQLException {
         Set<Long> claimIds = ids(data.get("claim"));
         Set<Long> periodIds = ids(data.get("period"));
 
@@ -114,8 +174,11 @@ public final class SheetHistory {
             update(c, "person", row, PERSON_KEEP);
         }
         for (String table : REPLACED) {
+            if (!data.containsKey(table)) {
+                continue; // kept before the table was
+            }
             exec(c, "DELETE FROM " + table + " WHERE sheet_id = ?", sheet);
-            for (Map<String, Object> row : data.get(table)) {
+            for (Map<String, Object> row : data.getOrDefault(table, List.of())) {
                 insert(c, table, row);
             }
         }

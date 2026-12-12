@@ -245,9 +245,11 @@
     rowError = null;
     patronError = null;
     stating.add(person.id);
+    // The as-of date typed goes with this press only, taken or refused.
+    const asOf = (statementDates[person.id] ?? '').trim();
+    statementDates[person.id] = '';
     try {
-      await takeStatement(person.id, (statementDates[person.id] ?? '').trim());
-      statementDates[person.id] = '';
+      await takeStatement(person.id, asOf);
     } catch {
       rowError = { id: person.id, message: 'Could not take the statement.' };
     } finally {

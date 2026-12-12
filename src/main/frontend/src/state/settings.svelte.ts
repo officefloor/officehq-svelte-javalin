@@ -1,7 +1,7 @@
 // The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date, the period numbering date the cap and the proof threshold), the permission matrix and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { session } from './session.svelte';
+import { sheetToday } from './session.svelte';
 
 /** A viewer sees every screen and figure and may change nothing. */
 export type RoleName = 'clerk' | 'steward' | 'viewer';
@@ -68,7 +68,7 @@ export function settingOn(key: string, date: string): string {
 
 /** A setting's value in force on the sheet's today ('' when blank). */
 export function settingNow(key: string): string {
-  return settingOn(key, session.today);
+  return settingOn(key, sheetToday());
 }
 
 /** A clerk limit the server accepts: 0 or more, up to two decimals; blank for no limit. */
@@ -110,7 +110,7 @@ export const POLICY_DATE = /^(\d{4}-\d{2}-\d{2})?$/;
 /** The date that splits rounding: a claim dated before it rounds half up, on or after it half to
  *  even. The sheet's today when blank. */
 export function policyDate(): string {
-  return settings.values['policy-date'] || session.today;
+  return settings.values['policy-date'] || sheetToday();
 }
 
 /** A period numbering date the server accepts: yyyy-mm-dd, or blank for off. */

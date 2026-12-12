@@ -2,8 +2,13 @@ package net.officefloor.hq.app;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import java.io.PrintWriter;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.util.logging.Logger;
 import javax.sql.DataSource;
 
 /**
@@ -15,11 +20,114 @@ public final class Database {
 
     private static final HikariDataSource DATA_SOURCE = create();
 
+    /**
+     * The connection of an as-of view being served on this thread (see {@link AsOfController}): while
+     * set, every connection handed out is this one, which never commits or closes, so what the
+     * request reads is the sheet as restored on it.
+     */
+    private static final ThreadLocal<Connection> VIEW = new ThreadLocal<>();
+
+    private static final DataSource SOURCE = new Source();
+
     private Database() {
     }
 
     public static DataSource dataSource() {
-        return DATA_SOURCE;
+        return SOURCE;
+    }
+
+    /** Serves this thread's requests from {@code c} until {@link #endView}. */
+    static void beginView(Connection c) {
+        VIEW.set(c);
+    }
+
+    /** The view this thread served from, if any, no longer in use; the caller rolls it back. */
+    static Connection endView() {
+        Connection c = VIEW.get();
+        VIEW.remove();
+        return c;
+    }
+
+    /** A fresh pooled connection, never the view's. */
+    static Connection pooled() throws SQLException {
+        return DATA_SOURCE.getConnection();
+    }
+
+    private static Connection connection() throws SQLException {
+        Connection view = VIEW.get();
+        if (view == null) {
+            return DATA_SOURCE.getConnection();
+        }
+        // Nothing done on a view is kept: commit, close and autocommit leave it as it is.
+        return (Connection) Proxy.newProxyInstance(Database.class.getClassLoader(), new Class<?>[] { Connection.class },
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "close", "commit", "setAutoCommit", "rollback", "releaseSavepoint":
+                            if (!"rollback".equals(method.getName()) || args == null || args.length == 0) {
+                                return null;
+                            }
+                            break;
+                        case "isClosed":
+                            return false;
+                        case "getAutoCommit":
+                            return false;
+                        default:
+                            break;
+                    }
+                    try {
+                        return method.invoke(view, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
+    /** The app's data source: the pool, or this thread's as-of view while one is served. */
+    private static final class Source implements DataSource {
+        @Override
+        public Connection getConnection() throws SQLException {
+            return connection();
+        }
+
+        @Override
+        public Connection getConnection(String username, String password) throws SQLException {
+            return connection();
+        }
+
+        @Override
+        public PrintWriter getLogWriter() throws SQLException {
+            return DATA_SOURCE.getLogWriter();
+        }
+
+        @Override
+        public void setLogWriter(PrintWriter out) throws SQLException {
+            DATA_SOURCE.setLogWriter(out);
+        }
+
+        @Override
+        public void setLoginTimeout(int seconds) throws SQLException {
+            DATA_SOURCE.setLoginTimeout(seconds);
+        }
+
+        @Override
+        public int getLoginTimeout() throws SQLException {
+            return DATA_SOURCE.getLoginTimeout();
+        }
+
+        @Override
+        public Logger getParentLogger() throws SQLFeatureNotSupportedException {
+            return DATA_SOURCE.getParentLogger();
+        }
+
+        @Override
+        public <T> T unwrap(Class<T> iface) throws SQLException {
+            return DATA_SOURCE.unwrap(iface);
+        }
+
+        @Override
+        public boolean isWrapperFor(Class<?> iface) throws SQLException {
+            return DATA_SOURCE.isWrapperFor(iface);
+        }
     }
 
     /** Work done on one connection inside a transaction. */
@@ -33,7 +141,7 @@ public final class Database {
      * rolls back on any exception (a refusal, a failed audit write), so nothing is half-saved.
      */
     public static <T> T transaction(Work<T> work) throws SQLException {
-        try (Connection c = DATA_SOURCE.getConnection()) {
+        try (Connection c = connection()) {
             c.setAutoCommit(false);
             try {
                 T result = work.run(c);

@@ -33,6 +33,9 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
+            // A screen showing the sheet as of a date changes nothing, and reads the sheet as it stood then.
+            config.routes.before("/api/sheets/{id}/*", AsOfController::before);
+            config.routes.after("/api/*", AsOfController::after);
             // A viewer changes nothing on a sheet.
             config.routes.before("/api/sheets/{id}/*", RoleController::refuseViewer);
             // An archived sheet changes no more.

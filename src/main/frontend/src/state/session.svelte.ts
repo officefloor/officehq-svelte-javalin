@@ -3,8 +3,21 @@ import { postJson } from '../api/http';
 import { loadPeople, loadWatches } from './people.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { claims } from './claims.svelte';
+import { view } from './view.svelte';
 
 export const session = $state({ user: '', sheet: '', today: '', archived: false });
+
+/** The date every figure on screen is worked out for: the as-of date while one is set, else the
+ *  sheet's today. */
+export function sheetToday(): string {
+  return view.asOf || session.today;
+}
+
+/** Show the sheet as of the end of `date` (blank: as it stands), re-read from the store. */
+export async function setAsOf(date: string): Promise<void> {
+  view.asOf = date;
+  if (session.sheet) await loadPeople(session.sheet);
+}
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ name: string }>('/api/signin', { name });

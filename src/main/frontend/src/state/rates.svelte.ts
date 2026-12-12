@@ -5,7 +5,7 @@ import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
-import { session } from './session.svelte';
+import { sheetToday } from './session.svelte';
 import { latePctOn, floorOn, policyDate, settingNow } from './settings.svelte';
 
 export interface Rate {
@@ -71,7 +71,7 @@ export function rateOn(grade: Grade, date: string): string | null {
 
 /** The grade's rate in force on the sheet's today. */
 export function rateOf(grade: Grade): string | null {
-  return rateOn(grade, session.today);
+  return rateOn(grade, sheetToday());
 }
 
 /** How a claim's figures round: half up, or half to even. */
@@ -128,7 +128,7 @@ function floored(due: bigint | null, date: string): bigint | null {
 /** The full 30 days an open (OPEN or PENDING) claim is overdue on the sheet's today; 0 when it is not overdue. */
 function latePeriods(claim: Claim): number {
   if (!isOverdue(claim)) return 0;
-  const days = (Date.parse(`${session.today}T00:00:00Z`) - Date.parse(`${dueBy(claim)}T00:00:00Z`)) / 86_400_000;
+  const days = (Date.parse(`${sheetToday()}T00:00:00Z`) - Date.parse(`${dueBy(claim)}T00:00:00Z`)) / 86_400_000;
   return Math.floor(days / 30);
 }
 
@@ -184,7 +184,7 @@ export function claimDue(claim: Claim, person: Person): string {
 function figuresCents(person: Person): bigint | null {
   const counted = claimsOf(person.id).filter(counts);
   const now = gradeNow(person);
-  const ended = rateEnded(now, session.today);
+  const ended = rateEnded(now, sheetToday());
   // A due at another grade (the one in force on the claim's date), or any due once the grade's
   // rate has run out by today, is a figure of its own too.
   const ownFigure = (c: Claim) =>
@@ -222,12 +222,12 @@ export function personExcess(person: Person): string {
  *  claims dated within the 90 days up to and including the sheet's today; 0.00 with none. */
 export function personBacking(person: Person, everyone: Person[]): string {
   const patrons = everyone.filter((p) => person.patrons.includes(p.id));
-  const since = plusDays(session.today, -89);
+  const since = plusDays(sheetToday(), -89);
   return shown(
     patrons.reduce(
       (sum, p) =>
         claimsOf(p.id)
-          .filter((c) => c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= session.today)
+          .filter((c) => c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= sheetToday())
           .reduce((s, c) => s + BigInt(cents(c.settledDue!)), sum),
       0n,
     ),
@@ -247,7 +247,7 @@ export function dueBy(claim: Claim): string {
 /** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by is before the
  *  sheet's today. */
 export function isOverdue(claim: Claim): boolean {
-  return isOpen(claim) && !isDeferred(claim) && dueBy(claim) < session.today;
+  return isOpen(claim) && !isDeferred(claim) && dueBy(claim) < sheetToday();
 }
 
 /** A person's overdue claims that count (not on hold): how many, and their figures added up (a

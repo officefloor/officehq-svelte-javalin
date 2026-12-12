@@ -1,7 +1,7 @@
 // The claims on the active sheet, newest first. Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { people, heldOn } from './people.svelte';
-import { session } from './session.svelte';
+import { session, sheetToday } from './session.svelte';
 
 export interface Claim {
   id: number;
@@ -81,7 +81,7 @@ export function isOpen(claim: Claim): boolean {
 /** Whether the claim is deferred: its deferred-until date is after the sheet's today. Until then it
  *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
 export function isDeferred(claim: Claim): boolean {
-  return claim.deferredUntil !== null && claim.deferredUntil > session.today;
+  return claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
 }
 
 /** Whether the person's last statement binds the claim: stated, and not PENDING (a PENDING claim
@@ -150,7 +150,7 @@ export function claimsOf(personId: number): Claim[] {
 function heldClaim(claim: Claim): boolean {
   const person = people.list.find((p) => p.id === claim.personId);
   if (person === undefined) return false;
-  return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= session.today);
+  return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= sheetToday());
 }
 
 /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
@@ -167,7 +167,7 @@ const ACTIVE_DAYS = 30;
 /** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
  *  ACTIVE_DAYS days up to and including the sheet's today. */
 export function isActive(personId: number): boolean {
-  const today = session.today;
+  const today = sheetToday();
   const since = new Date(Date.parse(`${today}T00:00:00Z`) - (ACTIVE_DAYS - 1) * 86_400_000)
     .toISOString()
     .slice(0, 10);

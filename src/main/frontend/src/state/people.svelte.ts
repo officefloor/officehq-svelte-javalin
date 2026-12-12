@@ -99,7 +99,11 @@ function base(sheet: string): string {
 
 /** Re-read the sheet's people, their claims, the rates and the periods from the store; a reply for a sheet no longer
  *  active is dropped. */
+let loads = 0;
+
 export async function loadPeople(sheet: string): Promise<void> {
+  // Only the latest load is shown (a load for another sheet, or as of another date, may still answer).
+  const load = ++loads;
   people.sheet = sheet;
   people.list = [];
   claims.sheet = sheet;
@@ -129,7 +133,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchDelegations(sheet),
     fetchClaimLocks(sheet),
   ]);
-  if (people.sheet !== sheet) return;
+  if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
   claims.locks = lockList;
   rates.list = rateList;

@@ -1,7 +1,7 @@
 // A person's dated grade: each grade recorded is in force from its from-date (the first one from
 // the beginning of time) until the person's next from-date.
 import type { Grade, Person } from './people.svelte';
-import { session } from './session.svelte';
+import { sheetToday } from './session.svelte';
 
 /** The person's grade in force on `date`: the one whose from-date is the latest on or before it (no
  *  from-date: from the beginning of time). */
@@ -16,5 +16,5 @@ export function gradeOn(person: Person, date: string): Grade {
 
 /** The person's grade in force on the sheet's today: the grade the list shows. */
 export function gradeNow(person: Person): Grade {
-  return gradeOn(person, session.today);
+  return gradeOn(person, sheetToday());
 }

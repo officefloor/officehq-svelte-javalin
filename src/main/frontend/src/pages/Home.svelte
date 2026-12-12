@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet } from '../state/session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../state/session.svelte';
+  import { view } from '../state/view.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -30,6 +31,33 @@
     }
   }
   let signinBusy = false;
+
+  let asofInput = $state('');
+  let asofError = $state('');
+
+  async function submitAsOf(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    asofError = '';
+    const date = asofInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      asofError = 'Type a date (yyyy-mm-dd) to show the sheet as of.';
+      return;
+    }
+    try {
+      await setAsOf(date);
+    } catch {
+      asofError = 'Could not show the sheet as of that date.';
+    }
+  }
+
+  async function clearAsOf(): Promise<void> {
+    asofError = '';
+    try {
+      await setAsOf('');
+    } catch {
+      asofError = 'Could not show the sheet as it stands.';
+    }
+  }
 
   async function submitToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -122,6 +150,16 @@
         />
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
+    </form>
+    <form data-testid="asof-form" onsubmit={submitAsOf}>
+      <p>As of: <strong data-testid="sheet-asof">{view.asOf}</strong></p>
+      <label>
+        Show as of
+        <input type="date" data-testid="asof-date" bind:value={asofInput} oninput={() => (asofError = '')} />
+      </label>
+      <button type="submit" data-testid="asof-set">Set as-of</button>
+      <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
+      {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
     </form>
 
     <Settings />
