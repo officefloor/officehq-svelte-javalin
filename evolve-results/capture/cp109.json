@@ -1,0 +1,64 @@
+{
+  "checkpoint": 109,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp109_parent-sheet-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet may name a parent sheet (settings, SETTING_CHANGED key=parent value=<sheet id>; not\ndated). A sheet cannot be its own parent, nor name a sheet that has this sheet as an ancestor; and\nthe parent must be a sheet that exists (has been loaded); each is refused with an error on the\nsettings. When a grade has no rate in force on a date on this sheet, the parent's rate for that grade\nand date is used, then the parent's parent, up to three levels up. Show the parent sheet id on the\nscreen (nothing when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet may name a parent sheet (settings, SETTING_CHANGED key=parent value=<sheet id>; not\ndated). A sheet cannot be its own parent, nor name a sheet that has this sheet as an ancestor; and\nthe parent must be a sheet that exists (has been loaded); each is refused with an error on the\nsettings. When a grade has no rate in force on a date on this sheet, the parent's rate for that grade\nand date is used, then the parent's parent, up to three levels up. Show the parent sheet id on the\nscreen (nothing when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6fa327bd09d4342d9cc03de650cade917544fcc1",
+  "reset_sha": "",
+  "preagent_sha": "728635c2a08a1e3f06e2b51e7125bc32235c0c5b",
+  "prev_sha": "728635c2a08a1e3f06e2b51e7125bc32235c0c5b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.3179076000000003,
+    "input_tokens": 78,
+    "output_tokens": 24042,
+    "cache_read_tokens": 3734458,
+    "cache_creation_tokens": 136233,
+    "num_turns": 44,
+    "duration_ms": 393573,
+    "duration_api_ms": 220251,
+    "model": "claude-opus-5-5",
+    "session_id": "91ab4a21-577f-4a5c-91e1-5764352b7a59",
+    "stop_reason": "success",
+    "result_text": "The parent-sheet feature is in, and `bin/e2e` passes all 4 tests in the spec. The app log shows no uncaught exceptions.\n\n**What it does**\n- **Setting:** `parent` is a new setting on the settings form (`setting-parent`, with `setting-parent-current`). It isn't dated, and saving a blank value clears it. A save writes `SETTING_CHANGED ... key=parent value=<id>` to the audit file. It also writes the `ROLLUP`/`TOTALS` lines for any figures it moved, the same way the other settings that change dues do.\n- **Refusals:** the server refuses three cases, and the screen shows the reason in `settings-error`. Nothing is written in any of them.\n  - the sheet naming itself;\n  - a sheet that has never been loaded;\n  - a sheet that has this sheet anywhere above it.\n- **Rate lookup:** when a grade has no rate in force on a date on this sheet, the parent's rate for that date is used, then the grandparent's, up to three levels up. This one rule is now used everywhere a due is worked out: claim dues, person and sheet totals, statements, the rate preview, and the \"in force today\" rates shown on screen. The screen gets the ancestors' rates from a new endpoint, `GET /api/sheets/{id}/rates/inherited`.\n- **Display:** `sheet-parent` shows the parent's id, or nothing when there is none.\n\n**Choices worth checking**\n- **As-of view:** the as-of view shows the sheet's *current* parent, but takes the ancestors' rates as they stood on the as-of date. Scenario 3 needs exactly this: the parent still shows, while the rates read `n/a` because the parent had no rates on that date.\n- **Ran-out rates:** a rate that ran out (past its to-date) on any level now counts as \"ran out\" for the n/a rule, but only when no level has a rate in force that day. The request doesn't say how inheritance should interact with that rule, so this is my call.\n\n**Fix outside the request:** scenario 3 exposed an existing bug. Viewing a sheet as of a past date failed whenever someone added since that date was in a pool, because their pool memberships blocked removing them from the view. I fixed it in `SheetHistory.java`. This was needed for the test to pass, and it applies to all sheets, not just ones with a parent.\n\n**Files changed**\n- **Server:** a migration (`V67__sheet_parent.sql`, which adds a parent column to the sheet), `RateController`, `SettingController`, `Rollup`, `ClaimController`, `StatementController`, `AsOfController`, `SheetHistory` and `Application`.\n- **Front end:** `rates.svelte.ts`, `people.svelte.ts`, `Settings.svelte` and `Home.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.3179076000000003,
+        "num_turns": 44,
+        "duration_ms": 393573,
+        "duration_api_ms": 220251,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp109.agent.jsonl",
+  "agent_diff_file": "cp109.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

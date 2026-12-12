@@ -1,0 +1,824 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 2c3ec59..9e450d9 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,6 +1,8 @@
+ <script lang="ts">
+   import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, POT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+   import { GRADES, type Grade } from '../state/people.svelte';
++  import { reloadInherited } from '../state/rates.svelte';
++  import { HttpError } from '../api/http';
+ 
+   let clerkLimit = $state('');
+   let floor = $state('');
+@@ -11,6 +13,7 @@
+   let entryDate = $state('');
+   let graceDays = $state('');
+   let pot = $state('');
++  let parent = $state('');
+   let cap = $state('');
+   let proofThreshold = $state('');
+   let noteThreshold = $state('');
+@@ -24,7 +27,7 @@
+   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
+   // The fields typed in since the last save: only those are saved.
+-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, pot: false, cap: false, proofThreshold: false, noteThreshold: false };
++  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, pot: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false };
+   // The from-date typed for each dated key (blank: the sheet's today).
+   let froms = $state<Record<string, string>>({});
+   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
+@@ -58,6 +61,7 @@
+     const ed = entryDate.trim();
+     const gd = graceDays.trim();
+     const pt0 = pot.trim();
++    const par = parent.trim();
+     const cp = cap.trim();
+     const pt = proofThreshold.trim();
+     const nt = noteThreshold.trim();
+@@ -206,6 +210,11 @@
+         await saveSetting('pot', pt0);
+         changed.pot = false;
+       }
++      if (changed.parent) {
++        await saveSetting('parent', par);
++        changed.parent = false;
++        await reloadInherited();
++      }
+       if (changed.cap) {
+         await saveSetting('cap', cp, from('cap'));
+         froms['cap'] = '';
+@@ -234,8 +243,9 @@
+           permsChanged[a] = false;
+         }
+       }
+-    } catch {
+-      settingsError = 'Could not save the settings.';
++    } catch (e) {
++      const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
++      settingsError = title ? `Could not save the settings: ${title}.` : 'Could not save the settings.';
+     } finally {
+       settingsBusy = false;
+     }
+@@ -584,6 +594,26 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-pot-current">{settings.values['pot'] ?? ''}</strong></span>
++    <label>
++      Parent sheet
++      <input
++        data-testid="setting-parent"
++        placeholder="none"
++        bind:value={parent}
++        oninput={() => {
++          settingsError = '';
++          changed.parent = true;
++        }}
++        onkeydown={(e) => {
++          // Clearing the field, even one already blank, sets no parent: no input event fires then.
++          if (e.key === 'Delete' || e.key === 'Backspace') {
++            settingsError = '';
++            changed.parent = true;
++          }
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-parent-current">{settings.values['parent'] ?? ''}</strong></span>
+     <label>
+       Cap
+       <input
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index f15875b..7c21e61 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../state/session.svelte';
+   import { view } from '../state/view.svelte';
++  import { settings } from '../state/settings.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Periods from '../components/Periods.svelte';
+@@ -143,6 +144,7 @@
+       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
+     </p>
++    <p>Parent sheet: <strong data-testid="sheet-parent">{settings.values['parent'] ?? ''}</strong></p>
+     <form data-testid="sheet-today-form" onsubmit={submitToday}>
+       <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
+       <label>
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 7e9653a..bcaf4a5 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -1,7 +1,7 @@
+ // The people on the active sheet, in the order they were added.
+ import { getJson, postJson, HttpError } from '../api/http';
+ import { claims, claimSelection, fetchClaims, fetchClaimLocks, usedTags, fetchUsedTags, type Claim } from './claims.svelte';
+-import { rates, fetchRates } from './rates.svelte';
++import { rates, fetchRates, fetchInherited } from './rates.svelte';
+ import { periods, fetchPeriods } from './periods.svelte';
+ import { holidays, fetchHolidays } from './holidays.svelte';
+ import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
+@@ -122,6 +122,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   personSelection.ids = [];
+   rates.sheet = sheet;
+   rates.list = [];
++  rates.inherited = [];
+   periods.sheet = sheet;
+   periods.list = [];
+   holidays.sheet = sheet;
+@@ -140,7 +141,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   settings.delegations = [];
+   watches.sheet = '';
+   watches.ids = [];
+-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList] = await Promise.all([
++  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList] = await Promise.all([
+     getJson<Person[]>(base(sheet)),
+     fetchClaims(sheet),
+     fetchRates(sheet),
+@@ -155,12 +156,14 @@ export async function loadPeople(sheet: string): Promise<void> {
+     fetchVoidReasons(sheet),
+     fetchTemplates(sheet),
+     fetchPools(sheet),
++    fetchInherited(sheet),
+   ]);
+   if (people.sheet !== sheet || load !== loads) return;
+   claims.list = claimList;
+   claims.locks = lockList;
+   usedTags.list = tagList;
+   rates.list = rateList;
++  rates.inherited = inheritedList;
+   periods.list = periodList;
+   holidays.list = holidayList;
+   voidReasons.list = voidReasonList;
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 7ee0c56..69eea28 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -1,5 +1,7 @@
+ // The active sheet's rates for each grade (a percent, two decimals, each in force from its
+-// from-date through its to-date, when it has one), and the dues they give.
++// from-date through its to-date, when it has one), its ancestors' rates (a grade with no rate in
++// force on a date takes its parent sheet's, then the parent's parent's, up to three levels up), and
++// the dues they give.
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+ import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, type Claim } from './claims.svelte';
+@@ -17,7 +19,8 @@ export interface Rate {
+   to: string | null;
+ }
+ 
+-export const rates = $state({ sheet: '', list: [] as Rate[] });
++/** `list` the sheet's own rates; `inherited` its ancestors' rates, one list per level, nearest first. */
++export const rates = $state({ sheet: '', list: [] as Rate[], inherited: [] as Rate[][] });
+ 
+ /** A percent the server accepts: 0 or more, up to two decimals. */
+ export const PCT = /^(\d{1,7}(\.\d{1,2})?|\.\d{1,2})$/;
+@@ -33,6 +36,18 @@ export function fetchRates(sheet: string): Promise<Rate[]> {
+   return getJson<Rate[]>(base(sheet));
+ }
+ 
++/** The rates of the sheet's ancestors, one list per level, nearest first. */
++export function fetchInherited(sheet: string): Promise<Rate[][]> {
++  return getJson<Rate[][]>(`${base(sheet)}/inherited`);
++}
++
++/** Re-reads the active sheet's ancestors' rates (after its parent changes). */
++export async function reloadInherited(): Promise<void> {
++  const sheet = rates.sheet;
++  const inherited = await fetchInherited(sheet);
++  if (rates.sheet === sheet) rates.inherited = inherited;
++}
++
+ /** Sets a grade's rate from a from-date (blank: from the beginning of time) through a to-date
+  *  (blank: no end), replacing the rate the grade already has for that from-date. */
+ export async function setRate(grade: Grade, pct: string, from: string, to: string): Promise<void> {
+@@ -57,29 +72,38 @@ export function previewRate(grade: Grade, pct: string): Promise<RatePreview> {
+   return getJson<RatePreview>(`${base(rates.sheet)}/preview?${q}`);
+ }
+ 
+-/** The grade's rate whose from-date is the latest on or before `date` (a rate with no from-date
+- *  applies from the beginning of time), whether or not it has ended; null when there is none. */
+-function latestRate(grade: Grade, date: string): Rate | null {
++/** Of one level's rates, the grade's rate whose from-date is the latest on or before `date` (a
++ *  rate with no from-date applies from the beginning of time), whether or not it has ended; null
++ *  when there is none. */
++function latestRate(list: Rate[], grade: Grade, date: string): Rate | null {
+   let best: Rate | null = null;
+-  for (const r of rates.list) {
++  for (const r of list) {
+     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+   }
+   return best;
+ }
+ 
+-/** Whether the grade's rate that would apply on `date` ended (its to-date) before it. */
+-function rateEnded(grade: Grade, date: string): boolean {
+-  const best = latestRate(grade, date);
+-  return best !== null && best.to !== null && best.to < date;
++/** The sheet's own rates, then each ancestor's, nearest first. */
++function levels(): Rate[][] {
++  return [rates.list, ...rates.inherited];
+ }
+ 
+-/** The grade's rate in force on `date`: the one whose from-date is the latest on or before it,
+- *  unless its to-date is before `date`; null when there is none. */
++/** The grade's rate in force on `date`: on the sheet, the one whose from-date is the latest on or
++ *  before it, unless its to-date is before `date`; with none, the nearest ancestor's; null when no
++ *  level has one. */
+ export function rateOn(grade: Grade, date: string): string | null {
+-  const best = latestRate(grade, date);
+-  if (best === null || (best.to !== null && best.to < date)) return null;
+-  return best.pct;
++  for (const list of levels()) {
++    const best = latestRate(list, grade, date);
++    if (best !== null && (best.to === null || best.to >= date)) return best.pct;
++  }
++  return null;
++}
++
++/** Whether the grade has no rate in force on `date` because a rate that would apply then (on some
++ *  level) ended (its to-date) before it. */
++function rateEnded(grade: Grade, date: string): boolean {
++  return rateOn(grade, date) === null && levels().some((list) => latestRate(list, grade, date) !== null);
+ }
+ 
+ /** The grade's rate in force on the sheet's today. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index dd28aab..3f315a9 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -89,6 +89,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
++            config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
+             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
+             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
+             config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfController.java b/src/main/java/net/officefloor/hq/app/AsOfController.java
+index b8e3c3a..06af49e 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfController.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfController.java
+@@ -68,6 +68,10 @@ public final class AsOfController {
+             c = Database.pooled();
+             c.setAutoCommit(false);
+             SheetHistory.view(c, sheet, asOf);
++            // The rates the sheet takes from its parent sheets are theirs as of the same date.
++            for (String ancestor : RateController.ancestors(c, sheet, RateController.LEVELS)) {
++                SheetHistory.view(c, ancestor, asOf);
++            }
+             Database.beginView(c);
+             ctx.attribute(LOCK, lock);
+         } catch (SQLException | RuntimeException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ed8dde3..5babcdd 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1759,29 +1759,15 @@ public final class ClaimController {
+ 
+     /**
+      * The sheet's rate in force on {@code date} for the grade the person has on that date: the one
+-     * whose from-date is the latest on or before it (no from-date: from the beginning of time); null
+-     * when there is none, or when that one's to-date is before {@code date}.
++     * whose from-date is the latest on or before it (no from-date: from the beginning of time), unless
++     * its to-date is before {@code date}; with none, the parent sheets' ({@link RateController.Chain});
++     * null when no level has one.
+      */
+     private static BigDecimal rateOn(Connection c, String sheet, long personId, LocalDate date)
+             throws SQLException {
+         String grade = PersonController.gradeOn(
+                 PersonController.grades(c, sheet).getOrDefault(personId, List.of()), date);
+-        try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT r.pct, r.to_date FROM rate r WHERE r.sheet_id = ? AND r.grade = ?"
+-                        + " AND (r.from_date IS NULL OR r.from_date <= ?)"
+-                        + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
+-            ps.setString(1, sheet);
+-            ps.setString(2, grade);
+-            ps.setDate(3, Date.valueOf(date));
+-            try (ResultSet rs = ps.executeQuery()) {
+-                if (!rs.next()) {
+-                    return null;
+-                }
+-                // A rate applies through its to-date: after it the grade has no rate.
+-                Date to = rs.getDate(2);
+-                return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
+-            }
+-        }
++        return RateController.chain(c, sheet).on(grade, date);
+     }
+ 
+     /** Checks a claim's values; a blank date is {@code today}: the sheet's default entry date. */
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 3308b8e..9e36da1 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -11,7 +11,9 @@ import java.sql.SQLException;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Objects;
+ import java.util.Set;
+ import java.util.regex.Pattern;
+ 
+@@ -19,15 +21,166 @@ import java.util.regex.Pattern;
+  * The sheet's rates for each grade: a percent (0.00 or more, up to two decimals), in force from its
+  * from-date (or, with none, from the beginning of time) until the grade's next from-date, and
+  * through its to-date when it has one (after it, with no later from-date, the grade has no rate).
++ * <p>
++ * A sheet may name a parent sheet: when a grade has no rate in force on a date on this sheet, the
++ * parent's rate for that grade and date is used, then the parent's parent's, up to
++ * {@value #LEVELS} levels up ({@link Chain}).
+  */
+ public final class RateController {
+ 
+     private static final Set<String> GRADES = Set.of("A", "B", "C");
+     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
+ 
++    /** How many levels of parent sheets a rate is looked up through. */
++    static final int LEVELS = 3;
++
+     private RateController() {
+     }
+ 
++    /** One rate record of a sheet: {@code from} null from the beginning of time, {@code to} null no end. */
++    record Entry(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
++    }
++
++    /**
++     * The rates a sheet's figures take: its own, then its parent's, its parent's parent's ... up to
++     * {@value #LEVELS} levels up. On a date a grade takes the first level's rate in force then.
++     */
++    static final class Chain {
++        private final List<List<Entry>> levels;
++
++        Chain(List<List<Entry>> levels) {
++            this.levels = levels;
++        }
++
++        /** The grade's rate in force on {@code date}: the sheet's own, else the nearest ancestor's;
++         *  null when no level has one. */
++        BigDecimal on(String grade, LocalDate date) {
++            for (List<Entry> level : levels) {
++                Entry best = latest(level, grade, date);
++                if (best != null && (best.to() == null || !best.to().isBefore(date))) {
++                    return best.pct();
++                }
++            }
++            return null;
++        }
++
++        /** Whether the grade has no rate in force on {@code date} because a rate that would apply
++         *  then (on some level) ended (its to-date) before it. */
++        boolean ended(String grade, LocalDate date) {
++            if (on(grade, date) != null) {
++                return false;
++            }
++            for (List<Entry> level : levels) {
++                if (latest(level, grade, date) != null) {
++                    return true;
++                }
++            }
++            return false;
++        }
++
++        /** This chain with {@code pct} the sheet's own rate for {@code grade} on every date. */
++        Chain withOwn(String grade, BigDecimal pct) {
++            List<Entry> own = new ArrayList<>();
++            for (Entry e : levels.get(0)) {
++                if (!Objects.equals(e.grade(), grade)) {
++                    own.add(e);
++                }
++            }
++            own.add(new Entry(grade, pct, null, null));
++            List<List<Entry>> out = new ArrayList<>(levels);
++            out.set(0, own);
++            return new Chain(out);
++        }
++
++        /** The grade's rate on one level with the latest from-date on or before {@code date}; null when none. */
++        private static Entry latest(List<Entry> level, String grade, LocalDate date) {
++            Entry best = null;
++            for (Entry r : level) {
++                if (!Objects.equals(r.grade(), grade) || (r.from() != null && r.from().isAfter(date))) {
++                    continue;
++                }
++                if (best == null || (best.from() == null && r.from() != null)
++                        || (best.from() != null && r.from() != null && r.from().isAfter(best.from()))) {
++                    best = r;
++                }
++            }
++            return best;
++        }
++    }
++
++    /** The sheet's parent sheet's id; null when it has none (or there is no such sheet). */
++    static String parent(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /** The sheet's ancestors, nearest first, at most {@code max} of them. */
++    static List<String> ancestors(Connection c, String sheet, int max) throws SQLException {
++        List<String> out = new ArrayList<>();
++        Set<String> seen = new HashSet<>(Set.of(sheet));
++        String at = sheet;
++        while (out.size() < max) {
++            at = parent(c, at);
++            if (at == null || !seen.add(at)) {
++                break;
++            }
++            out.add(at);
++        }
++        return out;
++    }
++
++    /** One sheet's own rate records. */
++    static List<Entry> entries(Connection c, String sheet) throws SQLException {
++        List<Entry> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date from = rs.getDate(3);
++                    Date to = rs.getDate(4);
++                    out.add(new Entry(rs.getString(1), rs.getBigDecimal(2),
++                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** The rates the sheet's figures take: its own, then its ancestors'. */
++    static Chain chain(Connection c, String sheet) throws SQLException {
++        List<List<Entry>> levels = new ArrayList<>();
++        levels.add(entries(c, sheet));
++        for (String a : ancestors(c, sheet, LEVELS)) {
++            levels.add(entries(c, a));
++        }
++        return new Chain(levels);
++    }
++
++    /**
++     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, one list per level,
++     * nearest first (at most {@value #LEVELS}); empty when it has no parent.
++     */
++    public static void inherited(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        List<List<Rate>> out = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            for (String a : ancestors(c, sheet, LEVELS)) {
++                List<Rate> level = new ArrayList<>();
++                for (Entry e : entries(c, a)) {
++                    level.add(new Rate(e.grade(), e.pct().setScale(2).toPlainString(),
++                            e.from() == null ? null : e.from().toString(), e.to() == null ? null : e.to().toString()));
++                }
++                out.add(level);
++            }
++        }
++        ctx.json(out);
++    }
++
+     public record RateInput(String grade, String pct, String from, String to) {
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d36e368..7902312 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -111,9 +111,6 @@ public final class Rollup {
+         return take(c, sheet);
+     }
+ 
+-    private record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+-    }
+-
+     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
+             BigDecimal statedDue, String corrects, LocalDate dueBy) {
+     }
+@@ -154,13 +151,13 @@ public final class Rollup {
+      * A counted claim's figure: its settled due (late charge frozen in), or its stated due or its due
+      * at the rate on its date, with its late charge on top when overdue, then raised to the sheet's floor.
+      */
+-    private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
++    private static BigDecimal figure(Counted cl, RateController.Chain rates, List<PersonController.GradeFrom> grades,
+             ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
+         if (cl.settledDue() != null) {
+             return cl.settledDue();
+         }
+         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
+-                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()),
++                : ClaimController.liveDue(cl.amount(), rates.on(PersonController.gradeOn(grades, cl.date()), cl.date()),
+                         late.mode(roundingDate(cl, numbered)));
+         return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId());
+     }
+@@ -181,7 +178,7 @@ public final class Rollup {
+                 }
+             }
+         }
+-        List<Rate> rates = rates(c, sheet);
++        RateController.Chain rates = RateController.chain(c, sheet);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+@@ -220,7 +217,7 @@ public final class Rollup {
+                     return null;
+                 }
+                 Counted cl = counted(rs);
+-                return figure(cl, rates(c, sheet),
++                return figure(cl, RateController.chain(c, sheet),
+                         PersonController.grades(c, sheet).getOrDefault(cl.personId(), List.of()),
+                         ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
+             }
+@@ -238,14 +235,8 @@ public final class Rollup {
+      * statement, or with a settled due, keeps its figure. Reads only.
+      */
+     static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
+-        List<Rate> rates = rates(c, sheet);
+-        List<Rate> candidate = new ArrayList<>();
+-        for (Rate r : rates) {
+-            if (!Objects.equals(r.grade(), grade)) {
+-                candidate.add(r);
+-            }
+-        }
+-        candidate.add(new Rate(grade, pct, null, null));
++        RateController.Chain rates = RateController.chain(c, sheet);
++        RateController.Chain candidate = rates.withOwn(grade, pct);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+@@ -279,25 +270,9 @@ public final class Rollup {
+         return new Preview(count, money(diff));
+     }
+ 
+-    private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+-        List<Rate> rates = new ArrayList<>();
+-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+-            ps.setString(1, sheet);
+-            try (ResultSet rs = ps.executeQuery()) {
+-                while (rs.next()) {
+-                    Date from = rs.getDate(3);
+-                    Date to = rs.getDate(4);
+-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2),
+-                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
+-                }
+-            }
+-        }
+-        return rates;
+-    }
+-
+     private static Snapshot take(Connection c, String sheet) throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);
+-        List<Rate> rates = rates(c, sheet);
++        RateController.Chain rates = RateController.chain(c, sheet);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+@@ -332,7 +307,7 @@ public final class Rollup {
+                     String gradeToday = PersonController.gradeOn(personGrades, today);
+                     // A grade whose rate ran out by today: a claim's due at a rate it had before is a
+                     // figure of its own.
+-                    boolean ended = rateEnded(rates, gradeToday, today);
++                    boolean ended = rates.ended(gradeToday, today);
+                     boolean kept = false;
+                     for (Counted cl : claims.getOrDefault(id, List.of())) {
+                         claimed = claimed.add(cl.amount());
+@@ -350,7 +325,7 @@ public final class Rollup {
+                         }
+                     }
+                     overdueFigures.add(overdue);
+-                    boolean na = rateOn(rates, gradeToday, today) == null && !kept;
++                    boolean na = rates.on(gradeToday, today) == null && !kept;
+                     due = SettingController.capped(due, cap);
+                     claimedTotal = claimedTotal.add(claimed);
+                     if (!na) {
+@@ -382,36 +357,6 @@ public final class Rollup {
+         return sum;
+     }
+ 
+-    /**
+-     * The grade's rate in force on {@code date}: the one with the latest from-date on or before it,
+-     * unless its to-date is before {@code date}; null when none.
+-     */
+-    private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
+-        Rate best = latest(rates, grade, date);
+-        return best == null || (best.to() != null && best.to().isBefore(date)) ? null : best.pct();
+-    }
+-
+-    /** Whether the grade's rate that would apply on {@code date} ended (its to-date) before it. */
+-    private static boolean rateEnded(List<Rate> rates, String grade, LocalDate date) {
+-        Rate best = latest(rates, grade, date);
+-        return best != null && best.to() != null && best.to().isBefore(date);
+-    }
+-
+-    /** The grade's rate with the latest from-date on or before {@code date}; null when none. */
+-    private static Rate latest(List<Rate> rates, String grade, LocalDate date) {
+-        Rate best = null;
+-        for (Rate r : rates) {
+-            if (!Objects.equals(r.grade(), grade) || (r.from() != null && r.from().isAfter(date))) {
+-                continue;
+-            }
+-            if (best == null || (best.from() == null && r.from() != null)
+-                    || (best.from() != null && r.from() != null && r.from().isAfter(best.from()))) {
+-                best = r;
+-            }
+-        }
+-        return best;
+-    }
+-
+     private static String money(BigDecimal v) {
+         return v.setScale(2).toPlainString();
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 510489a..7354ab7 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -43,7 +43,9 @@ import java.util.regex.Pattern;
+  * its late charge's 30-day boundaries count from there (the due-by shown is unchanged);
+  * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
+  * to-date plus the grace days is before the new today is closed;
+- * {@code pot}, two decimals or blank (none), not dated: shared out as cuts among a balanced pool's members.
++ * {@code pot}, two decimals or blank (none), not dated: shared out as cuts among a balanced pool's members;
++ * {@code parent}, a sheet id or blank (none), not dated: the sheet whose rates (then its parent's, up to
++ * three levels up) a grade takes on a date it has no rate of its own ({@link RateController.Chain}).
+  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
+  * <p>
+  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
+@@ -71,6 +73,9 @@ public final class SettingController {
+     /** The pot: two decimals, shared out as cuts among each balanced pool's members; blank (the
+      *  start) means none. Not dated. */
+     public static final String POT = "pot";
++    /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
++     *  blank (the start) means none. Not dated. */
++    public static final String PARENT = "parent";
+     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
+      *  before it is settled or approved; blank (the start) means none. */
+     public static final String PROOF_THRESHOLD = "proof-threshold";
+@@ -251,6 +256,8 @@ public final class SettingController {
+             out.put(GRACE_DAYS, grace == null ? "" : grace.toString());
+             BigDecimal pot = pot(c, sheet);
+             out.put(POT, pot == null ? "" : pot.toPlainString());
++            String parent = RateController.parent(c, sheet);
++            out.put(PARENT, parent == null ? "" : parent);
+             for (String action : RoleController.STANDING.keySet()) {
+                 out.put(PERM + action, RoleController.permission(c, sheet, action));
+             }
+@@ -337,6 +344,33 @@ public final class SettingController {
+             ctx.json(new Setting(key, shown, null));
+             return;
+         }
++        if (PARENT.equals(key)) {
++            Database.transaction(c -> {
++                // The parent moves the rates a grade takes, so the change audits the figures it moved.
++                Rollup.Snapshot before = Rollup.before(c, sheet);
++                if (!raw.isEmpty()) {
++                    if (raw.equals(sheet)) {
++                        throw new BadRequestResponse("A sheet cannot be its own parent");
++                    }
++                    if (!exists(c, raw)) {
++                        throw new BadRequestResponse("The parent must be a sheet that exists");
++                    }
++                    if (RateController.ancestors(c, raw, Integer.MAX_VALUE).contains(sheet)) {
++                        throw new BadRequestResponse("The parent cannot be a sheet that has this sheet as an ancestor");
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
++                    ps.setString(1, raw.isEmpty() ? null : raw);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + raw);
++                before.audit(c, by);
++                return null;
++            });
++            ctx.json(new Setting(key, raw, null));
++            return;
++        }
+         String column;
+         LocalDate stored;
+         if (POLICY_DATE.equals(key)) {
+@@ -557,6 +591,16 @@ public final class SettingController {
+         }
+     }
+ 
++    /** Whether the sheet exists: it has been loaded. */
++    static boolean exists(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++
+     /** The sheet's pot, two decimals; null when blank (none). */
+     static BigDecimal pot(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index e004d20..2080999 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -36,7 +36,7 @@ public final class SheetHistory {
+             "sheet_permission", "person_alias");
+ 
+     /** Columns never put back: keys, and what decides no figure (and must stay unique). */
+-    private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY");
++    private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY", "PARENT_ID");
+     private static final Set<String> PERSON_KEEP = Set.of("ID", "SHEET_ID", "NAME", "NAME_KEY");
+     private static final Set<String> ROW_KEEP = Set.of("ID");
+     /** Columns the database computes itself: never written back. */
+@@ -133,6 +133,7 @@ public final class SheetHistory {
+         }
+         for (Long id : gone) {
+             exec(c, "DELETE FROM person_alias WHERE person_id = ?", id);
++            exec(c, "DELETE FROM pool_member WHERE person_id = ?", id);
+             exec(c, "DELETE FROM person WHERE id = ?", id);
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index f22e94f..84dd9e7 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -140,10 +140,11 @@ public final class StatementController {
+     private static Figures figures(Connection c, String sheet, long personId) throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);
+         PersonController.Person person = PersonController.person(c, sheet, personId);
+-        BigDecimal todayRate = rateOn(c, sheet, person.grade(), today);
++        RateController.Chain rates = RateController.chain(c, sheet);
++        BigDecimal todayRate = rates.on(person.grade(), today);
+         // The grade's rate ran out by today (its to-date): a claim's due at a rate it had before
+         // is a figure of its own.
+-        boolean ended = todayRate == null && hasRateFrom(c, sheet, person.grade(), today);
++        boolean ended = rates.ended(person.grade(), today);
+         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+ 
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -173,7 +174,7 @@ public final class StatementController {
+             } else {
+                 String grade = person.gradeOn(LocalDate.parse(claim.date()));
+                 figure = ClaimController.liveDue(new BigDecimal(claim.amount()),
+-                        rateOn(c, sheet, grade, LocalDate.parse(claim.date())),
++                        rates.on(grade, LocalDate.parse(claim.date())),
+                         late.mode(ClaimController.roundingDate(c, sheet, personId, LocalDate.parse(claim.date()),
+                                 claim.corrects())));
+                 // A due at another grade (the one in force on the claim's date) is a figure of its own.
+@@ -262,39 +263,4 @@ public final class StatementController {
+         }
+         return out;
+     }
+-
+-    /** Whether the grade has a rate whose from-date is on or before {@code date} (or none), ended or not. */
+-    private static boolean hasRateFrom(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+-        try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT 1 FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)")) {
+-            ps.setString(1, sheet);
+-            ps.setString(2, grade);
+-            ps.setDate(3, Date.valueOf(date));
+-            try (ResultSet rs = ps.executeQuery()) {
+-                return rs.next();
+-            }
+-        }
+-    }
+-
+-    /**
+-     * The sheet's rate for the grade in force on {@code date} (the latest from-date on or before it,
+-     * unless its to-date is before {@code date}); null when there is none.
+-     */
+-    private static BigDecimal rateOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+-        try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
+-                        + " ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY")) {
+-            ps.setString(1, sheet);
+-            ps.setString(2, grade);
+-            ps.setDate(3, Date.valueOf(date));
+-            try (ResultSet rs = ps.executeQuery()) {
+-                if (!rs.next()) {
+-                    return null;
+-                }
+-                // A rate applies through its to-date: after it the grade has no rate.
+-                Date to = rs.getDate(2);
+-                return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
+-            }
+-        }
+-    }
+ }
+diff --git a/src/main/resources/db/migration/V67__sheet_parent.sql b/src/main/resources/db/migration/V67__sheet_parent.sql
+new file mode 100644
+index 0000000..67bd7d1
+--- /dev/null
++++ b/src/main/resources/db/migration/V67__sheet_parent.sql
+@@ -0,0 +1,4 @@
++-- The sheet's parent sheet: its id, or NULL (none). Not dated. A grade with no rate in force on a
++-- date on this sheet takes the parent's rate for that date, then the parent's parent's, up to three
++-- levels up.
++ALTER TABLE sheet ADD COLUMN parent_id VARCHAR(200) NULL;
