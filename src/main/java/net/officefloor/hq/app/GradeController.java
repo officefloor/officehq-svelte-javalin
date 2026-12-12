@@ -125,8 +125,10 @@ public final class GradeController {
      * POST /api/sheets/{id}/grades/merge — a steward merges a grade into another: every person whose
      * grade in force on the sheet's today is the merged grade is given the other from the sheet's
      * today, in list order, each exactly as the person form would save it (a PERSON_EDITED record
-     * followed by its rollup lines), after a GRADE_MERGED record and before the rollup lines of
-     * the merge as a whole. The same grade twice, anyone but a
+     * followed by its rollup lines), after a GRADE_MERGED record. The merge is then made retroactive:
+     * every grade record of each moved person on the merged grade becomes the other grade, so all
+     * their claims use its rates, terms and thresholds; then come the rollup lines of the merge as a
+     * whole. The same grade twice, anyone but a
      * steward, an archived sheet, a screen shown as of a date, or a retired target is refused.
      */
     public static void merge(Context ctx) throws SQLException {
@@ -173,7 +175,7 @@ public final class GradeController {
                 Rollup.Snapshot start = Rollup.take(c, sheet);
                 List<String> lines = new ArrayList<>();
                 lines.add(Audit.entry("GRADE_MERGED", sheet, user, "from=" + from, "into=" + into));
-                int moved = 0;
+                List<Long> movedIds = new ArrayList<>();
                 for (long id : ids) {
                     PersonController.Person current = PersonController.lockPerson(c, sheet, id);
                     if (current == null || !from.equals(current.grade())) {
@@ -191,8 +193,28 @@ public final class GradeController {
                     PersonController.Person saved = PersonController.lockPerson(c, sheet, id);
                     lines.add(Audit.entry("PERSON_EDITED", sheet, user, "name=" + saved.name(), "grade=" + saved.grade()));
                     lines.addAll(Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
-                    moved++;
+                    movedIds.add(id);
                 }
+                // the merge is retroactive: every grade record of a moved person on the merged grade
+                // becomes the other grade, so all their claims, whatever their date, use its rates
+                for (long id : movedIds) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET grade = ? WHERE id = ? AND sheet_id = ? AND grade = ?")) {
+                        ps.setString(1, into);
+                        ps.setLong(2, id);
+                        ps.setString(3, sheet);
+                        ps.setString(4, from);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person_grade SET grade = ? WHERE person_id = ? AND grade = ?")) {
+                        ps.setString(1, into);
+                        ps.setLong(2, id);
+                        ps.setString(3, from);
+                        ps.executeUpdate();
+                    }
+                }
+                int moved = movedIds.size();
                 // then the rollup lines of the merge as a whole
                 lines.addAll(Rollup.lines(start, Rollup.take(c, sheet), sheet, user));
                 Audit.commitAndRecord(c, lines);
