@@ -238,7 +238,7 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people-import — per pasted line of {@code name,grade,terms,contact} (terms
-     * and contact may be absent or blank): a line whose name matches a person on the sheet (by name or
+     * and contact may be absent or blank; a blank grade is the sheet's default grade): a line whose name matches a person on the sheet (by name or
      * alias, as names are compared) updates that person as the person form's save would — the grade
      * from the sheet's today, the terms and contact only when the line gives them — writing
      * PERSON_EDITED; any other line adds a person as the person form adds one. Every line is checked
@@ -251,6 +251,7 @@ public final class PersonController {
         ImportInput body = ctx.bodyAsClass(ImportInput.class);
         String text = body == null || body.text() == null ? "" : body.text();
         List<PersonInput> inputs = new ArrayList<>();
+        List<Boolean> blankGrades = new ArrayList<>();
         for (String raw : text.split("\\r?\\n")) {
             if (raw.isBlank()) {
                 continue;
@@ -259,7 +260,10 @@ public final class PersonController {
             if (parts.length < 2) {
                 throw new BadRequestResponse("Each line must be name,grade,terms,contact");
             }
-            inputs.add(valid(new PersonInput(parts[0], parts[1], "", parts.length > 2 ? parts[2] : "",
+            // A blank grade takes the sheet's default grade, read in the import's transaction.
+            boolean blankGrade = parts[1].isBlank();
+            blankGrades.add(blankGrade);
+            inputs.add(valid(new PersonInput(parts[0], blankGrade ? "A" : parts[1], "", parts.length > 2 ? parts[2] : "",
                     parts.length > 3 ? parts[3] : "", null, null, "")));
         }
         if (inputs.isEmpty()) {
@@ -295,8 +299,13 @@ public final class PersonController {
             List<Person> people = new ArrayList<>();
             int added = 0;
             int updated = 0;
+            String defaultGrade = SettingController.defaultGrade(c, sheet);
             for (int i = 0; i < inputs.size(); i++) {
                 PersonInput in = inputs.get(i);
+                if (blankGrades.get(i)) {
+                    in = new PersonInput(in.name(), defaultGrade, in.gradeFrom(), in.terms(), in.contact(),
+                            in.version(), in.tags(), in.termsFrom());
+                }
                 Integer terms = in.terms().isEmpty() ? null : Integer.valueOf(in.terms());
                 String contact = in.contact().isEmpty() ? null : in.contact();
                 Person match = matches.get(i);

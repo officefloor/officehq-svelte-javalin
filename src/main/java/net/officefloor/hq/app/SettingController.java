@@ -108,6 +108,9 @@ public final class SettingController {
     public static final String PROOF_PHOTO = "photo";
     /** The kinds a proof may have. */
     public static final List<String> PROOF_KINDS_ALLOWED = List.of(PROOF_RECEIPT, PROOF_PHOTO);
+    /** The default grade: one of the grades, given to a person added by the quick-add bar or by an
+     *  import line with a blank grade; blank (the start) means A. Not dated. */
+    public static final String DEFAULT_GRADE = "default-grade";
     /** The fiscal year start month: 1 to 12 (1 to start). Not dated. */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
     private static final Pattern MONTH = Pattern.compile("0?[1-9]|1[0-2]");
@@ -320,6 +323,8 @@ public final class SettingController {
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
             out.put(PROOF_KINDS, String.join(",", proofKinds(c, sheet)));
+            String defaultGrade = defaultGradeSet(c, sheet);
+            out.put(DEFAULT_GRADE, defaultGrade == null ? "" : defaultGrade);
             for (String action : RoleController.STANDING.keySet()) {
                 out.put(PERM + action, RoleController.permission(c, sheet, action));
             }
@@ -429,6 +434,24 @@ public final class SettingController {
                 return null;
             });
             ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (DEFAULT_GRADE.equals(key)) {
+            if (!raw.isEmpty() && !GRADES.contains(raw)) {
+                throw new BadRequestResponse("The default grade must be A, B or C, or blank");
+            }
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                    ps.setString(1, raw.isEmpty() ? null : raw);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + raw);
+                return null;
+            });
+            ctx.json(new Setting(key, raw, null));
             return;
         }
         if (PROOF_KINDS.equals(key)) {
@@ -770,6 +793,26 @@ public final class SettingController {
                 return rs.next();
             }
         }
+    }
+
+    /** The sheet's default grade as set; null when blank. */
+    private static String defaultGradeSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                String v = rs.getString(1);
+                return v == null || v.isEmpty() ? null : v;
+            }
+        }
+    }
+
+    /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String v = defaultGradeSet(c, sheet);
+        return v == null ? "A" : v;
     }
 
     /** The sheet's proof kinds, in the order they were listed; empty when blank (none). */

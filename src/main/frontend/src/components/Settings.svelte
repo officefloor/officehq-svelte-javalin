@@ -18,6 +18,7 @@
   let fiscalStart = $state('');
   let pot = $state('');
   let proofKinds = $state('');
+  let defaultGrade = $state('');
   let alertThreshold = $state('');
   let parent = $state('');
   let cap = $state('');
@@ -35,7 +36,7 @@
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, proofKinds: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, proofKinds: false, defaultGrade: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -73,6 +74,7 @@
     const fs = fiscalStart.trim();
     const pt0 = pot.trim();
     const pk = proofKinds.trim();
+    const dg = defaultGrade.trim();
     const at = alertThreshold.trim();
     const par = parent.trim();
     const cp = cap.trim();
@@ -130,6 +132,10 @@
     }
     if (changed.proofKinds && !PROOF_KINDS_LIST.test(pk)) {
       settingsError = 'Type the proof kinds as a comma separated list of receipt and photo, or leave it blank for none.';
+      return;
+    }
+    if (changed.defaultGrade && dg !== '' && !(GRADES as readonly string[]).includes(dg)) {
+      settingsError = `Type a default grade of ${GRADES.join(', ')}, or leave it blank for A.`;
       return;
     }
     if (changed.alertThreshold && !ALERT_THRESHOLD.test(at)) {
@@ -270,6 +276,10 @@
       if (changed.proofKinds) {
         await saveSetting('proof-kinds', pk);
         changed.proofKinds = false;
+      }
+      if (changed.defaultGrade) {
+        await saveSetting('default-grade', dg);
+        changed.defaultGrade = false;
       }
       if (changed.alertThreshold) {
         await saveSetting('alert-threshold', at);
@@ -745,6 +755,26 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-proof-kinds-current">{settings.values['proof-kinds'] ?? ''}</strong></span>
+    <label>
+      Default grade
+      <input
+        data-testid="setting-default-grade"
+        placeholder="A"
+        bind:value={defaultGrade}
+        oninput={() => {
+          settingsError = '';
+          changed.defaultGrade = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets A: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.defaultGrade = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-default-grade-current">{settings.values['default-grade'] ?? ''}</strong></span>
     <label>
       Alert threshold
       <input
