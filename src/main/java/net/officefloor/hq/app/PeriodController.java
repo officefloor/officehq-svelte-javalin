@@ -280,7 +280,9 @@ public final class PeriodController {
      * next fiscal year's twelve periods are made exactly as {@link #generateFy} makes them, and each
      * person's open figure at the end of the old year's last period ({@link Rollup#openAtEnd}) is added
      * to their opening balance for the new year's first period (OPENING_SET, one per person with an
-     * open figure above 0.00) unless the year has already been rolled over (and not undone); then ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt;. A year that is not
+     * open figure above 0.00) unless the year has already been rolled over (and not undone); then ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt;;
+     * then every old-year period still open (not closed, not soft-closed) is soft-closed, in start-date
+     * order, as a soft close would (PERIOD_SOFT_CLOSED). A year that is not
      * YYYY is refused (400), anyone but a steward (403), a year with no periods (409).
      */
     public static void rollover(Context ctx) throws SQLException {
@@ -381,6 +383,24 @@ public final class PeriodController {
                 }
                 logRollover(c, sheet, user, year, made, openingIds);
                 lines.add(Audit.entry("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made.size()));
+                List<Period> stillOpen = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement("SELECT " + PERIOD_COLUMNS
+                        + " FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ? "
+                        + "AND NOT closed AND NOT soft ORDER BY from_date, id")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(oldFrom));
+                    ps.setDate(3, Date.valueOf(oldTo));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            stillOpen.add(periodOf(rs));
+                        }
+                    }
+                }
+                for (Period period : stillOpen) {
+                    BigDecimal total = fix(c, sheet, period, new LinkedHashMap<>(), new LinkedHashMap<>(), true);
+                    lines.add(Audit.entry("PERIOD_SOFT_CLOSED", sheet, user,
+                            "period=" + period.name(), "total=" + total.toPlainString()));
+                }
                 Audit.commitAndRecord(c, lines);
                 ctx.json(new Rollover(made.size(), made));
             } catch (RuntimeException | SQLException e) {
