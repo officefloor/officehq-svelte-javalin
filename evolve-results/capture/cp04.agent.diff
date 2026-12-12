@@ -1,0 +1,177 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 2db5d7a..1cae73b 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,9 +1,16 @@
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
++/** A non-2xx reply; `status` lets a caller tell a refusal (e.g. 409) from other failures. */
++export class HttpError extends Error {
++  constructor(message: string, readonly status: number) {
++    super(message);
++  }
++}
++
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const res = await fetch(path, init);
+   if (!res.ok) {
+-    throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
++    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+   }
+   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+ }
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a5d6ba1..01171ff 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { HttpError } from '../api/http';
+   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../state/people.svelte';
+ 
+   let name = $state('');
+@@ -27,16 +28,24 @@
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     error = '';
+-    if (!name.trim()) {
++    const trimmed = name.trim();
++    if (!trimmed) {
+       error = 'Type a name for the person.';
+       return;
+     }
++    const key = trimmed.toLowerCase();
++    if (people.list.some((p) => p.id !== editingId && p.name.trim().toLowerCase() === key)) {
++      error = 'That name is already in use on this sheet.';
++      return;
++    }
+     try {
+-      if (editingId === null) await addPerson(name, grade);
+-      else await updatePerson(editingId, name, grade);
++      if (editingId === null) await addPerson(trimmed, grade);
++      else await updatePerson(editingId, trimmed, grade);
+       reset();
+-    } catch {
+-      error = editingId === null ? 'Could not add the person.' : 'Could not save the person.';
++    } catch (e) {
++      error = e instanceof HttpError && e.status === 409
++        ? 'That name is already in use on this sheet.'
++        : editingId === null ? 'Could not add the person.' : 'Could not save the person.';
+     }
+   }
+ </script>
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 2572d1e..1afef52 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
+@@ -40,13 +41,14 @@ public final class PersonController {
+         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // 404 when the sheet does not exist
++            requireUniqueName(c, sheet, in.name(), null);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, in.name());
+                 ps.setString(3, in.grade());
+-                ps.executeUpdate();
++                executeUnique(ps);
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     ctx.status(201).json(new Person(keys.getLong(1), in.name(), in.grade()));
+@@ -60,22 +62,24 @@ public final class PersonController {
+         String sheet = ctx.pathParam("id").trim();
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+-            ps.setString(1, in.name());
+-            ps.setString(2, in.grade());
+-            ps.setLong(3, personId);
+-            ps.setString(4, sheet);
+-            if (ps.executeUpdate() == 0) {
+-                throw new NotFoundResponse("No such person");
++        try (Connection c = Database.dataSource().getConnection()) {
++            requireUniqueName(c, sheet, in.name(), personId);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setString(1, in.name());
++                ps.setString(2, in.grade());
++                ps.setLong(3, personId);
++                ps.setString(4, sheet);
++                if (executeUnique(ps) == 0) {
++                    throw new NotFoundResponse("No such person");
++                }
+             }
+             ctx.json(new Person(personId, in.name(), in.grade()));
+         }
+     }
+ 
+     private static PersonInput valid(PersonInput in) {
+-        String name = in == null || in.name() == null ? "" : in.name();
++        String name = in == null || in.name() == null ? "" : in.name().trim();
+         String grade = in == null || in.grade() == null ? "" : in.grade().trim();
+         if (name.isBlank()) {
+             throw new BadRequestResponse("A name is required");
+@@ -86,6 +90,40 @@ public final class PersonController {
+         return new PersonInput(name, grade);
+     }
+ 
++    /** Refuses (409) a name already used on the sheet by someone other than {@code self}, ignoring case. */
++    private static void requireUniqueName(Connection c, String sheet, String name, Long self) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
++                        + (self == null ? "" : " AND id <> ?"))) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            if (self != null) {
++                ps.setLong(3, self);
++            }
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    throw nameInUse();
++                }
++            }
++        }
++    }
++
++    /** Runs an insert or update, turning a clash on the unique name index (a concurrent save) into a 409. */
++    private static int executeUnique(PreparedStatement ps) throws SQLException {
++        try {
++            return ps.executeUpdate();
++        } catch (SQLException e) {
++            if ("23505".equals(e.getSQLState())) {
++                throw nameInUse();
++            }
++            throw e;
++        }
++    }
++
++    private static ConflictResponse nameInUse() {
++        return new ConflictResponse("That name is already in use on this sheet");
++    }
++
+     static List<Person> people(Connection c, String sheet) throws SQLException {
+         List<Person> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 0000000..6caedc4
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,5 @@
++-- A person's name is unique on its sheet, compared without regard to case. Names are stored
++-- without surrounding spaces; name_key is the form compared.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(500) GENERATED ALWAYS AS (LOWER(TRIM(name)));
++CREATE UNIQUE INDEX person_sheet_name ON person (sheet_id, name_key);

@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f1f01c8052527410a7f00f8451329401550b8422",
+  "reset_sha": "",
+  "preagent_sha": "c02d6afda9c01e3645e9bd8653e3693d03cacbc9",
+  "prev_sha": "c02d6afda9c01e3645e9bd8653e3693d03cacbc9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.262739,
+    "input_tokens": 10,
+    "output_tokens": 4156,
+    "cache_read_tokens": 106735,
+    "cache_creation_tokens": 19779,
+    "num_turns": 5,
+    "duration_ms": 64645,
+    "duration_api_ms": 33950,
+    "model": "claude-opus-5-5",
+    "session_id": "85f45841-dba0-4250-b762-2ee3a6cce9eb",
+    "stop_reason": "success",
+    "result_text": "I've made person names unique on each sheet. The supplied Playwright test passes under `bin/e2e`. Matching ignores case and spaces before or after the name, and names are now stored and shown with those spaces removed. Adding or editing to a name already in use is refused with an error on the form, and nothing is saved.\n\n**Stored data:** a new migration, `V4__person_name_unique.sql`, removes surrounding spaces from existing names. It adds a database rule so two people on the same sheet can't share a name, whatever the case. That rule is a backstop for two users saving the same name at the same moment.\n\n**Server** (`PersonController.java`):\n- Names have surrounding spaces removed before anything else is checked.\n- Adding or editing a person first checks whether another person on the sheet already has that name. When editing, the person being edited doesn't count as a clash.\n- A clash is refused as a conflict (HTTP 409) and nothing is written. That includes the case where the database rule catches two users saving at once.\n\n**Front end:**\n- `People.svelte` checks the name against the people already on screen before sending it. It sends the name with spaces removed. If the server refuses the name, the form says \"That name is already in use on this sheet.\" and the editor stays open.\n- `http.ts` now passes the server's status code back with the error, so the form can show that message rather than its generic \"could not save\" one.\n\nI didn't add an audit record, because the request and the test don't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.262739,
+        "num_turns": 5,
+        "duration_ms": 64645,
+        "duration_api_ms": 33950,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
