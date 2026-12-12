@@ -360,6 +360,12 @@ public final class Rollup {
         return new Descendants(count, money(due), money(overdue));
     }
 
+    /** The sheet's own figures as it stands now: how many people, and its due- and overdue-total. Reads only. */
+    static Descendants own(Connection c, String sheet) throws SQLException {
+        Snapshot s = take(c, sheet);
+        return new Descendants(s.people().size(), s.dueTotal(), s.overdueTotal());
+    }
+
     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */
     static BigDecimal trimmedSum(List<BigDecimal> figures) {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);

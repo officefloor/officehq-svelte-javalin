@@ -87,9 +87,9 @@ public final class TransferController {
             if (person.retiredFrom() != null) {
                 throw new ConflictResponse("A retired person cannot be transferred");
             }
-            PersonController.requireUniqueName(c, to, person.name(), null);
+            PersonController.requireUniqueName(c, to, person.name(), null, personId);
             for (String alias : person.aliases()) {
-                PersonController.requireUniqueName(c, to, alias, null);
+                PersonController.requireUniqueName(c, to, alias, null, personId);
             }
             PersonController.requireUniqueContact(c, to, person.contact(), null);
 

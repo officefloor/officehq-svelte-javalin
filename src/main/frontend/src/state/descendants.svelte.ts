@@ -13,11 +13,23 @@ export interface DescendantTotals {
 
 const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
 
-export const descendants = $state({ sheet: '', totals: NONE });
+/** `own`: the sheet's own figures as it stands now, loaded only while the screen shows it as of a
+ *  date (the consolidated figures take the sheet's own part as it stands); null otherwise. */
+export const descendants = $state<{ sheet: string; totals: DescendantTotals; own: DescendantTotals | null }>({
+  sheet: '',
+  totals: NONE,
+  own: null,
+});
 
 export function clearDescendants(sheet: string): void {
   descendants.sheet = sheet;
   descendants.totals = NONE;
+  descendants.own = null;
+}
+
+/** The sheet's own figures as it stands now, never as of a date. */
+export function fetchOwnTotals(sheet: string): Promise<DescendantTotals> {
+  return getJson<DescendantTotals>(`/api/sheet-totals/${encodeURIComponent(sheet)}`);
 }
 
 export function fetchDescendants(sheet: string): Promise<DescendantTotals> {

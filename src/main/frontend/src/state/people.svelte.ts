@@ -8,7 +8,8 @@ import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
 import { templates, fetchTemplates } from './templates.svelte';
 import { pools, fetchPools } from './pools.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
-import { descendants, clearDescendants, fetchDescendants } from './descendants.svelte';
+import { descendants, clearDescendants, fetchDescendants, fetchOwnTotals } from './descendants.svelte';
+import { view } from './view.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -45,6 +46,8 @@ export interface Person {
   contact: string | null;
   /** The person's aliases, sorted as names are compared (ignoring case and surrounding spaces). */
   aliases: string[];
+  /** Whether the person's name or an alias is used on another sheet of the sheet's tree. */
+  clashing: boolean;
 }
 
 export interface Hold {
@@ -143,7 +146,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.sheet = '';
   watches.ids = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList, descendantTotals] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList, descendantTotals, ownTotals] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -160,6 +163,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchPools(sheet),
     fetchInherited(sheet),
     fetchDescendants(sheet),
+    view.asOf ? fetchOwnTotals(sheet) : Promise.resolve(null),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
@@ -180,6 +184,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.sheet = sheet;
   watches.ids = watchIds;
   descendants.totals = descendantTotals;
+  descendants.own = ownTotals;
   people.list = list;
 }
 
