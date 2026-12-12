@@ -1,7 +1,7 @@
 // The rates of each grade on the active sheet, and the dues they give. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
+import { gradeOn, gradeOf, people, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
 
@@ -114,12 +114,17 @@ function roundsHalfUp(c: Claim): boolean {
  *  statement bound it to, otherwise worked out from the rate of the grade the person had on the
  *  claim's date, in force on that date, rounded as the policy date says (a due that is n/a stays n/a).
  *  It is not floored: the floor is applied last, after the late charge (see claimDueCents). */
-function figureCents(c: Claim, person: Person): bigint | null {
+function figureCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
   if (c.due !== null) return hundredths(c.due);
   // A PENDING claim is not bound by a statement: it shows its live figure.
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : hundredths(c.statedDue);
-  return dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date), roundsHalfUp(c));
+  const grade = gradeOn(person, c.date);
+  const pct = override !== undefined && grade === override.grade ? override.pct : rateOn(grade, c.date);
+  return dueCents(c.amount, pct, roundsHalfUp(c));
 }
+
+/** A candidate rate standing for a grade's rates on every date (see previewRate). */
+type RateOverride = { grade: Grade; pct: string };
 
 /** Whole days from `from` to `to` (both yyyy-mm-dd). */
 function daysBetween(from: string, to: string): number {
@@ -151,8 +156,8 @@ function lateCents(c: Claim, person: Person, figure: bigint): bigint {
 /** A claim's due: a settled claim's fixed due; otherwise the greater of the sheet's floor in force on its
  *  date and its figure (see figureCents) with its late charge on top. A correction gains neither floor
  *  nor charge; n/a stays n/a. */
-export function claimDueCents(c: Claim, person: Person): bigint | null {
-  const figure = figureCents(c, person);
+export function claimDueCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
+  const figure = figureCents(c, person, override);
   if (figure === null || c.due !== null || isCorrection(c)) return figure;
   const charged = figure + lateCents(c, person, figure);
   const floor = hundredths(floorOn(c.date));
@@ -259,4 +264,25 @@ export function settledOpenOf(list: Claim[], person: Person): { settled: bigint;
     else if (c.status === 'OPEN' || c.status === 'PENDING') totals.open += claimDueCents(c, person) ?? 0n;
   }
   return totals;
+}
+
+/** What `pct` would change if it were the rate of `grade` on every date: how many OPEN and PENDING
+ *  claims of people on that grade (the grade in force on the claim's date) would show a different
+ *  due, and the differences (new due minus current, n/a counting as 0) added up, in cents. A claim
+ *  bound by a statement keeps its figure; a settled one is not counted. Nothing is saved. */
+export function previewRate(grade: Grade, pct: string): { count: number; cents: bigint } {
+  const override = { grade, pct };
+  let count = 0;
+  let cents = 0n;
+  for (const c of claims.list) {
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') continue;
+    const person = people.list.find((p) => p.id === c.personId);
+    if (person === undefined || gradeOn(person, c.date) !== grade) continue;
+    const now = claimDueCents(c, person);
+    const then = claimDueCents(c, person, override);
+    if (now === then) continue;
+    count++;
+    cents += (then ?? 0n) - (now ?? 0n);
+  }
+  return { count, cents };
 }

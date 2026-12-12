@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { GRADES, type Grade } from '../people.svelte';
-  import { rateOf, ratesOf, setRate, PCT, NA } from '../rates.svelte';
+  import { rateOf, ratesOf, setRate, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
 
   let grade = $state<Grade>('A');
   let pct = $state('');
@@ -10,6 +10,33 @@
   let formError = $state('');
   // A submit still waiting for its answer: a second submit meanwhile is ignored.
   let submitting = false;
+
+  let previewGrade = $state<Grade>('A');
+  let previewPct = $state('');
+  let previewError = $state('');
+  let preview = $state<{ count: number; diff: string } | null>(null);
+
+  /** The form changed: its old result and error no longer apply. */
+  function previewChanged(): void {
+    previewError = '';
+    preview = null;
+  }
+
+  function runPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    previewChanged();
+    const value = previewPct.trim();
+    if (!PCT.test(value)) {
+      previewError = 'The rate must be a percent, 0.00 or more, with up to two decimals.';
+      return;
+    }
+    const grade = previewGrade;
+    // Shown on the next frame, so a press with the same result is still told apart.
+    requestAnimationFrame(() => {
+      const r = previewRate(grade, value);
+      preview = { count: r.count, diff: showHundredths(r.cents) };
+    });
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -61,6 +88,21 @@
     <label>To <input data-testid="rate-form-to" type="date" bind:value={to} /></label>
     <button type="submit" data-testid="rate-form-submit">Set rate</button>
     {#if formError}<p data-testid="rate-form-error" role="alert">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="rate-preview-form" onsubmit={runPreview} oninput={previewChanged}>
+    <label>Grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>Candidate rate % <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} /></label>
+    <button type="submit" data-testid="rate-preview">Preview</button>
+    {#if preview}
+      <p>Claims changed: <strong data-testid="rate-preview-count">{preview.count}</strong>,
+        difference: <strong data-testid="rate-preview-diff">{preview.diff}</strong></p>
+    {/if}
+    {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
   </form>
 
   <table data-testid="rates-list">
