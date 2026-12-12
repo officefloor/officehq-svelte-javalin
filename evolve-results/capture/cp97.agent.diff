@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 71c3cb5..dacaed4 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -2,9 +2,9 @@
+   // The sheet's figures gathered by grade, period and status, worked out from the same state and
+   // functions the lists use, so every figure agrees with them.
+   import { people, isRetired, GRADES } from '../state/people.svelte';
+-  import { statusCounts, isActive, sheetTags } from '../state/claims.svelte';
++  import { statusCounts, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
+   import { periods, periodDue } from '../state/periods.svelte';
+-  import { dueTotal, tagDueTotal } from '../state/rates.svelte';
++  import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+   import { voidReasons } from '../state/voidReasons.svelte';
+ 
+@@ -56,6 +56,17 @@
+       {/each}
+     </tbody>
+   </table>
++  <table>
++    <thead><tr><th>Month</th><th>Due-total</th></tr></thead>
++    <tbody>
++      {#each sheetMonths() as month (month)}
++        <tr>
++          <td>{month}</td>
++          <td data-testid="month-{month}-due-total">{monthDueTotal(month, people.list)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
+   <table>
+     <thead><tr><th>Status</th><th>Claims</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 151f00b..83f40b0 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -250,6 +250,11 @@ export function sheetTags(): string[] {
+   return [...all].sort();
+ }
+ 
++/** Every calendar month (yyyy-mm) that any claim on the sheet is dated in, sorted. */
++export function sheetMonths(): string[] {
++  return [...new Set(claims.list.map((c) => c.date.slice(0, 7)))].sort();
++}
++
+ export async function addClaim(personId: number, input: ClaimInput): Promise<void> {
+   const sheet = claims.sheet;
+   const added = await postJson<Claim>(
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index da1be78..7bc627f 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -261,6 +261,19 @@ export function tagDueTotal(tag: string, everyone: Person[]): string {
+   );
+ }
+ 
++/** The due of the claims dated in a calendar month (yyyy-mm) that count, across everyone. */
++export function monthDueTotal(month: string, everyone: Person[]): string {
++  return shown(
++    everyone.reduce(
++      (sum, p) =>
++        claimsOf(p.id)
++          .filter((c) => counts(c) && c.date.slice(0, 7) === month)
++          .reduce((s, c) => s + (claimDueCents(c, p) ?? 0n), sum),
++      0n,
++    ),
++  );
++}
++
+ /** Every person's due-total added up; a person whose due-total is n/a is skipped. */
+ export function dueTotal(people: Person[]): string {
+   return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
