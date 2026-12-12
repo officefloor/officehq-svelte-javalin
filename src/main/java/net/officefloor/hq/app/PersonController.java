@@ -572,7 +572,8 @@ public final class PersonController {
      * POST /api/sheets/{id}/grades/merge — a steward merges a grade into another: every person whose
      * grade in force on the sheet's today is the merged grade is given the other from the sheet's
      * today, each in list order exactly as the person form's save would (PERSON_EDITED and the rollup
-     * lines), after GRADE_MERGED; then the rollup lines of the figures the whole merge moved. Refused (400) when a grade is not A, B or C or both are the same,
+     * lines), after GRADE_MERGED; then, retroactively, every grade record of those people on the
+     * merged grade becomes the other grade, whatever its from-date; then the rollup lines of the figures the whole merge moved. Refused (400) when a grade is not A, B or C or both are the same,
      * (403) for anyone but a steward. A refusal stores nothing.
      */
     public static void mergeGrades(Context ctx) throws SQLException {
@@ -624,6 +625,24 @@ public final class PersonController {
                 audit("PERSON_EDITED", sheet, by, p);
                 before.audit(c, by);
                 changed.add(p);
+            }
+            // The merge is retroactive: every grade record of a moved person on the merged grade,
+            // whatever its from-date, becomes the other grade.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?")) {
+                for (long personId : ordered) {
+                    ps.setString(1, into);
+                    ps.setString(2, sheet);
+                    ps.setLong(3, personId);
+                    ps.setString(4, from);
+                    ps.addBatch();
+                }
+                if (!ordered.isEmpty()) {
+                    ps.executeBatch();
+                }
+            }
+            for (int i = 0; i < changed.size(); i++) {
+                changed.set(i, person(c, sheet, changed.get(i).id()));
             }
             merge.audit(c, by);
             return new GradeMergeResult(changed.size(), changed);
