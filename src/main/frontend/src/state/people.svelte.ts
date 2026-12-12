@@ -27,10 +27,23 @@ export interface Person {
   /** The date the person is retired from; null when not retired. A person with a date counts as
    *  retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: their OPEN claims then count in no total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** Every hold of the person, in the order made: from `from` to `to` inclusive (null: open-ended).
+   *  Their OPEN claims dated within one, and not bound by a statement, count in no total. */
+  holds: Hold[];
   /** The ids of the people the person has named as their patrons. */
   patrons: number[];
+}
+
+export interface Hold {
+  from: string;
+  to: string | null;
+}
+
+/** Whether `date` is within one of the person's holds. */
+export function heldOn(person: Person, date: string): boolean {
+  return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
 }
 
 export function isRetired(person: Person): boolean {
@@ -130,10 +143,10 @@ export async function retirePerson(id: number, date: string): Promise<void> {
   if (people.sheet === sheet) replace(retired);
 }
 
-/** Puts the person on hold (`held` true) or takes them off it (false). */
-export async function holdPerson(id: number, held: boolean): Promise<void> {
+/** Adds a hold to the person from `from` (blank: the sheet's today) to `to` (blank: open-ended). */
+export async function holdPerson(id: number, from: string, to: string): Promise<void> {
   const sheet = people.sheet;
-  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { from, to });
   if (people.sheet === sheet) replace(saved);
 }
 

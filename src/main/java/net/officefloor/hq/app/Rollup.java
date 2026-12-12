@@ -31,9 +31,11 @@ public final class Rollup {
 
     /**
      * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
-     * SETTLED ones, and OPEN or PENDING ones whose person is not on hold.
+     * SETTLED ones, and OPEN or PENDING ones unless dated within one of their person's holds and not
+     * bound by a statement (a stated claim that is not PENDING).
      */
-    static final String COUNTED_CL = "(cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND NOT p.held))";
+    static final String COUNTED_CL = "(cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
+            + "(cl.stated AND cl.status <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + ")))";
 
     private Rollup() {
     }

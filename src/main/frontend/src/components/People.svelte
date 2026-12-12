@@ -45,8 +45,11 @@
   const stating = new Set<number>();
   // People whose retire is waiting for its answer: another press meanwhile is ignored.
   const retiring = new Set<number>();
-  // People whose hold or release is waiting for its answer: another press meanwhile is ignored.
+  // People whose hold is waiting for its answer: another press meanwhile is ignored.
   const holding = new Set<number>();
+  // The hold dates typed on each row, not yet added: blank from is the sheet's today, blank to is open-ended.
+  let holdFroms = $state<Record<number, string>>({});
+  let holdTos = $state<Record<number, string>>({});
   // People whose add-patron is waiting for its answer: another press meanwhile is ignored.
   const patronAdding = new Set<number>();
   // The patron chosen on each row (a person id), not yet added.
@@ -167,15 +170,17 @@
     }
   }
 
-  async function toggleHold(person: Person): Promise<void> {
+  async function hold(person: Person): Promise<void> {
     if (holding.has(person.id)) return;
     rowError = null;
     patronError = null;
     holding.add(person.id);
     try {
-      await holdPerson(person.id, !person.held);
+      await holdPerson(person.id, holdFroms[person.id] ?? '', holdTos[person.id] ?? '');
+      holdFroms[person.id] = '';
+      holdTos[person.id] = '';
     } catch {
-      rowError = { id: person.id, message: person.held ? 'Could not release the person.' : 'Could not hold the person.' };
+      rowError = { id: person.id, message: 'Could not hold the person.' };
     } finally {
       holding.delete(person.id);
     }
@@ -317,7 +322,16 @@
           <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
           <td data-testid="person-retired">{isRetired(person) ? 'yes' : 'no'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
-          <td data-testid="person-hold">{person.held ? 'yes' : 'no'}</td>
+          <td>
+            <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+            {#if person.holds.length > 0}
+              <ul>
+                {#each person.holds as h, i (i)}
+                  <li data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</li>
+                {/each}
+              </ul>
+            {/if}
+          </td>
           <td data-testid="person-patrons">{patronNames(person)}</td>
           <td data-testid="person-backing">{personBacking(person, people.list)}</td>
           <td>
@@ -350,9 +364,25 @@
               }}
             />
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
-            <button type="button" data-testid="person-hold-toggle" onclick={() => toggleHold(person)}>
-              {person.held ? 'Release' : 'Hold'}
-            </button>
+            <input
+              type="date"
+              data-testid="person-hold-from"
+              aria-label="Hold from"
+              bind:value={holdFroms[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <input
+              type="date"
+              data-testid="person-hold-to"
+              aria-label="Hold to"
+              bind:value={holdTos[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <button type="button" data-testid="person-hold-toggle" onclick={() => hold(person)}>Hold</button>
             {#if rowError?.id === person.id}
               <p data-testid="person-error" role="alert">{rowError.message}</p>
             {/if}

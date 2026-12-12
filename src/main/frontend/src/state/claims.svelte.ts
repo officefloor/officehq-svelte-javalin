@@ -1,6 +1,6 @@
 // The claims on the active sheet, newest first. Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { people } from './people.svelte';
+import { people, heldOn } from './people.svelte';
 
 export interface Claim {
   id: number;
@@ -94,15 +94,16 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** Whether the claim's person is on hold. */
-function personHeld(personId: number): boolean {
-  return people.list.some((p) => p.id === personId && p.held);
+/** Whether the claim is dated within one of its person's holds. */
+function heldClaim(claim: Claim): boolean {
+  const person = people.list.find((p) => p.id === claim.personId);
+  return person !== undefined && heldOn(person, claim.date);
 }
 
-/** Only SETTLED claims, and OPEN or PENDING claims of a person not on hold, count toward claimed,
- *  due-total and every total. */
+/** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
+ *  (or bound by a statement whatever their date), count toward claimed, due-total and every total. */
 export function counts(claim: Claim): boolean {
-  return claim.status === 'SETTLED' || (isOpen(claim) && !personHeld(claim.personId));
+  return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !heldClaim(claim)));
 }
 
 /** The whole cents of a person's counted claims. */
