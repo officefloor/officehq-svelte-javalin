@@ -1,0 +1,324 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 70020af..0bf304e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,6 +4,7 @@
+   import { claimedBy, claimedTotal } from '../state/claims.svelte';
+   import { personDue, dueTotal } from '../state/rates.svelte';
+   import PersonClaims from './PersonClaims.svelte';
++  import QuickAdd from './QuickAdd.svelte';
+ 
+   let name = $state('');
+   let grade = $state<Grade>('A');
+@@ -109,6 +110,8 @@
+     {#if error}<p data-testid="person-form-error" role="alert">{error}</p>{/if}
+   </form>
+ 
++  <QuickAdd />
++
+   <table data-testid="people-list">
+     <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th></th><th>Claims</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/components/QuickAdd.svelte b/src/main/frontend/src/components/QuickAdd.svelte
+new file mode 100644
+index 0000000..64922de
+--- /dev/null
++++ b/src/main/frontend/src/components/QuickAdd.svelte
+@@ -0,0 +1,49 @@
++<script lang="ts">
++  import { quickAdd } from '../state/people.svelte';
++  import { AMOUNT } from '../state/claims.svelte';
++
++  let name = $state('');
++  let amount = $state('');
++  let error = $state('');
++  // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one claim.
++  let busy = false;
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (busy) return;
++    error = '';
++    const trimmedName = name.trim();
++    const trimmedAmount = amount.trim();
++    if (!trimmedName) {
++      error = 'Type a name for the person.';
++      return;
++    }
++    if (!AMOUNT.test(trimmedAmount)) {
++      error = 'The amount must be 0.00 or more, with up to two decimals.';
++      return;
++    }
++    busy = true;
++    try {
++      await quickAdd(trimmedName, trimmedAmount);
++      name = '';
++      amount = '';
++    } catch {
++      error = 'Could not quick-add the claim.';
++    } finally {
++      busy = false;
++    }
++  }
++</script>
++
++<form data-testid="quick-add" onsubmit={submit}>
++  <label>
++    Name
++    <input data-testid="quick-name" bind:value={name} oninput={() => (error = '')} />
++  </label>
++  <label>
++    Amount
++    <input data-testid="quick-amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} />
++  </label>
++  <button type="submit" data-testid="quick-submit">Quick add</button>
++  {#if error}<p data-testid="quick-error" role="alert">{error}</p>{/if}
++</form>
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 3d924ae..01a4fa7 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -99,3 +99,17 @@ export async function takeStatement(id: number): Promise<void> {
+   }
+   replace(taken.person);
+ }
++
++/** Quick-adds a DRAFT claim of `amount`, dated the sheet's today, for the person named `name` —
++ *  added first with grade A when the sheet has no one of that name. One change: a refusal rejects
++ *  and stores nothing. */
++export async function quickAdd(name: string, amount: string): Promise<void> {
++  const sheet = people.sheet;
++  const added = await postJson<{ person: Person; personAdded: boolean; claim: Claim }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/quick-add`,
++    { name, amount },
++  );
++  if (people.sheet !== sheet) return;
++  if (added.personAdded) people.list.push(added.person);
++  claims.list.unshift(added.claim);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2a1c49b..91cf729 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -41,6 +41,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
++            config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4a57428..c6983ed 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -54,7 +54,7 @@ public final class ClaimController {
+             Integer number, String settledDue, String openedBy, boolean stated, String statedDue) {
+     }
+ 
+-    private record Valid(BigDecimal amount, LocalDate date, String note) {
++    record Valid(BigDecimal amount, LocalDate date, String note) {
+     }
+ 
+     /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
+@@ -92,32 +92,47 @@ public final class ClaimController {
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         String by = SessionController.user(ctx);
+         ClaimInput body = ctx.bodyAsClass(ClaimInput.class);
+-        Claim added = Database.transaction(c -> {
+-            Rollup.Snapshot before = Rollup.before(c, sheet);
+-            Valid in = valid(body, SheetController.today(c, sheet));
+-            String person = personName(c, sheet, personId);
+-            PeriodController.requireOpen(c, sheet, in.date());
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+-                    Statement.RETURN_GENERATED_KEYS)) {
+-                ps.setString(1, sheet);
+-                ps.setLong(2, personId);
+-                ps.setBigDecimal(3, in.amount());
+-                ps.setDate(4, Date.valueOf(in.date()));
+-                ps.setString(5, in.note());
+-                ps.executeUpdate();
+-                try (ResultSet keys = ps.getGeneratedKeys()) {
+-                    keys.next();
+-                    Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null);
+-                    audit("CLAIM_ADDED", sheet, by, person, claim);
+-                    before.audit(c, by);
+-                    return claim;
+-                }
+-            }
+-        });
++        Claim added = Database.transaction(c -> insert(c, sheet, by, personId, body));
+         ctx.status(201).json(added);
+     }
+ 
++    /**
++     * Adds a DRAFT claim for the person inside the caller's transaction, writing its audit lines; a
++     * blank date is the sheet's today. Refused (400/404/409) before anything is written.
++     */
++    static Claim insert(Connection c, String sheet, String by, long personId, ClaimInput body) throws SQLException {
++        Rollup.Snapshot before = Rollup.before(c, sheet);
++        Valid in = check(c, sheet, body);
++        String person = personName(c, sheet, personId);
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
++                Statement.RETURN_GENERATED_KEYS)) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setBigDecimal(3, in.amount());
++            ps.setDate(4, Date.valueOf(in.date()));
++            ps.setString(5, in.note());
++            ps.executeUpdate();
++            try (ResultSet keys = ps.getGeneratedKeys()) {
++                keys.next();
++                Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null);
++                audit("CLAIM_ADDED", sheet, by, person, claim);
++                before.audit(c, by);
++                return claim;
++            }
++        }
++    }
++
++    /**
++     * Applies every rule a new claim's values must meet — a valid amount and date, not in a closed
++     * period — and refuses (400/409) when they do not; writes nothing.
++     */
++    static Valid check(Connection c, String sheet, ClaimInput body) throws SQLException {
++        Valid in = valid(body, SheetController.today(c, sheet));
++        PeriodController.requireOpen(c, sheet, in.date());
++        return in;
++    }
++
+     /** POST /api/sheets/{id}/claims/{claimId} — saves a claim's amount, date and note. */
+     public static void update(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 7939dc5..9eb509f 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -66,25 +66,7 @@ public final class PersonController {
+         String sheet = ctx.pathParam("id").trim();
+         String by = SessionController.user(ctx);
+         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
+-        Person added = Database.transaction(c -> {
+-            Rollup.Snapshot before = Rollup.before(c, sheet); // 404 when the sheet does not exist
+-            requireUniqueName(c, sheet, in.name(), null);
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+-                    Statement.RETURN_GENERATED_KEYS)) {
+-                ps.setString(1, sheet);
+-                ps.setString(2, in.name());
+-                ps.setString(3, in.grade());
+-                executeUnique(ps);
+-                try (ResultSet keys = ps.getGeneratedKeys()) {
+-                    keys.next();
+-                    Person p = new Person(keys.getLong(1), in.name(), in.grade(), 1);
+-                    audit("PERSON_ADDED", sheet, by, p);
+-                    before.audit(c, by);
+-                    return p;
+-                }
+-            }
+-        });
++        Person added = Database.transaction(c -> insert(c, sheet, by, in.name(), in.grade()));
+         ctx.status(201).json(added);
+     }
+ 
+@@ -132,6 +114,42 @@ public final class PersonController {
+         ctx.json(reply);
+     }
+ 
++    /**
++     * Adds a person with a valid, trimmed name and grade inside the caller's transaction, writing its
++     * audit lines; 404 when the sheet does not exist, 409 when the name is in use.
++     */
++    static Person insert(Connection c, String sheet, String by, String name, String grade) throws SQLException {
++        Rollup.Snapshot before = Rollup.before(c, sheet); // 404 when the sheet does not exist
++        requireUniqueName(c, sheet, name, null);
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
++                Statement.RETURN_GENERATED_KEYS)) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            ps.setString(3, grade);
++            executeUnique(ps);
++            try (ResultSet keys = ps.getGeneratedKeys()) {
++                keys.next();
++                Person p = new Person(keys.getLong(1), name, grade, 1);
++                audit("PERSON_ADDED", sheet, by, p);
++                before.audit(c, by);
++                return p;
++            }
++        }
++    }
++
++    /** The person on the sheet with this name (ignoring case and surrounding spaces), or null. */
++    static Person byName(Connection c, String sheet, String name) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))")) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? person(c, sheet, rs.getLong(1)) : null;
++            }
++        }
++    }
++
+     /** The person as stored now, locked for this transaction; 404 when there is no such person. */
+     static Person person(Connection c, String sheet, long personId) throws SQLException {
+         return lockedPerson(c, sheet, personId)
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+new file mode 100644
+index 0000000..00a9953
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -0,0 +1,50 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.SQLException;
++
++/**
++ * The quick-add bar: a name and an amount make a DRAFT claim, dated the sheet's today with an empty
++ * note, for the person of that name — who is first added with grade A when the sheet has no one of
++ * that name. The whole quick-add is one transaction, and the claim is checked before the person is
++ * added, so a refusal leaves no new person behind and writes nothing to the audit file.
++ */
++public final class QuickAddController {
++
++    private static final String NEW_PERSON_GRADE = "A";
++
++    private QuickAddController() {
++    }
++
++    public record QuickAddInput(String name, String amount) {
++    }
++
++    /** The claim made, and its person; {@code personAdded} tells whether the person was new. */
++    public record QuickAdded(PersonController.Person person, boolean personAdded, ClaimController.Claim claim) {
++    }
++
++    /** POST /api/sheets/{id}/quick-add — adds a claim for a person named by their name. */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        QuickAddInput body = ctx.bodyAsClass(QuickAddInput.class);
++        String name = body == null || body.name() == null ? "" : body.name().trim();
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("A name is required");
++        }
++        ClaimController.ClaimInput claimInput = new ClaimController.ClaimInput(body.amount(), "", "");
++        QuickAdded added = Database.transaction(c -> {
++            Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole quick-add
++            ClaimController.check(c, sheet, claimInput);
++            PersonController.Person person = PersonController.byName(c, sheet, name);
++            boolean personAdded = person == null;
++            if (personAdded) {
++                person = PersonController.insert(c, sheet, by, name, NEW_PERSON_GRADE);
++            }
++            ClaimController.Claim claim = ClaimController.insert(c, sheet, by, person.id(), claimInput);
++            return new QuickAdded(person, personAdded, claim);
++        });
++        ctx.status(201).json(added);
++    }
++}
