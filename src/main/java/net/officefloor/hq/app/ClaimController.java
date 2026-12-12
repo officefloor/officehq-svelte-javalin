@@ -1044,6 +1044,27 @@ public final class ClaimController {
         return ordered;
     }
 
+    /** Refused (409) when the sheet has a maximum of open claims and the person already has that
+     *  many OPEN or PENDING claims. */
+    static void requireUnderMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = SettingController.maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM claim WHERE sheet_id = ?"
+                + " AND person_id = ? AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getInt(1) >= max) {
+                    throw new ConflictResponse("This person already has " + max
+                            + " open or pending claims, the most the sheet allows");
+                }
+            }
+        }
+    }
+
     /**
      * Applies the status change {@code t} to the claim inside the caller's transaction, writing its
      * audit lines; refused (404/409) before anything is written.
@@ -1194,6 +1215,11 @@ public final class ClaimController {
         // While its person's flag is in force, only a steward opens a claim of theirs.
         if (opening && !steward && FlagController.flagged(c, sheet, was.personId())) {
             throw new ConflictResponse("Only a steward can open a claim of a flagged person");
+        }
+        // The sheet's maximum of open claims: a person already holding that many OPEN or PENDING
+        // claims has no more opened.
+        if (opening) {
+            requireUnderMaxOpen(c, sheet, was.personId());
         }
         String openedBy = opening ? by : was.openedBy();
         Late late = Late.of(c, sheet);

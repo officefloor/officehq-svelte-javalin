@@ -106,6 +106,10 @@ public final class SettingController {
      *  blank (the start) means none. Not dated. */
     public static final String SCORE_MID = "score-mid";
     public static final String SCORE_HIGH = "score-high";
+    /** The maximum of open claims per person: a whole number, 0 or more; opening a claim is refused
+     *  while its person already has that many OPEN or PENDING claims; blank (the start) means none.
+     *  Not dated. */
+    public static final String MAX_OPEN = "max-open";
     /** The score log switch: "on", or blank (the start) for off. Not dated. */
     public static final String SCORE_LOG = "score-log";
     public static final String ON = "on";
@@ -342,6 +346,8 @@ public final class SettingController {
             Integer scoreHigh = intColumn(c, sheet, "score_high");
             out.put(SCORE_HIGH, scoreHigh == null ? "" : scoreHigh.toString());
             out.put(SCORE_LOG, scoreLog(c, sheet) ? ON : "");
+            Integer maxOpen = maxOpen(c, sheet);
+            out.put(MAX_OPEN, maxOpen == null ? "" : maxOpen.toString());
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
@@ -409,6 +415,26 @@ public final class SettingController {
             Database.transaction(c -> {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                     ps.setObject(1, days);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                return null;
+            });
+            ctx.json(new Setting(key, shown, null));
+            return;
+        }
+        if (MAX_OPEN.equals(key)) {
+            if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
+                throw new BadRequestResponse("The maximum of open claims must be a whole number, 0 or more, or blank");
+            }
+            Integer max = raw.isEmpty() ? null : Integer.parseInt(raw);
+            String shown = max == null ? "" : max.toString();
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                    ps.setObject(1, max);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("No such sheet");
@@ -936,6 +962,11 @@ public final class SettingController {
                 return rs.wasNull() ? null : v;
             }
         }
+    }
+
+    /** The sheet's maximum of open claims per person; null when blank (none). */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        return intColumn(c, sheet, "max_open");
     }
 
     /** The sheet's review SLA in days; null when blank (none). */
