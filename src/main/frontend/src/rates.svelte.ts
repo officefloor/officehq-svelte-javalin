@@ -2,7 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
-import type { Claim } from './claims.svelte';
+import { isCorrection, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
@@ -66,10 +66,12 @@ export function rateOf(grade: Grade | undefined): string | undefined {
   return rateOn(grade, session.today);
 }
 
-/** A two-decimal value as a whole number of hundredths. */
+/** A two-decimal value (possibly negative) as a whole number of hundredths. */
 export function hundredths(value: string): bigint {
-  const [whole, frac = ''] = value.split('.');
-  return BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
+  const neg = value.startsWith('-');
+  const [whole, frac = ''] = (neg ? value.slice(1) : value).split('.');
+  const n = BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
+  return neg ? -n : n;
 }
 
 /** A whole number of hundredths shown with two decimals. */
@@ -93,12 +95,13 @@ export function dueCents(amount: string, pct: string | undefined): bigint | null
 
 /** A claim's figure: the due fixed when it was settled, otherwise the one its person's last
  *  statement bound it to, otherwise worked out from the rate of the grade the person had on the
- *  claim's date, in force on that date, and raised to the sheet's floor (a due that is n/a stays n/a). */
+ *  claim's date, in force on that date, and raised to the sheet's floor (a due that is n/a stays n/a;
+ *  a correction's is not floored). */
 function figureCents(c: Claim, person: Person): bigint | null {
   if (c.due !== null) return hundredths(c.due);
   if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
   const live = dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date));
-  if (live === null) return null;
+  if (live === null || isCorrection(c)) return live;
   const floor = hundredths(settings.floor);
   return live < floor ? floor : live;
 }
@@ -110,9 +113,9 @@ function daysBetween(from: string, to: string): number {
 
 /** A claim's late charge in cents: an overdue claim gains the sheet's late percent of its figure
  *  for every full 30 days it is overdue, rounded half to even. Never bound by a statement: it keeps
- *  following the sheet's today until settling freezes it into the due. */
+ *  following the sheet's today until settling freezes it into the due. A correction gains none. */
 function lateCents(c: Claim, figure: bigint): bigint {
-  if (!isOverdue(c)) return 0n;
+  if (!isOverdue(c) || figure <= 0n) return 0n;
   const periods = BigInt(Math.floor(daysBetween(dueBy(c), session.today) / 30));
   if (periods === 0n) return 0n;
   return dueCents(showHundredths(figure * periods), settings.latePct) ?? 0n;

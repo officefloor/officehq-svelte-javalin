@@ -1,7 +1,6 @@
 package net.officefloor.hq.app;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -208,9 +207,7 @@ public final class Rollup {
     /** As {@link ClaimController#liveDue}, from rates already read. */
     private static BigDecimal liveDue(List<Rate> rates, BigDecimal floor, String grade, BigDecimal amount,
             LocalDate date) {
-        BigDecimal pct = pct(rates, grade, date);
-        return pct == null ? null
-                : ClaimController.floored(amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
+        return ClaimController.liveDue(pct(rates, grade, date), floor, amount);
     }
 
     /** As {@link ClaimController#pct}, from rates already read. */

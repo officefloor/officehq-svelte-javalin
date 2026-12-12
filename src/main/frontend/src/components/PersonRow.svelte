@@ -4,7 +4,7 @@
     takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
   import { periodOf } from '../periods.svelte';
   import { claimDueCents, personDueCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
@@ -57,6 +57,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let formError = $state('');
   // A submit still waiting for its answer: a second submit meanwhile is ignored.
   let submitting = false;
@@ -156,6 +157,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     formError = '';
   }
 
@@ -166,6 +168,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
+    corrects = c.corrects === null ? '' : String(c.corrects);
     formError = '';
   }
 
@@ -175,13 +178,26 @@
     formError = '';
     rowError = null;
     patronError = '';
-    const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
+    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim() };
     if (!input.amount) {
       formError = 'An amount is required.';
       return;
     }
-    if (!AMOUNT.test(input.amount)) {
-      formError = 'The amount must be 0.00 or more, with up to two decimals.';
+    if (!SIGNED_AMOUNT.test(input.amount)) {
+      formError = 'The amount must be a number with up to two decimals.';
+      return;
+    }
+    const negative = input.amount.startsWith('-') && /[1-9]/.test(input.amount);
+    if (negative && !input.corrects) {
+      formError = 'A negative amount is a correction: give the number of the settled claim it corrects.';
+      return;
+    }
+    if (input.corrects && !/^\d+$/.test(input.corrects)) {
+      formError = 'Give the number of the claim it corrects.';
+      return;
+    }
+    if (!negative && input.corrects) {
+      formError = 'Only a negative amount corrects a claim.';
       return;
     }
     if (input.date && !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
@@ -207,6 +223,8 @@
         ? `Could not ${what} the claim: the person is retired before that date.`
         : isPeriodClosed(e)
         ? `Could not ${what} the claim: it is dated inside a closed period.`
+        : e instanceof HttpError && e.status === 400 && input.corrects
+        ? `Could not ${what} the claim: a correction must name a settled claim of this person.`
         : e instanceof HttpError && e.status === 400
         ? `Could not ${what} the claim: check the amount and date.`
         : `Could not ${what} the claim.`;
@@ -251,12 +269,13 @@
     <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} /></label>
     <label>Date <input data-testid="claim-form-date" placeholder="yyyy-mm-dd" bind:value={date} /></label>
     <label>Note <input data-testid="claim-form-note" bind:value={note} /></label>
+    <label>Corrects no. <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} /></label>
     <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
     {#if formError}<p data-testid="claim-form-error" role="alert">{formError}</p>{/if}
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Opened by</th><th>Stated</th><th>Period</th><th></th></tr></thead>
+    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Period</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -268,6 +287,7 @@
           <td data-testid="claim-due-by">{dueBy(c)}</td>
           <td data-testid="claim-overdue">{isOverdue(c) ? 'yes' : 'no'}</td>
           <td data-testid="claim-status">{c.status}</td>
+          <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>

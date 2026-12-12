@@ -1,17 +1,26 @@
 // The claims on the active sheet, newest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
+import { hundredths, showHundredths } from './rates.svelte';
 
-/** A claim; `number` is given when it is opened (none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a). */
+/** A claim; `number` is given when it is opened (none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim). */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null };
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null; corrects: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
-export type ClaimInput = { amount: string; date: string; note: string };
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
 
 /** An amount as entered: 0.00 or more, with up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+/** A claim form's amount: as AMOUNT, or negative for a correction. */
+export const SIGNED_AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+
+/** Whether a claim is a correction: one with a negative amount. */
+export function isCorrection(c: Claim): boolean {
+  return c.amount.startsWith('-') && /[1-9]/.test(c.amount);
+}
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
@@ -60,13 +69,9 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** The amounts of the claims that count (OPEN and SETTLED) added up exactly (in cents), shown with two decimals. */
+/** The amounts of the claims that count (OPEN and SETTLED), corrections included, added up exactly (in cents), shown with two decimals. */
 export function sumAmounts(list: Claim[]): string {
   let cents = 0n;
-  for (const c of list.filter(counts)) {
-    const [whole, frac = ''] = c.amount.split('.');
-    cents += BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
-  }
-  const frac = (cents % 100n).toString().padStart(2, '0');
-  return `${cents / 100n}.${frac}`;
+  for (const c of list.filter(counts)) cents += hundredths(c.amount);
+  return showHundredths(cents);
 }
