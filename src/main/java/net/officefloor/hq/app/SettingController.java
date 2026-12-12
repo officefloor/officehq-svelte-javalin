@@ -102,6 +102,9 @@ public final class SettingController {
     /** The review SLA: whole days; a REVIEW claim whose review day plus it is before the sheet's
      *  today is review-late; blank (the start) means none. Not dated. */
     public static final String REVIEW_SLA = "review-sla";
+    /** The pending SLA: whole days; a PENDING claim whose pending day plus it is before the sheet's
+     *  today is pending-late; blank (the start) means none. Not dated. */
+    public static final String PENDING_SLA = "pending-sla";
     /** The score thresholds: whole numbers; while both are set each person shows a score band;
      *  blank (the start) means none. Not dated. */
     public static final String SCORE_MID = "score-mid";
@@ -342,6 +345,8 @@ public final class SettingController {
             out.put(ESCALATE_AFTER, escalate == null ? "" : escalate.toString());
             Integer sla = reviewSla(c, sheet);
             out.put(REVIEW_SLA, sla == null ? "" : sla.toString());
+            Integer pendingSla = intColumn(c, sheet, "pending_sla");
+            out.put(PENDING_SLA, pendingSla == null ? "" : pendingSla.toString());
             Integer scoreMid = intColumn(c, sheet, "score_mid");
             out.put(SCORE_MID, scoreMid == null ? "" : scoreMid.toString());
             Integer scoreHigh = intColumn(c, sheet, "score_high");
@@ -412,15 +417,18 @@ public final class SettingController {
             ctx.json(new Setting(key, roles, null));
             return;
         }
-        if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key) || REVIEW_SLA.equals(key)) {
+        if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key) || REVIEW_SLA.equals(key) || PENDING_SLA.equals(key)) {
             if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
                 throw new BadRequestResponse(GRACE_DAYS.equals(key)
                         ? "The grace days must be a whole number of days, 0 or more, or blank"
                         : ESCALATE_AFTER.equals(key)
                         ? "The escalation gap must be a whole number of days, 0 or more, or blank"
+                        : PENDING_SLA.equals(key)
+                        ? "The pending SLA must be a whole number of days, 0 or more, or blank"
                         : "The review SLA must be a whole number of days, 0 or more, or blank");
             }
-            String column = GRACE_DAYS.equals(key) ? "grace_days" : ESCALATE_AFTER.equals(key) ? "escalate_after" : "review_sla";
+            String column = GRACE_DAYS.equals(key) ? "grace_days" : ESCALATE_AFTER.equals(key) ? "escalate_after"
+                    : PENDING_SLA.equals(key) ? "pending_sla" : "review_sla";
             Integer days = raw.isEmpty() ? null : Integer.parseInt(raw);
             String shown = days == null ? "" : days.toString();
             Database.transaction(c -> {

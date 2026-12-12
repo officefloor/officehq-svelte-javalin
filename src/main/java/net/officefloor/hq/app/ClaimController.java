@@ -1424,8 +1424,13 @@ public final class ClaimController {
             fields.add("reason=" + voidedWith);
             Audit.change(event, sheet, by, fields.toArray(String[]::new));
         } else if (reason != null) {
-            Audit.change(event, sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),
-                    "date=" + claim.date(), "number=" + auditNumber, "reason=" + reason);
+            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
+                    "date=" + claim.date()));
+            if (auditNumber != null) {
+                fields.add("number=" + auditNumber);
+            }
+            fields.add("reason=" + reason);
+            Audit.change(event, sheet, by, fields.toArray(String[]::new));
         } else if (reviewing) {
             audit(event, sheet, by, stored.person(), claim, null);
             audit("CLAIM_OPENED", sheet, by, stored.person(), claim, auditNumber);

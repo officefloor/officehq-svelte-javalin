@@ -4,7 +4,7 @@
   // functions the lists use, so every figure agrees with them.
   import { people } from '../state/people.svelte';
   import { summaryByGrade } from '../state/summary';
-  import { statusCounts, reviewLateCount, sheetTags, sheetMonths } from '../state/claims.svelte';
+  import { statusCounts, reviewLateCount, pendingLateCount, sheetTags, sheetMonths } from '../state/claims.svelte';
   import { periods, periodDue, periodChange, classicPeriodDue } from '../state/periods.svelte';
   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -75,6 +75,10 @@
       <tr>
         <td>REVIEW late</td>
         <td data-testid="summary-review-late-count">{reviewLateCount()}</td>
+      </tr>
+      <tr>
+        <td>PENDING late</td>
+        <td data-testid="summary-pending-late-count">{pendingLateCount()}</td>
       </tr>
     </tbody>
   </table>

@@ -170,6 +170,7 @@ export const ESCALATE_AFTER = /^(\d{1,4})?$/;
 
 /** A review SLA the server accepts: 0 or more whole days, or blank for none. */
 export const REVIEW_SLA = /^(\d{1,4})?$/;
+export const PENDING_SLA = /^(\d{1,4})?$/;
 
 /** A maximum of open claims per person the server accepts: 0 or more, or blank for none. */
 export const MAX_OPEN = /^(\d{1,4})?$/;

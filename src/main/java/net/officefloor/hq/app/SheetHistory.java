@@ -33,7 +33,7 @@ public final class SheetHistory {
     /** Tables kept whole: their rows are replaced by the kept ones. */
     private static final List<String> REPLACED = List.of("person_grade", "person_terms", "person_hold", "rate", "setting_dated",
             "grade_terms", "statement", "person_patron", "person_watch", "sheet_role", "sheet_delegation",
-            "sheet_permission", "person_alias", "person_retirement", "period_opening", "person_flag");
+            "sheet_permission", "person_alias", "person_retirement", "period_opening", "person_flag", "claim_share");
 
     /** Columns never put back: keys, and what decides no figure (and must stay unique). */
     private static final Set<String> SHEET_KEEP = Set.of("ID", "CREATED_AT", "ARCHIVED", "TODAY", "PARENT_ID");

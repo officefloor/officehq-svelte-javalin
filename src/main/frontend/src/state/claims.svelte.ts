@@ -147,6 +147,24 @@ export function isReviewLate(claim: Claim): boolean {
   return limit < sheetToday();
 }
 
+/** Whether a PENDING claim is pending-late: the sheet has a pending SLA and the claim's pending day
+ *  (the sheet's today when it last went to PENDING, from its status log) plus the SLA days is before
+ *  the sheet's today. Any other claim, or a sheet with no SLA, is never pending-late. */
+export function isPendingLate(claim: Claim): boolean {
+  const sla = (settings.values['pending-sla'] ?? '').trim();
+  if (claim.status !== 'PENDING' || sla === '') return false;
+  let pendingDay: string | undefined;
+  for (const e of claim.log) if (e.status === 'PENDING') pendingDay = e.date;
+  if (pendingDay === undefined) return false;
+  const limit = new Date(Date.parse(`${pendingDay}T00:00:00Z`) + Number(sla) * 86_400_000).toISOString().slice(0, 10);
+  return limit < sheetToday();
+}
+
+/** How many of the sheet's claims are pending-late (see isPendingLate): the summary shows it. */
+export function pendingLateCount(): number {
+  return claims.list.filter(isPendingLate).length;
+}
+
 /** How many of the sheet's claims are review-late (see isReviewLate): the summary shows it. */
 export function reviewLateCount(): number {
   return claims.list.filter(isReviewLate).length;
