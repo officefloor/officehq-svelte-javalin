@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 05b3853..693d2a7 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -573,6 +573,12 @@
+     return people.reduce((sum, person) => sum + personPeriodDueCents(person, period), 0);
+   }
+ 
++  /** How many claims belong to the period (due by a day in it), VOID and DELETED ones left out. */
++  function periodClaimsCount(period: Period): number {
++    return claims.filter((k) => k.status !== 'VOID' && k.status !== 'DELETED'
++      && k.dueBy >= period.from && k.dueBy <= period.to).length;
++  }
++
+   /**
+    * The name of the claim's period when it has a cap that the person's OPEN or PENDING claims due by a
+    * day in it already reach; null when it has none or the cap is not reached.
+@@ -2191,7 +2197,7 @@
+ 
+ <Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
+ 
+-<Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} onsaved={periodSaved} />
++<Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} claimsCount={periodClaimsCount} onsaved={periodSaved} />
+ 
+ <Holidays {sheetId} onadded={holidayAdded} />
+ <VoidReasons {sheetId} reasons={voidReasons} onadded={(r) => voidReasons.push(r)} />
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 34afe35..2d62389 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -11,12 +11,15 @@
+     sheetId,
+     periods,
+     dueTotal,
++    claimsCount,
+     onsaved,
+   }: {
+     sheetId: string;
+     periods: Period[];
+     /** The period's due-total as the screen shows it. */
+     dueTotal: (period: Period) => string;
++    /** How many claims are due by a day in the period, VOID and DELETED ones left out. */
++    claimsCount: (period: Period) => number;
+     onsaved: (period: Period) => void;
+   } = $props();
+ 
+@@ -337,7 +340,7 @@
+ 
+   <table data-testid="period-list">
+     <thead>
+-      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Cap</th><th>Closed</th><th>Locked</th></tr>
++      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Claims</th><th>Cap</th><th>Closed</th><th>Locked</th></tr>
+     </thead>
+     <tbody>
+       {#each sorted as p (p.id)}
+@@ -347,6 +350,7 @@
+           <td data-testid="period-to">{p.to}</td>
+           <td data-testid="period-fy">{fiscalYear(p.from, session.fiscalStartMonth)}</td>
+           <td data-testid="period-due-total">{fig(dueTotal(p))}</td>
++          <td data-testid="period-claims-count">{claimsCount(p)}</td>
+           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
+           <td>
+             <span data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</span>
