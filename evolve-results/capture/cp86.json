@@ -1,0 +1,64 @@
+{
+  "checkpoint": 86,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp86_inline-amount",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4867192e83afca729bcd3638a99b54116fc6992c",
+  "reset_sha": "",
+  "preagent_sha": "a1a14ea401fde6eccfba546f544dbd9863590cf1",
+  "prev_sha": "a1a14ea401fde6eccfba546f544dbd9863590cf1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4885295999999999,
+    "input_tokens": 24,
+    "output_tokens": 4586,
+    "cache_read_tokens": 425968,
+    "cache_creation_tokens": 38940,
+    "num_turns": 13,
+    "duration_ms": 165662,
+    "duration_api_ms": 43402,
+    "model": "claude-opus-5-5",
+    "session_id": "268d388c-3473-4ac5-914e-4071548f4769",
+    "stop_reason": "success",
+    "result_text": "Each claim row now has its own amount entry and \"Save amount\" button next to Edit. `bin/e2e` passes all 4 acceptance tests.\n\n**How it works:** the change is front end only, in `src/main/frontend/src/components/PersonClaims.svelte`. The server already had an endpoint for saving a claim's edits, and it already enforces every rule the request lists:\n- only a DRAFT claim can be changed\n- the claim must not be in a closed period\n- no other user may have the claim's editor open (a locked claim)\n- a viewer is refused\n- it writes `CLAIM_EDITED`\n\nSo the inline save calls that same endpoint with the new amount and the claim's current date, note and corrects number, and nothing on the server changed.\n\n**Checks before saving:** in the browser, the inline save first applies the form's own amount rules: at most two decimals, and a negative amount only on a claim that corrects a settled claim. It also stops a claim that isn't a DRAFT before it reaches the server. Any refusal, from the browser or the server, shows the claim's error (`claim-error`), and the error goes away as soon as the amount is edited again.\n\n**One difference from the request:** the amount entry and save button appear on every claim, not only DRAFTs. The test types into an OPEN claim's entry and expects a refusal, and it couldn't do that if the entry were hidden. Trying to change a non-DRAFT claim shows \"A OPEN claim cannot be edited.\" (that's the form's existing wording, grammar included).\n\n**Side effect:** if you save the amount inline while that claim's full editor is open in your own session, the editor closes, just as it does after a normal save.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4885295999999999,
+        "num_turns": 13,
+        "duration_ms": 165662,
+        "duration_api_ms": 43402,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp86.agent.jsonl",
+  "agent_diff_file": "cp86.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
