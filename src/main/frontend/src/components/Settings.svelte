@@ -26,6 +26,9 @@
   let gradeGraceTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let proofThreshold = $state('');
+  // Proof threshold per grade: blank means the grade follows the sheet's.
+  let gradeProofThreshold = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeProofThresholdTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let noteThreshold = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
@@ -34,8 +37,8 @@
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
   let entryDate = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
+  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '' });
+  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '' };
   // The values in force follow the sheet's today: re-read them when it changes.
   let seenToday = '';
   $effect(() => {
@@ -84,6 +87,12 @@
   $effect(() => {
     const inForce = settings.proofThreshold ?? '';
     if (!touched.proofThreshold) proofThreshold = inForce;
+  });
+  $effect(() => {
+    for (const g of GRADES) {
+      const inForce = settings.gradeProofThreshold[g] ?? '';
+      if (!gradeProofThresholdTouched[g]) gradeProofThreshold[g] = inForce;
+    }
   });
   $effect(() => {
     const inForce = settings.noteThreshold ?? '';
@@ -264,6 +273,16 @@
       values.proofThreshold = value;
       if (!dated('proofThreshold')) return;
     }
+    for (const g of GRADES) {
+      if (!gradeProofThresholdTouched[g]) continue;
+      const value = gradeProofThreshold[g].trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = `The proof threshold of grade ${g} must be 0.00 or more, with up to two decimals.`;
+        return;
+      }
+      values[`proof-threshold-${g}`] = value;
+      if (!dated(`proof-threshold-${g}`)) return;
+    }
     if (touched.noteThreshold) {
       const value = noteThreshold.trim();
       if (value && !LIMIT.test(value)) {
@@ -321,6 +340,7 @@
       touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
+      gradeProofThresholdTouched = { A: false, B: false, C: false };
       from = { ...NO_FROM };
     } catch {
       settingsError = 'Could not save the settings.';
@@ -409,6 +429,17 @@
       <input data-testid="setting-proof-threshold-from" placeholder="the sheet's today" bind:value={from['proofThreshold']}
         oninput={() => (touched.proofThreshold = true)} />
     </label>
+    {#each GRADES as g (g)}
+      <label>Proof threshold of grade {g}
+        <input data-testid="setting-proof-threshold-{g}" inputmode="decimal" placeholder="the sheet's" bind:value={gradeProofThreshold[g]}
+          onfocus={() => (gradeProofThresholdTouched[g] = true)} oninput={() => (gradeProofThresholdTouched[g] = true)} />
+      </label>
+      <span>Own threshold: <strong data-testid="setting-proof-threshold-{g}-current">{settings.gradeProofThreshold[g] ?? ''}</strong></span>
+      <label>From
+        <input data-testid="setting-proof-threshold-{g}-from" placeholder="the sheet's today" bind:value={from[`proof-threshold-${g}`]}
+          oninput={() => (gradeProofThresholdTouched[g] = true)} />
+      </label>
+    {/each}
     <label>Note threshold
       <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="none" bind:value={noteThreshold}
         onfocus={() => (touched.noteThreshold = true)} oninput={() => (touched.noteThreshold = true)} />

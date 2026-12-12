@@ -628,7 +628,7 @@ public final class ClaimController {
                     f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
-            BigDecimal threshold = SettingsController.history(c, sheet).proofThreshold(f.date);
+            BigDecimal threshold = SettingsController.history(c, sheet).proofThresholdOf(grade, f.date);
             if (due != null && threshold != null && due.compareTo(threshold) > 0 && proofs(c, sheet, claimId) == 0) {
                 throw new ConflictResponse("The claim needs a proof before it can be settled",
                         Map.of("reason", "NEEDS_PROOF"));

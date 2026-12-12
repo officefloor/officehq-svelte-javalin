@@ -42,7 +42,7 @@ public final class SettingsController {
 
     /**
      * GET /api/sheets/{id}/settings — the values in force on the sheet's today: {clerkLimit, floor,
-     * cap, terms, gradeTerms, latePct, proofThreshold, policyDate, periodNumberingFrom, roles: [{user, role}]}.
+     * cap, terms, gradeTerms, latePct, proofThreshold, gradeProofThreshold, policyDate, periodNumberingFrom, roles: [{user, role}]}.
      */
     public static void get(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -87,6 +87,11 @@ public final class SettingsController {
             gradeGrace.put(grade, own == null ? null : Integer.parseInt(own));
         }
         m.put("gradeGrace", gradeGrace);
+        Map<String, String> gradeProofThreshold = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            gradeProofThreshold.put(grade, h.on("proof-threshold-" + grade, today));
+        }
+        m.put("gradeProofThreshold", gradeProofThreshold);
         m.put("latePct", h.latePct(today).setScale(2).toPlainString());
         BigDecimal threshold = h.proofThreshold(today);
         m.put("proofThreshold", threshold == null ? null : threshold.setScale(2).toPlainString());
@@ -177,6 +182,10 @@ public final class SettingsController {
                 "The late percent must be 0.00 or more, with up to two decimals", true));
         keys.add(new DatedKey("proofThreshold", "proof-threshold", LIMIT,
                 "The proof threshold must be 0.00 or more, with up to two decimals", true));
+        for (String grade : GRADES) {
+            keys.add(new DatedKey("proof-threshold-" + grade, "proof-threshold-" + grade, LIMIT,
+                    "The proof threshold of grade " + grade + " must be 0.00 or more, with up to two decimals", true));
+        }
         keys.add(new DatedKey("noteThreshold", "note-threshold", LIMIT,
                 "The note threshold must be 0.00 or more, with up to two decimals", true));
         return keys;
@@ -184,11 +193,11 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
-     * 0.00), blank terms of a grade the sheet's terms, blank grace days of a grade none. A blank policy date is the sheet's today, a
+     * 0.00), blank terms of a grade the sheet's terms, blank grace days or proof threshold of a grade none (the grade follows the sheet's threshold). A blank policy date is the sheet's today, a
      * blank period numbering from-date turns it off. Answers the values in force on the sheet's today.
      */
     public static void save(Context ctx) throws SQLException {
@@ -528,6 +537,15 @@ public final class SettingsController {
         BigDecimal proofThreshold(LocalDate date) {
             String v = on("proof-threshold", date);
             return v == null ? null : new BigDecimal(v);
+        }
+
+        /**
+         * The proof threshold in force for a claim of a grade on a date: the grade's own when one is in
+         * force then, else the sheet's; null when neither is.
+         */
+        BigDecimal proofThresholdOf(String grade, LocalDate date) {
+            String own = grade == null ? null : on("proof-threshold-" + grade.trim(), date);
+            return own != null ? new BigDecimal(own) : proofThreshold(date);
         }
 
         /** The note threshold in force on a date, or null when there is none. */
