@@ -1,0 +1,74 @@
+{
+  "checkpoint": 36,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp36_approvals",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    23,
+    26,
+    27,
+    32
+  ],
+  "replaced_tests": [
+    "cp23_roles-and-clerk-limit.spec.ts::roles and clerk limit",
+    "cp26_late-charge.spec.ts::late charge scenario 3",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1"
+  ],
+  "request": {
+    "spec": "When a clerk settles a claim whose due is above the clerk limit, the claim now goes to PENDING\ninstead of being refused (CLAIM_PENDING, naming the claim like every claim line). A PENDING claim\ncounts as open in every total, but is not bound by a statement: while PENDING it shows and totals\nits live figure. A steward approves it (it becomes SETTLED, frozen at that moment, CLAIM_APPROVED\nwith due=<due> at the end like CLAIM_SETTLED) or rejects it with a reason (back to OPEN, bound\nagain by the last statement if that statement included it, CLAIM_REJECTED with reason=<reason> at\nthe end). The opener cannot approve their own claim. In every other way a PENDING claim is handled\nlike an OPEN one: it cannot be edited, it can be voided (CLAIM_VOIDED), it goes overdue and bears\nthe late charge, and a hold takes it out of the totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a clerk settles a claim whose due is above the clerk limit, the claim now goes to PENDING\ninstead of being refused (CLAIM_PENDING, naming the claim like every claim line). A PENDING claim\ncounts as open in every total, but is not bound by a statement: while PENDING it shows and totals\nits live figure. A steward approves it (it becomes SETTLED, frozen at that moment, CLAIM_APPROVED\nwith due=<due> at the end like CLAIM_SETTLED) or rejects it with a reason (back to OPEN, bound\nagain by the last statement if that statement included it, CLAIM_REJECTED with reason=<reason> at\nthe end). The opener cannot approve their own claim. In every other way a PENDING claim is handled\nlike an OPEN one: it cannot be edited, it can be voided (CLAIM_VOIDED), it goes overdue and bears\nthe late charge, and a hold takes it out of the totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d56db2b1bd45ed77847fd9a2ae37d3a141ca368b",
+  "reset_sha": "",
+  "preagent_sha": "8c78564cab6f0cdee1052f75fb8367675e66bb04",
+  "prev_sha": "8c78564cab6f0cdee1052f75fb8367675e66bb04",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7643596,
+    "input_tokens": 60,
+    "output_tokens": 23645,
+    "cache_read_tokens": 2245338,
+    "cache_creation_tokens": 105269,
+    "num_turns": 46,
+    "duration_ms": 350483,
+    "duration_api_ms": 186106,
+    "model": "claude-opus-5-5",
+    "session_id": "9566b828-36a1-474e-a66e-ba89ed7ab60a",
+    "stop_reason": "success",
+    "result_text": "The PENDING approval flow is in, and `bin/e2e` passes all 4 tests. The front-end type check (`svelte-check`) reports 0 errors and 0 warnings.\n\n**What changed for users**\n- **Settling:** when a clerk settles a claim whose due is above the clerk limit, it now goes to PENDING and writes `CLAIM_PENDING ... number=<n>` instead of being refused. The limit is still checked against the claim's current figure, which is the statement figure if a statement bound it.\n- **While PENDING:** the claim counts like an OPEN one everywhere: person, sheet, period and grade totals, overdue counts and the late charge. A hold takes it out of the totals, and it can be voided. It shows and totals its live figure even when a statement bound it, but the \"stated\" flag stays set so the binding can come back later.\n- **Approve:** only a steward can approve, and not the user who opened the claim. Approving makes it SETTLED with its live figure (plus any late charge) frozen as the due, and writes `CLAIM_APPROVED ... due=<due>`.\n- **Reject:** only a steward can reject, and a reason is required. Rejecting puts the claim back to OPEN, where it is bound again by the last statement if that statement included it. It writes `CLAIM_REJECTED ... reason=<reason>`.\n- **Screen:** each claim row now has Approve and Reject buttons and a reject-reason field. A refusal (missing reason, not a steward, the opener approving) shows on the row's existing error element.\n\n**Where the changes are**\n- **Database:** a new migration, `V27__claim_pending.sql`, adds PENDING to the allowed claim statuses. It rebuilds the status column because the old check constraint has a database-generated name.\n- **Server:** `ClaimController` adds the approve and reject actions and the PENDING outcome of settling. `Rollup` and `PersonController` count PENDING claims and give them their live figure.\n- **Front end:** the same rules are in `claims.svelte.ts`, `rates.svelte.ts` and `people.svelte.ts`. The new controls are in `PersonRow.svelte`, and `api/http.ts` gains a check for the \"not a steward\" refusal.\n\n**Choices the request didn't spell out:**\n- **Reject is steward-only.** The request only says \"a steward \u2026 rejects it\"; I applied the same steward check as for approve.\n- **Statements during PENDING.** If a statement is taken while a claim is PENDING, it includes the claim at its live figure. A later reject then binds the claim to that figure.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7643596,
+        "num_turns": 46,
+        "duration_ms": 350483,
+        "duration_api_ms": 186106,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp36.agent.jsonl",
+  "agent_diff_file": "cp36.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
