@@ -1,0 +1,64 @@
+{
+  "checkpoint": 225,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp225_grade-merge",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bf740d0436030a47da8f7426c18fc4a77aa58412",
+  "reset_sha": "",
+  "preagent_sha": "81df1a56776e3757f590e1fb884760e0c02f2035",
+  "prev_sha": "81df1a56776e3757f590e1fb884760e0c02f2035",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8037924,
+    "input_tokens": 40,
+    "output_tokens": 10801,
+    "cache_read_tokens": 849142,
+    "cache_creation_tokens": 52223,
+    "num_turns": 22,
+    "duration_ms": 303222,
+    "duration_api_ms": 102150,
+    "model": "claude-opus-5-5",
+    "session_id": "ca5ab533-1b2b-4380-b3bf-5a3c486bc09c",
+    "stop_reason": "success",
+    "result_text": "I've added the grade merge, and all 4 acceptance tests pass under `bin/e2e`.\n\n**What a steward sees:** the Grades section (`src/main/frontend/src/components/Grades.svelte`) now has two selects, a merge button and a count of people regraded. That count clears while a merge runs and when another sheet is loaded. Refusals show the existing grade error, which is also cleared when either select changes.\n\n**What the server does:** the new endpoint is `POST /api/sheets/{id}/grades/merge`, handled by `PersonController.mergeGrades`.\n- **Refusals:** it refuses a grade other than A/B/C, the same grade twice, anyone who isn't a steward, and an archived sheet. A refusal stores nothing and writes nothing to the audit file.\n- **Audit:** it writes `GRADE_MERGED from=<grade> into=<grade>`. Then, in list order, it gives each person whose grade today is the merged one the other grade from the sheet's today, writing PERSON_EDITED and that person's rollup lines, just as the person form's save does.\n- **Front end:** the regraded people are updated in the list straight away (`mergeGrades` in `state/people.svelte.ts`).\n\n**Things to know:**\n- **Extra rollup lines:** the test expects a second ROLLUP/TOTALS pair after the per-person lines. I read that as the figures the merge as a whole moved, so the merge audits its overall change once more at the end. That fits this test (one person, and lines only appear when figures move), but it is my inference from the expected audit, not something the request spells out.\n- **Retired target grade:** a merge into a retired grade is refused when anyone would be regraded, as the person form does. Nothing in the test covers this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8037924,
+        "num_turns": 22,
+        "duration_ms": 303222,
+        "duration_api_ms": 102150,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp225.agent.jsonl",
+  "agent_diff_file": "cp225.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
