@@ -203,6 +203,44 @@
     }
   }
 
+  // The amount typed in each claim's own row, by claim id.
+  let inlineAmount = $state<Record<number, string>>({});
+
+  /** Saves a DRAFT's amount typed in its row, by the claim form's rules (the rest stays as it is). */
+  async function saveInline(claim: Claim): Promise<void> {
+    actionError = null;
+    const a = (inlineAmount[claim.id] ?? '').trim();
+    if (!AMOUNT.test(a)) {
+      actionError = { id: claim.id, message: 'Type an amount with up to two decimals.' };
+      return;
+    }
+    const k = (claim.corrects ?? '').trim();
+    if (a.startsWith('-') && Number(a) < 0 && !/^(\d+|\S.*-\d+)$/.test(k)) {
+      actionError = {
+        id: claim.id,
+        message: 'A negative amount is a correction: only a claim that corrects a settled claim can have one.',
+      };
+      return;
+    }
+    if (claim.status !== 'DRAFT') {
+      actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
+      return;
+    }
+    try {
+      await updateClaim(claim.id, { amount: a, date: claim.date, note: claim.note, corrects: k });
+      delete inlineAmount[claim.id];
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      actionError = {
+        id: claim.id,
+        message:
+          e instanceof HttpError && e.status === 403
+            ? 'A viewer cannot edit a claim.'
+            : `This claim cannot be edited${title ? `: ${title}` : ' now'}.`,
+      };
+    }
+  }
+
   // The person chosen to move each claim to, by claim id.
   let reassignTo = $state<Record<number, string>>({});
 
@@ -454,6 +492,18 @@
           {:else}
             <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
           {/if}
+          <input
+            data-testid="claim-inline-amount"
+            aria-label="New amount"
+            placeholder="Amount"
+            inputmode="decimal"
+            value={inlineAmount[claim.id] ?? ''}
+            oninput={(e) => {
+              inlineAmount[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-inline-save" onclick={() => saveInline(claim)}>Save amount</button>
         </td>
       </tr>
     {/each}
