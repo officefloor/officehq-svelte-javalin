@@ -11,6 +11,7 @@
   import Periods from './Periods.svelte';
   import { loadPeriods } from '../periods.svelte';
   import Settings from './Settings.svelte';
+  import Holidays from './Holidays.svelte';
   import Summary from './Summary.svelte';
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
@@ -297,6 +298,8 @@
 <Periods />
 
 <Settings />
+
+<Holidays />
 
 <Summary />
 

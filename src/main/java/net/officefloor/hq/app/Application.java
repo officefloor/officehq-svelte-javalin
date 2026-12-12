@@ -88,6 +88,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
             config.routes.post("/api/sheets/{id}/delegations", DelegationController::delegate);
+            config.routes.get("/api/sheets/{id}/holidays", AsOf.read(HolidayController::list));
+            config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.get("/api/sheets/{id}/periods", AsOf.read(PeriodController::list));
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
