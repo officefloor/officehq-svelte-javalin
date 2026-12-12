@@ -124,6 +124,28 @@ public final class Audit {
         record(line.toString());
     }
 
+    /**
+     * The records the file holds for {@code sheet} (those carrying {@code sheet=<sheet>}), exactly as
+     * written, in file order. Reads the file itself: the viewer keeps no copy of its own.
+     */
+    public static synchronized java.util.List<String> linesOf(String sheet) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (!Files.exists(FILE)) {
+            return out;
+        }
+        String mark = " sheet=" + sheet + " ";
+        try {
+            for (String line : Files.readAllLines(FILE, StandardCharsets.UTF_8)) {
+                if ((line + " ").contains(mark)) {
+                    out.add(line);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out;
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {

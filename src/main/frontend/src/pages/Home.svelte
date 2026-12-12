@@ -9,6 +9,7 @@
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -171,6 +172,7 @@
     <VoidReasons />
     <People />
     <Summary />
+    <AuditViewer />
   {:else}
     <p data-testid="home-empty">No sheet loaded yet.</p>
   {/if}
