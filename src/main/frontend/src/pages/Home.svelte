@@ -5,6 +5,7 @@
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
+  import ImportOpenings from '../components/ImportOpenings.svelte';
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
@@ -215,6 +216,7 @@
     <Settings />
     <Rates />
     <Periods />
+    <ImportOpenings />
     <Holidays />
     <VoidReasons />
     <Templates />

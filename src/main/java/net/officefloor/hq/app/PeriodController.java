@@ -40,10 +40,27 @@ public final class PeriodController {
      * change ({@code closed} is false). {@code cap} is the most OPEN or PENDING claims a person may
      * have in it, or null for no cap. {@code closedCarried} each person's carried figure for it fixed
      * with {@code closedDue} (a person missing from it: 0.00), or null while it is open (or when it
-     * was fixed before carried figures were).
+     * was fixed before carried figures were). {@code openings} each person's opening balance pasted for
+     * it, summed, by person id (a person missing: none); it adds to their live carried figure.
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
-            Map<String, String> closedDue, boolean soft, Integer cap, Map<String, String> closedCarried) {
+            Map<String, String> closedDue, boolean soft, Integer cap, Map<String, String> closedCarried,
+            Map<String, String> openings) {
+    }
+
+    /** Each person's opening balances pasted for the period, summed, by person id. */
+    static Map<String, String> openings(Connection c, long periodId) throws SQLException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, SUM(amount) FROM period_opening WHERE period_id = ? GROUP BY person_id ORDER BY person_id")) {
+            ps.setLong(1, periodId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(Long.toString(rs.getLong(1)), ClaimController.money(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return out;
     }
 
     /** Each person's carried figure fixed when the period was closed, by person id; null when it kept none. */
@@ -83,24 +100,32 @@ public final class PeriodController {
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(all(c, sheet));
+        }
+    }
+
+    /** The sheet's periods as sent to the screen, by from-date. */
+    private static List<Period> all(Connection c, String sheet) throws SQLException {
         List<Period> out = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, from_date, to_date, closed, closed_total, id, soft, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, from_date, to_date, closed, closed_total, id, soft, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     boolean closed = rs.getBoolean(4);
                     boolean soft = rs.getBoolean(7);
+                    long id = rs.getLong(6);
                     out.add(new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                             rs.getDate(3).toLocalDate().toString(), closed,
                             ClaimController.money(rs.getBigDecimal(5)),
-                            closed || soft ? closedDue(c, rs.getLong(6)) : null, soft,
-                            rs.getObject(8, Integer.class), closed || soft ? closedCarried(c, rs.getLong(6)) : null));
+                            closed || soft ? closedDue(c, id) : null, soft,
+                            rs.getObject(8, Integer.class), closed || soft ? closedCarried(c, id) : null,
+                            openings(c, id)));
                 }
             }
         }
-        ctx.json(out);
+        return out;
     }
 
     /** POST /api/sheets/{id}/periods — adds a period; refused when its name is taken or it overlaps another. */
@@ -149,7 +174,7 @@ public final class PeriodController {
             } else {
                 Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + from, "to=" + to, "cap=" + cap);
             }
-            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap, null);
+            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap, null, Map.of());
         });
         ctx.status(201).json(added);
     }
@@ -247,7 +272,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + first, "to=" + last);
-            made.add(new Period(name, first.toString(), last.toString(), false, null, null, false, null, null));
+            made.add(new Period(name, first.toString(), last.toString(), false, null, null, false, null, null, Map.of()));
         }
         return new Generated(made.size(), made);
     }
@@ -287,7 +312,7 @@ public final class PeriodController {
                 }
             }
             String shown = fix(c, sheet, by, name, from, to, periodId, false);
-            return new Period(name, from.toString(), to.toString(), true, shown, closedDue(c, periodId), false, cap, closedCarried(c, periodId));
+            return new Period(name, from.toString(), to.toString(), true, shown, closedDue(c, periodId), false, cap, closedCarried(c, periodId), openings(c, periodId));
         });
         ctx.json(closed);
     }
@@ -330,7 +355,7 @@ public final class PeriodController {
             }
             String shown = fixFigures(c, sheet, from, to, periodId, true);
             Audit.change("PERIOD_SOFT_CLOSED", sheet, by, "period=" + name, "total=" + shown);
-            return new Period(name, from.toString(), to.toString(), false, shown, closedDue(c, periodId), true, cap, closedCarried(c, periodId));
+            return new Period(name, from.toString(), to.toString(), false, shown, closedDue(c, periodId), true, cap, closedCarried(c, periodId), openings(c, periodId));
         });
         ctx.json(soft);
     }
@@ -384,7 +409,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.change("PERIOD_REOPENED", sheet, by, "period=" + name);
-            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap, null);
+            return new Period(name, from.toString(), to.toString(), false, null, null, false, cap, null, openings(c, periodId));
         });
         ctx.json(reopened);
     }
@@ -420,12 +445,15 @@ public final class PeriodController {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO period_person_due (period_id, person_id, due, carried) VALUES (?, ?, ?, ?)")) {
-            for (Map.Entry<Long, BigDecimal> e : dues.entrySet()) {
-                total = total.add(e.getValue());
+            java.util.Set<Long> ids = new java.util.TreeSet<>(dues.keySet());
+            ids.addAll(carried.keySet());
+            for (Long id : ids) {
+                BigDecimal due = dues.getOrDefault(id, BigDecimal.ZERO.setScale(2));
+                total = total.add(due);
                 ps.setLong(1, periodId);
-                ps.setLong(2, e.getKey());
-                ps.setBigDecimal(3, e.getValue());
-                ps.setBigDecimal(4, carried.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2)));
+                ps.setLong(2, id);
+                ps.setBigDecimal(3, due);
+                ps.setBigDecimal(4, carried.getOrDefault(id, BigDecimal.ZERO.setScale(2)));
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -543,5 +571,89 @@ public final class PeriodController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("The " + which + "-date must be yyyy-mm-dd");
         }
+    }
+
+    /** The body of an openings paste: lines of {@code name,period,amount}. */
+    public record OpeningsInput(String text) {
+    }
+
+    /** What an openings paste did: how many lines went through, and the sheet's periods as stored now. */
+    public record OpeningsImported(int count, List<Period> periods) {
+    }
+
+    private static final java.util.regex.Pattern AMOUNT = java.util.regex.Pattern.compile("\\d+\\.\\d{2}");
+
+    /**
+     * POST /api/sheets/{id}/openings-import — per pasted line of {@code name,period,amount} (a person on
+     * the sheet by name or alias, a period on the sheet by name, an amount of two decimals, 0.00 or
+     * more): adds the amount to the person's carried figure for that period, writing OPENING_SET. Every
+     * line is checked first; when any fails nothing is stored and nothing is written to the audit file.
+     */
+    public static void importOpenings(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        OpeningsInput body = ctx.bodyAsClass(OpeningsInput.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        List<String[]> lines = new ArrayList<>();
+        for (String raw : text.split("\\r?\\n")) {
+            if (raw.isBlank()) {
+                continue;
+            }
+            String[] parts = raw.split(",", -1);
+            if (parts.length != 3) {
+                throw new BadRequestResponse("Each line must be name,period,amount");
+            }
+            for (int i = 0; i < 3; i++) {
+                parts[i] = parts[i].trim();
+            }
+            if (parts[0].isEmpty() || parts[1].isEmpty() || !AMOUNT.matcher(parts[2]).matches()) {
+                throw new BadRequestResponse("Each line must be name,period,amount (two decimals, 0.00 or more)");
+            }
+            lines.add(parts);
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one line of name,period,amount");
+        }
+        OpeningsImported done = Audit.held(() -> Database.transaction(c -> {
+            Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole paste
+            List<PersonController.Person> people = new ArrayList<>();
+            List<Long> periodIds = new ArrayList<>();
+            for (String[] line : lines) {
+                PersonController.Person person = PersonController.byName(c, sheet, line[0]);
+                if (person == null) {
+                    throw new BadRequestResponse("No person " + line[0] + " on the sheet");
+                }
+                Long periodId = null;
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM period WHERE sheet_id = ? AND name = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, line[1]);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            periodId = rs.getLong(1);
+                        }
+                    }
+                }
+                if (periodId == null) {
+                    throw new BadRequestResponse("No period " + line[1] + " on the sheet");
+                }
+                people.add(person);
+                periodIds.add(periodId);
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period_opening (sheet_id, period_id, person_id, amount) VALUES (?, ?, ?, ?)")) {
+                for (int i = 0; i < lines.size(); i++) {
+                    BigDecimal amount = new BigDecimal(lines.get(i)[2]);
+                    ps.setString(1, sheet);
+                    ps.setLong(2, periodIds.get(i));
+                    ps.setLong(3, people.get(i).id());
+                    ps.setBigDecimal(4, amount);
+                    ps.executeUpdate();
+                    Audit.change("OPENING_SET", sheet, by, "name=" + people.get(i).name(), "period=" + lines.get(i)[1],
+                            "amount=" + ClaimController.money(amount));
+                }
+            }
+            return new OpeningsImported(lines.size(), all(c, sheet));
+        }));
+        ctx.status(201).json(done);
     }
 }

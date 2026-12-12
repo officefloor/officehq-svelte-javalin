@@ -22,6 +22,9 @@ export interface Period {
   // Each person's carried figure fixed with closedDue, by person id (a person missing: 0.00); null
   // while it is open (or when it was fixed before carried figures were: then live).
   closedCarried: Record<string, string> | null;
+  // Each person's opening balances pasted for it, summed, by person id (a person missing: none);
+  // they add to the live carried figure.
+  openings: Record<string, string>;
 }
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -56,6 +59,18 @@ export async function generateFiscalYear(year: string): Promise<number> {
   const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-fy`, { year });
   if (periods.sheet === sheet) periods.list.push(...res.periods);
   return res.made;
+}
+
+/** Paste opening balances as lines of name,period,amount; resolves to how many lines went through;
+ *  rejects (nothing stored) when any line is refused. */
+export async function importOpenings(text: string): Promise<number> {
+  const sheet = periods.sheet;
+  const res = await postJson<{ count: number; periods: Period[] }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/openings-import`,
+    { text },
+  );
+  if (periods.sheet === sheet) periods.list = res.periods;
+  return res.count;
 }
 
 /** Close a period, fixing its due-total; rejects when the store refuses it. */
@@ -172,7 +187,8 @@ export function classicPeriodDue(period: Period, people: Person[]): string {
 /** A person's carried figure for a period: the one fixed when it was closed or soft-closed (0.00 for
  *  a person added after); while open, the figures (as shown now) of their claims that count,
  *  which belong to a period ending before this one starts and were still OPEN or PENDING at the end
- *  of this period's last day (by the status log, as the period figures count). */
+ *  of this period's last day (by the status log, as the period figures count), plus their opening
+ *  balances pasted for it. */
 export function personPeriodCarriedCents(period: Period, person: Person): bigint {
   if ((period.closed || period.soft) && period.closedCarried) {
     const fixed = period.closedCarried[String(person.id)];
@@ -188,6 +204,8 @@ export function personPeriodCarriedCents(period: Period, person: Person): bigint
     if (!countsInPeriod(c, period)) continue;
     sum += claimDueCents(c, person) ?? 0n;
   }
+  const opening = period.openings[String(person.id)];
+  if (opening !== undefined) sum += BigInt(cents(opening));
   return sum;
 }
 

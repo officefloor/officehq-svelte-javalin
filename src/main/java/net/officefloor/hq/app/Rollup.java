@@ -244,7 +244,7 @@ public final class Rollup {
 
     /**
      * Each person's carried figure for the period of the dates {@code from} to {@code to}, by person id
-     * (only people with one): the figures (as they are now) of their claims that counted with the status
+     * (only people with one): their opening balances pasted for that period, and the figures (as they are now) of their claims that counted with the status
      * they had at the end of {@code to}, then OPEN or PENDING, whose due-by falls in a period of the
      * sheet that ends before {@code from} (a claim with no figure adds nothing), as the screen works a
      * person's carried figure for a period.
@@ -272,6 +272,19 @@ public final class Rollup {
                     if (f != null) {
                         out.merge(cl.personId(), f, BigDecimal::add);
                     }
+                }
+            }
+        }
+        // Opening balances pasted for the period add to it.
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT o.person_id, SUM(o.amount) FROM period_opening o JOIN period p ON p.id = o.period_id"
+                        + " WHERE p.sheet_id = ? AND p.from_date = ? AND p.to_date = ? GROUP BY o.person_id")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setDate(3, Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.merge(rs.getLong(1), rs.getBigDecimal(2).setScale(2), BigDecimal::add);
                 }
             }
         }
