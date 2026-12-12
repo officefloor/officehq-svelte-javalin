@@ -1,0 +1,349 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 1432ccc..99b93d9 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -13,6 +13,8 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   // The screen's as-of date goes with every request: the server shows the sheet as of then.
+   const headers = new Headers(init?.headers);
+   if (view.asOf) headers.set('X-As-Of', view.asOf);
++  // The screen's preview date too: the server works its figures out as if today were then.
++  if (view.preview) headers.set('X-Preview', view.preview);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     const body = (res.headers.get('Content-Type') ?? '').includes('json') ? await res.json().catch(() => null) : null;
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 0f7cf96..90543a5 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf } from '../state/session.svelte';
++  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, setPreview } from '../state/session.svelte';
+   import { view } from '../state/view.svelte';
+   import { settings } from '../state/settings.svelte';
+   import People from '../components/People.svelte';
+@@ -104,6 +104,33 @@
+     }
+   }
+ 
++  let previewInput = $state('');
++  let previewError = $state('');
++
++  async function submitPreview(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    previewError = '';
++    const date = previewInput.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      previewError = 'Type a date (yyyy-mm-dd) to preview the sheet on.';
++      return;
++    }
++    try {
++      await setPreview(date);
++    } catch {
++      previewError = 'Could not preview the sheet on that date.';
++    }
++  }
++
++  async function clearPreview(): Promise<void> {
++    previewError = '';
++    try {
++      await setPreview('');
++    } catch {
++      previewError = 'Could not show the sheet for its own today.';
++    }
++  }
++
+   async function submitToday(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (todayBusy) return;
+@@ -220,6 +247,16 @@
+       <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
+       {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
+     </form>
++    <form data-testid="preview-form" onsubmit={submitPreview}>
++      <p>Preview: <strong data-testid="sheet-preview">{view.previewShown}</strong></p>
++      <label>
++        Preview as if today were
++        <input type="date" data-testid="preview-date" bind:value={previewInput} oninput={() => (previewError = '')} />
++      </label>
++      <button type="submit" data-testid="preview-set">Set preview</button>
++      <button type="button" data-testid="preview-clear" onclick={clearPreview}>Clear preview</button>
++      {#if previewError}<p data-testid="preview-error" role="alert">{previewError}</p>{/if}
++    </form>
+ 
+     <Settings />
+     <Rates />
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+index 9bca466..4e90262 100644
+--- a/src/main/frontend/src/state/session.svelte.ts
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -10,10 +10,20 @@ import { useColumns } from './columns.svelte';
+ // `loaded` is the active sheet once its people and claims are on screen (blank while loading).
+ export const session = $state({ user: '', sheet: '', loaded: '', today: '', archived: false });
+ 
+-/** The date every figure on screen is worked out for: the as-of date while one is set, else the
+- *  sheet's today. */
++/** The date every figure on screen is worked out for: the preview date while one is set, else the
++ *  as-of date while one is set, else the sheet's today. Changes use the sheet's real today
++ *  (`session.today`) and the server's, never this. */
+ export function sheetToday(): string {
+-  return view.asOf || session.today;
++  return view.preview || view.asOf || session.today;
++}
++
++/** Show the sheet's figures as if its today were `date` (blank: the sheet's real today), over its
++ *  current records, re-read from the store. This screen's only. */
++export async function setPreview(date: string): Promise<void> {
++  view.preview = date;
++  if (session.sheet) await loadPeople(session.sheet);
++  // Only the latest preview date asked for is shown, once its figures are on screen.
++  if (view.preview === date) view.previewShown = date;
+ }
+ 
+ /** Show the sheet as of the end of `date` (blank: as it stands), re-read from the store. */
+diff --git a/src/main/frontend/src/state/view.svelte.ts b/src/main/frontend/src/state/view.svelte.ts
+index d10592c..e60930f 100644
+--- a/src/main/frontend/src/state/view.svelte.ts
++++ b/src/main/frontend/src/state/view.svelte.ts
+@@ -2,4 +2,9 @@
+ // every change is refused. It belongs to this screen only; the server reads it from each request.
+ // `shown` is the as-of date the figures on screen (and the exports taken from them) are for: it
+ // follows `asOf` once the sheet as of that date has been re-read.
+-export const view = $state({ asOf: '', shown: '' });
++//
++// `preview` is this screen's preview date: while set, every figure is worked out as if the sheet's
++// today were that date, over the sheet's current records; changes still use the sheet's real today.
++// It too belongs to this screen only and goes with each request. `previewShown` follows `preview`
++// once the sheet has been re-read for it.
++export const view = $state({ asOf: '', shown: '', preview: '', previewShown: '' });
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfController.java b/src/main/java/net/officefloor/hq/app/AsOfController.java
+index ce04fae..e6d4655 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfController.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfController.java
+@@ -21,6 +21,14 @@ public final class AsOfController {
+ 
+     public static final String HEADER = "X-As-Of";
+ 
++    /**
++     * The preview date (yyyy-mm-dd) a screen sends on every request while one is set: its reads are
++     * worked out as if the sheet's today were that date, over the sheet's current records (served on
++     * a connection where only the sheet's today is moved, rolled back once the reply is made — so
++     * none of what a change of today does happens). Changes are unaffected: they use the real today.
++     */
++    public static final String PREVIEW_HEADER = "X-Preview";
++
+     private static final String LOCK = "asof-lock";
+ 
+     /** One view of a sheet restored at a time, so views never wait on each other's rows. */
+@@ -47,16 +55,30 @@ public final class AsOfController {
+         }
+     }
+ 
++    /** The request's preview date, or null when its screen shows the sheet for its real today. */
++    static LocalDate preview(Context ctx) {
++        String raw = ctx.header(PREVIEW_HEADER);
++        if (raw == null || raw.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("The preview date must be yyyy-mm-dd");
++        }
++    }
++
+     /**
+      * Before every sheet request: with an as-of date, a change is refused (loading the sheet is not a
+      * change), and a read is served from the sheet as it stood then.
+      */
+     public static void before(Context ctx) throws SQLException {
+         LocalDate asOf = asOf(ctx);
+-        if (asOf == null) {
++        LocalDate preview = preview(ctx);
++        if (asOf == null && preview == null) {
+             return;
+         }
+-        if ("POST".equals(ctx.method().name())) {
++        if (asOf != null && "POST".equals(ctx.method().name())) {
+             if (ctx.path().endsWith("/load")) {
+                 return;
+             }
+@@ -72,15 +94,28 @@ public final class AsOfController {
+         try {
+             c = Database.pooled();
+             c.setAutoCommit(false);
+-            SheetHistory.view(c, sheet, asOf);
+-            // The rates the sheet takes from its parent (and source) sheets are theirs as of the same date.
+-            for (String ancestor : RateController.rateSheets(c, sheet)) {
+-                SheetHistory.view(c, ancestor, asOf);
++            boolean consolidated = ctx.path().endsWith("/descendants/totals");
++            if (asOf != null) {
++                SheetHistory.view(c, sheet, asOf);
++                // The rates the sheet takes from its parent (and source) sheets are theirs as of the same date.
++                for (String ancestor : RateController.rateSheets(c, sheet)) {
++                    SheetHistory.view(c, ancestor, asOf);
++                }
++                // The consolidated figures take the sheet's descendants as of the same date too.
++                if (consolidated) {
++                    for (String descendant : SheetController.descendants(c, sheet)) {
++                        SheetHistory.view(c, descendant, asOf);
++                    }
++                }
+             }
+-            // The consolidated figures take the sheet's descendants as of the same date too.
+-            if (ctx.path().endsWith("/descendants/totals")) {
+-                for (String descendant : SheetController.descendants(c, sheet)) {
+-                    SheetHistory.view(c, descendant, asOf);
++            if (preview != null) {
++                // Only the today moves: nothing a change of today does (snapshots, scores,
++                // auto-closing) is run, and the move is rolled back after the reply.
++                previewToday(c, sheet, preview);
++                if (consolidated) {
++                    for (String descendant : SheetController.descendants(c, sheet)) {
++                        previewToday(c, descendant, preview);
++                    }
+                 }
+             }
+             Database.beginView(c);
+@@ -95,6 +130,14 @@ public final class AsOfController {
+         }
+     }
+ 
++    private static void previewToday(Connection c, String sheet, LocalDate date) throws SQLException {
++        try (java.sql.PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++            ps.setDate(1, java.sql.Date.valueOf(date));
++            ps.setString(2, sheet);
++            ps.executeUpdate();
++        }
++    }
++
+     /** After every request: a view served is rolled back, leaving the store as it was. */
+     public static void after(Context ctx) throws SQLException {
+         Connection c = Database.endView();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 3b0647a..87e604a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -429,31 +429,22 @@ public final class Rollup {
+         return take(c, sheet);
+     }
+ 
+-    private static Snapshot take(Connection c, String sheet) throws SQLException {
+-        LocalDate today = SheetController.today(c, sheet);
+-        RateController.Chain rates = RateController.chain(c, sheet);
+-        ClaimController.Late late = ClaimController.Late.of(c, sheet);
+-        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+-        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+-        BigDecimal cap = SettingController.cap(c, sheet);
+-        // The cap covers a person's due-total plus their cut total.
+-        Map<Long, BigDecimal> cuts = PoolController.cutsByPerson(c, sheet);
+-        Map<Long, List<Counted>> claims = new HashMap<>();
+-        try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
+-                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+-                        + " WHERE cl.sheet_id = ? AND " + CLAIMED_CL)) {
+-            ps.setString(1, sheet);
+-            try (ResultSet rs = ps.executeQuery()) {
+-                while (rs.next()) {
+-                    Counted read = counted(rs);
+-                    boolean dueCounts = rs.getBoolean(11);
+-                    Counted cl = new Counted(read.personId(), read.status(), read.amount(), read.date(), read.settledDue(),
+-                            read.stated(), read.statedDue(), read.corrects(), read.dueBy(), read.id(), dueCounts);
+-                    claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
+-                }
+-            }
+-        }
++    /**
++     * The parts of shared claims: per claim, what its holders take of its figure ({@code given}); per
++     * person, what they hold of other people's claims ({@code received}).
++     */
++    record SharedParts(Map<Long, BigDecimal> given, Map<Long, BigDecimal> received) {
++    }
++
++    /** The sheet's shared-claim parts as the rollup counts them now. */
++    static SharedParts sharedParts(Connection c, String sheet) throws SQLException {
++        return sharedParts(c, sheet, countedClaims(c, sheet), RateController.chain(c, sheet),
++                PersonController.grades(c, sheet), ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
++    }
++
++    private static SharedParts sharedParts(Connection c, String sheet, Map<Long, List<Counted>> claims,
++            RateController.Chain rates, Map<Long, List<PersonController.GradeFrom>> grades, ClaimController.Late late,
++            Map<Long, Map<String, LocalDate>> numbered) throws SQLException {
+         // A shared claim's holders each take their part of its figure; its own person keeps the rest.
+         Map<Long, List<ShareController.Share>> shares = ShareController.sharesOf(c, sheet);
+         Map<Long, BigDecimal> given = new HashMap<>();
+@@ -475,6 +466,43 @@ public final class Rollup {
+                 }
+             }
+         }
++        return new SharedParts(given, received);
++    }
++
++    /** The sheet's claimed claims per person, each marked with whether its due counts. */
++    private static Map<Long, List<Counted>> countedClaims(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Counted>> claims = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
++                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
++                        + " WHERE cl.sheet_id = ? AND " + CLAIMED_CL)) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Counted read = counted(rs);
++                    boolean dueCounts = rs.getBoolean(11);
++                    Counted cl = new Counted(read.personId(), read.status(), read.amount(), read.date(), read.settledDue(),
++                            read.stated(), read.statedDue(), read.corrects(), read.dueBy(), read.id(), dueCounts);
++                    claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
++                }
++            }
++        }
++        return claims;
++    }
++
++    private static Snapshot take(Connection c, String sheet) throws SQLException {
++        LocalDate today = SheetController.today(c, sheet);
++        RateController.Chain rates = RateController.chain(c, sheet);
++        ClaimController.Late late = ClaimController.Late.of(c, sheet);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
++        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
++        BigDecimal cap = SettingController.cap(c, sheet);
++        // The cap covers a person's due-total plus their cut total.
++        Map<Long, BigDecimal> cuts = PoolController.cutsByPerson(c, sheet);
++        Map<Long, List<Counted>> claims = countedClaims(c, sheet);
++        SharedParts parts = sharedParts(c, sheet, claims, rates, grades, late, numbered);
++        Map<Long, BigDecimal> given = parts.given();
++        Map<Long, BigDecimal> received = parts.received();
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         List<BigDecimal> dueFigures = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 82e4d12..c481be7 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -152,6 +152,9 @@ public final class StatementController {
+         boolean kept = false; // a counted claim keeps a figure of its own
+         int counted = 0;
+         Map<Long, BigDecimal> bind = new HashMap<>();
++        // Shared claims count as the rollup counts them: the parts its holders take of a claim of
++        // the person's are not theirs, and the parts they hold of other people's claims are.
++        Rollup.SharedParts shared = Rollup.sharedParts(c, sheet);
+         for (ClaimController.Claim claim : claims(c, sheet, personId)) {
+             // OPEN and PENDING claims of a person whose retirement date is
+             // reached (and not already bound), count in no total, so a statement leaves them unbound.
+@@ -186,10 +189,15 @@ public final class StatementController {
+                     : late.withCharge(figure, new BigDecimal(claim.amount()), claim.status(),
+                             LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()), personId, claim.id());
+             if (shown != null) {
+-                total = total.add(shown);
++                total = total.add(shown.subtract(shared.given().getOrDefault(claim.id(), BigDecimal.ZERO)));
+             }
+             bind.put(claim.id(), shown);
+         }
++        BigDecimal received = shared.received().get(personId);
++        if (received != null) {
++            total = total.add(received);
++            kept = true;
++        }
+         // n/a when the grade has no rate today, unless a counted claim keeps a figure.
+         // Held to the sheet's cap less the person's cut total (an n/a is not capped).
+         BigDecimal dueTotal = todayRate == null && !kept ? null : SettingController.capped(total,
