@@ -1,0 +1,116 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index efe2867..5e5a6af 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -71,7 +71,8 @@
+   }
+   import { pools, personCutCents } from '../state/pools.svelte';
+   import { session } from '../state/session.svelte';
+-  import { GRADE_TERMS, settings } from '../state/settings.svelte';
++  import { GRADE_TERMS, settings, roleOf } from '../state/settings.svelte';
++  import { crews } from '../state/crews.svelte';
+   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../state/periods.svelte';
+   import { voidReasons, refreshVoidReasons } from '../state/voidReasons.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+@@ -558,7 +559,21 @@
+   }
+ 
+   // Retired people are listed only when "show retired" is on; every total still counts them.
+-  const listed = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
++  // A restricted user sees only the people of the crews they lead or belong to (by a person with
++  // their name) and that person themselves; every total still counts everyone.
++  const visibleIds = $derived.by((): Set<number> | null => {
++    if (roleOf(session.user) !== 'restricted') return null;
++    const own = new Set(people.list.filter((p) => p.name.trim() === session.user.trim()).map((p) => p.id));
++    const ids = new Set(own);
++    for (const crew of crews.list) {
++      const inCrew = [crew.lead.personId, ...crew.members.map((m) => m.personId)];
++      if (inCrew.some((id) => own.has(id))) for (const id of inCrew) ids.add(id);
++    }
++    return ids;
++  });
++  const listed = $derived(
++    people.list.filter((p) => (peopleView.showRetired || !isRetired(p)) && (visibleIds === null || visibleIds.has(p.id))),
++  );
+ 
+   // The signed-in user's sort for this screen; only the order the rows are shown in follows it.
+   const sortKey = $derived<PeopleSort>(peopleSort.byUser[session.user] ?? 'added');
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index 8ec87bd..945206e 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -4,7 +4,7 @@ import { getJson, postJson } from '../api/http';
+ import { sheetToday } from './session.svelte';
+ 
+ /** A viewer sees every screen and figure and may change nothing. */
+-export type RoleName = 'clerk' | 'steward' | 'viewer';
++export type RoleName = 'clerk' | 'steward' | 'viewer' | 'restricted';
+ 
+ export interface Role {
+   user: string;
+@@ -20,7 +20,7 @@ export interface Delegation {
+   by: string;
+ }
+ 
+-export const ROLES: RoleName[] = ['clerk', 'steward', 'viewer'];
++export const ROLES: RoleName[] = ['clerk', 'steward', 'viewer', 'restricted'];
+ 
+ /** The roles a permission entry may list: a viewer takes no action. */
+ export const ACTING_ROLES: RoleName[] = ['clerk', 'steward'];
+diff --git a/src/main/java/net/officefloor/hq/app/RoleController.java b/src/main/java/net/officefloor/hq/app/RoleController.java
+index c9f88db..b6aa228 100644
+--- a/src/main/java/net/officefloor/hq/app/RoleController.java
++++ b/src/main/java/net/officefloor/hq/app/RoleController.java
+@@ -18,13 +18,15 @@ import java.util.List;
+ import java.util.Set;
+ 
+ /** The roles a sheet assigns to user names: {@code clerk} (the default for any name), {@code steward}
+- *  or {@code viewer} (sees everything, changes nothing). */
++ *  {@code viewer} (sees everything, changes nothing) or {@code restricted} (acts as a clerk, but
++ *  lists only the people of the crews of the person with their name, and that person). */
+ public final class RoleController {
+ 
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
+     public static final String VIEWER = "viewer";
+-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
++    public static final String RESTRICTED = "restricted";
++    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
+     /** The roles a permission entry may list: a viewer takes no action. */
+     private static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
+ 
+@@ -62,7 +64,7 @@ public final class RoleController {
+             throw new BadRequestResponse("A user name is required");
+         }
+         if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("The role must be clerk, steward or viewer");
++            throw new BadRequestResponse("The role must be clerk, steward, viewer or restricted");
+         }
+         Role saved = Database.transaction(c -> {
+             SheetController.today(c, sheet); // 404 when the sheet does not exist
+@@ -135,7 +137,8 @@ public final class RoleController {
+     static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+         String entry = permission(c, sheet, action);
+         List<String> roles = entry.isEmpty() ? STANDING.get(action) : List.of(entry.split(","));
+-        return roles.contains(roleOf(c, sheet, user));
++        String role = roleOf(c, sheet, user);
++        return roles.contains(RESTRICTED.equals(role) ? CLERK : role);
+     }
+ 
+     /** Whether the user is a viewer on the sheet. */
+diff --git a/src/main/resources/db/migration/V110__role_restricted.sql b/src/main/resources/db/migration/V110__role_restricted.sql
+new file mode 100644
+index 0000000..c293f17
+--- /dev/null
++++ b/src/main/resources/db/migration/V110__role_restricted.sql
+@@ -0,0 +1,10 @@
++-- A fourth role, RESTRICTED: acts as a clerk, but lists only the people of its own crews.
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
