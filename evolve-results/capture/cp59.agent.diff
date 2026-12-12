@@ -1,0 +1,181 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index db4a816..a896a55 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { periods, addPeriod, closePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
++  import { periods, addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
+   import { people } from '../state/people.svelte';
+ 
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+@@ -41,6 +41,34 @@
+     }
+   }
+ 
++  let genFrom = $state('');
++  let genTo = $state('');
++  let genError = $state('');
++  // The last generate's count; cleared while the next one runs.
++  let generated = $state<number | null>(null);
++  let generating = false;
++
++  async function generate(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (generating) return;
++    genError = '';
++    generated = null;
++    const f = genFrom.trim();
++    const t = genTo.trim();
++    if ((f && !DATE.test(f)) || (t && !DATE.test(t))) {
++      genError = 'Type the dates as yyyy-mm-dd.';
++      return;
++    }
++    generating = true;
++    try {
++      generated = await generatePeriods(f, t);
++    } catch {
++      genError = 'Could not generate periods: the to-date must be on or after the from-date.';
++    } finally {
++      generating = false;
++    }
++  }
++
+   const sorted = $derived([...periods.list].sort((a, b) => a.from.localeCompare(b.from)));
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+@@ -96,6 +124,20 @@
+     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
+   </form>
+ 
++  <form data-testid="period-generate-form" onsubmit={generate}>
++    <label>
++      From
++      <input type="date" data-testid="period-generate-from" bind:value={genFrom} oninput={() => (genError = '')} />
++    </label>
++    <label>
++      To
++      <input type="date" data-testid="period-generate-to" bind:value={genTo} oninput={() => (genError = '')} />
++    </label>
++    <button type="submit" data-testid="period-generate">Generate monthly periods</button>
++    {#if generated !== null}<span>Made <strong data-testid="period-generated">{generated}</strong></span>{/if}
++    {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
++  </form>
++
+   <table data-testid="period-list">
+     <thead><tr><th>Period</th><th>From</th><th>To</th><th>Due-total</th><th>Closed</th><th></th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/state/periods.svelte.ts b/src/main/frontend/src/state/periods.svelte.ts
+index ca2f723..53eb35b 100644
+--- a/src/main/frontend/src/state/periods.svelte.ts
++++ b/src/main/frontend/src/state/periods.svelte.ts
+@@ -33,6 +33,15 @@ export async function addPeriod(name: string, from: string, to: string): Promise
+   if (periods.sheet === sheet) periods.list.push(added);
+ }
+ 
++/** Generate one period per calendar month between two dates (blank: the sheet's today); resolves to
++ *  how many were made (months already named or overlapping a period are left out); rejects when refused. */
++export async function generatePeriods(from: string, to: string): Promise<number> {
++  const sheet = periods.sheet;
++  const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate`, { from, to });
++  if (periods.sheet === sheet) periods.list.push(...res.periods);
++  return res.made;
++}
++
+ /** Close a period, fixing its due-total; rejects when the store refuses it. */
+ export async function closePeriod(name: string): Promise<void> {
+   const sheet = periods.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6eb1356..7bfe750 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -70,6 +70,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/settings", SettingController::set);
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
++            config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{name}/reopen", PeriodController::reopen);
+         }).start(port);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 32d295f..8964518 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -12,6 +12,7 @@ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
+ import java.time.LocalDate;
++import java.time.YearMonth;
+ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
+ import java.util.LinkedHashMap;
+@@ -120,6 +121,69 @@ public final class PeriodController {
+         ctx.status(201).json(added);
+     }
+ 
++    public record GenerateInput(String from, String to) {
++    }
++
++    /** The answer to a generate: how many periods were made, and those periods. */
++    public record Generated(int made, List<Period> periods) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/periods/generate — makes one period per calendar month from the from-date's
++     * month to the to-date's month, each from the first to the last day of its month and named yyyy-mm;
++     * a month whose name is taken or whose days overlap a period on the sheet is left out. A blank date
++     * is the sheet's today; a to-date before the from-date is refused (400).
++     */
++    public static void generate(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        GenerateInput body = ctx.bodyAsClass(GenerateInput.class);
++        String rawFrom = body == null ? null : body.from();
++        String rawTo = body == null ? null : body.to();
++        Generated out = Database.transaction(c -> {
++            Rollup.before(c, sheet);
++            LocalDate today = null;
++            if (rawFrom == null || rawFrom.isBlank() || rawTo == null || rawTo.isBlank()) {
++                today = SheetController.today(c, sheet);
++            }
++            LocalDate from = rawFrom == null || rawFrom.isBlank() ? today : date(rawFrom, "from");
++            LocalDate to = rawTo == null || rawTo.isBlank() ? today : date(rawTo, "to");
++            if (to.isBefore(from)) {
++                throw new BadRequestResponse("The to-date must be on or after the from-date");
++            }
++            List<Period> made = new ArrayList<>();
++            for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
++                String name = m.toString();
++                LocalDate first = m.atDay(1);
++                LocalDate last = m.atEndOfMonth();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT 1 FROM period WHERE sheet_id = ? AND (name = ? OR (from_date <= ? AND to_date >= ?))")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, name);
++                    ps.setDate(3, Date.valueOf(last));
++                    ps.setDate(4, Date.valueOf(first));
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next()) {
++                            continue;
++                        }
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, name);
++                    ps.setDate(3, Date.valueOf(first));
++                    ps.setDate(4, Date.valueOf(last));
++                    ps.executeUpdate();
++                }
++                Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + first, "to=" + last);
++                made.add(new Period(name, first.toString(), last.toString(), false, null, null));
++            }
++            return new Generated(made.size(), made);
++        });
++        ctx.json(out);
++    }
++
+     /**
+      * POST /api/sheets/{id}/periods/{name}/close — closes a period, fixing its due-total as it is now;
+      * refused (409) when it is already closed, 404 when there is no such period.
