@@ -1088,7 +1088,8 @@ public final class PersonController {
      * other themself, no repeats); anyone naming them as patron names the other instead (no repeats);
      * their pool memberships move to the other (shares added where the other is already a member).
      * Their statements count with the other's (the other's last statement stays their last; having
-     * none, the merged person's last becomes it). Their holds, watchers and contact are dropped, and
+     * none, the merged person's last becomes it). The figures fixed for them in closed and soft-closed
+     * periods add to the other's. Their holds, watchers and contact are dropped, and
      * they leave the sheet. Refused
      * (409) for anyone but a steward, the same person, or when either of them is retired (or a pool
      * share would pass 100.00); 404 when either is not on the sheet. A refusal writes nothing.
@@ -1187,6 +1188,21 @@ public final class PersonController {
             update(c, "DELETE FROM person_patron WHERE patron_id = ? AND (person_id = ? OR person_id IN"
                     + " (SELECT person_id FROM person_patron WHERE patron_id = ?))", personId, intoId, intoId);
             update(c, "UPDATE person_patron SET patron_id = ? WHERE patron_id = ?", intoId, personId);
+
+            // The figures fixed for them in closed and soft-closed periods add to the other's.
+            update(c, "UPDATE period_person_due o SET"
+                    + " due = o.due + (SELECT m.due FROM period_person_due m WHERE m.period_id = o.period_id AND m.person_id = ?),"
+                    + " carried = CASE WHEN o.carried IS NULL AND (SELECT m.carried FROM period_person_due m"
+                    + " WHERE m.period_id = o.period_id AND m.person_id = ?) IS NULL THEN NULL"
+                    + " ELSE COALESCE(o.carried, 0) + COALESCE((SELECT m.carried FROM period_person_due m"
+                    + " WHERE m.period_id = o.period_id AND m.person_id = ?), 0) END"
+                    + " WHERE o.person_id = ? AND EXISTS (SELECT 1 FROM period_person_due m"
+                    + " WHERE m.period_id = o.period_id AND m.person_id = ?)",
+                    personId, personId, personId, intoId, personId);
+            update(c, "UPDATE period_person_due m SET person_id = ? WHERE m.person_id = ? AND NOT EXISTS"
+                    + " (SELECT 1 FROM period_person_due o WHERE o.period_id = m.period_id AND o.person_id = ?)",
+                    intoId, personId, intoId);
+            update(c, "DELETE FROM period_person_due WHERE person_id = ?", personId);
 
             // Statements join the other's (whose last stays last); holds, watchers and contact are dropped.
             StatementController.carry(c, sheet, personId, sheet, intoId);

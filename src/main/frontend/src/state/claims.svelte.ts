@@ -177,10 +177,11 @@ export function isOpen(claim: Claim): boolean {
   return claim.status === 'OPEN' || claim.status === 'PENDING';
 }
 
-/** Whether the claim is deferred: its deferred-until date is after the sheet's today. Until then it
- *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
+/** Whether the claim is deferred: its deferred-until date is after the sheet's today and no statement
+ *  binds it (a bound claim's deferral takes effect once the binding ends). Until then it counts in no
+ *  total, is not overdue and cannot be settled; from that day on it is like any other. */
 export function isDeferred(claim: Claim): boolean {
-  return claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
+  return !claim.stated && claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
 }
 
 /** Whether the person's last statement binds the claim: stated (a PENDING claim included). */

@@ -22,7 +22,7 @@ import java.util.Set;
 /**
  * A person's statements. Taking one records the person's due-total at that moment and binds every
  * claim of theirs that counts (SETTLED, or OPEN or PENDING unless their retirement date is reached,
- * and not deferred past today) to the figure it shows then, late charge and floor included: from then
+ * and not deferred past today unless bound already) to the figure it shows then, late charge and floor included: from then
  * on the claim shows and totals that figure, whatever later rate or grade changes or the sheet's
  * today would make it, until the
  * person's next statement. A claim of theirs that does not count at a statement is left unbound.
@@ -158,8 +158,9 @@ public final class StatementController {
         for (ClaimController.Claim claim : claims(c, sheet, personId)) {
             // OPEN and PENDING claims of a person whose retirement date is
             // reached (and not already bound), count in no total, so a statement leaves them unbound.
-            // A claim deferred past today counts in no total either, bound before or not.
-            if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), today)
+            // A claim deferred past today counts in no total either, unless a statement still binds it
+            // (its deferral takes effect once the binding ends).
+            if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), claim.stated(), today)
                     || (ClaimController.isOpen(claim.status())
                     && !ClaimController.bound(claim.status(), claim.stated())
                     && ((person.retiredFrom() != null && !LocalDate.parse(person.retiredFrom()).isAfter(today))))) {

@@ -81,14 +81,19 @@ public final class ClaimController {
 
     /**
      * Whether the claim (alias {@code cl}) is deferred: its deferred-until date is after the sheet's
-     * today. Until then it counts in no total, is not overdue, cannot be settled and no statement binds it.
+     * today and no statement binds it. Until then it counts in no total, is not overdue, cannot be
+     * settled and no statement binds it. A deferral of a bound claim takes effect only once the
+     * binding ends (the statement is cancelled, or the next statement leaves it unbound).
      */
-    static final String DEFERRED_CL = "(cl.deferred_until IS NOT NULL AND cl.deferred_until >"
+    static final String DEFERRED_CL = "(cl.deferred_until IS NOT NULL AND NOT cl.stated AND cl.deferred_until >"
             + " (SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id))";
 
-    /** Whether a claim deferred until {@code until} (null: never) is deferred on {@code today}. */
-    static boolean deferred(String until, LocalDate today) {
-        return until != null && LocalDate.parse(until).isAfter(today);
+    /**
+     * Whether a claim deferred until {@code until} (null: never) is deferred on {@code today}: not
+     * while a statement binds it ({@code stated}).
+     */
+    static boolean deferred(String until, boolean stated, LocalDate today) {
+        return !stated && until != null && LocalDate.parse(until).isAfter(today);
     }
 
     /** A rejection's reason. */
@@ -1218,7 +1223,7 @@ public final class ClaimController {
             throw new ConflictResponse("Your role may not " + action + " a claim");
         }
         // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
-        if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), SheetController.today(c, sheet))) {
+        if ("CLAIM_SETTLED".equals(t.event()) && deferred(was.deferredUntil(), was.stated(), SheetController.today(c, sheet))) {
             throw new ConflictResponse("A deferred claim cannot be settled until " + was.deferredUntil());
         }
         Claim judged = judgedOn == null ? was : judgedOn;
@@ -2215,7 +2220,7 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + was.status() + " claim cannot be split");
             }
             LocalDate today = SheetController.today(c, sheet);
-            if (deferred(was.deferredUntil(), today)) {
+            if (deferred(was.deferredUntil(), was.stated(), today)) {
                 throw new ConflictResponse("A deferred claim cannot be split");
             }
             LocalDate date = LocalDate.parse(was.date());
