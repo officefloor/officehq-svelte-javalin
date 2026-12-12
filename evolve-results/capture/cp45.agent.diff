@@ -1,0 +1,162 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index fbbfd25..b4609c7 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -101,3 +101,15 @@ export async function bulkOpen(ids: number[]): Promise<{ opened: number; refused
+   }
+   return res;
+ }
++
++/** Settles the selected claims together, by the signed-in user; the store settles each it can (one
++ *  that goes to PENDING counts as settled), in list order, and leaves the rest. */
++export async function bulkSettle(ids: number[]): Promise<{ settled: number; refused: number }> {
++  const sheet = session.sheet;
++  const res = await postJson<{ settled: number; refused: number }>(`${base(sheet)}/claims/settle`, { ids }, session.user);
++  if (session.sheet === sheet) {
++    selectedClaims.clear();
++    await loadClaims(sheet);
++  }
++  return res;
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fdb9806..c21720f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import {
+     people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
+   } from '../people.svelte';
+-  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen } from '../claims.svelte';
++  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle } from '../claims.svelte';
+   import { loadRates, personDueCents, showDue } from '../rates.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import Rates from './Rates.svelte';
+@@ -68,6 +68,8 @@
+     quickError = '';
+     bulkResult = null;
+     bulkError = '';
++    settleResult = null;
++    settleError = '';
+     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
+       .catch(() => (formError = 'Could not read the people on this sheet.'));
+   });
+@@ -91,6 +93,25 @@
+     }
+   }
+ 
++  // The last bulk settle's counts; gone while one runs.
++  let settleResult = $state<{ settled: number; refused: number } | null>(null);
++  let settleError = $state('');
++  let settleRunning = false;
++
++  async function settleSelected(): Promise<void> {
++    if (settleRunning) return;
++    settleResult = null;
++    settleError = '';
++    settleRunning = true;
++    try {
++      settleResult = await bulkSettle([...selectedClaims]);
++    } catch {
++      settleError = 'Could not settle the selected claims.';
++    } finally {
++      settleRunning = false;
++    }
++  }
++
+   let quickName = $state('');
+   let quickAmount = $state('');
+   let quickError = $state('');
+@@ -238,6 +259,15 @@
+     {#if bulkError}<span data-testid="bulk-open-error" role="alert">{bulkError}</span>{/if}
+   </p>
+ 
++  <p>
++    <button type="button" data-testid="bulk-settle" onclick={settleSelected}>Settle selected ({selectedClaims.size})</button>
++    {#if settleResult}
++      Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
++      refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong>
++    {/if}
++    {#if settleError}<span data-testid="bulk-settle-error" role="alert">{settleError}</span>{/if}
++  </p>
++
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <ul data-testid="people-list">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6227c67..aef2ed3 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -48,6 +48,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
++            config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 352b889..294de14 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -242,11 +242,31 @@ public final class ClaimController {
+      * opened and how many were refused.
+      */
+     public static void bulkOpen(Context ctx) throws SQLException {
++        int[] counts = bulk(ctx, "open");
++        ctx.json(Map.of("opened", counts[0], "refused", counts[1]));
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/settle {ids} — settles the given claims together. Each is settled
++     * in list order (people in list order, newest claim first within a person) by the rules of
++     * settling it alone, by the signed-in user; one that goes to PENDING counts as settled, one that
++     * cannot be settled is left as it is. Answers how many were settled and how many were refused.
++     */
++    public static void bulkSettle(Context ctx) throws SQLException {
++        int[] counts = bulk(ctx, "settle");
++        ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
++    }
++
++    /**
++     * Applies {@code action} to each claim of the body's {@code ids} in list order, each in its own
++     * transaction as if taken alone; answers how many went through and how many were refused.
++     */
++    private static int[] bulk(Context ctx, String action) throws SQLException {
+         String sheet = sheet(ctx);
+         String user = text(ctx.header("X-User"));
+         Object raw = ctx.bodyAsClass(Map.class).get("ids");
+         if (!(raw instanceof List<?> given)) {
+-            throw new BadRequestResponse("The claims to open are required");
++            throw new BadRequestResponse("The claims are required");
+         }
+         Set<Long> wanted = new java.util.HashSet<>();
+         for (Object o : given) {
+@@ -266,23 +286,23 @@ public final class ClaimController {
+                 }
+             }
+         }
+-        int opened = 0;
++        int done = 0;
+         int refused = wanted.size() - ordered.size();
+-        Transition t = TRANSITIONS.get("open");
++        Transition t = TRANSITIONS.get(action);
+         for (long claimId : ordered) {
+             try (Connection c = Database.dataSource().getConnection()) {
+                 c.setAutoCommit(false);
+                 try {
+-                    changeStatus(c, sheet, user, claimId, "open", t, "");
++                    changeStatus(c, sheet, user, claimId, action, t, "");
+                     c.commit();
+-                    opened++;
++                    done++;
+                 } catch (io.javalin.http.HttpResponseException e) {
+                     c.rollback();
+                     refused++;
+                 }
+             }
+         }
+-        ctx.json(Map.of("opened", opened, "refused", refused));
++        return new int[] {done, refused};
+     }
+ 
+     /**
