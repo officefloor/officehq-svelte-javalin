@@ -35,9 +35,26 @@ public final class Rollup {
      * bound by a statement (a stated claim that is not PENDING); a claim deferred past the sheet's
      * today counts in none.
      */
-    static final String COUNTED_CL = "((cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
-            + "(cl.stated AND cl.status <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + "))) AND NOT "
-            + ClaimController.DEFERRED_CL + ")";
+    static final String COUNTED_CL = countedWith("cl.status");
+
+    /** {@link #COUNTED_CL} with the claim's status taken from the SQL expression {@code status}. */
+    private static String countedWith(String status) {
+        return "((" + status + " = 'SETTLED' OR (" + status + " IN ('OPEN', 'PENDING') AND ("
+                + "(cl.stated AND " + status + " <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + "))) AND NOT "
+                + ClaimController.DEFERRED_CL + ")";
+    }
+
+    /**
+     * The claim's (alias {@code cl}) status at the end of {@code date}, as its status log records it:
+     * its last log line dated on or before it; null when it was added after; as it is now when it has
+     * no log at all.
+     */
+    private static String statusAsOf(LocalDate date) {
+        String day = "DATE '" + date + "'";
+        return "(CASE WHEN EXISTS (SELECT 1 FROM claim_log l0 WHERE l0.claim_id = cl.id)"
+                + " THEN (SELECT l.status FROM claim_log l WHERE l.claim_id = cl.id AND l.log_date <= " + day
+                + " ORDER BY l.id DESC LIMIT 1) ELSE cl.status END)";
+    }
 
     private Rollup() {
     }
@@ -139,8 +156,9 @@ public final class Rollup {
 
     /**
      * Each person's due-total of the dates {@code from} to {@code to} (inclusive), by person id, every
-     * person on the sheet included (0.00 when they have none): the figures of their counted claims dated
-     * in them (a claim with no figure adds nothing), as the screen works a person's figure for a period.
+     * person on the sheet included (0.00 when they have none): the figures (as they are now) of their
+     * claims dated in them that counted with the status they had at the end of {@code to} (a claim with
+     * no figure adds nothing), as the screen works a person's figure for a period.
      */
     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
@@ -159,7 +177,7 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + COUNTED_COLUMNS
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
-                        + " WHERE cl.sheet_id = ? AND " + COUNTED_CL
+                        + " WHERE cl.sheet_id = ? AND " + countedWith(statusAsOf(to))
                         + " AND cl.claim_date >= ? AND cl.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));

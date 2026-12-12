@@ -2,7 +2,7 @@
 // no two overlap. A claim belongs to the period whose dates contain its date, or to none.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, claims, counts, money } from './claims.svelte';
+import { cents, claims, counts, money, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents } from './rates.svelte';
 import type { Person } from './people.svelte';
 
@@ -56,8 +56,28 @@ export function periodOf(date: string): Period | null {
   return periods.list.find((p) => p.from <= date && date <= p.to) ?? null;
 }
 
+/** A claim's status at the end of `date`, as its status log records it (the log's dates are the
+ *  sheet's today when each change was made): the last entry on or before it; null when the claim
+ *  was added after it. A claim with no log at all is taken as it is now. */
+export function statusAsOf(claim: Claim, date: string): ClaimStatus | null {
+  if (claim.log.length === 0) return claim.status;
+  let status: ClaimStatus | null = null;
+  for (const entry of claim.log) {
+    if (entry.date <= date) status = entry.status;
+  }
+  return status;
+}
+
+/** Whether a claim counts in a period's figures: counted by the live rules (deferred, held, …) as
+ *  if it had the status it had at the end of the period's last day; a claim added after counts not. */
+function countsInPeriod(claim: Claim, period: Period): boolean {
+  const status = statusAsOf(claim, period.to);
+  return status !== null && counts({ ...claim, status });
+}
+
 /** A person's due-total for a period: the one fixed when it was closed (0.00 for a person added after); while open,
- *  the figures of their counted claims whose date falls in it (a claim with no figure adds nothing). */
+ *  the figures (as shown now) of their claims whose date falls in it and that counted at the end of
+ *  its last day (a claim with no figure adds nothing). */
 export function personPeriodDueCents(period: Period, person: Person): bigint {
   if (period.closed && period.closedDue !== null) {
     const fixed = period.closedDue[String(person.id)];
@@ -65,7 +85,7 @@ export function personPeriodDueCents(period: Period, person: Person): bigint {
   }
   let sum = 0n;
   for (const c of claims.list) {
-    if (c.personId !== person.id || !counts(c) || c.date < period.from || c.date > period.to) continue;
+    if (c.personId !== person.id || c.date < period.from || c.date > period.to || !countsInPeriod(c, period)) continue;
     sum += claimDueCents(c, person) ?? 0n;
   }
   return sum;
