@@ -522,6 +522,15 @@ public final class ClaimController {
             throw new ForbiddenResponse("Only a steward can approve or reject a claim",
                     Map.of("reason", "NOT_STEWARD"));
         }
+        // A claim due above the note threshold in force on its date cannot be opened with an empty note.
+        if ("open".equals(action) && (f.note == null || f.note.isBlank())) {
+            BigDecimal threshold = SettingsController.history(c, sheet).noteThreshold(f.date);
+            BigDecimal shown = threshold == null ? null : shownDue(c, sheet, claimId);
+            if (shown != null && shown.compareTo(threshold) > 0) {
+                throw new ConflictResponse("The claim needs a note before it can be opened",
+                        Map.of("reason", "NEEDS_NOTE"));
+            }
+        }
         String to = t.to();
         String event = t.event();
         // Opening records who opened it; it is kept from then on, also when the claim is voided.

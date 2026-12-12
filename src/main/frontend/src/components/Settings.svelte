@@ -23,13 +23,14 @@
   let gradeTermsTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let proofThreshold = $state('');
+  let noteThreshold = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
   // Grace days: blank means off (no period is closed when the sheet's today moves).
   let graceDays = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '' });
-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '' };
+  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
+  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
   // The values in force follow the sheet's today: re-read them when it changes.
   let seenToday = '';
   $effect(() => {
@@ -40,7 +41,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -71,6 +72,10 @@
   $effect(() => {
     const inForce = settings.proofThreshold ?? '';
     if (!touched.proofThreshold) proofThreshold = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.noteThreshold ?? '';
+    if (!touched.noteThreshold) noteThreshold = inForce;
   });
   $effect(() => {
     const inForce = settings.policyDate;
@@ -233,6 +238,15 @@
       values.proofThreshold = value;
       if (!dated('proofThreshold')) return;
     }
+    if (touched.noteThreshold) {
+      const value = noteThreshold.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The note threshold must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.noteThreshold = value;
+      if (!dated('noteThreshold')) return;
+    }
     if (touched.policyDate) {
       const value = policyDate.trim();
       if (value && !DATE.test(value)) {
@@ -270,7 +284,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       from = { ...NO_FROM };
     } catch {
@@ -348,6 +362,15 @@
     <label>From
       <input data-testid="setting-proof-threshold-from" placeholder="the sheet's today" bind:value={from['proofThreshold']}
         oninput={() => (touched.proofThreshold = true)} />
+    </label>
+    <label>Note threshold
+      <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="none" bind:value={noteThreshold}
+        onfocus={() => (touched.noteThreshold = true)} oninput={() => (touched.noteThreshold = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</strong></span>
+    <label>From
+      <input data-testid="setting-note-threshold-from" placeholder="the sheet's today" bind:value={from['noteThreshold']}
+        oninput={() => (touched.noteThreshold = true)} />
     </label>
     <label>Policy date
       <input data-testid="setting-policy-date" placeholder="the sheet's today" bind:value={policyDate}
