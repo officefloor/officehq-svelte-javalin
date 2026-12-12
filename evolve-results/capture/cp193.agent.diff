@@ -1,0 +1,73 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0bc5cfb..9680c7f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -53,6 +53,7 @@
+     personOverdueCount,
+     personOverdueTotal,
+     personAgedDue,
++    sheetAgedDue,
+     overdueCount,
+     sheetOverdueTotal,
+     claimDue,
+@@ -1228,7 +1229,10 @@
+         <td></td>
+         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
+         <td data-testid="rollup-overdue-total">{figure(sheetOverdueTotal(people.list))}</td>
+-        <td colspan={15 - hiddenOf(MIDDLE_COLUMNS)}></td>
++        <td data-testid="rollup-aged-0-30">{figure(sheetAgedDue(people.list, '0-30'))}</td>
++        <td data-testid="rollup-aged-31-60">{figure(sheetAgedDue(people.list, '31-60'))}</td>
++        <td data-testid="rollup-aged-61">{figure(sheetAgedDue(people.list, '61'))}</td>
++        <td colspan={12 - hiddenOf(MIDDLE_COLUMNS)}></td>
+         <td data-testid="rollup-settled-total">{figure(sheetSettledTotal(people.list))}</td>
+         <td data-testid="rollup-open-total">{figure(sheetOpenTotal(people.list))}</td>
+         <td data-testid="rollup-cut-total">{figure(money(sheetCutCents))}</td>
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 3c75be4..89a1e16 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -518,10 +518,18 @@ function ageBucket(claim: Claim): AgeBucket {
+ 
+ /** A person's due of their OPEN and PENDING claims that count, in one age bucket (a claim with no
+  *  figure adds nothing). */
++function agedDueCents(person: Person, bucket: AgeBucket): bigint {
++  return claimsOf(person.id)
++    .filter((c) => counts(c) && isOpen(c) && ageBucket(c) === bucket)
++    .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
++}
++
++/** A person's due in one age bucket. */
+ export function personAgedDue(person: Person, bucket: AgeBucket): string {
+-  return shown(
+-    claimsOf(person.id)
+-      .filter((c) => counts(c) && isOpen(c) && ageBucket(c) === bucket)
+-      .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n),
+-  );
++  return shown(agedDueCents(person, bucket));
++}
++
++/** The sheet's due in one age bucket: every person's age bucket added up (not trimmed). */
++export function sheetAgedDue(people: Person[], bucket: AgeBucket): string {
++  return shown(people.reduce((sum, p) => sum + agedDueCents(p, bucket), 0n));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 491a9a3..53605b0 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1626,7 +1626,7 @@ public final class PersonController {
+ 
+     /**
+      * The statements of every person on the sheet who has any, by person id. Their last is the one
+-     * taken last (highest id); their lines run oldest first by date (then as taken).
++     * taken last (highest id); their lines run in the order taken.
+      */
+     private static Map<Long, Statements> statements(Connection c, String sheet) throws SQLException {
+         Map<Long, Statements> out = new HashMap<>();
+@@ -1646,7 +1646,6 @@ public final class PersonController {
+         taken.forEach((person, all) -> {
+             String[] last = all.get(all.size() - 1);
+             List<StatementLine> lines = all.stream()
+-                    .sorted(java.util.Comparator.comparing((String[] st) -> st[0]))
+                     .map(st -> new StatementLine(st[0], st[1]))
+                     .toList();
+             out.put(person, new Statements(all.size(), last[1], last[0], lines));
