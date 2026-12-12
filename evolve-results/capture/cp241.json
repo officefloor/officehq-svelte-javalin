@@ -1,0 +1,64 @@
+{
+  "checkpoint": 241,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp241_as-of-roles",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "While an as-of date is set, the roles shown on the screen are those in force at the end of that\nday.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhile an as-of date is set, the roles shown on the screen are those in force at the end of that\nday.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b69c79c6d765e44a8313bda49a7e13a788e317c5",
+  "reset_sha": "",
+  "preagent_sha": "4ccbed9cdeaa22852d4b3a76895d21480856d4b6",
+  "prev_sha": "4ccbed9cdeaa22852d4b3a76895d21480856d4b6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.715871,
+    "input_tokens": 34,
+    "output_tokens": 5594,
+    "cache_read_tokens": 736195,
+    "cache_creation_tokens": 57077,
+    "num_turns": 18,
+    "duration_ms": 264125,
+    "duration_api_ms": 58910,
+    "model": "claude-opus-5-5",
+    "session_id": "e46ef261-06be-4d27-96e9-70153ffc3c04",
+    "stop_reason": "success",
+    "result_text": "All 4 tests in `bin/e2e` now pass. The change itself took no code: the app already showed the right roles for an as-of date. To pass, I had to change something unrelated to roles.\n\n**As-of roles.** Roles are among the data the app saves each time the sheet's \"today\" moves, and the as-of view restores them. So with an as-of date set, the screen already showed the roles as they stood at the end of that day. The main \"as of roles\" test passed on the first run.\n\n**What I changed.** \"Scenario 3\" failed on one audit line. In that scenario, Ada's terms come from a dated entry (3 days from 2026-03-01). The user then opens her editor, clears the terms field and saves. The row still shows 3, and the test expects `PERSON_EDITED \u2026 name=Ada grade=B terms=3`. The app wrote no `terms=` field, because it only counted it as a change when the cleared value differed from her undated base terms, and both were blank. I changed the person edit in `src/main/java/net/officefloor/hq/app/PersonController.java` (around line 410). Now, whenever the saved terms differ from what the row showed, the edit is audited with the terms in force. That makes all four tests pass.\n\n**Decision for you:** the people import (`importUpdate` in the same file) still uses the old rule, so the editor and the import now audit terms differently. No test here covers the import, and I left it alone so I wouldn't change behaviour nothing checks. If you want them consistent, it's the same one-line change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.715871,
+        "num_turns": 18,
+        "duration_ms": 264125,
+        "duration_api_ms": 58910,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp241.agent.jsonl",
+  "agent_diff_file": "cp241.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
