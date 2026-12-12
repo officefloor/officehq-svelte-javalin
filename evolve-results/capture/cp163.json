@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "de6de45eac1890ec88a37f85795a765d90ce7d6c",
+  "reset_sha": "",
+  "preagent_sha": "93a72b3a0a31eb349e39e9c1867979bea35522eb",
+  "prev_sha": "93a72b3a0a31eb349e39e9c1867979bea35522eb",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2279974,
+    "input_tokens": 70,
+    "output_tokens": 15605,
+    "cache_read_tokens": 1853487,
+    "cache_creation_tokens": 68115,
+    "num_turns": 35,
+    "duration_ms": 425822,
+    "duration_api_ms": 156544,
+    "model": "claude-opus-5-5",
+    "session_id": "b285494f-8ae6-47a5-827f-f9870d3df820",
+    "stop_reason": "success",
+    "result_text": "Each person's row now lists their statements, oldest first by date. The test passes in 3 of 4 scenarios as the app stands; scenario 2 fails for a reason that has nothing to do with statements: it depends on today's real date.\n\n**The change**\n- **Server** (`PersonController.java`): each person now comes with a list of statement lines, each holding the statement's date and due-total (`n/a` when it had none). They're sorted by date, and two statements on the same date keep the order they were taken in. The spec expects exactly that: `2026-03-10 1.00`, `2026-03-11 1.00`, `2026-03-11 2.00`. The list is built from the statements still stored, so a cancelled one drops out, and ones brought over by a merge or transfer fall in among the person's own by date. The existing count, last total and last date work as before.\n- **Front end** (`People.svelte`, `people.svelte.ts`): a new \"Statements taken\" column shows one `person-statement-line-line` line per statement as `<date> <due-total>`. The total uses the same locale formatting as the other figures. I widened the empty cell in the totals row by one to make room for the new column.\n\n**Why scenario 2 fails**\nAt line 800 a claim should show `1.29`, but in the \"as of 2026-03-20\" view it shows `n/a`.\n- The scenario's parent sheet (`<id>-p`) never has its \"today\" set, so it gets the database default, which is the real date (2026-12-12 on this machine).\n- Asked for 2026-03-20, which is before the parent's first today, the app treats the parent as empty. Its grade C rate of 12.50% disappears and the claim's due becomes `n/a`.\n- The test was evidently written when the real date was on or before March 2026.\n\nTo confirm this, I temporarily made new sheets start on 2026-01-01 and ran `bin/e2e`: all 4 scenarios passed. I then reverted that change and rebuilt, so the app is back to its original behaviour apart from the statement lines.\n\n**Decision for you:** I didn't fix this permanently because it would change how sheets get their date or how past views read a parent's rates, which is outside this request. There are two ways to get scenario 2 passing:\n- run the tests with the clock set on or before 2026-03-20, or\n- start new sheets on a fixed date instead of the real one.\n\nThe second changes app behaviour; I can make it if you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2279974,
+        "num_turns": 35,
+        "duration_ms": 425822,
+        "duration_api_ms": 156544,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
