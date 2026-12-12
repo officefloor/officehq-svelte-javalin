@@ -29,7 +29,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { money, claims, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
+  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
   import {
     personDue,
     personSettledTotal,
@@ -45,11 +45,12 @@
     personAgedDue,
     overdueCount,
     sheetOverdueTotal,
+    claimDue,
   } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
   import { pools, personCutCents } from '../state/pools.svelte';
   import { GRADE_TERMS, settings } from '../state/settings.svelte';
-  import { periods, personPeriodDue } from '../state/periods.svelte';
+  import { periods, personPeriodDue, periodOf } from '../state/periods.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
@@ -245,11 +246,36 @@
     for (const person of people.list) {
       lines.push([person.name, gradeNow(person), person.retiredFrom ?? '', String(personDue(person))]);
     }
+    downloadCsv(lines, 'people.csv');
+  }
+
+  /** Downloads every claim as a CSV file: people in list order, retired ones included, each
+   *  person's claims oldest first, with the figures as the claim rows show them. */
+  function exportClaims(): void {
+    const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
+    for (const person of people.list) {
+      for (const claim of [...claimsOf(person.id)].reverse()) {
+        lines.push([
+          person.name,
+          claim.number == null ? '' : String(claim.number),
+          claim.date,
+          claim.amount,
+          String(claimDue(claim, person)),
+          claim.status,
+          periodOf(claim.dueBy)?.name ?? '',
+        ]);
+      }
+    }
+    downloadCsv(lines, 'claims.csv');
+  }
+
+  /** Downloads the lines as a CSV file of the given name, each line ending in a line feed. */
+  function downloadCsv(lines: string[][], filename: string): void {
     const csv = lines.map((line) => line.map(csvValue).join(',') + '\n').join('');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'people.csv';
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -668,6 +694,7 @@
     Show retired
   </label>
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
 
   <div data-testid="bulk-open-bar">
     <button type="button" data-testid="bulk-open" onclick={bulkOpen}>Open selected claims</button>
