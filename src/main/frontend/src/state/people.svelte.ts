@@ -265,6 +265,18 @@ export async function bulkGradePeople(ids: number[], grade: Grade, from: string)
   return done.graded;
 }
 
+/** Retires every given person from `date` (blank: the sheet's today), each as the row's retire
+ *  would, in list order; resolves to how many were retired. */
+export async function bulkRetirePeople(ids: number[], date: string): Promise<number> {
+  const sheet = people.sheet;
+  const done = await postJson<{ retired: number; people: Person[] }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/people-bulk/retire`,
+    { ids, date },
+  );
+  if (people.sheet === sheet) done.people.forEach(replace);
+  return done.retired;
+}
+
 /** Retires the person from `date` (blank: the sheet's today). */
 export async function retirePerson(id: number, date: string): Promise<void> {
   const sheet = people.sheet;

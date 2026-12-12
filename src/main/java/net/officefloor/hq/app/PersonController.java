@@ -424,6 +424,72 @@ public final class PersonController {
         ctx.json(result);
     }
 
+    /** The body of a bulk retire: the selected people and the date they are retired from (blank: the sheet's today). */
+    public record BulkRetireInput(List<Long> ids, String date) {
+    }
+
+    /** What a bulk retire did: how many people it retired, and those people as stored now. */
+    public record BulkRetireResult(int retired, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people-bulk/retire — retires every selected person from the date
+     * (blank: the sheet's today), each in list order exactly as the row's retire would, with its own
+     * PERSON_RETIRED and rollup lines. Refused (400) when no one is selected or the date is not
+     * yyyy-mm-dd; 404 when a selected person is not on the sheet. A refusal stores nothing.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        BulkRetireInput body = ctx.bodyAsClass(BulkRetireInput.class);
+        Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
+        wanted.remove(null);
+        if (wanted.isEmpty()) {
+            throw new BadRequestResponse("Select the people to retire");
+        }
+        String date = body.date() == null ? "" : body.date().trim();
+        LocalDate givenFrom;
+        try {
+            givenFrom = date.isEmpty() ? null : LocalDate.parse(date);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The date must be yyyy-mm-dd");
+        }
+        if (RoleController.viewer(ctx)) {
+            // a viewer's bulk change goes through with nothing done
+            ctx.json(new BulkRetireResult(0, List.of()));
+            return;
+        }
+        BulkRetireResult result = Database.transaction(c -> {
+            List<Long> ordered = new ArrayList<>();
+            for (Person p : people(c, sheet)) {
+                if (wanted.contains(p.id())) {
+                    ordered.add(p.id());
+                }
+            }
+            if (ordered.size() != wanted.size()) {
+                throw new NotFoundResponse("No such person");
+            }
+            LocalDate from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
+            List<Person> changed = new ArrayList<>();
+            for (long personId : ordered) {
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                Person current = person(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setDate(1, Date.valueOf(from));
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("PERSON_RETIRED", sheet, by, "name=" + current.name(), "from=" + from);
+                before.audit(c, by);
+                changed.add(person(c, sheet, personId));
+            }
+            return new BulkRetireResult(changed.size(), changed);
+        });
+        ctx.json(result);
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/retire — retires the person from a date (blank: the
      * sheet's today). A person with a retirement date counts as retired at once, whatever the date.
