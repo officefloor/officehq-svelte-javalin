@@ -83,6 +83,24 @@ export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) 
   return out;
 }
 
+/** Each person's cut total in hundredths, by person id: their cuts across every pool they are a
+ *  member of, added up; a pool that shows no cuts (see allPoolCuts) adds nothing. */
+export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMember) => boolean): Map<number, number> {
+  const out = new Map<number, number>();
+  const all = allPoolCuts(list, pot, retired);
+  for (const pool of list) {
+    const cuts = all.get(pool.name);
+    if (!cuts) continue;
+    for (const m of pool.members) {
+      if (m.personId === null) continue;
+      const cut = cuts.get(memberKey(m));
+      if (cut === undefined) continue;
+      out.set(m.personId, (out.get(m.personId) ?? 0) + Math.round(Number(cut) * 100));
+    }
+  }
+  return out;
+}
+
 /** The pool's total share in hundredths: a retired member's share counts as 0.00. `retired` tells
  *  whether a member is retired now. */
 export function poolTotalCents(pool: Pool, retired: (m: PoolMember) => boolean): number {

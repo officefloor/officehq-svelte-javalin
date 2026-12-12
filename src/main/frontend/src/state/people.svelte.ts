@@ -6,7 +6,7 @@ import { periods, fetchPeriods } from './periods.svelte';
 import { holidays, fetchHolidays } from './holidays.svelte';
 import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
 import { templates, fetchTemplates } from './templates.svelte';
-import { pools, fetchPools } from './pools.svelte';
+import { pools, fetchPools, type PoolMember } from './pools.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
 import { descendants, clearDescendants, fetchDescendants, fetchOwnTotals } from './descendants.svelte';
 import { view } from './view.svelte';
@@ -58,6 +58,12 @@ export interface Hold {
 /** Whether `date` is within one of the person's holds. */
 export function heldOn(person: Person, date: string): boolean {
   return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
+}
+
+/** Whether a pool member is retired now: a person on the sheet by their record, else as the server sent it. */
+export function poolMemberRetired(m: PoolMember): boolean {
+  const p = people.list.find((x) => x.id === m.personId);
+  return p ? isRetired(p) : m.retired;
 }
 
 export function isRetired(person: Person): boolean {

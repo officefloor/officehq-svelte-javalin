@@ -1,6 +1,6 @@
 <script lang="ts">
   import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
-  import { people, isRetired } from '../state/people.svelte';
+  import { people, poolMemberRetired } from '../state/people.svelte';
   import { settings } from '../state/settings.svelte';
 
   let name = $state('');
@@ -15,10 +15,7 @@
   let errors = $state<Record<string, string>>({});
   const memberBusy = new Set<string>();
 
-  function retired(m: PoolMember): boolean {
-    const p = people.list.find((x) => x.id === m.personId);
-    return p ? isRetired(p) : m.retired;
-  }
+  const retired = poolMemberRetired;
 
   function memberName(m: PoolMember): string {
     if (m.pool !== null) return `pool:${m.pool}`;

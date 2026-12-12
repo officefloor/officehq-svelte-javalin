@@ -17,6 +17,7 @@
     mergePerson,
     transferPerson,
     isRetired,
+    poolMemberRetired,
     personSelection,
     setPersonSelected,
     bulkGradePeople,
@@ -43,12 +44,17 @@
     sheetOverdueTotal,
   } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
-  import { GRADE_TERMS } from '../state/settings.svelte';
+  import { pools, personCutCents } from '../state/pools.svelte';
+  import { GRADE_TERMS, settings } from '../state/settings.svelte';
   import { periods, personPeriodDue } from '../state/periods.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
   import ImportPeople from './ImportPeople.svelte';
+
+  // Each person's cut total in hundredths, by person id, from the pools and the sheet's pot.
+  const cutCents = $derived(personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired));
+  const sheetCutCents = $derived(people.list.reduce((sum, p) => sum + (cutCents.get(p.id) ?? 0), 0));
 
   let name = $state('');
   let grade = $state<Grade>('A');
@@ -667,7 +673,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -720,6 +726,7 @@
           <td data-testid="person-backing">{personBacking(person, people.list)}</td>
           <td data-testid="person-settled-total">{personSettledTotal(person)}</td>
           <td data-testid="person-open-total">{personOpenTotal(person)}</td>
+          <td data-testid="person-cut-total">{money(cutCents.get(person.id) ?? 0)}</td>
           {#each periods.list as p (p.name)}
             <td data-testid="person-period-{p.name}-due-total">{personPeriodDue(p, person)}</td>
           {/each}
@@ -835,6 +842,7 @@
         <td colspan="14"></td>
         <td data-testid="rollup-settled-total">{sheetSettledTotal(people.list)}</td>
         <td data-testid="rollup-open-total">{sheetOpenTotal(people.list)}</td>
+        <td data-testid="rollup-cut-total">{money(sheetCutCents)}</td>
         <td colspan={2 + periods.list.length}></td>
       </tr>
     </tfoot>
