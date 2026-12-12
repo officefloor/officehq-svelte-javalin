@@ -50,7 +50,7 @@ export const settings = $state({
 });
 
 /** The settings that carry a figure, and so are dated. */
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'rounding'];
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'late-pct', 'cap', 'proof-threshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'note-threshold', 'review-threshold', 'rounding'];
 
 /** A from-date the server accepts: yyyy-mm-dd, or blank for the sheet's today. */
 export const FROM = /^(\d{4}-\d{2}-\d{2})?$/;
@@ -86,6 +86,9 @@ export const GRADE_PROOF_THRESHOLD = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
 
 /** A note threshold the server accepts: 0 or more, up to two decimals; blank for none. */
 export const NOTE_THRESHOLD = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+
+/** A review threshold: blank (none) or 0.00 or more, with up to two decimals. */
+export const REVIEW_THRESHOLD = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
 
 /** A floor the server accepts: 0 or more, up to two decimals. */
 export const FLOOR = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})$/;

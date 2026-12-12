@@ -56,6 +56,7 @@
 
   const ACTIONS: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
+    { action: 'review', label: 'Review' },
     { action: 'settle', label: 'Settle' },
     { action: 'approve', label: 'Approve' },
     { action: 'void', label: 'Void' },
@@ -79,6 +80,8 @@
       return action === 'approve'
         ? 'Only a steward who did not open this claim can approve it.' + proof
         : 'Only a steward can reject this claim.';
+    if (action === 'review' && claim.status === 'REVIEW')
+      return 'Only a steward can review this claim.';
     if (action === 'delete' && claim.status === 'DRAFT')
       return 'This claim cannot be deleted: it is in a closed period.';
     if (action === 'restore' && claim.status === 'DELETED')

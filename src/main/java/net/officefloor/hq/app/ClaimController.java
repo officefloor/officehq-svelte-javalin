@@ -37,6 +37,11 @@ import java.util.regex.Pattern;
  * its number. A DRAFT (not in a closed period) can be deleted (DELETED): it counts nowhere and
  * cannot be edited, opened or voided; on the same sheet-today it was deleted it can be restored
  * to a DRAFT, on a later day not.
+ * <p>
+ * A claim whose due is above the review threshold in force on its date goes to REVIEW when opened
+ * instead of OPEN: it records who opened it but takes no number. Only a steward reviews it, making it
+ * OPEN with its number then. A REVIEW claim counts in no total, cannot be edited, settled or split,
+ * and can be voided.
  */
 public final class ClaimController {
 
@@ -55,7 +60,8 @@ public final class ClaimController {
             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
             "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
-            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"),
+            "review", new Transition(Set.of("REVIEW"), "OPEN", "CLAIM_REVIEWED"),
+            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "VOID", "CLAIM_VOIDED"),
             "delete", new Transition(Set.of("DRAFT"), "DELETED", "CLAIM_DELETED"),
             "restore", new Transition(Set.of("DELETED"), "DRAFT", "CLAIM_RESTORED"));
 
@@ -1033,13 +1039,33 @@ public final class ClaimController {
                 throw new ConflictResponse("The user who opened a claim cannot approve it");
             }
         }
+        // Only a steward reviews a REVIEW claim (to OPEN).
+        boolean reviewing = "CLAIM_REVIEWED".equals(t.event());
+        if (reviewing && !steward) {
+            throw new ConflictResponse("Only a steward can review a claim");
+        }
         boolean opening = "OPEN".equals(t.to()) && "DRAFT".equals(was.status());
         String openedBy = opening ? by : was.openedBy();
-        // Opening gives the next number — the sheet tree's shared sequence, or within the claim's period once period
+        Late late = Late.of(c, sheet);
+        // A claim whose due is above the review threshold in force on its date goes to REVIEW when
+        // opened, with no number until a steward reviews it.
+        boolean toReview = false;
+        if (opening) {
+            LocalDate date = LocalDate.parse(was.date());
+            BigDecimal threshold = late.settings().reviewThreshold(date);
+            if (threshold != null) {
+                BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
+                                rateOn(c, sheet, was.personId(), date),
+                                late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
+                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId());
+                toReview = due != null && due.compareTo(threshold) > 0;
+            }
+        }
+        // Opening (or a review) gives the next number — the sheet tree's shared sequence, or within the claim's period once period
         // numbering is in force; voiding and settling keep it (never reused).
         Integer sheetNumber = null;
         String number = was.number();
-        if (opening) {
+        if ((opening && !toReview) || reviewing) {
             PeriodController.requireUnderCap(c, sheet, was.personId(), LocalDate.parse(was.dueBy()));
             number = takeNumber(c, sheet, LocalDate.parse(was.dueBy())).label();
         }
@@ -1048,7 +1074,6 @@ public final class ClaimController {
         // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
         // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim is
         // bound by no statement, so approving it freezes its live figure.
-        Late late = Late.of(c, sheet);
         BigDecimal settledDue = voidingSettled ? (was.settledDue() == null ? null : new BigDecimal(was.settledDue()))
                 : !"SETTLED".equals(t.to()) ? null
                 : late.withCharge(bound(was.status(), was.stated()) && was.statedDue() != null
@@ -1089,6 +1114,10 @@ public final class ClaimController {
         // settles anything.
         String to = t.to();
         String event = t.event();
+        if (toReview) {
+            to = "REVIEW";
+            event = "CLAIM_REVIEW";
+        }
         if ("CLAIM_SETTLED".equals(event) && settledDue != null && !steward) {
             BigDecimal limit = SettingController.clerkLimit(c, sheet);
             if (limit != null && settledDue.compareTo(limit) > 0) {
@@ -1152,6 +1181,9 @@ public final class ClaimController {
         } else if (reason != null) {
             Audit.change(event, sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date(), "number=" + auditNumber, "reason=" + reason);
+        } else if (reviewing) {
+            audit(event, sheet, by, stored.person(), claim, null);
+            audit("CLAIM_OPENED", sheet, by, stored.person(), claim, auditNumber);
         } else {
             audit(event, sheet, by, stored.person(), claim, auditNumber);
         }

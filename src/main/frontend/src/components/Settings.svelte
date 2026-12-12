@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, FISCAL_START_MONTH, POT, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, FISCAL_START_MONTH, POT, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
   import { HttpError } from '../api/http';
@@ -19,6 +19,7 @@
   let cap = $state('');
   let proofThreshold = $state('');
   let noteThreshold = $state('');
+  let reviewThreshold = $state('');
   let rounding = $state('');
   // Each grade's own terms (blank: the sheet's terms).
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
@@ -30,7 +31,7 @@
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, fiscalStart: false, pot: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, rounding: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, fiscalStart: false, pot: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -70,6 +71,7 @@
     const cp = cap.trim();
     const pt = proofThreshold.trim();
     const nt = noteThreshold.trim();
+    const rt = reviewThreshold.trim();
     const rm = rounding.trim();
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
@@ -127,6 +129,10 @@
       settingsError = 'Type a note threshold of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
     }
+    if (changed.reviewThreshold && !REVIEW_THRESHOLD.test(rt)) {
+      settingsError = 'Type a review threshold of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
     if (changed.rounding && !ROUNDING.test(rm)) {
       settingsError = 'Type a rounding mode of half-up or half-even, or leave it blank for none.';
       return;
@@ -159,6 +165,7 @@
       cap: changed.cap,
       'proof-threshold': changed.proofThreshold,
       'note-threshold': changed.noteThreshold,
+      'review-threshold': changed.reviewThreshold,
       rounding: changed.rounding,
     };
     for (const g of GRADES) {
@@ -263,6 +270,11 @@
         await saveSetting('note-threshold', nt, from('note-threshold'));
         froms['note-threshold'] = '';
         changed.noteThreshold = false;
+      }
+      if (changed.reviewThreshold) {
+        await saveSetting('review-threshold', rt, from('review-threshold'));
+        froms['review-threshold'] = '';
+        changed.reviewThreshold = false;
       }
       if (changed.rounding) {
         await saveSetting('rounding', rm, from('rounding'));
@@ -815,6 +827,39 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-note-threshold-current">{settingNow('note-threshold')}</strong></span>
+    <label>
+      Review threshold
+      <input
+        data-testid="setting-review-threshold"
+        inputmode="decimal"
+        placeholder="none"
+        bind:value={reviewThreshold}
+        oninput={() => {
+          settingsError = '';
+          changed.reviewThreshold = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets no threshold: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.reviewThreshold = true;
+          }
+        }}
+      />
+    </label>
+    <label>
+      From
+      <input
+        type="date"
+        data-testid="setting-review-threshold-from"
+        bind:value={froms['review-threshold']}
+        oninput={() => {
+          settingsError = '';
+          changed.reviewThreshold = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-review-threshold-current">{settingNow('review-threshold')}</strong></span>
     <label>
       Rounding mode
       <input

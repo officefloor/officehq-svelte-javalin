@@ -38,6 +38,8 @@ import java.util.regex.Pattern;
  * its live figures by it in place of the policy date's rule;
  * {@code note-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
  * the claim's date cannot be opened with an empty note;
+ * {@code review-threshold}, two decimals or blank (none), dated: a claim whose due is above the one in
+ * force on the claim's date goes to REVIEW when opened, until a steward reviews it (to OPEN);
  * {@code entry-date}, yyyy-mm-dd or blank (off): while set, the default date of a new claim in place of
  * the sheet's today;
  * {@code grace-<grade>}, whole days or blank (none): a claim whose person's grade on its date has a grace
@@ -96,6 +98,9 @@ public final class SettingController {
     /** The note threshold: a claim whose due is above the one in force on its date cannot be opened
      *  with an empty note; blank (the start) means none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
+    /** The review threshold: a claim whose due is above the one in force on its date goes to REVIEW
+     *  when opened; blank (the start) means none. Dated. */
+    public static final String REVIEW_THRESHOLD = "review-threshold";
     /** The rounding mode: {@code half-up} or {@code half-even}; a claim whose date has one in force
      *  rounds every live figure by it, else by the policy date. Blank (the start) means none. Dated. */
     public static final String ROUNDING = "rounding";
@@ -132,7 +137,7 @@ public final class SettingController {
     /** Whether a key's value is dated: every setting that carries a figure. */
     static boolean isDated(String key) {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || ROUNDING.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || ROUNDING.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
                 || (key.startsWith(GRADE_GRACE) && GRADES.contains(key.substring(GRADE_GRACE.length())))
                 || (key.startsWith(GRADE_PROOF_THRESHOLD) && GRADES.contains(key.substring(GRADE_PROOF_THRESHOLD.length())));
     }
@@ -179,6 +184,11 @@ public final class SettingController {
         /** The note threshold in force on {@code date}; null when there is none. */
         BigDecimal noteThreshold(LocalDate date) {
             return money(NOTE_THRESHOLD, date);
+        }
+
+        /** The review threshold in force on {@code date}; null when there is none. */
+        BigDecimal reviewThreshold(LocalDate date) {
+            return money(REVIEW_THRESHOLD, date);
         }
 
         /** The rounding mode in force on {@code date}; null when there is none. */
@@ -296,7 +306,7 @@ public final class SettingController {
     }
 
     private static List<String> datedKeys() {
-        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, ROUNDING));
+        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING));
         for (String g : GRADES) {
             keys.add(GRADE_TERMS + g);
             keys.add(GRADE_GRACE + g);
@@ -512,12 +522,13 @@ public final class SettingController {
             }
             value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
         } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key) || key.startsWith(GRADE_PROOF_THRESHOLD)) {
+                || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || key.startsWith(GRADE_PROOF_THRESHOLD)) {
             if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
                 throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap"
                         : PROOF_THRESHOLD.equals(key) ? "proof threshold"
                         : key.startsWith(GRADE_PROOF_THRESHOLD) ? "grade's proof threshold"
-                        : NOTE_THRESHOLD.equals(key) ? "note threshold" : "clerk limit")
+                        : NOTE_THRESHOLD.equals(key) ? "note threshold"
+                        : REVIEW_THRESHOLD.equals(key) ? "review threshold" : "clerk limit")
                         + " must be 0.00 or more, with up to two decimals, or blank");
             }
             value = raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString();
