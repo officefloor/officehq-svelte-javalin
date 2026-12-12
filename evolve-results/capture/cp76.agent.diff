@@ -1,0 +1,51 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index c106769..aefb338 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -71,6 +71,13 @@ public final class Rollup {
+     public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal,
+             String overdueTotal) {
+ 
++        /** Audits each person's due-total as this snapshot holds it, one SNAPSHOT line per person in list order. */
++        public void auditSnapshot(String by) {
++            for (Figures f : people.values()) {
++                Audit.change("SNAPSHOT", sheet, by, "name=" + f.name(), "due-total=" + f.dueTotal());
++            }
++        }
++
+         /** Audits the figures that moved between this snapshot and the sheet as it is now. */
+         public void audit(Connection c, String by) throws SQLException {
+             Snapshot after = take(c, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 63b0464..4ba3bb1 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -57,6 +57,10 @@ public final class SheetController {
+             // its own, only the rollup of the figures it moved.
+             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
+             LocalDate was = today(c, id);
++            // Each person's due-total as it stood on the day being left, before the change takes effect.
++            if (!date.equals(was)) {
++                before.auditSnapshot(by);
++            }
+             // What the sheet stores now is how it stood at the end of the old today.
+             SheetHistory.record(c, id, was, date);
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 9f51e4d..9a710cd 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -166,9 +166,10 @@ public final class StatementController {
+             if (claim.settledDue() != null) {
+                 figure = new BigDecimal(claim.settledDue());
+                 kept = true;
+-            } else if (ClaimController.bound(claim.status(), claim.stated()) && claim.statedDue() != null) {
+-                figure = new BigDecimal(claim.statedDue());
+-                kept = true;
++            } else if (ClaimController.bound(claim.status(), claim.stated())) {
++                // A bound claim keeps the figure it was bound to, n/a included (as the rollup shows it).
++                figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
++                kept |= figure != null;
+             } else {
+                 String grade = person.gradeOn(LocalDate.parse(claim.date()));
+                 figure = ClaimController.liveDue(new BigDecimal(claim.amount()),
