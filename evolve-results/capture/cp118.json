@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "745dc76f5f5132d2e373114625e7366cd875d969",
+  "reset_sha": "",
+  "preagent_sha": "4cc872ae0c8d650cce33d4d98e885627c282b6c5",
+  "prev_sha": "4cc872ae0c8d650cce33d4d98e885627c282b6c5",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8504349999999999,
+    "input_tokens": 38,
+    "output_tokens": 10291,
+    "cache_read_tokens": 849195,
+    "cache_creation_tokens": 59328,
+    "num_turns": 19,
+    "duration_ms": 289508,
+    "duration_api_ms": 90247,
+    "model": "claude-opus-5-5",
+    "session_id": "36de214f-5117-4c44-99a1-dffe20124c6c",
+    "stop_reason": "success",
+    "result_text": "The rate import box is in, and all 4 Playwright tests pass with `bin/e2e`. I also fixed one existing bug that one of the tests exposed.\n\n**Rate import**\n- **Server:** I split the rate form's endpoint in `RateController.java` into two steps, a check (the form's rules) and an apply (replace the rate for the same grade and from-date, then write `RATE_SET` and any rollup and totals lines). The single-rate form now uses both, unchanged in behaviour.\n- **New endpoint:** `POST /api/sheets/{id}/rates-import` checks every line before anything is written. A bad grade, a bad rate, a to-date before the from-date, a wrong number of fields or an empty paste refuses the whole import, writing nothing to the store or the audit file. Otherwise it sets every line in order, all in one transaction, and returns how many it set. Blank lines are skipped, and the from and to dates may be left out or blank.\n- **Front end:** the Rates panel has a new box (`import-rates`, `import-rates-submit`). After an import it shows the count (`import-rates-set`), or an error (`import-rates-error`) if it was refused. The count clears while the next import runs, and the error clears as soon as you type in the box. The new rates appear in the rate list straight away.\n\n**The existing bug:** scenario 2 failed for a reason unrelated to rates. When a sheet was viewed as of a past date, the \"Last batch\" number showed batches settled after that date, because loading the sheet always read today's value. The load now reads the batch number as it stood on the as-of date (in `SessionController.java`). One gap remains: setting an as-of date doesn't update that number until the sheet is reloaded. The tests always reload, so they don't hit this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8504349999999999,
+        "num_turns": 19,
+        "duration_ms": 289508,
+        "duration_api_ms": 90247,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
