@@ -1,0 +1,92 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 62533b8..de16161 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -2,7 +2,7 @@
+ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+ 
+-/** A claim; `number` is given when it is opened (none for a draft or a voided claim); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a). */
++/** A claim; `number` is given when it is opened (none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a). */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null };
+ export type ClaimAction = 'open' | 'settle' | 'void';
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index d90a1c9..50c22a3 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -65,6 +65,7 @@
+   }
+ 
+   function reset(): void {
++    if (rowError?.id === editingId) rowError = null;
+     editingId = null;
+     amount = '';
+     date = '';
+@@ -85,6 +86,7 @@
+     event.preventDefault();
+     if (submitting) return;
+     formError = '';
++    rowError = null;
+     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
+     if (!input.amount) {
+       formError = 'An amount is required.';
+@@ -108,6 +110,11 @@
+       reset();
+     } catch (e) {
+       const what = editingId === null ? 'add' : 'save';
++      if (editingId !== null && e instanceof HttpError && e.status === 409) {
++        // Only a DRAFT can be edited: an open claim is voided and added again instead.
++        rowError = { id: editingId, message: 'Only a DRAFT claim can be edited; void it and add a new one.' };
++        return;
++      }
+       formError = isPeriodClosed(e)
+         ? `Could not ${what} the claim: it is dated inside a closed period.`
+         : e instanceof HttpError && e.status === 400
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index a625469..0753571 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -114,7 +114,7 @@ public final class ClaimController {
+         }
+     }
+ 
+-    /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edits a claim. */
++    /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edits a DRAFT claim; any other is refused. */
+     public static void update(Context ctx) throws SQLException {
+         String sheet = sheet(ctx);
+         long claimId = id(ctx.pathParam("claimId"), "No such claim");
+@@ -152,17 +152,21 @@ public final class ClaimController {
+                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(9).toLocalDate());
+                 }
+             }
++            // Only a DRAFT can be edited: to change an open claim, void it and add a new one.
++            if (!"DRAFT".equals(status)) {
++                throw new ConflictResponse("A " + status + " claim cannot be edited");
++            }
+             Fields f = fields(ctx, c, sheet);
+             PeriodController.refuseIfClosed(c, sheet, f.date);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                 ps.setBigDecimal(1, f.amount);
+                 ps.setDate(2, Date.valueOf(f.date));
+                 ps.setString(3, f.note);
+                 ps.setLong(4, claimId);
+                 ps.setString(5, sheet);
+                 if (ps.executeUpdate() == 0) {
+-                    throw new NotFoundResponse("No such claim");
++                    throw new ConflictResponse("The claim was changed by someone else");
+                 }
+             }
+             audit("CLAIM_EDITED", sheet, user, personName, f, number);
+@@ -239,7 +243,8 @@ public final class ClaimController {
+             String newOpenedBy = "OPEN".equals(t.to()) ? user : openedBy;
+             // The number the audit line carries: the one given on opening, or the one the claim had.
+             Long auditNumber = "open".equals(ctx.pathParam("action")) ? Long.valueOf(nextNumber(c, sheet)) : number;
+-            Long newNumber = "VOID".equals(t.to()) ? null : auditNumber;
++            // A voided claim keeps its number (it is never reused).
++            Long newNumber = auditNumber;
+             // Settling fixes the due at the figure it has now (the one a statement bound it to, if any);
+             // none when that figure is n/a.
+             boolean settling = "SETTLED".equals(t.to());

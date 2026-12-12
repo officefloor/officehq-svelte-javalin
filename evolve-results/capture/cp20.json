@@ -1,0 +1,86 @@
+{
+  "checkpoint": 20,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp20_open-claims-immutable",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    8,
+    9,
+    11,
+    14,
+    15,
+    16,
+    18,
+    19
+  ],
+  "replaced_tests": [
+    "cp08_workflow.spec.ts::workflow",
+    "cp09_numbering.spec.ts::numbering",
+    "cp11_rates-effective-dated.spec.ts::rates effective dated scenario 1",
+    "cp11_rates-effective-dated.spec.ts::rates effective dated scenario 2",
+    "cp14_edit-conflict.spec.ts::edit conflict scenario 1",
+    "cp14_edit-conflict.spec.ts::edit conflict scenario 2",
+    "cp15_statements.spec.ts::statements",
+    "cp15_statements.spec.ts::statements scenario 2",
+    "cp16_rollup-audit.spec.ts::rollup audit",
+    "cp16_rollup-audit.spec.ts::rollup audit scenario 3",
+    "cp18_close-period.spec.ts::close period scenario 1",
+    "cp19_quick-add.spec.ts::quick add scenario 1"
+  ],
+  "request": {
+    "spec": "An OPEN claim can no longer be edited; only a DRAFT can, and the edit of an open claim is refused\nwith an error on the claim. To change an open claim, void it and add a new one. A voided claim now\nkeeps its number (it is still never reused), and CLAIM_VOIDED carries it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN claim can no longer be edited; only a DRAFT can, and the edit of an open claim is refused\nwith an error on the claim. To change an open claim, void it and add a new one. A voided claim now\nkeeps its number (it is still never reused), and CLAIM_VOIDED carries it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c471459df6231cdcaeaabcbab59477b1678445f5",
+  "reset_sha": "",
+  "preagent_sha": "7f74c7a78e2e278d14508b507af5fbea48fda1a1",
+  "prev_sha": "7f74c7a78e2e278d14508b507af5fbea48fda1a1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.46717020000000004,
+    "input_tokens": 22,
+    "output_tokens": 4197,
+    "cache_read_tokens": 367831,
+    "cache_creation_tokens": 38697,
+    "num_turns": 12,
+    "duration_ms": 157134,
+    "duration_api_ms": 45304,
+    "model": "claude-opus-5-5",
+    "session_id": "341dfe2b-0b6e-4078-a74d-b179a00791ff",
+    "stop_reason": "success",
+    "result_text": "Only draft claims can be edited now, and a voided claim keeps its number. `bin/e2e` passes all 4 tests in the spec, including on a re-run after my last tweak.\n\n**Server** (`ClaimController.java`)\n- Editing a claim that isn't a DRAFT is refused with a 409 conflict. Nothing is stored and no `CLAIM_EDITED` line is written. That covers SETTLED and VOID claims as well as OPEN ones, since the request says only a draft can be edited.\n- The save itself also only touches a row that is still a DRAFT. So if another user opens the claim while your editor is open, your save is refused instead of overwriting it.\n- Voiding no longer clears the number. The VOID row keeps its number, which is still never handed out again, and `CLAIM_VOIDED` ends with `number=<n>`. Voiding a draft still writes the line without a number, because a draft never got one.\n\n**Front end** (`PersonRow.svelte`)\n- When a save of a non-draft is refused, the message appears on that claim's row (`claim-error`): \"Only a DRAFT claim can be edited; void it and add a new one.\" The editor stays open until it's cancelled.\n- That error goes away when you submit again, cancel the editor or take another action on the row.\n- I also updated the description comment in `claims.svelte.ts`.\n\nThe Edit button still shows on every claim, and the refusal only comes when you save. I didn't add a new migration or change any data: the existing columns already allow a voided claim to keep its number. The old comment in `V8__claim_number.sql`, which says voiding clears the number, is now out of date. I left it alone because changing an already-applied migration is usually avoided.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.46717020000000004,
+        "num_turns": 12,
+        "duration_ms": 157134,
+        "duration_api_ms": 45304,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp20.agent.jsonl",
+  "agent_diff_file": "cp20.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
