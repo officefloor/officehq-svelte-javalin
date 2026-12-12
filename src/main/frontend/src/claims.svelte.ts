@@ -101,3 +101,15 @@ export async function bulkOpen(ids: number[]): Promise<{ opened: number; refused
   }
   return res;
 }
+
+/** Settles the selected claims together, by the signed-in user; the store settles each it can (one
+ *  that goes to PENDING counts as settled), in list order, and leaves the rest. */
+export async function bulkSettle(ids: number[]): Promise<{ settled: number; refused: number }> {
+  const sheet = session.sheet;
+  const res = await postJson<{ settled: number; refused: number }>(`${base(sheet)}/claims/settle`, { ids }, session.user);
+  if (session.sheet === sheet) {
+    selectedClaims.clear();
+    await loadClaims(sheet);
+  }
+  return res;
+}

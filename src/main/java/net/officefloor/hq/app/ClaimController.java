@@ -242,11 +242,31 @@ public final class ClaimController {
      * opened and how many were refused.
      */
     public static void bulkOpen(Context ctx) throws SQLException {
+        int[] counts = bulk(ctx, "open");
+        ctx.json(Map.of("opened", counts[0], "refused", counts[1]));
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/settle {ids} — settles the given claims together. Each is settled
+     * in list order (people in list order, newest claim first within a person) by the rules of
+     * settling it alone, by the signed-in user; one that goes to PENDING counts as settled, one that
+     * cannot be settled is left as it is. Answers how many were settled and how many were refused.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        int[] counts = bulk(ctx, "settle");
+        ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
+    }
+
+    /**
+     * Applies {@code action} to each claim of the body's {@code ids} in list order, each in its own
+     * transaction as if taken alone; answers how many went through and how many were refused.
+     */
+    private static int[] bulk(Context ctx, String action) throws SQLException {
         String sheet = sheet(ctx);
         String user = text(ctx.header("X-User"));
         Object raw = ctx.bodyAsClass(Map.class).get("ids");
         if (!(raw instanceof List<?> given)) {
-            throw new BadRequestResponse("The claims to open are required");
+            throw new BadRequestResponse("The claims are required");
         }
         Set<Long> wanted = new java.util.HashSet<>();
         for (Object o : given) {
@@ -266,23 +286,23 @@ public final class ClaimController {
                 }
             }
         }
-        int opened = 0;
+        int done = 0;
         int refused = wanted.size() - ordered.size();
-        Transition t = TRANSITIONS.get("open");
+        Transition t = TRANSITIONS.get(action);
         for (long claimId : ordered) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
-                    changeStatus(c, sheet, user, claimId, "open", t, "");
+                    changeStatus(c, sheet, user, claimId, action, t, "");
                     c.commit();
-                    opened++;
+                    done++;
                 } catch (io.javalin.http.HttpResponseException e) {
                     c.rollback();
                     refused++;
                 }
             }
         }
-        ctx.json(Map.of("opened", opened, "refused", refused));
+        return new int[] {done, refused};
     }
 
     /**

@@ -4,7 +4,7 @@
   import {
     people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
   } from '../people.svelte';
-  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen } from '../claims.svelte';
+  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
@@ -68,6 +68,8 @@
     quickError = '';
     bulkResult = null;
     bulkError = '';
+    settleResult = null;
+    settleError = '';
     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
       .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
@@ -88,6 +90,25 @@
       bulkError = 'Could not open the selected claims.';
     } finally {
       bulkRunning = false;
+    }
+  }
+
+  // The last bulk settle's counts; gone while one runs.
+  let settleResult = $state<{ settled: number; refused: number } | null>(null);
+  let settleError = $state('');
+  let settleRunning = false;
+
+  async function settleSelected(): Promise<void> {
+    if (settleRunning) return;
+    settleResult = null;
+    settleError = '';
+    settleRunning = true;
+    try {
+      settleResult = await bulkSettle([...selectedClaims]);
+    } catch {
+      settleError = 'Could not settle the selected claims.';
+    } finally {
+      settleRunning = false;
     }
   }
 
@@ -236,6 +257,15 @@
       refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong>
     {/if}
     {#if bulkError}<span data-testid="bulk-open-error" role="alert">{bulkError}</span>{/if}
+  </p>
+
+  <p>
+    <button type="button" data-testid="bulk-settle" onclick={settleSelected}>Settle selected ({selectedClaims.size})</button>
+    {#if settleResult}
+      Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
+      refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong>
+    {/if}
+    {#if settleError}<span data-testid="bulk-settle-error" role="alert">{settleError}</span>{/if}
   </p>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
