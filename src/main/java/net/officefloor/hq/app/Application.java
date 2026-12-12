@@ -123,6 +123,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
+            config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);

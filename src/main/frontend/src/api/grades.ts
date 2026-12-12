@@ -20,3 +20,8 @@ export function listGrades(sheetId: string): Promise<GradeState[]> {
 export function retireGrade(sheetId: string, grade: Grade): Promise<GradeState[]> {
   return postJson<GradeState[]>(`${base(sheetId)}/retire`, { grade });
 }
+
+/** Merge a grade into another (a steward only; not the same grade twice). Answers how many people moved. */
+export function mergeGrade(sheetId: string, from: Grade, into: Grade): Promise<{ moved: number }> {
+  return postJson<{ moved: number }>(`${base(sheetId)}/merge`, { from, into });
+}

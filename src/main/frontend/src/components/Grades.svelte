@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { listGrades, retireGrade, type GradeState } from '../api/grades';
+  import { listGrades, mergeGrade, retireGrade, type GradeState } from '../api/grades';
   import { GRADES, type Grade } from '../api/people';
 
   // The sheet's grades and which are retired, with the select and button that retire one. A retired
@@ -14,6 +14,7 @@
 
   $effect(() => {
     const id = sheetId;
+    merged = '';
     listGrades(id).then(
       (list) => {
         if (id === sheetId) grades = list;
@@ -21,6 +22,33 @@
       () => {},
     );
   });
+
+  // Merging a grade into another: a steward moves everyone on the one onto the other from the
+  // sheet's today. The count of people moved is shown once done, and cleared while it runs.
+  let mergeFrom = $state<Grade>('A');
+  let mergeInto = $state<Grade>('B');
+  let merged = $state('');
+
+  async function merge(): Promise<void> {
+    if (saving) return;
+    error = '';
+    merged = '';
+    const from = mergeFrom;
+    const into = mergeInto;
+    if (from === into) {
+      error = `A grade cannot be merged into itself.`;
+      return;
+    }
+    saving = true;
+    try {
+      const result = await mergeGrade(sheetId, from, into);
+      merged = String(result.moved);
+    } catch {
+      error = `Could not merge the grade ${from} into ${into}.`;
+    } finally {
+      saving = false;
+    }
+  }
 
   async function retire(): Promise<void> {
     if (saving) return;
@@ -53,6 +81,25 @@
     </select>
   </label>
   <button type="button" data-testid="grade-retire" disabled={saving} onclick={retire}>Retire grade</button>
+
+  <label>
+    Merge
+    <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
+      {#each GRADES as g (g)}
+        <option value={g}>{g}</option>
+      {/each}
+    </select>
+  </label>
+  <label>
+    into
+    <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
+      {#each GRADES as g (g)}
+        <option value={g}>{g}</option>
+      {/each}
+    </select>
+  </label>
+  <button type="button" data-testid="grade-merge" disabled={saving} onclick={merge}>Merge grade</button>
+  <span data-testid="grade-merged">{merged}</span>
   {#if error}
     <p role="alert" data-testid="grade-error">{error}</p>
   {/if}
