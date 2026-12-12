@@ -245,6 +245,99 @@ public final class PeriodController {
         ctx.json(out);
     }
 
+    /** The answer to a rollover: how many periods of the new year were made, and the sheet's periods as stored now. */
+    public record RolledOver(int made, List<Period> periods) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/rollover — rolls fiscal year {@code year} over: makes the twelve
+     * periods of the next fiscal year exactly as {@link #generateFy} does, then adds each person's open
+     * figure at the end of the old year's last period (the figures of their claims that count, due by a
+     * date in a period of the old year, OPEN or PENDING at that period's end) to their carried figure for
+     * the new year's first period, writing OPENING_SET for each, and writes ROLLOVER. A steward only
+     * (403 for anyone else); a year that is not four digits is refused (400), as is one with no periods (409).
+     */
+    public static void rollover(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        GenerateFyInput body = ctx.bodyAsClass(GenerateFyInput.class);
+        String raw = body == null || body.year() == null ? "" : body.year().trim();
+        if (!raw.matches("\\d{4}")) {
+            throw new BadRequestResponse("The fiscal year must be yyyy");
+        }
+        int year = Integer.parseInt(raw);
+        RolledOver out = Audit.held(() -> Database.transaction(c -> {
+            Rollup.before(c, sheet);
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ForbiddenResponse("Only a steward may roll the year over");
+            }
+            YearMonth oldFirst = YearMonth.of(year, SettingController.fiscalStartMonth(c, sheet));
+            LocalDate oldFrom = oldFirst.atDay(1);
+            LocalDate oldTo = oldFirst.plusMonths(11).atEndOfMonth();
+            LocalDate lastTo = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT MAX(to_date) FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?")) {
+                ps.setString(1, sheet);
+                ps.setDate(2, Date.valueOf(oldFrom));
+                ps.setDate(3, Date.valueOf(oldTo));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && rs.getDate(1) != null) {
+                        lastTo = rs.getDate(1).toLocalDate();
+                    }
+                }
+            }
+            if (lastTo == null) {
+                throw new ConflictResponse("FY" + year + " has no periods");
+            }
+            Map<Long, BigDecimal> open = Rollup.openAtYearEnd(c, sheet, oldFrom, oldTo, lastTo);
+            YearMonth newFirst = oldFirst.plusMonths(12);
+            LocalDate newFrom = newFirst.atDay(1);
+            LocalDate newTo = newFirst.plusMonths(11).atEndOfMonth();
+            Generated made = monthly(c, sheet, by, newFrom, newTo);
+            Long firstId = null;
+            String firstName = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, name FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ? ORDER BY from_date LIMIT 1")) {
+                ps.setString(1, sheet);
+                ps.setDate(2, Date.valueOf(newFrom));
+                ps.setDate(3, Date.valueOf(newTo));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        firstId = rs.getLong(1);
+                        firstName = rs.getString(2);
+                    }
+                }
+            }
+            if (firstId != null) {
+                try (PreparedStatement people = c.prepareStatement(
+                        "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id");
+                        PreparedStatement ins = c.prepareStatement(
+                                "INSERT INTO period_opening (sheet_id, period_id, person_id, amount) VALUES (?, ?, ?, ?)")) {
+                    people.setString(1, sheet);
+                    try (ResultSet rs = people.executeQuery()) {
+                        while (rs.next()) {
+                            BigDecimal amount = open.get(rs.getLong(1));
+                            if (amount == null || amount.signum() == 0) {
+                                continue;
+                            }
+                            amount = amount.setScale(2, java.math.RoundingMode.HALF_UP);
+                            ins.setString(1, sheet);
+                            ins.setLong(2, firstId);
+                            ins.setLong(3, rs.getLong(1));
+                            ins.setBigDecimal(4, amount);
+                            ins.executeUpdate();
+                            Audit.change("OPENING_SET", sheet, by, "name=" + rs.getString(2), "period=" + firstName,
+                                    "amount=" + ClaimController.money(amount));
+                        }
+                    }
+                }
+            }
+            Audit.change("ROLLOVER", sheet, by, "fy=FY" + year, "periods=" + made.made());
+            return new RolledOver(made.made(), all(c, sheet));
+        }));
+        ctx.json(out);
+    }
+
     /**
      * POST /api/sheets/{id}/periods/generate-quarters — makes the four calendar quarters of {@code year}
      * as periods named yyyy-Q1 to yyyy-Q4, each as the period form would add it; a quarter whose name is

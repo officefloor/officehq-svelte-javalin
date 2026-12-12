@@ -63,6 +63,15 @@ export async function generateFiscalYear(year: string): Promise<number> {
   return res.made;
 }
 
+/** Roll fiscal year `year` (yyyy) over: makes the next fiscal year's periods and carries each person's open
+ *  figure into its first period; resolves to how many periods were made; rejects when refused. */
+export async function rollover(year: string): Promise<number> {
+  const sheet = periods.sheet;
+  const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/rollover`, { year });
+  if (periods.sheet === sheet) periods.list = res.periods;
+  return res.made;
+}
+
 /** Generate the four calendar quarters of `year` (yyyy) as periods named yyyy-Q1 to yyyy-Q4, leaving out
  *  a quarter whose name is taken or that overlaps a period; resolves to how many were made; rejects when refused. */
 export async function generateQuarters(year: string): Promise<number> {

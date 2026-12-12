@@ -303,6 +303,44 @@ public final class Rollup {
     }
 
     /**
+     * Each person's open figure at the end of a fiscal year, by person id (only people with one): the
+     * figures (as they are now) of their claims that counted with the status they had at the end of
+     * {@code lastTo} (the end of the year's last period), then OPEN or PENDING, whose due-by falls in a
+     * period of the sheet starting from {@code fyFrom} to {@code fyTo} (a claim with no figure adds nothing).
+     */
+    static Map<Long, BigDecimal> openAtYearEnd(Connection c, String sheet, LocalDate fyFrom, LocalDate fyTo,
+            LocalDate lastTo) throws SQLException {
+        Map<Long, BigDecimal> out = new HashMap<>();
+        RateController.Chain rates = RateController.chain(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+        String then = statusAsOf(lastTo);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COUNTED_COLUMNS
+                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                        + " WHERE cl.sheet_id = ? AND " + countedWith(then)
+                        + " AND " + then + " IN ('OPEN', 'PENDING')"
+                        + " AND EXISTS (SELECT 1 FROM period hp WHERE hp.sheet_id = cl.sheet_id"
+                        + " AND hp.from_date <= cl.due_by AND cl.due_by <= hp.to_date"
+                        + " AND hp.from_date >= ? AND hp.from_date <= ?)")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(fyFrom));
+            ps.setDate(3, Date.valueOf(fyTo));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Counted cl = counted(rs);
+                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), late, numbered);
+                    if (f != null) {
+                        out.merge(cl.personId(), f, BigDecimal::add);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
      * One claim's figure as the screen works it now (whatever its status): its settled due, or its
      * stated due or live due, with its late charge on top when overdue; null when it has none.
      */
