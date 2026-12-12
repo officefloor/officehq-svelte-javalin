@@ -551,15 +551,16 @@ public final class ClaimController {
             String ref = requireUniqueRef(c, sheet, body == null ? null : body.ref(), claimId);
             String tags = tags(body == null ? null : body.tags());
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, in.amount());
                 ps.setDate(2, Date.valueOf(in.date()));
                 ps.setString(3, in.note());
                 ps.setObject(4, in.corrects());
                 ps.setString(5, ref);
                 ps.setString(6, tags);
-                ps.setLong(7, claimId);
-                ps.setString(8, sheet);
+                ps.setString(7, by);
+                ps.setLong(8, claimId);
+                ps.setString(9, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
@@ -738,6 +739,10 @@ public final class ClaimController {
         // Four eyes: the user who opened a claim cannot settle it.
         if ("SETTLED".equals(t.to()) && by.equals(was.openedBy())) {
             throw new ConflictResponse("The user who opened a claim cannot settle it");
+        }
+        // Four eyes: nor can the user who last edited it settle or approve it.
+        if ("SETTLED".equals(t.to()) && by.equals(editedBy(c, sheet, claimId))) {
+            throw new ConflictResponse("The user who last edited a claim cannot settle or approve it");
         }
         boolean steward = RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by));
         // Only a steward approves or rejects a PENDING claim, and not the user who opened it.
@@ -1351,6 +1356,18 @@ public final class ClaimController {
     }
 
     /** The claim {@code claimId} on the sheet with its person's name; 404 when there is none. */
+    /** The user who last edited the claim, or null when it was never edited. */
+    private static String editedBy(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
