@@ -1,0 +1,346 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index b0026da..0c9a49b 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,7 +1,10 @@
+ <script lang="ts">
+-  import { settings, saveSetting, setRole, LIMIT, ROLES } from '../state/settings.svelte';
++  import { settings, saveSetting, setRole, LIMIT, FLOOR, ROLES } from '../state/settings.svelte';
+ 
+   let clerkLimit = $state('');
++  let floor = $state('');
++  // The fields typed in since the last save: only those are saved.
++  let changed = { clerkLimit: false, floor: false };
+   let settingsError = $state('');
+   let user = $state('');
+   let role = $state('');
+@@ -16,14 +19,26 @@
+     event.preventDefault();
+     if (settingsBusy) return;
+     settingsError = '';
+-    const v = clerkLimit.trim();
+-    if (!LIMIT.test(v)) {
++    const limit = clerkLimit.trim();
++    const f = floor.trim();
++    if (changed.clerkLimit && !LIMIT.test(limit)) {
+       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
+       return;
+     }
++    if (changed.floor && !FLOOR.test(f)) {
++      settingsError = 'Type a floor of 0.00 or more, with up to two decimals.';
++      return;
++    }
+     settingsBusy = true;
+     try {
+-      await saveSetting('clerk-limit', v);
++      if (changed.clerkLimit) {
++        await saveSetting('clerk-limit', limit);
++        changed.clerkLimit = false;
++      }
++      if (changed.floor) {
++        await saveSetting('floor', f);
++        changed.floor = false;
++      }
+     } catch {
+       settingsError = 'Could not save the settings.';
+     } finally {
+@@ -69,10 +84,26 @@
+         inputmode="decimal"
+         placeholder="no limit"
+         bind:value={clerkLimit}
+-        oninput={() => (settingsError = '')}
++        oninput={() => {
++          settingsError = '';
++          changed.clerkLimit = true;
++        }}
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.values['clerk-limit'] ?? ''}</strong></span>
++    <label>
++      Floor
++      <input
++        data-testid="setting-floor"
++        inputmode="decimal"
++        bind:value={floor}
++        oninput={() => {
++          settingsError = '';
++          changed.floor = true;
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-floor-current">{settings.values['floor'] ?? ''}</strong></span>
+     <button type="submit" data-testid="settings-save">Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index b433792..1a2e8ce 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -5,6 +5,7 @@ import { getJson, postJson } from '../api/http';
+ import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
+ import type { Grade, Person } from './people.svelte';
+ import { session } from './session.svelte';
++import { settings } from './settings.svelte';
+ 
+ export interface Rate {
+   grade: Grade;
+@@ -77,12 +78,20 @@ function keepsFigure(claim: Claim): boolean {
+   return claim.settledDue !== null || (claim.stated && claim.statedDue !== null);
+ }
+ 
++/** A live due raised to the sheet's floor; null (no rate) stays null. */
++function floored(due: bigint | null): bigint | null {
++  if (due === null) return null;
++  const floor = BigInt(cents(settings.values['floor'] || '0'));
++  return due < floor ? floor : due;
++}
++
+ /** A claim's figure in whole cents: its settled due, the figure its person's last statement bound it
+- *  to, or its live due at the rate in force on the claim's date; null when it has none. */
++ *  to, or its live due at the rate in force on the claim's date, at least the sheet's floor; null
++ *  when it has none. */
+ export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
+   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
+   if (claim.stated) return claim.statedDue === null ? null : BigInt(cents(claim.statedDue));
+-  return dueCents(cents(claim.amount), rateOn(grade, claim.date));
++  return floored(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
+ }
+ 
+ /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index 004eb67..85d5fd9 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -1,4 +1,4 @@
+-// The active sheet's settings (the clerk limit) and the roles it assigns to user names.
++// The active sheet's settings (the clerk limit and the floor) and the roles it assigns to user names.
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+ 
+@@ -17,6 +17,9 @@ export const settings = $state({ sheet: '', values: {} as Record<string, string>
+ /** A clerk limit the server accepts: 0 or more, up to two decimals; blank for no limit. */
+ export const LIMIT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+ 
++/** A floor the server accepts: 0 or more, up to two decimals. */
++export const FLOOR = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})$/;
++
+ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}`;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e9539b0..fe39272 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -200,12 +200,14 @@ public final class ClaimController {
+             String openedBy = "OPEN".equals(t.to()) ? by : was.openedBy();
+             // Opening gives the sheet's next number; voiding and settling keep it (never reused).
+             Integer number = "OPEN".equals(t.to()) ? Integer.valueOf(nextNumber(c, sheet)) : was.number();
+-            // Settling fixes the due at the rate its person's grade has on the claim's date; none when
++            // Settling fixes the due at the rate its person's grade has on the claim's date (at least
++            // the sheet's floor); none when
+             // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
+             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
+                     : was.stated() && was.statedDue() != null ? new BigDecimal(was.statedDue())
+-                    : due(new BigDecimal(was.amount()),
+-                            rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())));
++                    : floored(due(new BigDecimal(was.amount()),
++                            rateOn(c, sheet, was.personId(), LocalDate.parse(was.date()))),
++                            SettingController.floor(c, sheet));
+             // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
+             // n/a is within any limit); a steward settles anything.
+             if ("SETTLED".equals(t.to()) && settledDue != null
+@@ -323,6 +325,11 @@ public final class ClaimController {
+         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+     }
+ 
++    /** A live due raised to the sheet's floor; null (no rate) stays null. */
++    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
++        return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
++    }
++
+     /**
+      * The sheet's rate in force on {@code date} for the grade the person has now: the one whose
+      * from-date is the latest on or before it (no from-date: from the beginning of time); null when
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8b96207..83630af 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -83,15 +83,18 @@ public final class Rollup {
+             BigDecimal statedDue) {
+     }
+ 
+-    /** A counted claim's figure: its settled due, its stated due, or its due at the rate on its date. */
+-    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade) {
++    /**
++     * A counted claim's figure: its settled due, its stated due, or its due at the rate on its date
++     * raised to the sheet's floor.
++     */
++    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade, BigDecimal floor) {
+         if (cl.settledDue() != null) {
+             return cl.settledDue();
+         }
+         if (cl.stated()) {
+             return cl.statedDue();
+         }
+-        return ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date()));
++        return ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date())), floor);
+     }
+ 
+     /**
+@@ -100,6 +103,7 @@ public final class Rollup {
+      */
+     static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+         List<Rate> rates = rates(c, sheet);
++        BigDecimal floor = SettingController.floor(c, sheet);
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, p.grade"
+@@ -113,7 +117,7 @@ public final class Rollup {
+                 while (rs.next()) {
+                     Counted cl = new Counted(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
+                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
+-                    BigDecimal f = figure(cl, rates, rs.getString(7));
++                    BigDecimal f = figure(cl, rates, rs.getString(7), floor);
+                     if (f != null) {
+                         sum = sum.add(f);
+                     }
+@@ -141,6 +145,7 @@ public final class Rollup {
+     private static Snapshot take(Connection c, String sheet) throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);
+         List<Rate> rates = rates(c, sheet);
++        BigDecimal floor = SettingController.floor(c, sheet);
+         Map<Long, List<Counted>> claims = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
+@@ -170,7 +175,7 @@ public final class Rollup {
+                     boolean kept = false;
+                     for (Counted cl : claims.getOrDefault(id, List.of())) {
+                         claimed = claimed.add(cl.amount());
+-                        BigDecimal figure = figure(cl, rates, grade);
++                        BigDecimal figure = figure(cl, rates, grade, floor);
+                         kept |= cl.settledDue() != null || (cl.stated() && figure != null);
+                         if (figure != null) {
+                             due = due.add(figure);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 35eff25..36e8c87 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -12,10 +12,14 @@ import java.util.HashMap;
+ import java.util.Map;
+ import java.util.regex.Pattern;
+ 
+-/** The sheet's settings: {@code clerk-limit}, two decimals or blank (no limit). */
++/**
++ * The sheet's settings: {@code clerk-limit}, two decimals or blank (no limit); {@code floor}, two
++ * decimals (1.00 to start), the least a claim's live due can be.
++ */
+ public final class SettingController {
+ 
+     public static final String CLERK_LIMIT = "clerk-limit";
++    public static final String FLOOR = "floor";
+     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
+ 
+     private SettingController() {
+@@ -31,6 +35,7 @@ public final class SettingController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             BigDecimal limit = clerkLimit(c, sheet);
+             out.put(CLERK_LIMIT, limit == null ? "" : limit.toPlainString());
++            out.put(FLOOR, floor(c, sheet).toPlainString());
+         }
+         ctx.json(out);
+     }
+@@ -42,28 +47,54 @@ public final class SettingController {
+         Setting body = ctx.bodyAsClass(Setting.class);
+         String key = body == null || body.key() == null ? "" : body.key().trim();
+         String raw = body == null || body.value() == null ? "" : body.value().trim();
+-        if (!CLERK_LIMIT.equals(key)) {
++        String column;
++        BigDecimal amount;
++        if (CLERK_LIMIT.equals(key)) {
++            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
++                throw new BadRequestResponse("The clerk limit must be 0.00 or more, with up to two decimals, or blank");
++            }
++            column = "clerk_limit";
++            amount = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
++        } else if (FLOOR.equals(key)) {
++            if (!MONEY.matcher(raw).matches()) {
++                throw new BadRequestResponse("The floor must be 0.00 or more, with up to two decimals");
++            }
++            column = "floor_due";
++            amount = new BigDecimal(raw).setScale(2);
++        } else {
+             throw new BadRequestResponse("No such setting");
+         }
+-        if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
+-            throw new BadRequestResponse("The clerk limit must be 0.00 or more, with up to two decimals, or blank");
+-        }
+-        BigDecimal limit = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
+-        String value = limit == null ? "" : limit.toPlainString();
++        String value = amount == null ? "" : amount.toPlainString();
+         Database.transaction(c -> {
+-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
+-                ps.setBigDecimal(1, limit);
++            // The floor moves live dues, so the change audits the figures it moved.
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
++                ps.setBigDecimal(1, amount);
+                 ps.setString(2, sheet);
+                 if (ps.executeUpdate() == 0) {
+                     throw new NotFoundResponse("No such sheet");
+                 }
+             }
+             Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + value);
++            before.audit(c, by);
+             return null;
+         });
+         ctx.json(new Setting(key, value));
+     }
+ 
++    /** The sheet's floor, two decimals: the least a claim's live due can be. */
++    static BigDecimal floor(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT floor_due FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++                return rs.getBigDecimal(1).setScale(2);
++            }
++        }
++    }
++
+     /** The sheet's clerk limit, two decimals; null when there is none. */
+     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 242426d..aa974ec 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -40,6 +40,7 @@ public final class StatementController {
+             // Locks the person (404 when there is none), so their statements are taken one at a time.
+             PersonController.Person person = PersonController.person(c, sheet, personId);
+             BigDecimal todayRate = rateOn(c, sheet, person.grade(), today);
++            BigDecimal floor = SettingController.floor(c, sheet);
+ 
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+             boolean kept = false; // a counted claim keeps a figure of its own
+@@ -61,8 +62,8 @@ public final class StatementController {
+                     figure = new BigDecimal(claim.statedDue());
+                     kept = true;
+                 } else {
+-                    figure = ClaimController.due(new BigDecimal(claim.amount()),
+-                            rateOn(c, sheet, person.grade(), LocalDate.parse(claim.date())));
++                    figure = ClaimController.floored(ClaimController.due(new BigDecimal(claim.amount()),
++                            rateOn(c, sheet, person.grade(), LocalDate.parse(claim.date()))), floor);
+                 }
+                 if (figure != null) {
+                     total = total.add(figure);
+diff --git a/src/main/resources/db/migration/V19__sheet_floor.sql b/src/main/resources/db/migration/V19__sheet_floor.sql
+new file mode 100644
+index 0000000..cb59aff
+--- /dev/null
++++ b/src/main/resources/db/migration/V19__sheet_floor.sql
+@@ -0,0 +1,3 @@
++-- The sheet's floor: a claim's live due (at the rate on its date) is at least this much. A settled
++-- claim's frozen due, a figure bound by a statement and a closed period's total keep what they were.
++ALTER TABLE sheet ADD COLUMN floor_due DECIMAL(12, 2) DEFAULT 1.00 NOT NULL CHECK (floor_due >= 0);
