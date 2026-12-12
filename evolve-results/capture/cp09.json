@@ -1,0 +1,64 @@
+{
+  "checkpoint": 9,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp09_numbering",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a claim is opened it receives the next number on the sheet: 1 for the first claim ever\nopened on the sheet, then 2, and so on, with no gaps and never reused, even when two users open\nclaims at the same moment. A draft has no number, and voiding a claim clears its number (the\nnumber is not given to anyone else). Show the number on the claim. Every audit line about a\nclaim that has a number gains number=<number> at its end (so CLAIM_OPENED and CLAIM_SETTLED\ncarry it; a CLAIM_VOIDED line carries the number the claim had).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a claim is opened it receives the next number on the sheet: 1 for the first claim ever\nopened on the sheet, then 2, and so on, with no gaps and never reused, even when two users open\nclaims at the same moment. A draft has no number, and voiding a claim clears its number (the\nnumber is not given to anyone else). Show the number on the claim. Every audit line about a\nclaim that has a number gains number=<number> at its end (so CLAIM_OPENED and CLAIM_SETTLED\ncarry it; a CLAIM_VOIDED line carries the number the claim had).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e0e762480487c4ba32f0327f5d590b52cead1a97",
+  "reset_sha": "",
+  "preagent_sha": "1134c71edf0aa24828fd72a96ea38815b44bfa4b",
+  "prev_sha": "1134c71edf0aa24828fd72a96ea38815b44bfa4b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3817008,
+    "input_tokens": 16,
+    "output_tokens": 5072,
+    "cache_read_tokens": 222344,
+    "cache_creation_tokens": 29466,
+    "num_turns": 9,
+    "duration_ms": 99543,
+    "duration_api_ms": 43238,
+    "model": "claude-opus-5-5",
+    "session_id": "220f6b9f-7b18-49ec-addf-d99c70067329",
+    "stop_reason": "success",
+    "result_text": "Claims now get a sheet-wide number when they're opened, and `bin/e2e` passes all 4 acceptance tests.\n\n**How it behaves**\n- Opening a claim gives it the sheet's next number: 1 for the first claim ever opened, then 2, and so on.\n- Settling keeps the number. Voiding clears it, and that number is never given to another claim. Drafts have no number.\n- Each claim row shows its number in a new `claim-number` cell, which is empty for drafts and voided claims.\n- `CLAIM_OPENED` and `CLAIM_SETTLED` lines end with `number=<n>`, and so does `CLAIM_EDITED` when the claim being edited has a number. A `CLAIM_VOIDED` line carries the number the claim had before it was voided. Lines for claims with no number are unchanged.\n\n**What changed**\n- **Stored data:** a new migration, `V8__claim_number.sql`, adds a running counter to each sheet and a number column to claims. A unique index stops two claims on one sheet having the same number.\n- **Server** (`ClaimController.java`): opening a claim adds one to the sheet's counter and reads it back in the same transaction. The database locks the sheet's row until that transaction ends, so two users opening claims at once get different numbers. If an open is refused, the transaction rolls back and the counter goes back too, so a refusal leaves no gap. Claims sent to the screen now include their number.\n- **Front end:** `claims.svelte.ts` adds the number to the claim type, and `PersonClaims.svelte` shows the new cell.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3817008,
+        "num_turns": 9,
+        "duration_ms": 99543,
+        "duration_api_ms": 43238,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp09.agent.jsonl",
+  "agent_diff_file": "cp09.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

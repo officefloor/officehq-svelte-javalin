@@ -1,0 +1,182 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 5e21236..67db7dc 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -102,6 +102,7 @@
+   <tbody>
+     {#each list as claim (claim.id)}
+       <tr data-testid="claim-row-{claim.id}">
++        <td data-testid="claim-number">{claim.number ?? ''}</td>
+         <td data-testid="claim-amount">{claim.amount}</td>
+         <td data-testid="claim-date">{claim.date}</td>
+         <td data-testid="claim-note">{claim.note}</td>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 8193554..e4ad51b 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -8,6 +8,8 @@ export interface Claim {
+   date: string; // yyyy-mm-dd
+   note: string;
+   status: ClaimStatus;
++  /** The claim's number on the sheet, given when it is opened; null for a draft or a void claim. */
++  number: number | null;
+ }
+ 
+ /** DRAFT → OPEN → SETTLED; a DRAFT or OPEN claim can be voided. SETTLED and VOID are final. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 223c86a..057ebda 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -44,7 +44,8 @@ public final class ClaimController {
+     }
+ 
+     /** A claim as sent to the screen; {@code amount} is a string with two decimals. */
+-    public record Claim(long id, long personId, String amount, String date, String note, String status) {
++    public record Claim(long id, long personId, String amount, String date, String note, String status,
++            Integer number) {
+     }
+ 
+     private record Valid(BigDecimal amount, LocalDate date, String note) {
+@@ -56,12 +57,13 @@ public final class ClaimController {
+         List<Claim> out = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                        "SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     out.add(new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6)));
++                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
++                            rs.getObject(7, Integer.class)));
+                 }
+             }
+         }
+@@ -88,7 +90,7 @@ public final class ClaimController {
+                 ps.executeUpdate();
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+-                    Claim claim = claim(keys.getLong(1), personId, in, "DRAFT");
++                    Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null);
+                     audit("CLAIM_ADDED", sheet, by, person, claim);
+                     return claim;
+                 }
+@@ -115,7 +117,7 @@ public final class ClaimController {
+                 ps.setString(5, sheet);
+                 ps.executeUpdate();
+             }
+-            Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status());
++            Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status(), stored.claim().number());
+             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
+             return claim;
+         });
+@@ -140,18 +142,26 @@ public final class ClaimController {
+             if (!t.from().contains(was.status())) {
+                 throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
+             }
++            // Opening gives the sheet's next number; voiding clears it; settling keeps it.
++            Integer number = switch (t.to()) {
++                case "OPEN" -> nextNumber(c, sheet);
++                case "VOID" -> null;
++                default -> was.number();
++            };
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
++                    "UPDATE claim SET status = ?, claim_number = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                 ps.setString(1, t.to());
+-                ps.setLong(2, claimId);
+-                ps.setString(3, sheet);
+-                ps.setString(4, was.status());
++                ps.setObject(2, number);
++                ps.setLong(3, claimId);
++                ps.setString(4, sheet);
++                ps.setString(5, was.status());
+                 if (ps.executeUpdate() == 0) {
+                     throw new ConflictResponse("The claim was changed by someone else");
+                 }
+             }
+-            Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), t.to());
+-            audit(t.event(), sheet, by, stored.person(), claim);
++            Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), t.to(), number);
++            // A voided claim's audit line carries the number it had.
++            audit(t.event(), sheet, by, stored.person(), claim, number != null ? number : was.number());
+             return claim;
+         });
+         ctx.json(saved);
+@@ -163,7 +173,7 @@ public final class ClaimController {
+     /** The claim {@code claimId} on the sheet with its person's name; 404 when there is none. */
+     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name"
++                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_number"
+                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+             ps.setLong(1, claimId);
+@@ -173,7 +183,8 @@ public final class ClaimController {
+                     throw new NotFoundResponse("No such claim");
+                 }
+                 Claim claim = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+-                        rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5));
++                        rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
++                        rs.getObject(7, Integer.class));
+                 return new Stored(claim, rs.getString(6));
+             }
+         }
+@@ -181,11 +192,42 @@ public final class ClaimController {
+ 
+     /** Amounts as the screen shows them (two decimals), dates as yyyy-mm-dd. */
+     private static void audit(String event, String sheet, String by, String person, Claim claim) {
+-        Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date());
++        audit(event, sheet, by, person, claim, claim.number());
+     }
+ 
+-    private static Claim claim(long id, long personId, Valid in, String status) {
+-        return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status);
++    /** A claim with a number carries {@code number=} at the end of its audit line. */
++    private static void audit(String event, String sheet, String by, String person, Claim claim, Integer number) {
++        if (number == null) {
++            Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date());
++        } else {
++            Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date(),
++                    "number=" + number);
++        }
++    }
++
++    /**
++     * Takes the sheet's next claim number. The increment locks the sheet's row until the transaction
++     * ends, so two claims opened at once get different numbers, with no gaps.
++     */
++    private static int nextNumber(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
++            ps.setString(1, sheet);
++            if (ps.executeUpdate() == 0) {
++                throw new NotFoundResponse("No such sheet");
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                return rs.getInt(1);
++            }
++        }
++    }
++
++    private static Claim claim(long id, long personId, Valid in, String status, Integer number) {
++        return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number);
+     }
+ 
+     private static Valid valid(ClaimInput in, LocalDate today) {
+diff --git a/src/main/resources/db/migration/V8__claim_number.sql b/src/main/resources/db/migration/V8__claim_number.sql
+new file mode 100644
+index 0000000..8309428
+--- /dev/null
++++ b/src/main/resources/db/migration/V8__claim_number.sql
+@@ -0,0 +1,5 @@
++-- A claim's number: given when the claim is opened, the next on its sheet (1, 2, ...), never reused.
++-- A DRAFT has none; voiding a claim clears it. The sheet keeps the last number it gave out.
++ALTER TABLE sheet ADD COLUMN last_claim_number INT DEFAULT 0 NOT NULL;
++ALTER TABLE claim ADD COLUMN claim_number INT;
++CREATE UNIQUE INDEX claim_sheet_number ON claim (sheet_id, claim_number);
