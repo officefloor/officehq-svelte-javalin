@@ -1,0 +1,125 @@
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 6118ead..4831f77 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -112,6 +112,14 @@ export function searchTree(id: string, text: string): Promise<TreeSearchHit[]> {
+   return getJson<TreeSearchHit[]>(`/api/sheets/${encodeURIComponent(id)}/search?q=${encodeURIComponent(text)}`);
+ }
+ 
++/**
++ * Every person over the sheet and every other sheet of its tree: the sheet's own people first in list
++ * order, then the other sheets' by sheet id.
++ */
++export function listTreePeople(id: string): Promise<TreeSearchHit[]> {
++  return getJson<TreeSearchHit[]>(`/api/sheets/${encodeURIComponent(id)}/tree-people`);
++}
++
+ /** One group of a person's duplicate claims: two or more of the same date and amount. */
+ export interface DuplicateClaims {
+   personId: number;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6f5221a..f5d2f68 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -27,6 +27,7 @@
+   import { shows } from '../columns.svelte';
+   import { loadMyRole, settingOn, type RoleName } from '../api/settings';
+   import { downloadCsv, toCsv } from '../csv';
++  import { listTreePeople } from '../api/sheets';
+   import { addPatron, listPatrons, type Patron } from '../api/patrons';
+   import { listWatches, setWatch } from '../api/watches';
+   import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+@@ -1353,6 +1354,14 @@
+     downloadCsv(`periods-${sheetId}.csv`, toCsv([['person', 'period', 'figure', 'carried'], ...rows]));
+   }
+ 
++  /** Download the people of the whole tree as CSV: this sheet's people first in list order, then
++   *  the other sheets' of its tree by sheet id, each with their grade today and due-total. */
++  async function exportTree(): Promise<void> {
++    await loaded;
++    const rows = (await listTreePeople(sheetId)).map((p) => [p.sheet, p.name, p.grade, p.dueTotal]);
++    downloadCsv(`tree-${sheetId}.csv`, toCsv([['sheet', 'name', 'grade', 'due-total'], ...rows]));
++  }
++
+   /** Download the person's statement as CSV: the claims their last statement bound, oldest first,
+    *  with the bound figure as the claim shows it. */
+   async function exportStatement(person: Person): Promise<void> {
+@@ -2388,6 +2397,7 @@
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
+   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods (CSV)</button>
++  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree people (CSV)</button>
+ 
+   {#if listError}
+     <p role="alert" data-testid="people-error">{listError}</p>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index bd15d67..304d2bf 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -66,6 +66,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/descendants", ConsolidatedController::descendants);
+             config.routes.get("/api/sheets/{id}/grade-dues", CompareController::gradeDues);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
++            config.routes.get("/api/sheets/{id}/tree-people", SearchController::treePeople);
+             config.routes.get("/api/sheets/{id}/duplicates", DuplicatesController::list);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 20f2f55..ff60261 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -36,11 +36,30 @@ final class SearchController {
+     /** GET /api/sheets/{id}/search?q=... — the people of the sheet's tree matching the text. */
+     static void search(Context ctx) throws SQLException {
+         SheetController.user(ctx);
++        String sheet = sheetOf(ctx);
++        String text = java.util.Objects.requireNonNullElse(ctx.queryParam("q"), "").strip().toLowerCase(Locale.ROOT);
++        ctx.json(treePeople(sheet, text));
++    }
++
++    /**
++     * GET /api/sheets/{id}/tree-people — every person of the sheet's tree (for the tree export), in
++     * the same order and with the same figures as a search.
++     */
++    static void treePeople(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        ctx.json(treePeople(sheetOf(ctx), null));
++    }
++
++    private static String sheetOf(Context ctx) {
+         String sheet = ctx.pathParam("id").trim();
+         if (sheet.isEmpty()) {
+             throw new BadRequestResponse("A sheet id is required");
+         }
+-        String text = java.util.Objects.requireNonNullElse(ctx.queryParam("q"), "").strip().toLowerCase(Locale.ROOT);
++        return sheet;
++    }
++
++    /** The people of the sheet's tree whose name or an alias contains the text (lower case); all when null. */
++    private static List<Found> treePeople(String sheet, String text) throws SQLException {
+         List<Found> found = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection()) {
+             List<String> sheets = new ArrayList<>();
+@@ -49,19 +68,19 @@ final class SearchController {
+                 sheets.addAll(Parents.tree(c, sheet).stream().sorted().toList());
+             }
+             for (String id : sheets) {
+-                Set<Long> aliasMatches = aliasMatches(c, id, text);
++                Set<Long> aliasMatches = text == null ? Set.of() : aliasMatches(c, id, text);
+                 Map<Long, String> grades = gradesToday(c, id);
+                 Rollup.Snapshot at = Rollup.take(c, id);
+                 for (Map.Entry<Long, Rollup.Figures> e : at.people().entrySet()) {
+                     Rollup.Figures f = e.getValue();
+-                    if (f.name().toLowerCase(Locale.ROOT).contains(text) || aliasMatches.contains(e.getKey())) {
++                    if (text == null || f.name().toLowerCase(Locale.ROOT).contains(text) || aliasMatches.contains(e.getKey())) {
+                         BigDecimal due = f.dueTotal();
+                         found.add(new Found(id, e.getKey(), f.name(), grades.get(e.getKey()), due == null ? "n/a" : due.toPlainString()));
+                     }
+                 }
+             }
+         }
+-        ctx.json(found);
++        return found;
+     }
+ 
+     /** The grade in force on the sheet's today of each of its people, by id. */

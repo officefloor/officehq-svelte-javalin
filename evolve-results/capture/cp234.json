@@ -1,0 +1,64 @@
+{
+  "checkpoint": 234,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp234_tree-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0f9cdb8444d296fa0cad9615d6419cb140579222",
+  "reset_sha": "",
+  "preagent_sha": "54298ccac38aa2a2dc615e0eee86f1ef5ea6926f",
+  "prev_sha": "54298ccac38aa2a2dc615e0eee86f1ef5ea6926f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40715039999999997,
+    "input_tokens": 24,
+    "output_tokens": 5080,
+    "cache_read_tokens": 338192,
+    "cache_creation_tokens": 29727,
+    "num_turns": 13,
+    "duration_ms": 174105,
+    "duration_api_ms": 48204,
+    "model": "claude-opus-5-5",
+    "session_id": "7106eb4d-ada2-467b-afb3-4fde8ce6d40c",
+    "stop_reason": "success",
+    "result_text": "I added an \"Export tree people (CSV)\" button (`data-testid=\"export-tree\"`). It downloads `tree-<sheet>.csv`, which starts with the header `sheet,name,grade,due-total`. Next come this sheet's people in list order, then the people of every other sheet in its tree, ordered by sheet id. `bin/e2e` passes all 4 tests in the spec.\n\nThe existing tree search already finds the right sheets and figures, so the export reuses it:\n\n- **Server (`SearchController.java`):** I moved the search's logic into a shared helper. A new endpoint, `GET /api/sheets/{id}/tree-people`, uses that helper with no name filter, so it returns everyone in the tree. Each person comes with their grade as of the sheet's today and their due-total (two decimals, or `n/a`). The search endpoint still works the same way. I registered the new route in `Application.java`.\n- **Front end:** `listTreePeople()` in `api/sheets.ts` calls the endpoint. In `People.svelte`, `exportTree()` turns the result into a CSV with the existing `toCsv`/`downloadCsv` helpers, like the other export buttons. The button sits next to \"Export periods\".\n\nThe export only reads data, so nothing changed in the database schema and it writes no audit records; the test doesn't expect any either.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40715039999999997,
+        "num_turns": 13,
+        "duration_ms": 174105,
+        "duration_api_ms": 48204,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp234.agent.jsonl",
+  "agent_diff_file": "cp234.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
