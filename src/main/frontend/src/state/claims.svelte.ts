@@ -13,6 +13,8 @@ export interface Claim {
   /** The due fixed when the claim was settled (two decimals); null while its due is live — an
    *  unsettled claim, or one settled while its grade had no rate. */
   settledDue: string | null;
+  /** The signed-in user who opened the claim; null for a claim never opened. */
+  openedBy: string | null;
 }
 
 /** DRAFT → OPEN → SETTLED; a DRAFT or OPEN claim can be voided. SETTLED and VOID are final. */

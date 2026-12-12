@@ -49,7 +49,7 @@ public final class ClaimController {
      * is the due fixed when the claim was settled (two decimals), or null when it has none.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Integer number, String settledDue) {
+            Integer number, String settledDue, String openedBy) {
     }
 
     private record Valid(BigDecimal amount, LocalDate date, String note) {
@@ -61,13 +61,13 @@ public final class ClaimController {
         List<Claim> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                        "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            rs.getObject(7, Integer.class), money(rs.getBigDecimal(8))));
+                            rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)), rs.getString(9)));
                 }
             }
         }
@@ -94,7 +94,7 @@ public final class ClaimController {
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null);
+                    Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null);
                     audit("CLAIM_ADDED", sheet, by, person, claim);
                     return claim;
                 }
@@ -122,7 +122,7 @@ public final class ClaimController {
                 ps.executeUpdate();
             }
             Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status(), stored.claim().number(),
-                    stored.claim().settledDue());
+                    stored.claim().settledDue(), stored.claim().openedBy());
             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
             return claim;
         });
@@ -147,6 +147,11 @@ public final class ClaimController {
             if (!t.from().contains(was.status())) {
                 throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
             }
+            // Four eyes: the user who opened a claim cannot settle it.
+            if ("SETTLED".equals(t.to()) && by.equals(was.openedBy())) {
+                throw new ConflictResponse("The user who opened a claim cannot settle it");
+            }
+            String openedBy = "OPEN".equals(t.to()) ? by : was.openedBy();
             // Opening gives the sheet's next number; voiding clears it; settling keeps it.
             Integer number = switch (t.to()) {
                 case "OPEN" -> nextNumber(c, sheet);
@@ -160,19 +165,20 @@ public final class ClaimController {
                             rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())))
                     : null;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                    "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setString(1, t.to());
                 ps.setObject(2, number);
                 ps.setBigDecimal(3, settledDue);
-                ps.setLong(4, claimId);
-                ps.setString(5, sheet);
-                ps.setString(6, was.status());
+                ps.setString(4, openedBy);
+                ps.setLong(5, claimId);
+                ps.setString(6, sheet);
+                ps.setString(7, was.status());
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), t.to(), number,
-                    money(settledDue));
+                    money(settledDue), openedBy);
             // A voided claim's audit line carries the number it had; a settled one ends with its due.
             Integer auditNumber = number != null ? number : was.number();
             if ("SETTLED".equals(t.to())) {
@@ -194,7 +200,7 @@ public final class ClaimController {
     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_number,"
-                        + " cl.settled_due"
+                        + " cl.settled_due, cl.opened_by"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -205,7 +211,7 @@ public final class ClaimController {
                 }
                 Claim claim = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                         rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
-                        rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)));
+                        rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)), rs.getString(9));
                 return new Stored(claim, rs.getString(6));
             }
         }
@@ -248,9 +254,9 @@ public final class ClaimController {
     }
 
     private static Claim claim(long id, long personId, Valid in, String status, Integer number,
-            String settledDue) {
+            String settledDue, String openedBy) {
         return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number,
-                settledDue);
+                settledDue, openedBy);
     }
 
     /** Two decimals, or null. */
