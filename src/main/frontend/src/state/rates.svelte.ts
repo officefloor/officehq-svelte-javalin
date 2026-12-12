@@ -455,7 +455,7 @@ export function leadCrewTotal(person: Person): string {
   return shown(led.reduce((sum, c) => sum + peopleDueCents(crewPeople(c)), 0n));
 }
 
-/** A claim's due-by (yyyy-mm-dd), fixed by the server when the claim was created. */
+/** A claim's due-by (yyyy-mm-dd), fixed by the server when the claim was created or set by a steward. */
 export function dueBy(claim: Claim): string {
   return claim.dueBy;
 }

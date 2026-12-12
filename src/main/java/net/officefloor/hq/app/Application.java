@@ -114,6 +114,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/due-by", ClaimController::setDueBy);
             config.routes.get("/api/sheets/{id}/claim-locks", ClaimLockController::list);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimLockController::lock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimLockController::unlock);

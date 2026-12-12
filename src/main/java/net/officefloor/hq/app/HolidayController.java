@@ -73,13 +73,13 @@ public final class HolidayController {
     /**
      * Works out again, over the sheet's holidays now, the due-by of every claim on the sheet that is not
      * SETTLED or VOID and whose due-by is on or after {@code from}: from the claim's date, with the
-     * terms it was fixed with.
+     * terms it was fixed with. A due-by a steward set directly stays as set.
      */
     static void redate(Connection c, String sheet, LocalDate from) throws SQLException {
         Set<LocalDate> holidays = dates(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, claim_date, terms_days, due_by FROM claim WHERE sheet_id = ?"
-                        + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ?");
+                        + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND NOT due_by_set AND due_by >= ?");
                 PreparedStatement up = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));

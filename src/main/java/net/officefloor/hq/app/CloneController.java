@@ -321,11 +321,11 @@ public final class CloneController {
             long claimId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, claim_date, note, claim_number, opened_by, settled_due,"
-                            + " stated, stated_due, corrects, claim_label, status, amount, listed, due_by, deferred_until,"
+                            + " stated, stated_due, corrects, claim_label, status, amount, listed, due_by, due_by_set, deferred_until,"
                             + " proofs, proof_photos, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
                             + " settle_batch, terms_days, escalated, waived, held)"
                             + " SELECT ?, ?, claim_date, note, ?, opened_by, settled_due,"
-                            + " FALSE, NULL, ?, ?, status, amount, ?, due_by, deferred_until,"
+                            + " FALSE, NULL, ?, ?, status, amount, ?, due_by, due_by_set, deferred_until,"
                             + " proofs, proof_photos, ?, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
                             + " settle_batch, terms_days, escalated, waived, held FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {

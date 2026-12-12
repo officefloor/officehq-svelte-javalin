@@ -507,6 +507,16 @@ export async function redateClaim(id: number, date: string): Promise<void> {
   if (i >= 0) claims.list[i] = saved;
 }
 
+/** Sets the due-by of a DRAFT, OPEN or PENDING claim (a steward's) directly to `dueBy`; a due-by set
+ *  so stays as set when holidays are added. Rejects when the server refuses. */
+export async function setClaimDueBy(id: number, dueBy: string): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/due-by`, { dueBy });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
 /** The kinds a proof may have; a proof added with none chosen is a receipt. */
 export const PROOF_KINDS = ['receipt', 'photo'] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];

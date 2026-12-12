@@ -21,6 +21,7 @@
     addClaimLine,
     lineText,
     redateClaim,
+    setClaimDueBy,
     addClaimProof,
     PROOF_KINDS,
     type ProofKind,
@@ -377,6 +378,30 @@
           claim.status !== 'OPEN' && claim.status !== 'PENDING'
             ? `A ${claim.status} claim cannot be re-dated.`
             : "Could not re-date the claim: only a steward can, not a claim due by a date in a closed period, nor after the person's retirement.",
+      };
+    }
+  }
+
+  // The new due-by typed for each claim, by claim id.
+  let dueByTo = $state<Record<number, string>>({});
+
+  async function setDueBy(claim: Claim): Promise<void> {
+    actionError = null;
+    const to = (dueByTo[claim.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      actionError = { id: claim.id, message: 'Type the new due-by for the claim (yyyy-mm-dd).' };
+      return;
+    }
+    try {
+      await setClaimDueBy(claim.id, to);
+      delete dueByTo[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'DRAFT' && claim.status !== 'OPEN' && claim.status !== 'PENDING'
+            ? `A ${claim.status} claim's due-by cannot be set.`
+            : "Could not set the claim's due-by: only a steward can, and not to or from a date in a closed period.",
       };
     }
   }
@@ -883,6 +908,17 @@
             }}
           />
           <button type="button" data-testid="claim-redate" onclick={() => redate(claim)}>Re-date</button>
+          <input
+            type="date"
+            data-testid="claim-due-by-new"
+            aria-label="New due-by"
+            value={dueByTo[claim.id] ?? ''}
+            oninput={(e) => {
+              dueByTo[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-set-due-by" onclick={() => setDueBy(claim)}>Set due-by</button>
           <select
             data-testid="claim-proof-kind"
             aria-label="Proof kind"

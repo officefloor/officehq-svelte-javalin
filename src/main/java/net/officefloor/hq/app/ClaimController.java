@@ -1869,6 +1869,70 @@ public final class ClaimController {
     public record RedateInput(String date) {
     }
 
+    /** The statuses a claim's due-by may be set on. */
+    private static final Set<String> DUE_BY_SETTABLE = Set.of("DRAFT", "OPEN", "PENDING");
+
+    /** The body of setting a claim's due-by: the new due-by (yyyy-mm-dd). */
+    public record DueByInput(String dueBy) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/due-by — a steward sets the due-by of a DRAFT, OPEN or
+     * PENDING claim directly. Neither the old nor the new due-by may be in a closed period. A due-by
+     * set this way stays as set: a holiday added later does not move it; overdue, the late charge,
+     * grace and the claim's period follow it. CLAIM_DUE_BY_SET is audited, ending
+     * {@code old=<old due-by> new=<new due-by>}. Refused (400/404/409) before anything is written.
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        DueByInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(DueByInput.class);
+        String raw = body == null || body.dueBy() == null ? "" : body.dueBy().trim();
+        LocalDate to;
+        try {
+            to = LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The new due-by must be yyyy-mm-dd");
+        }
+        Claim saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ConflictResponse("Only a steward can set a claim's due-by");
+            }
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            if (!DUE_BY_SETTABLE.contains(was.status())) {
+                throw new ConflictResponse("A " + was.status() + " claim's due-by cannot be set");
+            }
+            LocalDate from = LocalDate.parse(was.dueBy());
+            PeriodController.requireOpen(c, sheet, from);
+            PeriodController.requireOpen(c, sheet, to);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ? AND due_by = ?")) {
+                ps.setDate(1, Date.valueOf(to));
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, was.status());
+                ps.setDate(5, Date.valueOf(from));
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
+            }
+            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + was.amount(),
+                    "date=" + was.date()));
+            if (was.number() != null) {
+                fields.add("number=" + was.number());
+            }
+            fields.add("old=" + from);
+            fields.add("new=" + to);
+            Audit.change("CLAIM_DUE_BY_SET", sheet, by, fields.toArray(String[]::new));
+            before.audit(c, by);
+            return withLog(c, sheet, stored(c, sheet, claimId).claim());
+        });
+        ctx.json(saved);
+    }
+
     /** The statuses a claim may be re-dated from. */
     private static final Set<String> REDATABLE = Set.of("OPEN", "PENDING");
 
