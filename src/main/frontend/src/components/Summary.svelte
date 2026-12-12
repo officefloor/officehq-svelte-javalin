@@ -1,11 +1,10 @@
 <script lang="ts">
   import { people, liveClaims, gradeOf, GRADES } from '../people.svelte';
-  import { claims, claimsOf } from '../claims.svelte';
+  import { claimsOf } from '../claims.svelte';
+  import { statusCounts } from '../totals.svelte';
   import { periods, periodDueCents } from '../periods.svelte';
   import { personDueCents, showDue } from '../rates.svelte';
 
-  // Every status the summary reports, in the order it shows them; one no claim has counts 0.
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
   // Per grade: the people on it today (retired people left out) and their due-totals added up,
   // the same figures as their rows (a due-total that is n/a adds nothing).
@@ -23,9 +22,7 @@
   );
 
   // Per status: how many claims on the sheet have it.
-  const byStatus = $derived(
-    STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length })),
-  );
+  const byStatus = $derived(statusCounts());
 </script>
 
 <section data-testid="summary">

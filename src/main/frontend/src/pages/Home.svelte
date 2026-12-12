@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, signIn, loadSheet, setToday } from '../session.svelte';
   import People from '../components/People.svelte';
+  import Header from '../components/Header.svelte';
 
   let name = $state('');
   let sheetInput = $state('');
@@ -64,6 +65,8 @@
     }
   }
 </script>
+
+<Header />
 
 {#if !session.user}
   <form data-testid="signin-form" onsubmit={(e) => once('signIn', e, () => submitSignIn(e))}>

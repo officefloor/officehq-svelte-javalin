@@ -5,13 +5,14 @@
     people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen } from '../claims.svelte';
-  import { loadRates, personDueCents, showDue, showHundredths, overdueOf } from '../rates.svelte';
+  import { loadRates, personDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import { loadPeriods } from '../periods.svelte';
   import Settings from './Settings.svelte';
   import Summary from './Summary.svelte';
+  import { sheetDueTotal, sheetOverdue } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
 
   // Retired people have no row unless "show retired" is on; their claims count in every total.
@@ -20,26 +21,9 @@
   // OPEN claims dated within a hold (unless bound by a statement) count in no total.
   const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id)))));
 
-  // Everyone's due-total added up; a person whose due-total is n/a is skipped.
-  const dueTotal = $derived.by(() => {
-    let cents = 0n;
-    for (const p of people.list) {
-      cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
-    }
-    return showDue(cents);
-  });
-
-  // Everyone's overdue claims that count, and their dues added up.
-  const overdue = $derived.by(() => {
-    let count = 0;
-    let cents = 0n;
-    for (const p of people.list) {
-      const o = overdueOf(liveClaims(p, claimsOf(p.id)), p);
-      count += o.count;
-      cents += o.cents;
-    }
-    return { count, total: showHundredths(cents) };
-  });
+  // The sheet's totals, the same figures the header repeats.
+  const dueTotal = $derived(sheetDueTotal());
+  const overdue = $derived(sheetOverdue());
 
   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
   // a quote or a line break.
