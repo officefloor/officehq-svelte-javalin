@@ -1,0 +1,211 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2a5e59e..11fd671 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -8,6 +8,7 @@
+     takeStatement,
+     cancelStatement,
+     retirePerson,
++    movePerson,
+     holdPerson,
+     watchPerson,
+     isWatched,
+@@ -392,6 +393,26 @@
+     }
+   }
+ 
++  // People whose move is waiting for its answer: another press meanwhile is ignored.
++  const moving = new Set<number>();
++
++  async function move(person: Person, direction: 'up' | 'down'): Promise<void> {
++    if (moving.has(person.id)) return;
++    rowError = null;
++    patronError = null;
++    moving.add(person.id);
++    try {
++      await movePerson(person.id, direction);
++    } catch {
++      rowError = {
++        id: person.id,
++        message: direction === 'up' ? 'The top row cannot move up.' : 'The bottom row cannot move down.',
++      };
++    } finally {
++      moving.delete(person.id);
++    }
++  }
++
+   async function hold(person: Person): Promise<void> {
+     if (holding.has(person.id)) return;
+     rowError = null;
+@@ -793,6 +814,8 @@
+               }}
+             />
+             <button type="button" data-testid="person-hold-toggle" onclick={() => hold(person)}>Hold</button>
++            <button type="button" data-testid="person-move-up" aria-label="Move up" onclick={() => move(person, 'up')}>Up</button>
++            <button type="button" data-testid="person-move-down" aria-label="Move down" onclick={() => move(person, 'down')}>Down</button>
+             {#if rowError?.id === person.id}
+               <p data-testid="person-error" role="alert">{rowError.message}</p>
+             {/if}
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 1142992..413f01a 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -256,6 +256,14 @@ export async function retirePerson(id: number, date: string): Promise<void> {
+   if (people.sheet === sheet) replace(retired);
+ }
+ 
++/** Moves the person one place up or down the list, swapping with their neighbour; the people are
++ *  re-read in their new order. */
++export async function movePerson(id: number, direction: 'up' | 'down'): Promise<void> {
++  const sheet = people.sheet;
++  const list = await postJson<Person[]>(`${base(sheet)}/${id}/move`, { direction });
++  if (people.sheet === sheet) people.list = list;
++}
++
+ /** Adds a hold to the person from `from` (blank: the sheet's today) to `to` (blank: open-ended). */
+ export async function holdPerson(id: number, from: string, to: string): Promise<void> {
+   const sheet = people.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 581520b..d2f4b90 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -56,6 +56,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people-import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
++            config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::watch);
+             config.routes.get("/api/sheets/{id}/watches", WatchController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 69852ab..bac32a3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -759,12 +759,13 @@ public final class ClaimController {
+         return new Bulk(changed, wanted.size() - changed.size());
+     }
+ 
+-    /** The wanted claims on the sheet, in list order (people in the order they were added, newest claim first). */
++    /** The wanted claims on the sheet, in list order (people in their list positions, newest claim first). */
+     private static List<Long> listOrder(String sheet, Set<Long> wanted) throws SQLException {
+         List<Long> ordered = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, listed DESC")) {
++                        "SELECT cl.id FROM claim cl JOIN person p ON p.id = cl.person_id"
++                                + " WHERE cl.sheet_id = ? ORDER BY p.list_pos, p.id, cl.listed DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9d87edd..d0e55da 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -484,6 +484,65 @@ public final class PersonController {
+         ctx.json(saved);
+     }
+ 
++    /** The body of a move: {@code up} or {@code down} the list. */
++    public record MoveInput(String direction) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/move — swaps the person's place in the list with the
++     * person above ({@code up}) or below ({@code down}); answers the sheet's people in list order.
++     * Refused (409) for the top row moving up or the bottom row moving down.
++     */
++    public static void move(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        String by = SessionController.user(ctx);
++        MoveInput body = ctx.bodyAsClass(MoveInput.class);
++        String direction = body == null || body.direction() == null ? "" : body.direction().trim();
++        if (!direction.equals("up") && !direction.equals("down")) {
++            throw new BadRequestResponse("The direction must be up or down");
++        }
++        List<Person> moved = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            Person current = lockedPerson(c, sheet, personId);
++            List<long[]> order = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, list_pos FROM person WHERE sheet_id = ? AND merged_into IS NULL"
++                            + " AND transferred_to IS NULL ORDER BY list_pos, id FOR UPDATE")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        order.add(new long[] {rs.getLong(1), rs.getLong(2)});
++                    }
++                }
++            }
++            int at = 0;
++            while (order.get(at)[0] != personId) {
++                at++;
++            }
++            int to = direction.equals("up") ? at - 1 : at + 1;
++            if (to < 0) {
++                throw new ConflictResponse("The top row cannot move up");
++            }
++            if (to >= order.size()) {
++                throw new ConflictResponse("The bottom row cannot move down");
++            }
++            // Positions are renumbered in list order, so two people never share one, then the two swap.
++            try (PreparedStatement ps = c.prepareStatement("UPDATE person SET list_pos = ? WHERE id = ?")) {
++                for (int i = 0; i < order.size(); i++) {
++                    int place = i == at ? to : i == to ? at : i;
++                    ps.setLong(1, place + 1);
++                    ps.setLong(2, order.get(i)[0]);
++                    ps.executeUpdate();
++                }
++            }
++            Audit.change("PERSON_MOVED", sheet, by, "name=" + current.name(), "position=" + (to + 1));
++            before.audit(c, by);
++            return people(c, sheet);
++        });
++        ctx.json(moved);
++    }
++
+     /** A hold's date as sent: null when blank; 400 when not yyyy-mm-dd. */
+     private static LocalDate holdDate(String value, String what) {
+         if (value == null || value.isBlank()) {
+@@ -1139,7 +1198,7 @@ public final class PersonController {
+     static List<Person> people(Connection c, String sheet) throws SQLException {
+         List<Person> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY id")) {
++                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index a4eedf9..d339197 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -170,7 +170,7 @@ public final class Rollup {
+      */
+     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+         Map<Long, BigDecimal> out = new LinkedHashMap<>();
+-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY id")) {
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -295,7 +295,7 @@ public final class Rollup {
+         List<BigDecimal> dueFigures = new ArrayList<>();
+         List<BigDecimal> overdueFigures = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY id")) {
++                "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/resources/db/migration/V71__person_list_pos.sql b/src/main/resources/db/migration/V71__person_list_pos.sql
+new file mode 100644
+index 0000000..68843a2
+--- /dev/null
++++ b/src/main/resources/db/migration/V71__person_list_pos.sql
+@@ -0,0 +1,5 @@
++-- A person's place in the sheet's list (lowest first). New people go to the end; moving a person
++-- up or down swaps their place with the neighbour's.
++CREATE SEQUENCE person_list_pos_seq;
++ALTER TABLE person ADD COLUMN list_pos BIGINT DEFAULT NEXT VALUE FOR person_list_pos_seq NOT NULL;
++CREATE INDEX person_sheet_list_pos ON person (sheet_id, list_pos);
