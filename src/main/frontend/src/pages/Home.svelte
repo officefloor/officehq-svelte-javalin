@@ -4,6 +4,7 @@
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
+  import Holidays from '../components/Holidays.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
@@ -165,6 +166,7 @@
     <Settings />
     <Rates />
     <Periods />
+    <Holidays />
     <People />
     <Summary />
   {:else}

@@ -3,6 +3,7 @@ import { getJson, postJson, HttpError } from '../api/http';
 import { claims, claimSelection, fetchClaims, fetchClaimLocks, type Claim } from './claims.svelte';
 import { rates, fetchRates } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
+import { holidays, fetchHolidays } from './holidays.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -97,7 +98,7 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }
 
-/** Re-read the sheet's people, their claims, the rates and the periods from the store; a reply for a sheet no longer
+/** Re-read the sheet's people, their claims, the rates, the periods and the holidays from the store; a reply for a sheet no longer
  *  active is dropped. */
 let loads = 0;
 
@@ -115,6 +116,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   rates.list = [];
   periods.sheet = sheet;
   periods.list = [];
+  holidays.sheet = sheet;
+  holidays.list = [];
   settings.sheet = sheet;
   settings.values = {};
   settings.starting = {};
@@ -123,7 +126,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.delegations = [];
   watches.sheet = '';
   watches.ids = [];
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -133,12 +136,14 @@ export async function loadPeople(sheet: string): Promise<void> {
     getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`),
     fetchDelegations(sheet),
     fetchClaimLocks(sheet),
+    fetchHolidays(sheet),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
   claims.locks = lockList;
   rates.list = rateList;
   periods.list = periodList;
+  holidays.list = holidayList;
   settings.values = settingValues.values;
   settings.starting = settingValues.starting;
   settings.dated = settingValues.dated;

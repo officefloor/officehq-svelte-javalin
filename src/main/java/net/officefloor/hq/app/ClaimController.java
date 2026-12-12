@@ -306,10 +306,11 @@ public final class ClaimController {
 
     /**
      * The due-by a claim dated {@code date} for the person would be fixed with now: its date plus its
-     * person's own terms, else those of their grade in force on that date, else the sheet's.
+     * person's own terms, else those of their grade in force on that date, else the sheet's; when that
+     * falls on one of the sheet's holidays, the next day that is not a holiday.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return date.plusDays(SettingController.termsOn(c, sheet, personId, date));
+        return HolidayController.pastHolidays(c, sheet, date.plusDays(SettingController.termsOn(c, sheet, personId, date)));
     }
 
     /** Refuses (409) a claim about to be added for the person when its due-by falls in a closed period. */
