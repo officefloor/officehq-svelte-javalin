@@ -2,7 +2,6 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
-import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -85,14 +84,7 @@ public final class RateController {
         Rate saved = Database.transaction(c -> {
             // Locks the sheet's row (404 when there is none), so two sets of the same rate at once
             // cannot both insert.
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
-                ps.setString(1, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new NotFoundResponse("No such sheet");
-                    }
-                }
-            }
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
                 ps.setString(1, sheet);
@@ -114,6 +106,7 @@ public final class RateController {
             } else {
                 Audit.change("RATE_SET", sheet, by, "grade=" + r.grade(), "rate=" + r.pct(), "from=" + r.from());
             }
+            before.audit(c, by);
             return r;
         });
         ctx.json(saved);

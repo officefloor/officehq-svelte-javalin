@@ -93,6 +93,7 @@ public final class ClaimController {
         String by = SessionController.user(ctx);
         ClaimInput body = ctx.bodyAsClass(ClaimInput.class);
         Claim added = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Valid in = valid(body, SheetController.today(c, sheet));
             String person = personName(c, sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
@@ -108,6 +109,7 @@ public final class ClaimController {
                     keys.next();
                     Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null);
                     audit("CLAIM_ADDED", sheet, by, person, claim);
+                    before.audit(c, by);
                     return claim;
                 }
             }
@@ -122,6 +124,7 @@ public final class ClaimController {
         String by = SessionController.user(ctx);
         ClaimInput body = ctx.bodyAsClass(ClaimInput.class);
         Claim saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Valid in = valid(body, SheetController.today(c, sheet));
             Stored stored = stored(c, sheet, claimId);
             try (PreparedStatement ps = c.prepareStatement(
@@ -137,6 +140,7 @@ public final class ClaimController {
                     stored.claim().settledDue(), stored.claim().openedBy(), stored.claim().stated(),
                     stored.claim().statedDue());
             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
+            before.audit(c, by);
             return claim;
         });
         ctx.json(saved);
@@ -155,6 +159,7 @@ public final class ClaimController {
         }
         String by = SessionController.user(ctx);
         Claim saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Stored stored = stored(c, sheet, claimId);
             Claim was = stored.claim();
             if (!t.from().contains(was.status())) {
@@ -201,6 +206,7 @@ public final class ClaimController {
             } else {
                 audit(t.event(), sheet, by, stored.person(), claim, auditNumber);
             }
+            before.audit(c, by);
             return claim;
         });
         ctx.json(saved);

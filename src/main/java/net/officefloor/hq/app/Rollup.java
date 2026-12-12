@@ -1,0 +1,165 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The sheet's figures as the screen shows them — each person's claimed and due-total, and the sheet's
+ * claimed-total and due-total — worked out on the server, so a change can audit the figures it moved.
+ *
+ * <p>A change takes a {@link #before} snapshot first (which locks the sheet's row, so changes to a
+ * sheet are rolled up one at a time), makes its change and writes its own audit lines, then calls
+ * {@link Snapshot#audit}: one {@code ROLLUP} line per person whose figures moved (people in the order
+ * they were added; a new person counts as moved), then a {@code TOTALS} line when the sheet's totals
+ * moved.
+ */
+public final class Rollup {
+
+    private static final String NA = "n/a";
+
+    private Rollup() {
+    }
+
+    /** A person's figures: claimed and due-total ("n/a" when it has none), two decimals. */
+    record Figures(String name, String claimed, String dueTotal) {
+    }
+
+    /** The sheet's figures at one moment. */
+    public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal) {
+
+        /** Audits the figures that moved between this snapshot and the sheet as it is now. */
+        public void audit(Connection c, String by) throws SQLException {
+            Snapshot after = take(c, sheet);
+            for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+                Figures was = people.get(e.getKey());
+                Figures now = e.getValue();
+                if (was == null || !was.claimed().equals(now.claimed()) || !was.dueTotal().equals(now.dueTotal())) {
+                    Audit.change("ROLLUP", sheet, by, "person=" + now.name(), "claimed=" + now.claimed(),
+                            "due-total=" + now.dueTotal());
+                }
+            }
+            if (!claimedTotal.equals(after.claimedTotal()) || !dueTotal.equals(after.dueTotal())) {
+                Audit.change("TOTALS", sheet, by, "claimed-total=" + after.claimedTotal(),
+                        "due-total=" + after.dueTotal());
+            }
+        }
+    }
+
+    /** Locks the sheet's row (404 when there is none) and snapshots its figures before a change. */
+    public static Snapshot before(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+        }
+        return take(c, sheet);
+    }
+
+    private record Rate(String grade, BigDecimal pct, LocalDate from) {
+    }
+
+    private record Counted(long personId, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
+            BigDecimal statedDue) {
+    }
+
+    private static Snapshot take(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        List<Rate> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2),
+                            from == null ? null : from.toLocalDate()));
+                }
+            }
+        }
+        Map<Long, List<Counted>> claims = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, amount, claim_date, settled_due, stated, stated_due FROM claim"
+                        + " WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED')")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Counted cl = new Counted(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
+                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
+                    claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
+                }
+            }
+        }
+        Map<Long, Figures> people = new LinkedHashMap<>();
+        BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    String grade = rs.getString(3);
+                    BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                    BigDecimal due = BigDecimal.ZERO.setScale(2);
+                    boolean kept = false;
+                    for (Counted cl : claims.getOrDefault(id, List.of())) {
+                        claimed = claimed.add(cl.amount());
+                        BigDecimal figure;
+                        if (cl.settledDue() != null) {
+                            figure = cl.settledDue();
+                            kept = true;
+                        } else if (cl.stated()) {
+                            figure = cl.statedDue();
+                            kept |= figure != null;
+                        } else {
+                            figure = ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date()));
+                        }
+                        if (figure != null) {
+                            due = due.add(figure);
+                        }
+                    }
+                    boolean na = rateOn(rates, grade, today) == null && !kept;
+                    claimedTotal = claimedTotal.add(claimed);
+                    if (!na) {
+                        dueTotal = dueTotal.add(due);
+                    }
+                    people.put(id, new Figures(rs.getString(2), money(claimed), na ? NA : money(due)));
+                }
+            }
+        }
+        return new Snapshot(sheet, people, money(claimedTotal), money(dueTotal));
+    }
+
+    /** The grade's rate in force on {@code date}: the latest from-date on or before it; null when none. */
+    private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
+        Rate best = null;
+        for (Rate r : rates) {
+            if (!Objects.equals(r.grade(), grade) || (r.from() != null && r.from().isAfter(date))) {
+                continue;
+            }
+            if (best == null || (best.from() == null && r.from() != null)
+                    || (best.from() != null && r.from() != null && r.from().isAfter(best.from()))) {
+                best = r;
+            }
+        }
+        return best == null ? null : best.pct();
+    }
+
+    private static String money(BigDecimal v) {
+        return v.setScale(2).toPlainString();
+    }
+}

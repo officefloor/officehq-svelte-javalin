@@ -48,14 +48,19 @@ public final class SheetController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("A date (yyyy-mm-dd) is required");
         }
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-            ps.setDate(1, Date.valueOf(date));
-            ps.setString(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("No such sheet");
+        String by = SessionController.user(ctx);
+        Database.transaction(c -> {
+            // A new today can move dues (rates in force today decide n/a); it has no audit line of
+            // its own, only the rollup of the figures it moved.
+            Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, id);
+                ps.executeUpdate();
             }
-        }
+            before.audit(c, by);
+            return null;
+        });
         ctx.json(Map.of("id", id, "today", date.toString()));
     }
 }

@@ -35,6 +35,7 @@ public final class StatementController {
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         String by = SessionController.user(ctx);
         Taken taken = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
             // Locks the person (404 when there is none), so their statements are taken one at a time.
             PersonController.Person person = PersonController.person(c, sheet, personId);
@@ -100,6 +101,7 @@ public final class StatementController {
             }
             Audit.change("STATEMENT", sheet, by, "name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted);
+            before.audit(c, by);
             return new Taken(PersonController.person(c, sheet, personId), claims(c, sheet, personId));
         });
         ctx.json(taken);

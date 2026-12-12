@@ -67,7 +67,7 @@ public final class PersonController {
         String by = SessionController.user(ctx);
         PersonInput in = valid(ctx.bodyAsClass(PersonInput.class));
         Person added = Database.transaction(c -> {
-            SheetController.today(c, sheet); // 404 when the sheet does not exist
+            Rollup.Snapshot before = Rollup.before(c, sheet); // 404 when the sheet does not exist
             requireUniqueName(c, sheet, in.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -80,6 +80,7 @@ public final class PersonController {
                     keys.next();
                     Person p = new Person(keys.getLong(1), in.name(), in.grade(), 1);
                     audit("PERSON_ADDED", sheet, by, p);
+                    before.audit(c, by);
                     return p;
                 }
             }
@@ -101,6 +102,7 @@ public final class PersonController {
             throw new BadRequestResponse("The version the editor loaded is required");
         }
         Object reply = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Person current = person(c, sheet, personId);
             if (current.version() != in.version()) {
                 return new StaleEdit("stale", current);
@@ -121,6 +123,7 @@ public final class PersonController {
             Person p = new Person(personId, in.name(), in.grade(), in.version() + 1)
                     .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE));
             audit("PERSON_EDITED", sheet, by, p);
+            before.audit(c, by);
             return p;
         });
         if (reply instanceof StaleEdit) {
