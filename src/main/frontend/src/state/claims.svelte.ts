@@ -165,6 +165,16 @@ export async function changeClaimStatus(id: number, action: ClaimAction, reason?
   if (i >= 0) claims.list[i] = saved;
 }
 
+/** Re-settles a SETTLED claim (a steward's): its due is frozen again at today's figure. Rejects
+ *  when the server refuses. */
+export async function resettleClaim(id: number): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/resettle`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
 /** Moves a claim to another person (a steward's DRAFT, OPEN or PENDING claim); it is listed as its
  *  new person's newest claim. Rejects when the server refuses the move. */
 export async function reassignClaim(id: number, personId: number): Promise<void> {

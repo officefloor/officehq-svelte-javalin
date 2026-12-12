@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
  * PENDING claim can be voided (VOID). A clerk's settle of a claim whose due is above the clerk limit
  * puts it PENDING instead: a steward other than its opener approves it (SETTLED) or rejects it with a
  * reason (back to OPEN). A PENDING claim is otherwise handled like an OPEN one, except that no
- * statement binds it. SETTLED and VOID are final. A steward can move a DRAFT, OPEN or PENDING claim
+ * statement binds it. SETTLED and VOID are final, except that a steward can re-settle a SETTLED
+ * claim (freezing its due again at today's figure). A steward can move a DRAFT, OPEN or PENDING claim
  * to another person: it keeps its number and date, loses any figure a statement bound it to and is
  * listed as its new person's newest claim. Only a DRAFT can be edited; a voided claim keeps
  * its number.
@@ -487,6 +488,62 @@ public final class ClaimController {
         log(c, sheet, claimId, to, by);
         before.audit(c, by);
         return withLog(c, sheet, claim);
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward re-settles a SETTLED claim (not in a
+     * closed period): its settled due is frozen again at the figure it would have today as an open
+     * claim bound by no statement (today's rates, grades, floor and late charge). The status log gains
+     * a SETTLED line and CLAIM_RESETTLED is audited with the old and new figures. Refused (404/409)
+     * before anything is written.
+     */
+    public static void resettle(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Claim saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ConflictResponse("Only a steward can re-settle a claim");
+            }
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            if (!"SETTLED".equals(was.status())) {
+                throw new ConflictResponse("A " + was.status() + " claim cannot be re-settled");
+            }
+            LocalDate date = LocalDate.parse(was.date());
+            PeriodController.requireOpen(c, sheet, date);
+            BigDecimal amount = new BigDecimal(was.amount());
+            Late late = Late.of(c, sheet);
+            BigDecimal settledDue = late.withCharge(
+                    liveDue(amount, rateOn(c, sheet, was.personId(), date), SettingController.floor(c, sheet),
+                            late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
+                    amount, "OPEN", date, LocalDate.parse(was.dueBy()));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+                ps.setBigDecimal(1, settledDue);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
+            }
+            Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
+                    was.number(), money(settledDue), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
+                    was.dueBy(), List.of());
+            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
+                    "date=" + claim.date()));
+            if (claim.number() != null) {
+                fields.add("number=" + claim.number());
+            }
+            fields.add("old=" + (was.settledDue() == null ? "n/a" : was.settledDue()));
+            fields.add("new=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
+            Audit.change("CLAIM_RESETTLED", sheet, by, fields.toArray(String[]::new));
+            log(c, sheet, claimId, "SETTLED", by);
+            before.audit(c, by);
+            return withLog(c, sheet, claim);
+        });
+        ctx.json(saved);
     }
 
     /** The person a claim is moved to. */

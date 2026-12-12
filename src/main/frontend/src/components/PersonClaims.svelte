@@ -4,6 +4,7 @@
     updateClaim,
     changeClaimStatus,
     reassignClaim,
+    resettleClaim,
     claimsOf,
     claimSelection,
     setClaimSelected,
@@ -63,6 +64,21 @@
       if (action === 'reject') delete rejectReasons[claim.id];
     } catch {
       actionError = { id: claim.id, message: refusal(claim, action) };
+    }
+  }
+
+  async function resettle(claim: Claim): Promise<void> {
+    actionError = null;
+    try {
+      await resettleClaim(claim.id);
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status === 'SETTLED'
+            ? 'Only a steward can re-settle this claim, and not in a closed period.'
+            : `A ${claim.status} claim cannot be re-settled.`,
+      };
     }
   }
 
@@ -207,6 +223,7 @@
           {#each ACTIONS as { action, label } (action)}
             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
           {/each}
+          <button type="button" data-testid="claim-resettle" onclick={() => resettle(claim)}>Re-settle</button>
           <input
             data-testid="claim-reject-reason"
             aria-label="Reason for rejecting"
