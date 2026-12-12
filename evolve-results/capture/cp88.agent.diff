@@ -1,0 +1,46 @@
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 9605448..7f0f84c 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -138,8 +138,8 @@ function plusDays(date: string, days: number): string {
+ }
+ 
+ /** A figure with its late charge on top: for every full 30 days the claim is overdue, the late
+- *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure, each
+- *  rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
++ *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure plus the
++ *  charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
+  *  follows today. */
+ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
+   // A correction has no late charge.
+@@ -150,7 +150,7 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
+   for (let k = 1; k <= n; k++) {
+     const pct = BigInt(cents(latePctOn(plusDays(lateFrom(claim), 30 * k))));
+     if (pct === 0n) continue;
+-    const product = figure * pct;
++    const product = total * pct;
+     total += product < 0n ? -rounded(-product, rounding) : rounded(product, rounding);
+   }
+   return total;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8b9e7b4..2355eaf 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1353,7 +1353,7 @@ public final class ClaimController {
+         /**
+          * The figure with its late charge on top: for every full 30 days the claim is overdue, the
+          * late percent in force on that boundary date (its due-by plus grace plus 30, 60, 90 ... days) of the
+-         * figure, each rounded like the claim, added up; a boundary whose percent is 0.00 adds
++         * figure plus the charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary whose percent is 0.00 adds
+          * nothing; then raised to the floor in force on the claim's date {@code date}. A null figure
+          * stays null; a correction ({@code amount} below zero) has no late charge and no floor.
+          */
+@@ -1369,7 +1369,7 @@ public final class ClaimController {
+             for (int k = 1; k <= n; k++) {
+                 BigDecimal pct = settings.latePct(dueBy.plusDays(30L * k));
+                 if (pct != null && pct.signum() != 0) {
+-                    total = total.add(due(figure, pct, mode));
++                    total = total.add(due(total, pct, mode));
+                 }
+             }
+             return floored(total, floor(date));
