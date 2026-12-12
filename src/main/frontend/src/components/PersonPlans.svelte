@@ -1,7 +1,7 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
   import { HttpError } from '../api/http';
-  import { plansOf, addPlan, setPlanPaused } from '../state/plans.svelte';
+  import { plansOf, addPlan, setPlanPaused, setPlanAmount } from '../state/plans.svelte';
   import type { Person } from '../state/people.svelte';
 
   let { person }: { person: Person } = $props();
@@ -33,6 +33,29 @@
     } catch (err) {
       const title = err instanceof HttpError ? (err.body as { title?: string } | null)?.title : undefined;
       rowErrors[planId] = `Could not ${on ? 'pause' : 'resume'} the plan${title ? `: ${title}` : '.'}`;
+    } finally {
+      rowBusy = false;
+    }
+  }
+
+  // The amount typed into each plan's change entry.
+  let newAmounts = $state<Record<number, string>>({});
+
+  async function changeAmount(planId: number): Promise<void> {
+    if (rowBusy) return;
+    delete rowErrors[planId];
+    const a = (newAmounts[planId] ?? '').trim();
+    if (!AMOUNT.test(a)) {
+      rowErrors[planId] = 'Type an amount of 0 or more with up to two decimals.';
+      return;
+    }
+    rowBusy = true;
+    try {
+      await setPlanAmount(planId, a);
+      newAmounts[planId] = '';
+    } catch (err) {
+      const title = err instanceof HttpError ? (err.body as { title?: string } | null)?.title : undefined;
+      rowErrors[planId] = `Could not change the plan's amount${title ? `: ${title}` : '.'}`;
     } finally {
       rowBusy = false;
     }
@@ -108,6 +131,19 @@
           <td>
             <button type="button" data-testid="plan-pause" onclick={() => togglePause(plan.id, true)}>Pause</button>
             <button type="button" data-testid="plan-resume" onclick={() => togglePause(plan.id, false)}>Resume</button>
+            <input
+              data-testid="plan-amount"
+              aria-label="New plan amount"
+              inputmode="decimal"
+              bind:value={newAmounts[plan.id]}
+              oninput={() => delete rowErrors[plan.id]}
+            />
+            <button type="button" data-testid="plan-amount-save" onclick={() => changeAmount(plan.id)}>Save amount</button>
+            <ul>
+              {#each plan.changes as change, i (i)}
+                <li data-testid="plan-change-line">{change.date} amount={change.amount}</li>
+              {/each}
+            </ul>
             {#if rowErrors[plan.id]}<p data-testid="plan-error" role="alert">{rowErrors[plan.id]}</p>{/if}
           </td>
         </tr>

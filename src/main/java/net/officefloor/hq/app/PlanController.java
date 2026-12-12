@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
  * form. A date the claim form refuses is skipped, and tried again by the next generate. A plan can
  * be paused and resumed: a plan date on or after the day it was paused and before the day it was
  * resumed is skipped (not postponed) — generate makes nothing for it and it is left out of the next
- * dates.
+ * dates. A plan's amount can be changed: the claims generated from then on have the new amount, those
+ * already generated keep theirs; each change is kept as the sheet's today then and the new amount.
  */
 public final class PlanController {
 
@@ -51,7 +52,7 @@ public final class PlanController {
      * first five dates after the sheet's today and on or before its end, in order.
      */
     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated, List<String> next, boolean paused, List<Pause> pauses) {
+            int generated, List<String> next, boolean paused, List<Pause> pauses, List<Change> changes) {
 
         /** This plan with {@code next} worked out for the sheet's {@code today}. */
         Plan withNext(LocalDate today) {
@@ -66,7 +67,8 @@ public final class PlanController {
                     }
                 }
             }
-            return new Plan(id, personId, amount, start, every, day, end, generated, List.copyOf(out), paused, pauses);
+            return new Plan(id, personId, amount, start, every, day, end, generated, List.copyOf(out), paused, pauses,
+                    changes);
         }
 
         /** Whether {@code d} falls in one of the plan's pauses, and so is skipped. */
@@ -112,6 +114,14 @@ public final class PlanController {
 
     /** A pause of a plan: from the day it was paused to the day it was resumed (null while paused). */
     public record Pause(String from, String to) {
+    }
+
+    /** A change of a plan's amount: on {@code date} (the sheet's today then) it became {@code amount}. */
+    public record Change(String date, String amount) {
+    }
+
+    /** The body of a change of a plan's amount. */
+    public record AmountInput(String amount) {
     }
 
     /** How many claims a generate made, and the claims themselves in the order made. */
@@ -187,7 +197,7 @@ public final class PlanController {
                 }
             }
             Plan plan = new Plan(id, personId, ClaimController.money(value), start.toString(), everyDays, monthDay,
-                    end.toString(), 0, List.of(), false, List.of()).withNext(SheetController.today(c, sheet));
+                    end.toString(), 0, List.of(), false, List.of(), List.of()).withNext(SheetController.today(c, sheet));
             String recurs = monthDay != null ? "day=" + monthDay : "every=" + everyDays;
             Audit.change("PLAN_ADDED", sheet, by, "name=" + name, "amount=" + plan.amount(),
                     "start=" + plan.start(), recurs, "end=" + plan.end());
@@ -282,6 +292,46 @@ public final class PlanController {
         ctx.json(plan);
     }
 
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/amount — changes the plan's amount from the sheet's today:
+     * the claims generated from then on have the new amount, those already generated keep theirs;
+     * refused (400) when the amount is not one of 0 or more with up to two decimals.
+     */
+    public static void changeAmount(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        String by = SessionController.user(ctx);
+        AmountInput body = ctx.bodyAsClass(AmountInput.class);
+        String amount = body == null || body.amount() == null ? "" : body.amount().trim();
+        if (!AMOUNT.matcher(amount).matches()) {
+            throw new BadRequestResponse("The amount must be a number of 0 or more with up to two decimals");
+        }
+        BigDecimal value = new BigDecimal(amount).setScale(2);
+        Plan plan = Database.transaction(c -> {
+            Rollup.before(c, sheet); // 404 when there is no sheet; locks it
+            LocalDate today = SheetController.today(c, sheet);
+            Plan found = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
+                    .orElseThrow(() -> new NotFoundResponse("No such plan"));
+            String name = personName(c, sheet, found.personId());
+            try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, value);
+                ps.setLong(2, planId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO plan_change (plan_id, changed_on, amount) VALUES (?, ?, ?)")) {
+                ps.setLong(1, planId);
+                ps.setDate(2, Date.valueOf(today));
+                ps.setBigDecimal(3, value);
+                ps.executeUpdate();
+            }
+            Audit.change("PLAN_CHANGED", sheet, by, "name=" + name, "start=" + found.start(),
+                    "amount=" + ClaimController.money(value));
+            return plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
+        });
+        ctx.json(plan);
+    }
+
     /** Adds the plan's claim for {@code d} by the claim form's rules; null (and nothing kept) when refused. */
     private static ClaimController.Claim attempt(Connection c, String sheet, String by, Plan plan, LocalDate d)
             throws SQLException {
@@ -329,7 +379,7 @@ public final class PlanController {
                 while (rs.next()) {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), List.of(), false, List.of()));
+                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), List.of(), false, List.of(), List.of()));
                 }
             }
             if (out.isEmpty()) {
@@ -348,11 +398,23 @@ public final class PlanController {
                     }
                 }
             }
+            Map<Long, List<Change>> changes = new HashMap<>();
+            try (PreparedStatement pc = c.prepareStatement(
+                    "SELECT ch.plan_id, ch.changed_on, ch.amount FROM plan_change ch JOIN plan p ON p.id = ch.plan_id"
+                            + " WHERE p.sheet_id = ? ORDER BY ch.id")) {
+                pc.setString(1, sheet);
+                try (ResultSet rs = pc.executeQuery()) {
+                    while (rs.next()) {
+                        changes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Change(
+                                rs.getDate(2).toLocalDate().toString(), ClaimController.money(rs.getBigDecimal(3))));
+                    }
+                }
+            }
             out.replaceAll(p -> {
                 List<Pause> list = List.copyOf(pauses.getOrDefault(p.id(), List.of()));
                 boolean paused = !list.isEmpty() && list.get(list.size() - 1).to() == null;
                 return new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
-                        p.generated(), p.next(), paused, list);
+                        p.generated(), p.next(), paused, list, List.copyOf(changes.getOrDefault(p.id(), List.of())));
             });
             LocalDate today = SheetController.today(c, sheet);
             out.replaceAll(p -> p.withNext(today));

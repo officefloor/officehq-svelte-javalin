@@ -16,6 +16,7 @@ export interface Plan {
   next: string[]; // first five plan dates after the sheet's today, on or before the end, not paused
   paused: boolean; // paused and not yet resumed
   pauses: { from: string; to: string | null }[]; // dates from `from` up to (not on) `to` are skipped
+  changes: { date: string; amount: string }[]; // amount changes, oldest first: on `date` it became `amount`
 }
 
 export interface PlanInput {
@@ -64,6 +65,15 @@ export async function generatePlans(): Promise<number> {
 export async function setPlanPaused(planId: number, on: boolean): Promise<void> {
   const sheet = plans.sheet;
   const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/${on ? 'pause' : 'resume'}`, {});
+  if (plans.sheet !== sheet) return;
+  const i = plans.list.findIndex((p) => p.id === planId);
+  if (i >= 0) plans.list[i] = updated;
+}
+
+/** Change a plan's amount from the sheet's today on; rejects when refused. */
+export async function setPlanAmount(planId: number, amount: string): Promise<void> {
+  const sheet = plans.sheet;
+  const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount });
   if (plans.sheet !== sheet) return;
   const i = plans.list.findIndex((p) => p.id === planId);
   if (i >= 0) plans.list[i] = updated;
