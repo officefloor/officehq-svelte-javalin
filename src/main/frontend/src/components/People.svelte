@@ -94,6 +94,29 @@
   // The retire date typed on each row; blank is the sheet's today.
   let retireDates = $state<Record<number, string>>({});
 
+  /** A CSV value: wrapped in double quotes (any quote inside doubled) when it holds a comma, a
+   *  quote or a line break. */
+  function csvValue(value: string): string {
+    return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  }
+
+  /** Downloads every person, retired ones included, in list order, as a CSV file. */
+  function exportPeople(): void {
+    const lines = [['name', 'grade', 'retired-from', 'due-total']];
+    for (const person of people.list) {
+      lines.push([person.name, gradeNow(person), person.retiredFrom ?? '', String(personDue(person))]);
+    }
+    const csv = lines.map((line) => line.map(csvValue).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'people.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   // Retired people are listed only when "show retired" is on; every total still counts them.
   const shown = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
 
@@ -240,6 +263,7 @@
     <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
     Show retired
   </label>
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
   <table data-testid="people-list">
     <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
