@@ -1379,7 +1379,10 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/remind — reminds an OPEN or PENDING claim, once per
      * sheet's today: the claim's reminded date becomes the sheet's today and REMIND is audited, naming
-     * the claim like every claim line. Refused (404/409) before anything is written.
+     * the claim like every claim line. When the sheet has an escalation gap and the claim's previous
+     * reminder was at least that many days before the sheet's today, the claim is escalated: ESCALATE,
+     * naming it the same way, follows the REMIND line, once per claim ever. Refused (404/409) before
+     * anything is written.
      */
     public static void remind(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -1392,19 +1395,40 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + was.status() + " claim cannot be reminded");
             }
             LocalDate today = SheetController.today(c, sheet);
+            LocalDate previous = null;
+            boolean escalated = false;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status = ?"
+                    "SELECT reminded_on, escalated FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        Date d = rs.getDate(1);
+                        previous = d == null ? null : d.toLocalDate();
+                        escalated = rs.getBoolean(2);
+                    }
+                }
+            }
+            Integer gap = SettingController.escalateAfter(c, sheet);
+            boolean escalate = gap != null && !escalated && previous != null
+                    && !previous.plusDays(gap).isAfter(today);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET reminded_on = ?, escalated = escalated OR ? WHERE id = ? AND sheet_id = ? AND status = ?"
                             + " AND (reminded_on IS NULL OR reminded_on <> ?)")) {
                 ps.setDate(1, Date.valueOf(today));
-                ps.setLong(2, claimId);
-                ps.setString(3, sheet);
-                ps.setString(4, was.status());
-                ps.setDate(5, Date.valueOf(today));
+                ps.setBoolean(2, escalate);
+                ps.setLong(3, claimId);
+                ps.setString(4, sheet);
+                ps.setString(5, was.status());
+                ps.setDate(6, Date.valueOf(today));
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim was already reminded today");
                 }
             }
             audit("REMIND", sheet, by, stored.person(), was);
+            if (escalate) {
+                audit("ESCALATE", sheet, by, stored.person(), was);
+            }
             return withLog(c, sheet, was);
         });
         ctx.json(saved);

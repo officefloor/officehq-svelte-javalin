@@ -165,6 +165,9 @@ export function fiscalYear(date: string): string {
 /** Grace days the server accepts: 0 or more whole days, or blank for off. */
 export const GRACE_DAYS = /^(\d{1,4})?$/;
 
+/** An escalation gap the server accepts: 0 or more whole days, or blank for off. */
+export const ESCALATE_AFTER = /^(\d{1,4})?$/;
+
 /** The actions of the permission matrix: setting `perm-<action>` lists the roles that may take it. */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
 

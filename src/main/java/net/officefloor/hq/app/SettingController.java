@@ -52,7 +52,9 @@ import java.util.regex.Pattern;
  * three levels up) a grade takes on a date it has no rate of its own ({@link RateController.Chain});
  * {@code fiscal-start-month}, 1 to 12 (1 to start), not dated: the month a fiscal year starts in;
  * {@code alert-threshold}, two decimals or blank (off), not dated: a change that moves a person's
- * due-total from at or below it (or none) to above it writes an {@code ALERT} line ({@link Rollup}).
+ * due-total from at or below it (or none) to above it writes an {@code ALERT} line ({@link Rollup});
+ * {@code escalate-after}, whole days or blank (off), not dated: reminding a claim whose previous reminder
+ * was at least that many days before the sheet's today escalates it ({@code ESCALATE}), once per claim.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
@@ -83,6 +85,9 @@ public final class SettingController {
     /** The alert threshold: two decimals; a person's due-total crossing above it is alerted; blank
      *  (the start) means off. Not dated. */
     public static final String ALERT_THRESHOLD = "alert-threshold";
+    /** The escalation gap: whole days; a claim reminded at least that many days after its previous
+     *  reminder is escalated, once ever; blank (the start) means off. Not dated. */
+    public static final String ESCALATE_AFTER = "escalate-after";
     /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
      *  blank (the start) means none. Not dated. */
     public static final String PARENT = "parent";
@@ -290,6 +295,8 @@ public final class SettingController {
             out.put(POT, pot == null ? "" : pot.toPlainString());
             BigDecimal alert = alertThreshold(c, sheet);
             out.put(ALERT_THRESHOLD, alert == null ? "" : alert.toPlainString());
+            Integer escalate = escalateAfter(c, sheet);
+            out.put(ESCALATE_AFTER, escalate == null ? "" : escalate.toString());
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
@@ -339,14 +346,17 @@ public final class SettingController {
             ctx.json(new Setting(key, roles, null));
             return;
         }
-        if (GRACE_DAYS.equals(key)) {
+        if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key)) {
             if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
-                throw new BadRequestResponse("The grace days must be a whole number of days, 0 or more, or blank");
+                throw new BadRequestResponse(GRACE_DAYS.equals(key)
+                        ? "The grace days must be a whole number of days, 0 or more, or blank"
+                        : "The escalation gap must be a whole number of days, 0 or more, or blank");
             }
+            String column = GRACE_DAYS.equals(key) ? "grace_days" : "escalate_after";
             Integer days = raw.isEmpty() ? null : Integer.parseInt(raw);
             String shown = days == null ? "" : days.toString();
             Database.transaction(c -> {
-                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                     ps.setObject(1, days);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
@@ -705,6 +715,20 @@ public final class SettingController {
                 }
                 BigDecimal pot = rs.getBigDecimal(1);
                 return pot == null ? null : pot.setScale(2);
+            }
+        }
+    }
+
+    /** The sheet's escalation gap in days; null when blank (off). */
+    static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                int d = rs.getInt(1);
+                return rs.wasNull() ? null : d;
             }
         }
     }

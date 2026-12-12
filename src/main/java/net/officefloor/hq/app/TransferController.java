@@ -264,11 +264,11 @@ public final class TransferController {
                     "INSERT INTO claim (sheet_id, person_id, claim_date, note, claim_number, opened_by, settled_due,"
                             + " stated, stated_due, corrects, claim_label, status, amount, listed, due_by, deferred_until,"
                             + " proofs, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
-                            + " settle_batch, terms_days)"
+                            + " settle_batch, terms_days, escalated)"
                             + " SELECT ?, ?, claim_date, note, ?, opened_by, settled_due,"
                             + " stated, stated_due, ?, ?, status, amount, ?, due_by, deferred_until,"
                             + " proofs, ?, late_entry, reminded_on, NULL, tags, void_reason, edited_by,"
-                            + " NULL, terms_days FROM claim WHERE id = ?",
+                            + " NULL, terms_days, escalated FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, to);
                 ps.setLong(2, newId);
