@@ -2,9 +2,9 @@
   import { figure } from '../state/locale.svelte';
   // Counters for the loaded sheet, shown at all times. Each repeats a figure shown elsewhere and is
   // worked out by the same function: the status counts are the summary's, the totals the rollup's.
-  import { people } from '../state/people.svelte';
+  import { people, isWatched } from '../state/people.svelte';
   import { statusCounts, reviewsAssignedTo } from '../state/claims.svelte';
-  import { sheetDueTotal, sheetOverdueTotal, personDue, personOverdueTotal, leadCrewTotal } from '../state/rates.svelte';
+  import { sheetDueTotal, sheetOverdueTotal, personDue, personOverdueTotal, leadCrewTotal, dueTotal } from '../state/rates.svelte';
   import { session } from '../state/session.svelte';
 
   const byStatus = $derived(statusCounts());
@@ -19,6 +19,8 @@
     const same = (name: string) => name.trim().toLowerCase() === key;
     return people.list.find((p) => same(p.name) || p.aliases.some(same));
   });
+  // The due-totals of the people the signed-in user watches, added up (0.00 when watching no one).
+  const watchedDue = $derived(dueTotal(people.list.filter(isWatched)));
 </script>
 
 <header data-testid="header">
@@ -31,6 +33,7 @@
   <span>My due-total <strong data-testid="my-due-total">{figure(me ? personDue(me) : '')}</strong></span>
   <span>My overdue-total <strong data-testid="my-overdue-total">{figure(me ? personOverdueTotal(me) : '')}</strong></span>
   <span>My crew due-total <strong data-testid="my-crew-due-total">{figure(me ? leadCrewTotal(me) : '')}</strong></span>
+  <span>Watched due-total <strong data-testid="watched-due-total">{figure(watchedDue)}</strong></span>
   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>
 
