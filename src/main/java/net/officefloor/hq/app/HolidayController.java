@@ -22,7 +22,8 @@ import java.util.Set;
 /**
  * The holidays of a sheet: dates, each at most once. A claim's due-by, fixed when it is created, is
  * counted in business days, skipping weekends and the holidays on the sheet at that moment
- * ({@link #addBusinessDays}).
+ * ({@link #addBusinessDays}). Adding a holiday re-fixes the due-by of the claims it may move
+ * ({@link #refix}), with the terms each was fixed with, and is followed by the rollup.
  */
 public final class HolidayController {
 
@@ -76,6 +77,7 @@ public final class HolidayController {
             if (isHoliday(c, sheet, date)) {
                 throw new ConflictResponse("That date is already a holiday", Map.of("reason", "DUPLICATE"));
             }
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)")) {
                 ps.setString(1, sheet);
@@ -83,9 +85,38 @@ public final class HolidayController {
                 ps.executeUpdate();
             }
             Audit.change("HOLIDAY_ADDED", sheet, user, "date=" + date);
+            refix(c, sheet, date);
+            Rollup.audit(c, sheet, user, before);
             c.commit();
         }
         ctx.json(Map.of("date", date.toString()));
+    }
+
+    /**
+     * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is
+     * on or after the new holiday: worked out again from the claim's date, with the terms it was
+     * fixed with, over the holidays now on the sheet.
+     */
+    private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
+        Set<LocalDate> holidays = holidaysOf(c, sheet);
+        try (PreparedStatement sel = c.prepareStatement(
+                "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID') "
+                        + "AND due_by >= ? AND terms IS NOT NULL");
+                PreparedStatement upd = c.prepareStatement(
+                        "UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?")) {
+            sel.setString(1, sheet);
+            sel.setDate(2, Date.valueOf(holiday));
+            try (ResultSet rs = sel.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate dueBy = addBusinessDays(holidays, rs.getDate(2).toLocalDate(), rs.getInt(3));
+                    upd.setDate(1, Date.valueOf(dueBy));
+                    upd.setLong(2, rs.getLong(1));
+                    upd.setString(3, sheet);
+                    upd.addBatch();
+                }
+            }
+            upd.executeBatch();
+        }
     }
 
     static boolean isHoliday(Connection c, String sheet, LocalDate date) throws SQLException {

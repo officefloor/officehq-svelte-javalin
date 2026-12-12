@@ -114,9 +114,10 @@ public final class ClaimController {
     static Map<String, Object> insert(Connection c, String sheet, String user, long personId, String personName,
             Fields f, String ref, String tags) throws SQLException {
         // The due-by is fixed now: the claim's date plus the person's own terms, else their grade's, else the sheet's, in force on that date.
-        LocalDate dueBy = dueByFor(c, sheet, personId, f.date);
+        int terms = PersonController.claimTerms(c, sheet, personId, f.date);
+        LocalDate dueBy = HolidayController.addBusinessDays(c, sheet, f.date, terms);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -127,6 +128,7 @@ public final class ClaimController {
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setString(8, ref);
             ps.setString(9, tags);
+            ps.setInt(10, terms);
             ps.executeUpdate();
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -1466,12 +1468,13 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
-            LocalDate dueBy = dueByFor(c, sheet, personId, f.date);
+            int terms = PersonController.claimTerms(c, sheet, personId, f.date);
+            LocalDate dueBy = HolidayController.addBusinessDays(c, sheet, f.date, terms);
             String newNumber = nextNumber(c, sheet, dueBy);
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, status, number, "
-                            + "opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)",
+                            + "opened_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -1487,6 +1490,7 @@ public final class ClaimController {
                 ps.setBoolean(11, lateEntry);
                 // The part split off carries the original's tags.
                 ps.setString(12, tags);
+                ps.setInt(13, terms);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
