@@ -11,7 +11,7 @@
   import { session } from '../session.svelte';
   import { settings } from '../settings.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
+  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -23,6 +23,8 @@
   const excess = $derived(showHundredths(personExcessCents(live, person)));
   // The counting claims that are OPEN past their due-by.
   const overdue = $derived(overdueOf(live, person));
+  // The dues of the counting OPEN and PENDING claims, by the claim's age on the sheet's today.
+  const aged = $derived(agedOf(live, person));
 
   // The people this person names as patrons, by name; backing is the frozen figures of their SETTLED
   // claims dated within the BACKING_DAYS days up to and including the sheet's today, added up.
@@ -588,6 +590,9 @@
     <span>Excess <span data-testid="person-excess">{excess}</span></span>
     <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
       totalling <span data-testid="person-overdue-total">{showHundredths(overdue.cents)}</span></span>
+    <span>Aged 0–30 <span data-testid="person-aged-0-30">{showHundredths(aged.upTo30)}</span>,
+      31–60 <span data-testid="person-aged-31-60">{showHundredths(aged.upTo60)}</span>,
+      61+ <span data-testid="person-aged-61">{showHundredths(aged.over60)}</span></span>
     <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
     <span>Last stated <span data-testid="person-stated-total">{person.statementCount === 0 ? '' : (person.statedTotal ?? NA)}</span>
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>

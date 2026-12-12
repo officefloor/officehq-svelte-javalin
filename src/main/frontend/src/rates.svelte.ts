@@ -222,3 +222,19 @@ export function overdueOf(list: Claim[], person: Person): { count: number; cents
   }
   return { count, cents };
 }
+
+/** The dues of a person's OPEN and PENDING claims that count (from `list`, see liveClaims), split by
+ *  the claim's age on the sheet's today (days from its date): 0 to 30, 31 to 60, 61 or more. A claim
+ *  dated after today is aged 0 to 30; n/a adds nothing. */
+export function agedOf(list: Claim[], person: Person): { upTo30: bigint; upTo60: bigint; over60: bigint } {
+  const aged = { upTo30: 0n, upTo60: 0n, over60: 0n };
+  for (const c of list) {
+    if (c.status !== 'OPEN' && c.status !== 'PENDING') continue;
+    const cents = claimDueCents(c, person) ?? 0n;
+    const age = session.today ? daysBetween(c.date, session.today) : 0;
+    if (age <= 30) aged.upTo30 += cents;
+    else if (age <= 60) aged.upTo60 += cents;
+    else aged.over60 += cents;
+  }
+  return aged;
+}
