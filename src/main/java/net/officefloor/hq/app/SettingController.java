@@ -417,7 +417,7 @@ public final class SettingController {
      * have any; else those of the person's grade in force on that date, or the sheet's in force on that
      * date when the grade has none of its own.
      */
-    static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+    public static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT terms_days FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);

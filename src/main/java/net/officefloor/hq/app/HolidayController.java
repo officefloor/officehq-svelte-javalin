@@ -11,13 +11,12 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
  * The sheet's holidays: dates, each on the list once. A claim's due-by, when it is fixed at
- * creation, is moved past them ({@link #pastHolidays}); a holiday added later leaves existing
+ * creation, counts business days past them ({@link #dueBy}); a holiday added later leaves existing
  * due-by dates as they are.
  */
 public final class HolidayController {
@@ -84,12 +83,29 @@ public final class HolidayController {
         return out;
     }
 
-    /** {@code date} when it is not a holiday on the sheet, else the next day that is not one. */
-    static LocalDate pastHolidays(Connection c, String sheet, LocalDate date) throws SQLException {
-        Set<LocalDate> holidays = new HashSet<>(dates(c, sheet));
-        while (holidays.contains(date)) {
-            date = date.plusDays(1);
+    /**
+     * The due-by of a claim dated {@code date} with {@code terms}: the terms-th business day after
+     * the date, counting forward from the day after it and skipping every Saturday, Sunday and
+     * holiday on the sheet. Terms of 0: the claim's date itself.
+     */
+    static LocalDate dueBy(Connection c, String sheet, LocalDate date, int terms) throws SQLException {
+        return businessDaysAfter(dates(c, sheet), date, terms);
+    }
+
+    /** The {@code n}-th business day after {@code date} (a weekday not in {@code holidays}). */
+    public static LocalDate businessDaysAfter(Set<LocalDate> holidays, LocalDate date, int n) {
+        LocalDate d = date;
+        for (int left = n; left > 0; ) {
+            d = d.plusDays(1);
+            if (isBusinessDay(holidays, d)) {
+                left--;
+            }
         }
-        return date;
+        return d;
+    }
+
+    static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate d) {
+        java.time.DayOfWeek w = d.getDayOfWeek();
+        return w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d);
     }
 }

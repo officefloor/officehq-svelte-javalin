@@ -43,8 +43,8 @@ public final class QuickAddController {
             // Refused before a new person is added when the claim's due-by would fall in a closed
             // period: a new person has no terms of their own, so theirs are their grade's.
             PeriodController.requireOpen(c, sheet, personAdded
-                    ? HolidayController.pastHolidays(c, sheet,
-                            valid.date().plusDays(SettingController.values(c, sheet).terms(NEW_PERSON_GRADE, valid.date())))
+                    ? HolidayController.dueBy(c, sheet, valid.date(),
+                            SettingController.values(c, sheet).terms(NEW_PERSON_GRADE, valid.date()))
                     : ClaimController.dueByFor(c, sheet, person.id(), valid.date()));
             if (personAdded) {
                 person = PersonController.insert(c, sheet, by, name, NEW_PERSON_GRADE);
