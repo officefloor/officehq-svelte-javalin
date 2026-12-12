@@ -14,7 +14,7 @@
   import Holidays from './Holidays.svelte';
   import VoidReasons from './VoidReasons.svelte';
   import Summary from './Summary.svelte';
-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals } from '../totals.svelte';
+  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
 
   // Retired people have no row unless "show retired" is on; once their retirement date is reached
@@ -29,6 +29,7 @@
   const overdue = $derived(sheetOverdue());
   const settledOpen = $derived(sheetSettledOpen());
   const tagTotals = $derived(tagDueTotals());
+  const monthTotals = $derived(monthDueTotals());
 
   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
   // a quote or a line break.
@@ -384,6 +385,13 @@
     <p>Due by tag:
       {#each tagTotals as t (t.tag)}
         <span>{t.tag} <strong data-testid="tag-{t.tag}-due-total">{t.total}</strong></span>
+      {/each}
+    </p>
+  {/if}
+  {#if monthTotals.length > 0}
+    <p>Due by month:
+      {#each monthTotals as m (m.month)}
+        <span>{m.month} <strong data-testid="month-{m.month}-due-total">{m.total}</strong></span>
       {/each}
     </p>
   {/if}

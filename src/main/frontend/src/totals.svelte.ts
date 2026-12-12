@@ -77,3 +77,16 @@ export function tagDueTotals(): { tag: string; total: string }[] {
   }
   return [...totals.keys()].sort().map((tag) => ({ tag, total: showHundredths(totals.get(tag)!) }));
 }
+
+/** Per calendar month (yyyy-mm) any claim on the sheet is dated in, sorted: the dues of the claims
+ *  that count (see liveClaims) dated in that month, added up (0.00 for a month none counts in). */
+export function monthDueTotals(): { month: string; total: string }[] {
+  const totals = new Map<string, bigint>(claims.list.map((c) => [c.date.slice(0, 7), 0n]));
+  for (const p of people.list) {
+    for (const c of liveClaims(p, claimsOf(p.id)).filter(counts)) {
+      const month = c.date.slice(0, 7);
+      totals.set(month, (totals.get(month) ?? 0n) + (claimDueCents(c, p) ?? 0n));
+    }
+  }
+  return [...totals.keys()].sort().map((month) => ({ month, total: showHundredths(totals.get(month)!) }));
+}
