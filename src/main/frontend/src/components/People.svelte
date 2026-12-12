@@ -38,7 +38,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, personTagsOf } from '../state/claims.svelte';
+  import { money, claims, claimsOf, isBound, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, personTagsOf } from '../state/claims.svelte';
   import {
     personDue,
     personDueCents,
@@ -310,6 +310,23 @@
       }
     }
     downloadCsv(lines, 'claims.csv');
+  }
+
+  /** Downloads the person's statement as a CSV file: each claim of theirs bound by their last
+   *  statement, oldest first, with the bound figure as the claim row shows it. */
+  function exportStatement(person: Person): void {
+    const lines = [['number', 'date', 'amount', 'figure', 'status']];
+    for (const claim of [...claimsOf(person.id)].reverse()) {
+      if (!isBound(claim)) continue;
+      lines.push([
+        claim.number == null ? '' : String(claim.number),
+        claim.date,
+        claim.amount,
+        String(claimDue(claim, person)),
+        claim.status,
+      ]);
+    }
+    downloadCsv(lines, `statement-${person.name}.csv`);
   }
 
   // The last bulk open's counts; cleared while the next one runs.
@@ -1180,6 +1197,7 @@
             />
             <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
             <button type="button" data-testid="person-unstate" onclick={() => unstate(person)}>Cancel statement</button>
+            <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(person)}>Export statement</button>
             <input
               type="date"
               data-testid="person-retire-date"
