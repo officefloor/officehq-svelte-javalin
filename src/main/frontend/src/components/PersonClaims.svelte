@@ -4,6 +4,8 @@
     updateClaim,
     changeClaimStatus,
     claimsOf,
+    claimSelection,
+    setClaimSelected,
     AMOUNT,
     type Claim,
     type ClaimAction,
@@ -134,6 +136,15 @@
   <tbody>
     {#each list as claim (claim.id)}
       <tr data-testid="claim-row-{claim.id}">
+        <td>
+          <input
+            type="checkbox"
+            data-testid="claim-select"
+            aria-label="Select claim"
+            checked={claimSelection.ids.includes(claim.id)}
+            onchange={(e) => setClaimSelected(claim.id, e.currentTarget.checked)}
+          />
+        </td>
         <td data-testid="claim-number">{claim.number ?? ''}</td>
         <td data-testid="claim-amount">{claim.amount}</td>
         <td data-testid="claim-date">{claim.date}</td>

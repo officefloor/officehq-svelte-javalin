@@ -117,3 +117,32 @@ export async function changeClaimStatus(id: number, action: ClaimAction): Promis
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;
 }
+
+/** The claims ticked for a bulk action, by id. */
+export const claimSelection = $state({ ids: [] as number[] });
+
+export function setClaimSelected(id: number, selected: boolean): void {
+  const has = claimSelection.ids.includes(id);
+  if (selected && !has) claimSelection.ids.push(id);
+  else if (!selected && has) claimSelection.ids = claimSelection.ids.filter((x) => x !== id);
+}
+
+export interface BulkOpenResult {
+  opened: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/** Opens every given claim that can be opened (the server numbers them in list order); the rest
+ *  are left as they are. Puts the opened claims on the list. */
+export async function bulkOpenClaims(ids: number[]): Promise<BulkOpenResult> {
+  const sheet = claims.sheet;
+  const result = await postJson<BulkOpenResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-bulk/open`, { ids });
+  if (claims.sheet === sheet) {
+    for (const saved of result.claims) {
+      const i = claims.list.findIndex((c) => c.id === saved.id);
+      if (i >= 0) claims.list[i] = saved;
+    }
+  }
+  return result;
+}

@@ -1,6 +1,6 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson, HttpError } from '../api/http';
-import { claims, fetchClaims, type Claim } from './claims.svelte';
+import { claims, claimSelection, fetchClaims, type Claim } from './claims.svelte';
 import { rates, fetchRates } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { settings, fetchSettings, fetchRoles } from './settings.svelte';
@@ -62,6 +62,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   people.list = [];
   claims.sheet = sheet;
   claims.list = [];
+  claimSelection.ids = [];
   rates.sheet = sheet;
   rates.list = [];
   periods.sheet = sheet;

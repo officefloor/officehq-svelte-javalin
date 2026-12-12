@@ -15,7 +15,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { claimedBy, claimedTotal } from '../state/claims.svelte';
+  import { claimedBy, claimedTotal, claimSelection, bulkOpenClaims } from '../state/claims.svelte';
   import {
     personDue,
     personBacking,
@@ -115,6 +115,33 @@
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // The last bulk open's counts; cleared while the next one runs.
+  let bulkResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkError = $state('');
+  let bulkBusy = false;
+
+  /** Opens every ticked claim that can be opened; the rest are left as they are and counted as refused. */
+  async function bulkOpen(): Promise<void> {
+    if (bulkBusy) return;
+    bulkResult = null;
+    bulkError = '';
+    const ids = [...claimSelection.ids];
+    if (ids.length === 0) {
+      bulkError = 'Tick the claims to open.';
+      return;
+    }
+    bulkBusy = true;
+    try {
+      const { opened, refused } = await bulkOpenClaims(ids);
+      claimSelection.ids = [];
+      bulkResult = { opened, refused };
+    } catch {
+      bulkError = 'Could not open the claims.';
+    } finally {
+      bulkBusy = false;
+    }
   }
 
   // Retired people are listed only when "show retired" is on; every total still counts them.
@@ -264,6 +291,15 @@
     Show retired
   </label>
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+
+  <div data-testid="bulk-open-bar">
+    <button type="button" data-testid="bulk-open" onclick={bulkOpen}>Open selected claims</button>
+    {#if bulkResult}
+      <span>Opened <strong data-testid="bulk-opened">{bulkResult.opened}</strong>,
+        refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
+    {/if}
+    {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+  </div>
 
   <table data-testid="people-list">
     <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
