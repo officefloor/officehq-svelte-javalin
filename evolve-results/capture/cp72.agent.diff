@@ -1,0 +1,88 @@
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 5e14f7f..b8b9741 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -145,14 +145,16 @@ export function claimsOf(personId: number): Claim[] {
+   return claims.list.filter((c) => c.personId === personId);
+ }
+ 
+-/** Whether the claim is dated within one of its person's holds. */
++/** Whether the claim is dated within one of its person's holds, or its person's retirement date is
++ *  reached (the sheet's today on or after it). */
+ function heldClaim(claim: Claim): boolean {
+   const person = people.list.find((p) => p.id === claim.personId);
+-  return person !== undefined && heldOn(person, claim.date);
++  if (person === undefined) return false;
++  return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= session.today);
+ }
+ 
+ /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
+- *  (or bound by a statement whatever their date), count toward claimed, due-total and every total;
++ *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward claimed, due-total and every total;
+  *  a deferred claim counts in none. */
+ export function counts(claim: Claim): boolean {
+   if (isDeferred(claim)) return false;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index db783a7..ae5c352 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -46,6 +46,13 @@ public final class PersonController {
+     static final String HELD_ON_CL = "EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = cl.person_id"
+             + " AND h.from_date <= cl.claim_date AND (h.to_date IS NULL OR h.to_date >= cl.claim_date))";
+ 
++    /**
++     * The SQL condition that the person {@code p}'s retirement date is reached: the sheet's today is on
++     * or after it. From then on their live claims leave the totals, as a hold's would.
++     */
++    static final String RETIRED_NOW_P = "(p.retired_from IS NOT NULL AND p.retired_from <="
++            + " (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id))";
++
+     /** A hold of a person: from {@code from} to {@code to} inclusive (null: open-ended). */
+     public record Hold(String from, String to) {
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 13c5e36..c106769 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -32,8 +32,8 @@ public final class Rollup {
+ 
+     /**
+      * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
+-     * SETTLED ones, and OPEN or PENDING ones unless dated within one of their person's holds and not
+-     * bound by a statement (a stated claim that is not PENDING); a claim deferred past the sheet's
++     * SETTLED ones, and OPEN or PENDING ones unless dated within one of their person's holds, or their
++     * person's retirement date is reached (the sheet's today on or after it), and not bound by a statement (a stated claim that is not PENDING); a claim deferred past the sheet's
+      * today counts in none.
+      */
+     static final String COUNTED_CL = countedWith("cl.status");
+@@ -41,7 +41,7 @@ public final class Rollup {
+     /** {@link #COUNTED_CL} with the claim's status taken from the SQL expression {@code status}. */
+     private static String countedWith(String status) {
+         return "((" + status + " = 'SETTLED' OR (" + status + " IN ('OPEN', 'PENDING') AND ("
+-                + "(cl.stated AND " + status + " <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL
++                + "(cl.stated AND " + status + " <> 'PENDING') OR NOT (" + PersonController.HELD_ON_CL + " OR " + PersonController.RETIRED_NOW_P + ")"
+                 // A hold leaves out only a claim still live now: one settled or voided since counts
+                 // by the status it had then.
+                 + " OR cl.status NOT IN ('OPEN', 'PENDING')))) AND NOT "
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 82846b3..1b859cf 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -54,13 +54,14 @@ public final class StatementController {
+             List<long[]> unbind = new ArrayList<>();
+             List<Object[]> bind = new ArrayList<>();
+             for (ClaimController.Claim claim : claims(c, sheet, personId)) {
+-                // OPEN and PENDING claims dated within a hold (and not already bound) count in no total,
+-                // so a statement leaves them unbound.
++                // OPEN and PENDING claims dated within a hold, or of a person whose retirement date is
++                // reached (and not already bound), count in no total, so a statement leaves them unbound.
+                 // A claim deferred past today counts in no total either, bound before or not.
+                 if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), today)
+                         || (ClaimController.isOpen(claim.status())
+                         && !ClaimController.bound(claim.status(), claim.stated())
+-                        && person.heldOn(LocalDate.parse(claim.date())))) {
++                        && (person.heldOn(LocalDate.parse(claim.date()))
++                                || (person.retiredFrom() != null && !LocalDate.parse(person.retiredFrom()).isAfter(today))))) {
+                     unbind.add(new long[] {claim.id()});
+                     continue;
+                 }
