@@ -47,6 +47,7 @@
   import PersonClaims from './PersonClaims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
+  import ImportPeople from './ImportPeople.svelte';
 
   let name = $state('');
   let grade = $state<Grade>('A');
@@ -578,6 +579,7 @@
   </form>
 
   <QuickAdd />
+  <ImportPeople />
   <PasteClaims />
 
   <label>

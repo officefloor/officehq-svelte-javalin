@@ -165,6 +165,65 @@ public final class PersonController {
         ctx.status(201).json(added);
     }
 
+    /** The body of a people import: lines of {@code name,grade,terms,contact}. */
+    public record ImportInput(String text) {
+    }
+
+    /** The people an import added, in the order of their lines. */
+    public record Imported(int added, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people-import — adds a person per pasted line of {@code name,grade,terms,contact}
+     * (terms and contact may be absent or blank), each as the person form adds one. Every line is
+     * checked first with the form's rules, and a name or contact given twice in the paste is refused;
+     * when any line fails nothing is added and nothing is written to the audit file.
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        ImportInput body = ctx.bodyAsClass(ImportInput.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        List<PersonInput> inputs = new ArrayList<>();
+        for (String raw : text.split("\\r?\\n")) {
+            if (raw.isBlank()) {
+                continue;
+            }
+            String[] parts = raw.split(",", 4);
+            if (parts.length < 2) {
+                throw new BadRequestResponse("Each line must be name,grade,terms,contact");
+            }
+            inputs.add(valid(new PersonInput(parts[0], parts[1], "", parts.length > 2 ? parts[2] : "",
+                    parts.length > 3 ? parts[3] : "", null)));
+        }
+        if (inputs.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one line of name,grade,terms,contact");
+        }
+        Imported imported = Audit.held(() -> Database.transaction(c -> {
+            Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole import
+            Set<String> names = new HashSet<>();
+            Set<String> contacts = new HashSet<>();
+            for (PersonInput in : inputs) {
+                if (!names.add(key(c, in.name()))) {
+                    throw new BadRequestResponse("The name " + in.name() + " is given twice in the paste");
+                }
+                if (!in.contact().isEmpty() && !contacts.add(in.contact())) {
+                    throw new BadRequestResponse("The contact " + in.contact() + " is given twice in the paste");
+                }
+                requireUniqueName(c, sheet, in.name(), null);
+                requireUniqueContact(c, sheet, in.contact().isEmpty() ? null : in.contact(), null);
+            }
+            List<Person> people = new ArrayList<>();
+            for (PersonInput in : inputs) {
+                people.add(insert(c, sheet, by, in.name(), in.grade(),
+                        in.terms().isEmpty() ? null : Integer.valueOf(in.terms()),
+                        in.contact().isEmpty() ? null : in.contact()));
+            }
+            return new Imported(people.size(), people);
+        }));
+        ctx.status(201).json(imported);
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId} — saves a person's name and grade. The body carries the
      * version the editor loaded; when the person has been saved since, the save is refused (409) with
