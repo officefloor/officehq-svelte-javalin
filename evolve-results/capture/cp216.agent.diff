@@ -1,0 +1,194 @@
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 60ffd71..0dcd7be 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -26,7 +26,8 @@
+ 
+   const cutsByPool = $derived(allPoolCuts(pools.list, settings.values['pot'] ?? '', retired, poolMemberHeld));
+ 
+-  // Each period ended on or before the sheet's today, with its pools' cuts as they stood at its end.
++  // Each period ended on or before the sheet's today, with its pools' cuts as they stood at its end,
++  // and each closed or soft-closed period, with its pools' cuts fixed as they stood when it closed.
+   let history = $state<PeriodPools[]>([]);
+   const pastCuts = $derived(history.map((past) => ({ period: past.period, cuts: periodPoolCuts(past) })));
+ 
+diff --git a/src/main/frontend/src/state/pools.svelte.ts b/src/main/frontend/src/state/pools.svelte.ts
+index e0d5dd1..8c7eb6b 100644
+--- a/src/main/frontend/src/state/pools.svelte.ts
++++ b/src/main/frontend/src/state/pools.svelte.ts
+@@ -193,8 +193,9 @@ export function poolCuts(
+   return out;
+ }
+ 
+-/** The sheet as it stood at the end of a period whose to-date is on or before the sheet's today:
+- *  that day as the sheet's today, the pot then ('' when none), the pools and their members then,
++/** The sheet as it stood at the end of a period whose to-date is on or before the sheet's today, or,
++ *  for a closed or soft-closed period, as it stood when it was closed (its cuts fixed then, live
++ *  again once it is reopened): that day as the sheet's today, the pot then ('' when none), the pools and their members then,
+  *  and the people with a hold in force that day. */
+ export interface PeriodPools {
+   period: string;
+@@ -204,7 +205,7 @@ export interface PeriodPools {
+   held: number[];
+ }
+ 
+-/** Each ended period's pools (see PeriodPools), by from-date; read from the store. */
++/** Each ended, closed or soft-closed period's pools (see PeriodPools), by from-date; read from the store. */
+ export function fetchPoolHistory(sheet: string): Promise<PeriodPools[]> {
+   return getJson<PeriodPools[]>(`${base(sheet)}/history`);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index f9811d1..f77a12b 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -532,7 +532,7 @@ public final class PeriodController {
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?"
++                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_pools = NULL WHERE sheet_id = ? AND name = ?"
+                             + " AND (closed = TRUE OR soft = TRUE)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, name);
+@@ -630,7 +630,9 @@ public final class PeriodController {
+ 
+     /**
+      * Fixes each person's due-total and carried figure for a period that is not closed as they are now, replacing any fixed
+-     * by a soft close, and marks it closed, or soft-closed when {@code soft}; returns its total as shown.
++     * by a soft close, together with every pool member's cut as it stands now (see
++     * {@link PoolController#fixedNow}), and marks it closed, or soft-closed when {@code soft}; returns
++     * its total as shown.
+      */
+     private static String fixFigures(Connection c, String sheet, LocalDate from, LocalDate to, long periodId,
+             boolean soft) throws SQLException {
+@@ -657,11 +659,12 @@ public final class PeriodController {
+             ps.executeBatch();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE period SET closed = ?, soft = ?, closed_total = ? WHERE id = ? AND closed = FALSE")) {
++                "UPDATE period SET closed = ?, soft = ?, closed_total = ?, closed_pools = ? WHERE id = ? AND closed = FALSE")) {
+             ps.setBoolean(1, !soft);
+             ps.setBoolean(2, soft);
+             ps.setBigDecimal(3, total);
+-            ps.setLong(4, periodId);
++            ps.setString(4, PoolController.fixedNow(c, sheet));
++            ps.setLong(5, periodId);
+             if (ps.executeUpdate() == 0) {
+                 throw new ConflictResponse("The period was changed by someone else");
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 9c129f7..9939c61 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -62,16 +62,18 @@ public final class PoolController {
+     }
+ 
+     /**
+-     * The sheet as it stood at the end of a period (its to-date as the sheet's today): the pools and
++     * The sheet as it stood at the end of a period (its to-date as the sheet's today), or, for a
++     * closed or soft-closed period, when it was closed (that day as the sheet's today): the pools and
+      * their members then, the pot then (blank: none), and the people with a hold in force that day.
+      */
+     public record PeriodPools(String period, String today, String pot, List<Pool> pools, List<Long> held) {
+     }
+ 
+     /**
+-     * GET /api/sheets/{id}/pools/history — for every period whose to-date is on or before the sheet's
+-     * today, by from-date, the pools as they stood at the end of it (see {@link SheetHistory#view}),
+-     * each computed on the sheet restored and then rolled back.
++     * GET /api/sheets/{id}/pools/history — by from-date, every period that is closed or soft-closed,
++     * with the pools as they stood when it was (see {@link #fixedNow}), and every other period whose
++     * to-date is on or before the sheet's today, with the pools as they stood at the end of it (see
++     * {@link SheetHistory#view}), each computed on the sheet restored and then rolled back.
+      */
+     public static void history(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+@@ -82,25 +84,34 @@ public final class PoolController {
+             c.setAutoCommit(false);
+             try {
+                 LocalDate today = SheetController.today(c, sheet);
+-                Map<String, LocalDate> ends = new LinkedHashMap<>();
++                record Ended(String name, LocalDate to, String fixed) {
++                }
++                List<Ended> ends = new ArrayList<>();
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date")) {
++                        "SELECT name, to_date, CASE WHEN closed OR soft THEN closed_pools END FROM period"
++                                + " WHERE sheet_id = ? AND (to_date <= ? OR ((closed OR soft) AND closed_pools IS NOT NULL))"
++                                + " ORDER BY from_date")) {
+                     ps.setString(1, sheet);
+                     ps.setObject(2, today);
+                     try (ResultSet rs = ps.executeQuery()) {
+                         while (rs.next()) {
+-                            ends.put(rs.getString(1), rs.getObject(2, LocalDate.class));
++                            ends.add(new Ended(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3)));
+                         }
+                     }
+                 }
+                 List<PeriodPools> out = new ArrayList<>();
+-                for (Map.Entry<String, LocalDate> e : ends.entrySet()) {
++                for (Ended e : ends) {
++                    if (e.fixed() != null) {
++                        PeriodPools fixed = readFixed(e.fixed());
++                        out.add(new PeriodPools(e.name(), fixed.today(), fixed.pot(), fixed.pools(), fixed.held()));
++                        continue;
++                    }
+                     java.sql.Savepoint past = c.setSavepoint();
+                     try {
+-                        SheetHistory.view(c, sheet, e.getValue());
++                        SheetHistory.view(c, sheet, e.to());
+                         BigDecimal pot = SettingController.pot(c, sheet);
+-                        out.add(new PeriodPools(e.getKey(), e.getValue().toString(),
+-                                pot == null ? "" : pot.toPlainString(), pools(c, sheet), held(c, sheet, e.getValue())));
++                        out.add(new PeriodPools(e.name(), e.to().toString(),
++                                pot == null ? "" : pot.toPlainString(), pools(c, sheet), held(c, sheet, e.to())));
+                     } finally {
+                         c.rollback(past);
+                     }
+@@ -115,6 +126,35 @@ public final class PoolController {
+         }
+     }
+ 
++    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper()
++            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
++
++    /**
++     * The pools of the sheet as they stand now, as stored on a period when it is closed or
++     * soft-closed (JSON of {@link PeriodPools}, its period left blank): the sheet's today, the pot
++     * now, the pools and their members now and the people with a hold in force today. Every pool
++     * member's cut for the period is fixed by it, as it stood at that moment.
++     */
++    static String fixedNow(Connection c, String sheet) throws SQLException {
++        LocalDate today = SheetController.today(c, sheet);
++        BigDecimal pot = SettingController.pot(c, sheet);
++        PeriodPools now = new PeriodPools("", today.toString(), pot == null ? "" : pot.toPlainString(),
++                pools(c, sheet), held(c, sheet, today));
++        try {
++            return JSON.writeValueAsString(now);
++        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
++            throw new IllegalStateException("Could not keep the pools", e);
++        }
++    }
++
++    private static PeriodPools readFixed(String json) {
++        try {
++            return JSON.readValue(json, PeriodPools.class);
++        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
++            throw new IllegalStateException("Could not read the kept pools", e);
++        }
++    }
++
+     /** The people of the sheet with a hold in force on {@code day}. */
+     private static List<Long> held(Connection c, String sheet, LocalDate day) throws SQLException {
+         List<Long> out = new ArrayList<>();
+diff --git a/src/main/resources/db/migration/V115__period_closed_pools.sql b/src/main/resources/db/migration/V115__period_closed_pools.sql
+new file mode 100644
+index 0000000..6cf1839
+--- /dev/null
++++ b/src/main/resources/db/migration/V115__period_closed_pools.sql
+@@ -0,0 +1,5 @@
++-- Closing or soft-closing a period fixes every pool member's cut for it as it stood at that moment:
++-- the pools as they stood then (JSON: the sheet's today, the pot, the pools and their members, and
++-- the people with a hold in force), from which the per-period cuts are shown from then on. Null
++-- while the period is open; reopening clears it, so its cuts are live again.
++ALTER TABLE period ADD COLUMN closed_pools CHARACTER VARYING(10000000) NULL;
