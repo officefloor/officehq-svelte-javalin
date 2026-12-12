@@ -15,7 +15,8 @@
   import { sheetDueTotal, sheetOverdue } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
 
-  // Retired people have no row unless "show retired" is on; their claims count in every total.
+  // Retired people have no row unless "show retired" is on; once their retirement date is reached
+  // only their settled claims and those bound by a statement count in the totals.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
   // OPEN claims dated within a hold (unless bound by a statement) count in no total.

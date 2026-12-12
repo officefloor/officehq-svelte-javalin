@@ -38,6 +38,12 @@ export function heldOn(person: Person, date: string): boolean {
   return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
 }
 
+/** Whether the person has reached their retirement date: the sheet's today on or after it. Their
+ *  OPEN and PENDING claims (unless bound by a statement) then count in no live total, as a hold's. */
+export function retiredNow(person: Person): boolean {
+  return person.retiredFrom !== null && !!session.today && person.retiredFrom <= session.today;
+}
+
 /** The person's grade in force on `date` (yyyy-mm-dd): the one recorded with the latest from-date
  *  on or before it, or undefined when none is. */
 export function gradeOn(person: Person, date: string): Grade | undefined {
@@ -91,11 +97,11 @@ export async function addPatron(id: number, patronId: number): Promise<Person> {
 }
 
 /** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a
- *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold; never a
- *  claim still deferred. */
+ *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold, while the
+ *  person has not reached their retirement date; never a claim still deferred. */
 export function liveClaims(person: Person, list: Claim[]): Claim[] {
   return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || (c.status === 'OPEN' && c.stated)
-    || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date))));
+    || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date) && !retiredNow(person))));
 }
 
 /** How many days, up to and including the sheet's today, a claim keeps its person active. */

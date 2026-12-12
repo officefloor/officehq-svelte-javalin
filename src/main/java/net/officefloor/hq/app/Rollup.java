@@ -35,12 +35,25 @@ public final class Rollup {
     /**
      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
      * SETTLED ones, OPEN ones bound by a statement (whatever their date), and other OPEN or PENDING
-     * ones not dated within one of their person's holds; never a claim still deferred ({@link #DEFERRED_SQL}).
+     * ones not dated within one of their person's holds and whose person has not reached their retirement
+     * date ({@link #RETIRED_SQL}); never a claim still deferred ({@link #DEFERRED_SQL}).
      */
-    static final String COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND cl.stated) "
-            + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT EXISTS (SELECT 1 FROM person_hold h "
-            + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
-            + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
+    static final String COUNTS;
+
+    /**
+     * Whether claim {@code cl}'s person has reached their retirement date: the sheet's today (the real
+     * date when the sheet has none set) on or after it.
+     */
+    static final String RETIRED_SQL = "EXISTS (SELECT 1 FROM person rp WHERE rp.id = cl.person_id "
+            + "AND rp.retired_from IS NOT NULL "
+            + "AND rp.retired_from <= COALESCE((SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id), CURRENT_DATE))";
+
+    static {
+        COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND cl.stated) "
+                + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT " + RETIRED_SQL + " AND NOT EXISTS (SELECT 1 FROM person_hold h "
+                + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
+                + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
+    }
 
     /**
      * The status claim {@code cl} had at the end of a day (the statement's first parameter), as its
@@ -244,7 +257,7 @@ public final class Rollup {
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", " + HELD_SQL + " FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + ") FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + " AND cl.claim_date BETWEEN ? AND ?")) {
             ps.setDate(1, Date.valueOf(to));
@@ -255,7 +268,7 @@ public final class Rollup {
                 while (rs.next()) {
                     // Counted by its status at the end of the period's last day, under the live rules.
                     String then = rs.getString(10);
-                    // A hold leaves out only a claim still OPEN or PENDING; one voided or settled since is not held.
+                    // A hold (or a retirement date reached) leaves out only a claim still OPEN or PENDING; one voided or settled since is not held.
                     String now = rs.getString(7);
                     boolean held = rs.getBoolean(11) && ("OPEN".equals(now) || "PENDING".equals(now));
                     boolean counts = "SETTLED".equals(then) || ("OPEN".equals(then) && rs.getBoolean(5))

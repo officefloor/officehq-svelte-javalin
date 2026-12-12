@@ -464,6 +464,8 @@ public final class PersonController {
                     throw new NotFoundResponse("No such person");
                 }
                 LocalDate from;
+                // Retiring from a date already reached moves the person's figures: they are told.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
                 if (dateText.isEmpty()) {
                     from = SheetController.today(c, sheet);
                 } else {
@@ -482,6 +484,7 @@ public final class PersonController {
                 }
                 Map<String, Object> saved = find(c, sheet, personId);
                 Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.get("name"), "from=" + from);
+                Rollup.audit(c, sheet, user, before);
                 c.commit();
                 ctx.json(saved);
             } catch (RuntimeException | SQLException e) {
