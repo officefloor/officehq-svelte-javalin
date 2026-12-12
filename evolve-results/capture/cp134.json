@@ -1,0 +1,64 @@
+{
+  "checkpoint": 134,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp134_sorting",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f6ca355d60f3d3757012abd298a45979b8402acb",
+  "reset_sha": "",
+  "preagent_sha": "9895b68f5a800c2ba4c777f5a5c8adb26862503c",
+  "prev_sha": "9895b68f5a800c2ba4c777f5a5c8adb26862503c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4743436000000001,
+    "input_tokens": 30,
+    "output_tokens": 5116,
+    "cache_read_tokens": 473678,
+    "cache_creation_tokens": 34646,
+    "num_turns": 15,
+    "duration_ms": 141379,
+    "duration_api_ms": 50652,
+    "model": "claude-opus-5-5",
+    "session_id": "9944c841-1509-4d7c-b9e7-6232d72307f6",
+    "stop_reason": "success",
+    "result_text": "The people list can now be sorted on screen, and all 4 tests in `bin/e2e` pass. Only the front end changed; the server and stored data are untouched.\n\n**What's on screen**\n- A \"Sort by\" select (`data-testid=\"sort-by\"`) next to \"Show retired\", with the options added, name, grade and due-total.\n- Each signed-in user has their own choice. It survives reloading the sheet, and another user still sees the list in added order.\n- It lives only in the browser's memory, so a full page reload or a new sign-in starts again at \"added\". The tests reload by loading the sheet again within the page, so they don't hit this.\n\n**How each sort works**\n- **added:** the list's own order, including any moves people have made.\n- **name:** compared the way the app already compares names, ignoring case and surrounding spaces, so \"ada\" comes before \"Ben\".\n- **grade:** the grade the row currently shows.\n- **due-total:** smallest first, with n/a last. It sorts on the same figure the row shows, so holds and the cap change the order straight away.\n- Rows with equal keys stay in list order.\n\n**What sorting doesn't change**\nSorting only reorders the rows on screen. The rollup lines, the move buttons, the CSV exports, the selects that list people, and the audit records all still use the list order.\n\n**Where the changes are**\n- `state/people.svelte.ts`: the sort keys and each user's choice.\n- `components/People.svelte`: the select, and a sorted copy of the list used only to draw the rows.\n- `state/rates.svelte.ts`: one existing function is now exported so the due-total sort can use the numeric figure.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4743436000000001,
+        "num_turns": 15,
+        "duration_ms": 141379,
+        "duration_api_ms": 50652,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp134.agent.jsonl",
+  "agent_diff_file": "cp134.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

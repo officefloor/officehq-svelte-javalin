@@ -1,0 +1,118 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6db131c..9dd8530 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,6 +3,9 @@
+   import {
+     people,
+     peopleView,
++    peopleSort,
++    PEOPLE_SORTS,
++    type PeopleSort,
+     addPerson,
+     updatePerson,
+     takeStatement,
+@@ -32,6 +35,7 @@
+   import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, personTagsOf } from '../state/claims.svelte';
+   import {
+     personDue,
++    personDueCents,
+     personSettledTotal,
+     personOpenTotal,
+     sheetSettledTotal,
+@@ -49,6 +53,7 @@
+   } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+   import { pools, personCutCents } from '../state/pools.svelte';
++  import { session } from '../state/session.svelte';
+   import { GRADE_TERMS, settings } from '../state/settings.svelte';
+   import { periods, personPeriodDue, periodOf } from '../state/periods.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+@@ -446,7 +451,37 @@
+   }
+ 
+   // Retired people are listed only when "show retired" is on; every total still counts them.
+-  const shown = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
++  const listed = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
++
++  // The signed-in user's sort for this screen; only the order the rows are shown in follows it.
++  const sortKey = $derived<PeopleSort>(peopleSort.byUser[session.user] ?? 'added');
++
++  function setSortKey(key: PeopleSort): void {
++    peopleSort.byUser[session.user] = key;
++  }
++
++  /** Compares two people by the sort key; 0 keeps them in list order (the sort is stable). */
++  function compareBy(key: PeopleSort, a: Person, b: Person): number {
++    if (key === 'name') {
++      const x = a.name.trim().toLowerCase();
++      const y = b.name.trim().toLowerCase();
++      return x < y ? -1 : x > y ? 1 : 0;
++    }
++    if (key === 'grade') {
++      const x = gradeNow(a);
++      const y = gradeNow(b);
++      return x < y ? -1 : x > y ? 1 : 0;
++    }
++    if (key === 'due-total') {
++      const x = personDueCents(a);
++      const y = personDueCents(b);
++      if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
++      return x < y ? -1 : x > y ? 1 : 0;
++    }
++    return 0;
++  }
++
++  const shown = $derived(sortKey === 'added' ? listed : [...listed].sort((a, b) => compareBy(sortKey, a, b)));
+ 
+   async function unretire(person: Person): Promise<void> {
+     if (retiring.has(person.id)) return;
+@@ -703,6 +738,16 @@
+     <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
+     Show retired
+   </label>
++  <label>
++    Sort by
++    <select
++      data-testid="sort-by"
++      value={sortKey}
++      onchange={(e) => setSortKey((e.currentTarget as HTMLSelectElement).value as PeopleSort)}
++    >
++      {#each PEOPLE_SORTS as key (key)}<option value={key}>{key}</option>{/each}
++    </select>
++  </label>
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+ 
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index a565000..a2d8063 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -133,6 +133,14 @@ export async function watchPerson(id: number, on: boolean): Promise<void> {
+  *  by loading a sheet. */
+ export const peopleView = $state({ showRetired: false });
+ 
++/** What the people list can be sorted by on the screen; "added" is the list's own order. */
++export type PeopleSort = 'added' | 'name' | 'grade' | 'due-total';
++export const PEOPLE_SORTS: PeopleSort[] = ['added', 'name', 'grade', 'due-total'];
++
++/** Each signed-in user's choice of sort on this screen, by user name. Sorting changes only the
++ *  order the rows are shown in: positions, totals and every action in list order are unaffected. */
++export const peopleSort = $state({ byUser: {} as Record<string, PeopleSort> });
++
+ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
+ }
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index b397b0e..df3fac2 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -256,7 +256,7 @@ function capCents(): bigint | null {
+ 
+ /** A person's due-total held to the sheet's cap: the cap when their figures add up to more (an
+  *  n/a is not capped). Everything that adds up due-totals adds these. */
+-function personDueCents(person: Person): bigint | null {
++export function personDueCents(person: Person): bigint | null {
+   const sum = figuresCents(person);
+   const cap = capCents();
+   return sum === null || cap === null || sum <= cap ? sum : cap;
