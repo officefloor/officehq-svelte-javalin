@@ -41,6 +41,28 @@
     return { count, total: showHundredths(cents) };
   });
 
+  // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
+  // a quote or a line break.
+  function csvValue(v: string): string {
+    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+  }
+
+  // Downloads every person, retired ones included, in list order, with the figures their rows show.
+  function exportPeople(): void {
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of people.list) {
+      const due = showDue(personDueCents(liveClaims(p, claimsOf(p.id)), p));
+      lines.push([p.name, gradeOf(p) ?? '', p.retiredFrom ?? '', due].map(csvValue).join(','));
+    }
+    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${session.sheet}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   let editingId = $state<number | null>(null);
   // The version of the person the editor loaded; a save is refused if the store has moved on.
   let editingVersion = 0;
@@ -199,6 +221,8 @@
   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
     totalling <strong data-testid="rollup-overdue-total">{overdue.total}</strong></p>
+
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
