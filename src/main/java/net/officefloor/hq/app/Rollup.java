@@ -153,11 +153,12 @@ public final class Rollup {
                     LocalDate roundDate = rs.getDate(8).toLocalDate();
                     BigDecimal figure = fixed != null ? fixed
                             : stated ? rs.getBigDecimal(6)
-                            : liveDue(rates, late.floor(rs.getDate(3).toLocalDate()), grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
+                            : liveDue(rates, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
-                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate(),
-                            rs.getDate(8).toLocalDate(), late);
+                    BigDecimal shown = fixed != null ? fixed
+                            : ClaimController.dueOf(figure, amount, rs.getString(7), rs.getDate(3).toLocalDate(),
+                                    rs.getDate(9).toLocalDate(), rs.getDate(8).toLocalDate(), late);
                     claimed.merge(person, amount, BigDecimal::add);
                     // Overdue: OPEN or PENDING with its due-by before today; its due (n/a adds nothing) counts.
                     String status = rs.getString(7);
@@ -265,10 +266,12 @@ public final class Rollup {
                     BigDecimal fixed = rs.getBigDecimal(4);
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
-                            : liveDue(rates, late.floor(rs.getDate(3).toLocalDate()), gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
+                            : liveDue(rates, gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
-                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate(),
-                            rs.getDate(8).toLocalDate(), late);
+                    if (fixed == null) {
+                        figure = ClaimController.dueOf(figure, rs.getBigDecimal(2), rs.getString(7), rs.getDate(3).toLocalDate(),
+                                rs.getDate(9).toLocalDate(), rs.getDate(8).toLocalDate(), late);
+                    }
                     if (figure != null) {
                         byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
                     }
@@ -301,9 +304,9 @@ public final class Rollup {
     }
 
     /** As {@link ClaimController#liveDue}, from rates already read. */
-    private static BigDecimal liveDue(List<Rate> rates, BigDecimal floor, String grade, BigDecimal amount,
+    private static BigDecimal liveDue(List<Rate> rates, String grade, BigDecimal amount,
             LocalDate date, java.math.RoundingMode mode) {
-        return ClaimController.liveDue(pct(rates, grade, date), floor, amount, mode);
+        return ClaimController.liveDue(pct(rates, grade, date), amount, mode);
     }
 
     /** As {@link ClaimController#pct}, from rates already read. */

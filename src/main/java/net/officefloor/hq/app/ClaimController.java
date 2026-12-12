@@ -425,7 +425,7 @@ public final class ClaimController {
             // The late charge is frozen in with it.
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
             boolean bound = stated && !"PENDING".equals(status);
-            due = withLate(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), status,
+            due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, status,
                     f.date, dueBy, roundDate, Late.of(c, sheet));
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
@@ -590,8 +590,8 @@ public final class ClaimController {
         }
         LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
         String grade = PersonController.gradeOn(c, personId, f.date);
-        BigDecimal due = withLate(liveDue(c, sheet, grade, f.amount, f.date, roundDate), "OPEN", f.date, dueBy, roundDate,
-                Late.of(c, sheet));
+        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, "OPEN", f.date, dueBy,
+                roundDate, Late.of(c, sheet));
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
             ps.setBigDecimal(1, due);
@@ -722,13 +722,15 @@ public final class ClaimController {
                 LocalDate date = rs.getDate(3).toLocalDate();
                 LocalDate roundDate = rs.getDate(8).toLocalDate();
                 BigDecimal fixed = rs.getBigDecimal(4);
-                BigDecimal figure = fixed != null ? fixed
-                        : rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
+                if (fixed != null) {
+                    return fixed;
+                }
+                BigDecimal figure = rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
                         : liveDue(c, sheet, PersonController.gradeOn(c, rs.getLong(1), date), rs.getBigDecimal(2), date,
                                 roundDate);
-                // A deferred claim is not overdue: it gains no late charge.
-                return rs.getBoolean(10) ? figure
-                        : withLate(figure, status, date, rs.getDate(9).toLocalDate(), roundDate, Late.of(c, sheet));
+                // A deferred claim is not overdue: it gains no late charge (it is still floored).
+                return dueOf(figure, rs.getBigDecimal(2), rs.getBoolean(10) ? "DEFERRED" : status, date,
+                        rs.getDate(9).toLocalDate(), roundDate, Late.of(c, sheet));
             }
         }
     }
@@ -1025,22 +1027,34 @@ public final class ClaimController {
     }
 
     /**
-     * A claim's live due: amount × the grade's rate on its date, rounded as the policy date says for
-     * {@code roundDate}, and at least the sheet's floor (a correction's has no floor); null with no rate.
+     * A claim's rate figure: amount × the grade's rate on its date, rounded as the policy date says for
+     * {@code roundDate}; null with no rate. It is not floored: the floor is applied last, after the late
+     * charge (see {@link #dueOf}). A statement binds this figure.
      */
     static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date,
             LocalDate roundDate) throws SQLException {
-        return liveDue(pct(c, sheet, grade, date), SettingsController.floor(c, sheet, date), amount,
-                rounding(SettingsController.policyDate(c, sheet), roundDate));
+        return liveDue(pct(c, sheet, grade, date), amount, rounding(SettingsController.policyDate(c, sheet), roundDate));
     }
 
-    /** As {@link #liveDue(Connection, String, String, BigDecimal, LocalDate, LocalDate)}, from the rate, floor and rounding. */
-    static BigDecimal liveDue(BigDecimal pct, BigDecimal floor, BigDecimal amount, RoundingMode mode) {
+    /** As {@link #liveDue(Connection, String, String, BigDecimal, LocalDate, LocalDate)}, from the rate and rounding. */
+    static BigDecimal liveDue(BigDecimal pct, BigDecimal amount, RoundingMode mode) {
         if (pct == null) {
             return null;
         }
-        BigDecimal due = amount.multiply(pct).movePointLeft(2).setScale(2, mode);
-        return amount.signum() < 0 ? due : floored(due, floor);
+        return amount.multiply(pct).movePointLeft(2).setScale(2, mode);
+    }
+
+    /**
+     * A claim's live due from its (unfixed) figure — its rate figure, or the one a statement bound it to:
+     * the greater of the floor in force on its date and the figure plus its late charge (see
+     * {@link #withLate}). A correction (amount below zero) gains neither floor nor charge; n/a stays n/a.
+     */
+    static BigDecimal dueOf(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy,
+            LocalDate roundDate, Late late) {
+        if (figure == null || amount.signum() < 0) {
+            return figure;
+        }
+        return floored(withLate(figure, status, date, dueBy, roundDate, late), late.floor(date));
     }
 
     /** What a late charge needs to know of the sheet: its today, its dated settings and policy date. */

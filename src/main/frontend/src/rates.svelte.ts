@@ -110,18 +110,15 @@ function roundsHalfUp(c: Claim): boolean {
   return roundDate(c) < (settings.policyDate || session.today);
 }
 
-/** A claim's figure: the due fixed when it was settled, otherwise the one its person's last
+/** A claim's figure: the due fixed when it was settled, otherwise the rate figure its person's last
  *  statement bound it to, otherwise worked out from the rate of the grade the person had on the
- *  claim's date, in force on that date, rounded as the policy date says, and raised to the sheet's floor in force on its date (a due that is n/a stays n/a;
- *  a correction's is not floored). */
+ *  claim's date, in force on that date, rounded as the policy date says (a due that is n/a stays n/a).
+ *  It is not floored: the floor is applied last, after the late charge (see claimDueCents). */
 function figureCents(c: Claim, person: Person): bigint | null {
   if (c.due !== null) return hundredths(c.due);
   // A PENDING claim is not bound by a statement: it shows its live figure.
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : hundredths(c.statedDue);
-  const live = dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date), roundsHalfUp(c));
-  if (live === null || isCorrection(c)) return live;
-  const floor = hundredths(floorOn(c.date));
-  return live < floor ? floor : live;
+  return dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date), roundsHalfUp(c));
 }
 
 /** Whole days from `from` to `to` (both yyyy-mm-dd). */
@@ -150,10 +147,15 @@ function lateCents(c: Claim, figure: bigint): bigint {
   return cents;
 }
 
-/** A claim's due: its figure (see figureCents) with its late charge on top. */
+/** A claim's due: a settled claim's fixed due; otherwise the greater of the sheet's floor in force on its
+ *  date and its figure (see figureCents) with its late charge on top. A correction gains neither floor
+ *  nor charge; n/a stays n/a. */
 export function claimDueCents(c: Claim, person: Person): bigint | null {
   const figure = figureCents(c, person);
-  return figure === null ? null : figure + lateCents(c, figure);
+  if (figure === null || c.due !== null || isCorrection(c)) return figure;
+  const charged = figure + lateCents(c, figure);
+  const floor = hundredths(floorOn(c.date));
+  return charged < floor ? floor : charged;
 }
 
 /** A person's due-total, at most the sheet's cap: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.
