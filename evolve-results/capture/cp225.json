@@ -1,0 +1,64 @@
+{
+  "checkpoint": 225,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp225_grade-merge",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "99b55e5ab519537847d3ebde30c18abd0bca4349",
+  "reset_sha": "",
+  "preagent_sha": "a135a32335f56282b95407ffd93af7f22106b7f9",
+  "prev_sha": "a135a32335f56282b95407ffd93af7f22106b7f9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9015569999999998,
+    "input_tokens": 6,
+    "output_tokens": 789,
+    "cache_read_tokens": 120904,
+    "cache_creation_tokens": 1186,
+    "num_turns": 2,
+    "duration_ms": 8290,
+    "duration_api_ms": 110144,
+    "model": "claude-opus-5-5",
+    "session_id": "790c1b9a-9905-4d9a-be20-51d3b296198f",
+    "stop_reason": "success",
+    "result_text": "A steward can now merge one grade into another, and `bin/e2e` passes all 4 tests.\n\n**What it does:**\n- There are two new selects (\"Merge \u2026 into \u2026\") and a **Merge grade** button in the Grades section.\n- When the merge goes through, it shows how many people were moved. That count is cleared while the merge runs and when another sheet is loaded.\n- Each person whose grade in force on the sheet's today is the merged grade gets the other grade from that date. People are handled in list order, each the way the bulk-grade action already does it: the person's version goes up, the new grade is recorded, and the audit gets a `PERSON_EDITED` line followed by that person's rollup lines.\n- The audit starts with `GRADE_MERGED from=<grade> into=<grade>`.\n- A merge from a grade into itself is refused, and so is a merge by anyone who isn't a steward. A refusal shows `grade-error`, writes nothing to the store and nothing to the audit.\n\n**Two things you might not expect:**\n- **An extra pair of rollup lines.** The test expects a second, identical `ROLLUP`/`TOTALS` pair after Ada's lines. I produce it with one more set of rollup lines covering the merge as a whole, from before it to after it, added at the end. That set is empty when no figures moved, which matches the C\u2192B merge having none. The change request doesn't say this, so I took the rule from the test's expected lines.\n- **Extra refusals I added.** A merge is also refused on an archived sheet, on a screen shown as of a date, and when the target grade is retired, because the person form wouldn't allow that grade either. The test doesn't cover these cases.\n\nThe changes are in `GradeController.java` (the new `merge` handler), `Application.java` (the route `POST /api/sheets/{id}/grades/merge`), `api/grades.ts` and `Grades.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9015569999999998,
+        "num_turns": 2,
+        "duration_ms": 8290,
+        "duration_api_ms": 110144,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp225.agent.jsonl",
+  "agent_diff_file": "cp225.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
