@@ -162,6 +162,27 @@ public final class Rollup {
         return sum;
     }
 
+    /**
+     * One claim's figure as the screen works it now (whatever its status): its settled due, or its
+     * stated due or live due, with its late charge on top when overdue; null when it has none.
+     */
+    static BigDecimal figureOf(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COUNTED_COLUMNS + " FROM claim cl WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                Counted cl = counted(rs);
+                return figure(cl, rates(c, sheet),
+                        PersonController.grades(c, sheet).getOrDefault(cl.personId(), List.of()),
+                        SettingController.floor(c, sheet), ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
+            }
+        }
+    }
+
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {

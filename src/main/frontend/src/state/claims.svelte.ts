@@ -27,6 +27,22 @@ export interface Claim {
   /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms of its
    *  person's grade in force on that date (the sheet's terms when the grade has none of its own). */
   dueBy: string;
+  /** The claim's status log, oldest first: one entry per status it has had. */
+  log: ClaimLogEntry[];
+}
+
+/** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
+ *  and the claim's due as it was computed then (two decimals; null: n/a). */
+export interface ClaimLogEntry {
+  status: ClaimStatus;
+  by: string;
+  date: string;
+  due: string | null;
+}
+
+/** A status log line as shown: `<STATUS> by <user> on <date> due=<due>`. */
+export function logLine(entry: ClaimLogEntry): string {
+  return `${entry.status} by ${entry.by} on ${entry.date} due=${entry.due ?? 'n/a'}`;
 }
 
 /** DRAFT → OPEN → SETTLED; a clerk's settle above the clerk limit makes it PENDING, which a steward

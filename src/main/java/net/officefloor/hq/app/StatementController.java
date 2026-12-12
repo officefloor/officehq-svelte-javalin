@@ -115,7 +115,8 @@ public final class StatementController {
             Audit.change("STATEMENT", sheet, by, "name=" + person.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()), "claims=" + counted);
             before.audit(c, by);
-            return new Taken(PersonController.person(c, sheet, personId), claims(c, sheet, personId));
+            return new Taken(PersonController.person(c, sheet, personId),
+                    ClaimController.withLogs(c, sheet, claims(c, sheet, personId)));
         });
         ctx.json(taken);
     }
