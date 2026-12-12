@@ -8,6 +8,7 @@ import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
 import { templates, fetchTemplates } from './templates.svelte';
 import { plans, fetchPlans } from './plans.svelte';
 import { pools, fetchPools, type PoolMember } from './pools.svelte';
+import { crews, fetchCrews } from './crews.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
 import { descendants, clearDescendants, fetchDescendants } from './descendants.svelte';
 import { view } from './view.svelte';
@@ -186,6 +187,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   plans.list = [];
   pools.sheet = sheet;
   pools.list = [];
+  crews.sheet = sheet;
+  crews.list = [];
   settings.sheet = sheet;
   settings.values = {};
   settings.starting = {};
@@ -195,7 +198,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.sheet = '';
   watches.ids = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, inheritedList, descendantTotals] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -211,6 +214,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchTemplates(sheet),
     fetchPlans(sheet),
     fetchPools(sheet),
+    fetchCrews(sheet),
     fetchInherited(sheet),
     fetchDescendants(sheet),
   ]);
@@ -226,6 +230,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   templates.list = templateList;
   plans.list = planList;
   pools.list = poolList;
+  crews.list = crewList;
   settings.values = settingValues.values;
   settings.starting = settingValues.starting;
   settings.dated = settingValues.dated;
@@ -422,15 +427,17 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
 /** Re-reads what a person leaving the sheet changed: its people, claims, pools and watches. */
 async function reloadAfterLeaving(sheet: string): Promise<void> {
   if (people.sheet !== sheet) return;
-  const [list, claimList, poolList, watchIds] = await Promise.all([
+  const [list, claimList, poolList, crewList, watchIds] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchPools(sheet),
+    fetchCrews(sheet),
     getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`),
   ]);
   if (people.sheet !== sheet) return;
   claims.list = claimList;
   pools.list = poolList;
+  crews.list = crewList;
   watches.sheet = sheet;
   watches.ids = watchIds;
   claimSelection.ids = claimSelection.ids.filter((cid) => claimList.some((c) => c.id === cid));

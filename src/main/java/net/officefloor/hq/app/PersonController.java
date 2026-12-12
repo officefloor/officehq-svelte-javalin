@@ -943,6 +943,7 @@ public final class PersonController {
                 }
                 update(c, "DELETE FROM pool_member WHERE id = ?", a[0]);
             }
+            CrewController.merge(c, personId, intoId);
 
             // Claims: listed after the other's, in the order they were added, keeping any figure a statement bound.
             List<Long> claimIds = new ArrayList<>();

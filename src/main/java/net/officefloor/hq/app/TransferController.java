@@ -309,6 +309,7 @@ public final class TransferController {
         exec(c, "DELETE FROM person_alias WHERE person_id = ?", personId);
         exec(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         exec(c, "DELETE FROM pool_member WHERE person_id = ?", personId);
+        CrewController.leave(c, personId);
         exec(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
         exec(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
         exec(c, "DELETE FROM person_snapshot WHERE person_id = ?", personId);

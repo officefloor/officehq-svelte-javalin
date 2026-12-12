@@ -10,6 +10,7 @@
   import Templates from '../components/Templates.svelte';
   import GeneratePlans from '../components/GeneratePlans.svelte';
   import Pools from '../components/Pools.svelte';
+  import Crews from '../components/Crews.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
@@ -220,6 +221,7 @@
     <GeneratePlans />
     <People />
     <Pools />
+    <Crews />
     <Summary />
     <TreeSearch />
     <AuditViewer />
