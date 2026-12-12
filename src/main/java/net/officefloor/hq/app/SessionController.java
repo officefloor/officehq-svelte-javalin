@@ -27,7 +27,7 @@ public final class SessionController {
             throw new BadRequestResponse("A name is required");
         }
         ctx.sessionAttribute(USER, name);
-        ctx.json(Map.of("name", name, "locale", LocaleController.of(name)));
+        ctx.json(Map.of("name", name, "locale", LocaleController.of(name), "hidden", ColumnsController.hidden(name)));
     }
 
     /** The signed-in user of this request's session; refuses (401) when nobody is signed in. */
