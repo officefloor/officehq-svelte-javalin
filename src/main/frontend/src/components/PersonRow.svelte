@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNeedsProof } from '../api/http';
   import {
     takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, isDeferred, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, addProof, isDeferred, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
@@ -165,6 +165,8 @@
         id: c.id,
         message: isPeriodClosed(e)
           ? 'The claim is dated inside a closed period.'
+          : isNeedsProof(e)
+          ? 'The claim is due above the proof threshold; add a proof before it is settled.'
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(c)
           ? `The claim is deferred until ${c.deferredUntil}; it cannot be settled before then.`
           : e instanceof HttpError && e.status === 409
@@ -177,6 +179,30 @@
           ? `The user who opened a claim cannot ${action} it.`
           : `Could not ${action} the claim.`,
       };
+    }
+  }
+
+  let proving = false;
+
+  async function proof(c: Claim): Promise<void> {
+    if (proving) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    proving = true;
+    try {
+      await addProof(c.id);
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isPeriodClosed(e)
+          ? 'The claim is dated inside a closed period.'
+          : e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim takes no more proofs.`
+          : 'Could not add a proof to the claim.',
+      };
+    } finally {
+      proving = false;
     }
   }
 
@@ -383,7 +409,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Period</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Period</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -402,7 +428,9 @@
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td><span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
-            <span data-testid="claim-deferred-until">{isDeferred(c) ? c.deferredUntil : ''}</span></td>
+            <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></td>
+          <td><span data-testid="claim-proofs">{c.proofs}</span>
+            <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button></td>
           <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
           <td>
             <ol class="claim-log">

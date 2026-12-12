@@ -18,11 +18,12 @@
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeTermsTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
+  let proofThreshold = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '' });
-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '' };
+  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '' });
+  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '' };
   // The values in force follow the sheet's today: re-read them when it changes.
   let seenToday = '';
   $effect(() => {
@@ -33,7 +34,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -60,6 +61,10 @@
   $effect(() => {
     const inForce = settings.latePct;
     if (!touched.latePct) latePct = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.proofThreshold ?? '';
+    if (!touched.proofThreshold) proofThreshold = inForce;
   });
   $effect(() => {
     const inForce = settings.policyDate;
@@ -168,6 +173,15 @@
       values.latePct = value;
       if (!dated('latePct')) return;
     }
+    if (touched.proofThreshold) {
+      const value = proofThreshold.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The proof threshold must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.proofThreshold = value;
+      if (!dated('proofThreshold')) return;
+    }
     if (touched.policyDate) {
       const value = policyDate.trim();
       if (value && !DATE.test(value)) {
@@ -187,7 +201,7 @@
     pending.settings = true;
     try {
       await saveSettings(values);
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       from = { ...NO_FROM };
     } catch {
@@ -256,6 +270,15 @@
     <label>From
       <input data-testid="setting-late-pct-from" placeholder="the sheet's today" bind:value={from['latePct']}
         oninput={() => (touched.latePct = true)} />
+    </label>
+    <label>Proof threshold
+      <input data-testid="setting-proof-threshold" inputmode="decimal" placeholder="none" bind:value={proofThreshold}
+        onfocus={() => (touched.proofThreshold = true)} oninput={() => (touched.proofThreshold = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong></span>
+    <label>From
+      <input data-testid="setting-proof-threshold-from" placeholder="the sheet's today" bind:value={from['proofThreshold']}
+        oninput={() => (touched.proofThreshold = true)} />
     </label>
     <label>Policy date
       <input data-testid="setting-policy-date" placeholder="the sheet's today" bind:value={policyDate}

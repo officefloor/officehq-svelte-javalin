@@ -50,6 +50,13 @@ export function isClerkLimit(e: unknown): boolean {
   return details?.reason === 'CLERK_LIMIT';
 }
 
+/** Whether a failure is the store refusing to settle or approve a claim due above the proof threshold that has no proof. */
+export function isNeedsProof(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 409) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'NEEDS_PROOF';
+}
+
 /** Whether a failure is the store refusing an approval or rejection by a user who is not a steward. */
 export function isNotSteward(e: unknown): boolean {
   if (!(e instanceof HttpError) || e.status !== 403) return false;

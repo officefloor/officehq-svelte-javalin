@@ -9,7 +9,9 @@ import { hundredths, showHundredths } from './rates.svelte';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: string | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null; corrects: string | null; dueBy: string; log: string[];
   /** The date an OPEN claim was deferred to (yyyy-mm-dd); null when it was never deferred. See isDeferred. */
-  deferredUntil: string | null };
+  deferredUntil: string | null;
+  /** How many proofs the claim has (0 until one is added). One due above the proof threshold in force on its date cannot be settled or approved without one. */
+  proofs: number };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
@@ -88,6 +90,14 @@ export function isDeferred(c: Claim): boolean {
 export async function deferClaim(id: number, until: string): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/defer`, { until }, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** Raises a claim's proofs count by one; the store refuses a SETTLED or VOID claim, or one in a closed period. */
+export async function addProof(id: number): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/proof`, {}, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }

@@ -228,6 +228,15 @@ public final class ClaimController {
             }
             return;
         }
+        if ("proof".equals(ctx.pathParam("action"))) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                Map<String, Object> claim = addProof(c, sheet, text(ctx.header("X-User")), claimId);
+                c.commit();
+                ctx.json(claim);
+            }
+            return;
+        }
         if ("resettle".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
@@ -412,6 +421,13 @@ public final class ClaimController {
             boolean bound = stated && !"PENDING".equals(status);
             due = withLate(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), status,
                     f.date, dueBy, roundDate, Late.of(c, sheet));
+            // A claim due above the proof threshold in force on its date needs a proof to be settled
+            // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
+            BigDecimal threshold = SettingsController.history(c, sheet).proofThreshold(f.date);
+            if (due != null && threshold != null && due.compareTo(threshold) > 0 && proofs(c, sheet, claimId) == 0) {
+                throw new ConflictResponse("The claim needs a proof before it can be settled",
+                        Map.of("reason", "NEEDS_PROOF"));
+            }
             // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within
             // any); one above it goes to PENDING for a steward to approve.
             if ("settle".equals(action) && due != null
@@ -588,6 +604,79 @@ public final class ClaimController {
                 openedBy, f.corrects, dueBy), stated, statedDue));
     }
 
+    /** The statuses whose claims take no more proofs. */
+    private static final Set<String> NO_PROOFS = Set.of("SETTLED", "VOID");
+
+    /** A claim's proofs count. */
+    private static int proofs(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proofs FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    /**
+     * Raises a claim's proofs count by one inside the caller's transaction; refuses a SETTLED or VOID
+     * claim and one dated inside a closed period. Writes CLAIM_PROOF_ADDED ending with the new count.
+     */
+    private static Map<String, Object> addProof(Connection c, String sheet, String user, long claimId)
+            throws SQLException {
+        String personName;
+        Fields f;
+        String status;
+        String number;
+        int proofs;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.proofs "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personName = rs.getString(1);
+                f = new Fields(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getString(7));
+                status = rs.getString(5);
+                number = rs.getString(6);
+                proofs = rs.getInt(8);
+            }
+        }
+        PeriodController.refuseIfClosed(c, sheet, f.date);
+        if (NO_PROOFS.contains(status)) {
+            throw new ConflictResponse("A " + status + " claim takes no more proofs");
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            ps.setString(3, status);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        List<String> fields = new ArrayList<>(List.of("person=" + personName,
+                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));
+        if (number != null) {
+            fields.add("number=" + number);
+        }
+        fields.add("proofs=" + (proofs + 1));
+        Audit.change("CLAIM_PROOF_ADDED", sheet, user, fields.toArray(String[]::new));
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return withLog(c, sheet, claim(rs));
+            }
+        }
+    }
+
     /**
      * Writes a line of a claim's status log, inside the caller's transaction, once the claim has its
      * new status: the status, who moved it, the sheet's today, and the claim's due as it shows now.
@@ -642,7 +731,7 @@ public final class ClaimController {
         return claim;
     }
 
-    /** Puts on each claim of the sheet its status log ({@code log}: its lines, oldest first) and its deferred-until date ({@code deferredUntil}, null when never deferred). */
+    /** Puts on each claim of the sheet its status log ({@code log}: its lines, oldest first), its deferred-until date ({@code deferredUntil}, null when never deferred) and its proofs count ({@code proofs}). */
     static void withLogs(Connection c, String sheet, List<Map<String, Object>> claims) throws SQLException {
         Map<Long, List<String>> logs = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -655,20 +744,26 @@ public final class ClaimController {
                 }
             }
         }
-        // Each claim's deferred-until date (null when never deferred).
+        // Each claim's deferred-until date (null when never deferred) and proofs count.
         Map<Long, String> deferred = new java.util.HashMap<>();
+        Map<Long, Integer> proofs = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until FROM claim WHERE sheet_id = ? AND deferred_until IS NOT NULL")) {
+                "SELECT id, deferred_until, proofs FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    deferred.put(rs.getLong(1), rs.getDate(2).toLocalDate().toString());
+                    java.sql.Date until = rs.getDate(2);
+                    if (until != null) {
+                        deferred.put(rs.getLong(1), until.toLocalDate().toString());
+                    }
+                    proofs.put(rs.getLong(1), rs.getInt(3));
                 }
             }
         }
         for (Map<String, Object> claim : claims) {
             claim.put("log", logs.getOrDefault((Long) claim.get("id"), List.of()));
             claim.put("deferredUntil", deferred.get((Long) claim.get("id")));
+            claim.put("proofs", proofs.getOrDefault((Long) claim.get("id"), 0));
         }
     }
 

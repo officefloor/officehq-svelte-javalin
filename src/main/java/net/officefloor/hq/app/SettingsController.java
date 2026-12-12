@@ -38,7 +38,7 @@ public final class SettingsController {
 
     /**
      * GET /api/sheets/{id}/settings — the values in force on the sheet's today: {clerkLimit, floor,
-     * cap, terms, gradeTerms, latePct, policyDate, periodNumberingFrom, roles: [{user, role}]}.
+     * cap, terms, gradeTerms, latePct, proofThreshold, policyDate, periodNumberingFrom, roles: [{user, role}]}.
      */
     public static void get(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -77,6 +77,8 @@ public final class SettingsController {
         }
         m.put("gradeTerms", gradeTerms);
         m.put("latePct", h.latePct(today).setScale(2).toPlainString());
+        BigDecimal threshold = h.proofThreshold(today);
+        m.put("proofThreshold", threshold == null ? null : threshold.setScale(2).toPlainString());
         LocalDate policy = policyDateSet(c, sheet);
         m.put("policyDate", policy == null ? "" : policy.toString());
         LocalDate numbering = periodNumberingFrom(c, sheet);
@@ -147,15 +149,17 @@ public final class SettingsController {
         }
         keys.add(new DatedKey("latePct", "late-pct", PCT,
                 "The late percent must be 0.00 or more, with up to two decimals", true));
+        keys.add(new DatedKey("proofThreshold", "proof-threshold", LIMIT,
+                "The proof threshold must be 0.00 or more, with up to two decimals", true));
         return keys;
     }
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?,
-     * latePct?, policyDate?, periodNumberingFrom?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, policyDate?, periodNumberingFrom?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
-     * sheet's today); one already recorded from that date is replaced. A blank clerk limit or cap
-     * means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
+     * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
+     * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
      * 0.00), blank terms of a grade the sheet's terms. A blank policy date is the sheet's today, a
      * blank period numbering from-date turns it off. Answers the values in force on the sheet's today.
      */
@@ -364,6 +368,12 @@ public final class SettingsController {
         /** The clerk limit in force on a date, or null when there is none. */
         BigDecimal clerkLimit(LocalDate date) {
             String v = on("clerk-limit", date);
+            return v == null ? null : new BigDecimal(v);
+        }
+
+        /** The proof threshold in force on a date, or null when there is none. */
+        BigDecimal proofThreshold(LocalDate date) {
+            String v = on("proof-threshold", date);
             return v == null ? null : new BigDecimal(v);
         }
 
