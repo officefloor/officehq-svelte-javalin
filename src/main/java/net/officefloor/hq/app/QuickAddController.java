@@ -40,9 +40,12 @@ public final class QuickAddController {
             try {
                 Rollup.Snapshot before = Rollup.before(c, sheet);
                 ClaimController.Fields f = ClaimController.fields(claimInput, c, sheet);
-                PeriodController.refuseIfClosed(c, sheet, f.date());
                 Map<String, Object> person = PersonController.findByName(c, sheet, name);
                 boolean created = person == null;
+                // The claim's period is the one its due-by would fall in: a new person is of grade A.
+                PeriodController.refuseIfClosed(c, sheet, created
+                        ? f.date().plusDays(SettingsController.termsOf(c, sheet, "A", f.date()))
+                        : ClaimController.dueByFor(c, sheet, ((Number) person.get("id")).longValue(), f.date()));
                 if (!created) {
                     PersonController.refuseIfRetired(c, sheet, ((Number) person.get("id")).longValue(), f.date());
                 }

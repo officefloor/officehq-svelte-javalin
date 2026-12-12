@@ -233,7 +233,7 @@ public final class Rollup {
     }
 
     /**
-     * A period's due-total as the screen shows it: the figures (as shown now) of the claims dated from
+     * A period's due-total as the screen shows it: the figures (as shown now) of the claims due by from
      * {@code from} to {@code to}, both inclusive, that count by the status they had at the end of
      * {@code to} as their status log records it (SETTLED, OPEN bound by a statement, and OPEN or
      * PENDING not within a hold; never one still deferred, nor one added after {@code to}), added
@@ -269,7 +269,7 @@ public final class Rollup {
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
                         + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + ") FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + " AND cl.claim_date BETWEEN ? AND ?")) {
+                        + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + " AND cl.due_by BETWEEN ? AND ?")) {
             ps.setDate(1, Date.valueOf(to));
             ps.setString(2, sheet);
             ps.setDate(3, Date.valueOf(from));

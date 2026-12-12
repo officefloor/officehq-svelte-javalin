@@ -145,10 +145,9 @@ export async function deferClaim(id: number, until: string): Promise<Claim> {
   return c;
 }
 
-/** A steward re-dates an OPEN or PENDING claim to `date` (yyyy-mm-dd). Its due-by and any figure a
- *  statement bound stay as they were; its period follows the new date, and while period numbering is on
- *  a claim whose period changes takes the next number of its new period. The store refuses a claim in a
- *  closed period, a new date inside one or after its person's retirement, and anyone but a steward. */
+/** A steward re-dates an OPEN or PENDING claim to `date` (yyyy-mm-dd). Its due-by, and so its period
+ *  and number, and any figure a statement bound stay as they were. The store refuses a claim due in a
+ *  closed period, a new date after its person's retirement, and anyone but a steward. */
 export async function redateClaim(id: number, date: string): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/redate`, { date }, session.user);

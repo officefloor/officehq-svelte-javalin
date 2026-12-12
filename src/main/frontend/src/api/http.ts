@@ -39,7 +39,7 @@ export function postJson<T>(path: string, body: unknown, user?: string): Promise
   });
 }
 
-/** Whether a failure is the store refusing a change to a claim dated inside a closed period. */
+/** Whether a failure is the store refusing a change to a claim due inside a closed period. */
 export function isPeriodClosed(e: unknown): boolean {
   if (!(e instanceof HttpError) || e.status !== 409) return false;
   const details = (e.body as { details?: { reason?: string } } | null)?.details;

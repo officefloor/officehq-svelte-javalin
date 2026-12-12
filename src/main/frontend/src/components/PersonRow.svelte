@@ -234,7 +234,7 @@
       rowError = {
         id: c.id,
         message: isPeriodClosed(e)
-          ? 'The claim is dated inside a closed period.'
+          ? 'The claim is due inside a closed period.'
           : isVoidWindow(e)
           ? 'A settled claim can only be voided within 7 days of its settlement.'
           : isNeedsProof(e)
@@ -270,7 +270,7 @@
       rowError = {
         id: c.id,
         message: isPeriodClosed(e)
-          ? 'The claim is dated inside a closed period.'
+          ? 'The claim is due inside a closed period.'
           : e instanceof HttpError && e.status === 409
           ? `A ${c.status} claim takes no more proofs.`
           : 'Could not add a proof to the claim.',
@@ -302,7 +302,7 @@
       rowError = {
         id: c.id,
         message: isPeriodClosed(e)
-          ? 'The claim is dated inside a closed period.'
+          ? 'The claim is due inside a closed period.'
           : e instanceof HttpError && e.status === 409
           ? `A ${c.status} claim cannot be deferred; only an OPEN one can.`
           : e instanceof HttpError && e.status === 400
@@ -336,7 +336,7 @@
       rowError = {
         id: c.id,
         message: isPeriodClosed(e)
-          ? 'The claim or its new date is inside a closed period.'
+          ? 'The claim is due inside a closed period.'
           : isPersonRetired(e)
           ? 'The new date is after the person\'s retirement.'
           : isNotSteward(e)
@@ -374,7 +374,7 @@
         message: isNotSteward(e)
           ? 'Your role may not move a claim.'
           : isPeriodClosed(e)
-          ? 'The claim is dated inside a closed period.'
+          ? 'The claim is due inside a closed period.'
           : isPersonRetired(e)
           ? 'That person is retired before the claim\'s date.'
           : e instanceof HttpError && e.status === 409
@@ -408,7 +408,7 @@
       rowError = {
         id: c.id,
         message: isPeriodClosed(e)
-          ? 'The claim is dated inside a closed period.'
+          ? 'The claim is due inside a closed period.'
           : isNotAllowed(e)
           ? 'Your role may not open a claim, so it may not split one.'
           : e instanceof HttpError && e.status === 409
@@ -479,8 +479,8 @@
       ? `${c.lockedBy} is editing this claim.`
       : c.status !== 'DRAFT'
       ? 'Only a DRAFT claim can be edited; void it and add a new one.'
-      : periodOf(c.date)?.closed
-      ? 'The claim is dated inside a closed period, so it cannot be edited.'
+      : periodOf(c.dueBy)?.closed
+      ? 'The claim is due inside a closed period, so it cannot be edited.'
       : null;
     if (refusal !== null) {
       rowError = { id: c.id, message: refusal };
@@ -664,7 +664,7 @@
           <td><span data-testid="claim-proofs">{c.proofs}</span>
             <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button></td>
           <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
-          <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
+          <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
           <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
           <td>
             <ol class="claim-log">

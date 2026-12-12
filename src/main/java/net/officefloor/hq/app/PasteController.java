@@ -85,7 +85,7 @@ public final class PasteController {
         input.put("note", parts.length > 3 ? parts[3] : "");
         ClaimController.Fields f = ClaimController.fields(input, c, sheet);
         long personId = ((Number) person.get("id")).longValue();
-        PeriodController.refuseIfClosed(c, sheet, f.date());
+        PeriodController.refuseIfClosed(c, sheet, ClaimController.dueByFor(c, sheet, personId, f.date()));
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
         ClaimController.refuseBadCorrection(c, sheet, personId, f);
         return new Line(personId, (String) person.get("name"), f);
