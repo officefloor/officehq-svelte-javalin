@@ -60,6 +60,33 @@ export class StaleEdit extends Error {
 
 export const people = $state({ sheet: '', list: [] as Person[] });
 
+/** The ids of the people the signed-in user watches on the active sheet. */
+export const watches = $state({ sheet: '', ids: [] as number[] });
+
+/** Whether the signed-in user watches the person. */
+export function isWatched(person: Person): boolean {
+  return watches.sheet === people.sheet && watches.ids.includes(person.id);
+}
+
+/** Re-read the people the signed-in user watches on the sheet. */
+export async function loadWatches(sheet: string): Promise<void> {
+  const ids = await getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`);
+  if (people.sheet === sheet) {
+    watches.sheet = sheet;
+    watches.ids = ids;
+  }
+}
+
+/** The signed-in user starts (true) or stops (false) watching the person. */
+export async function watchPerson(id: number, on: boolean): Promise<void> {
+  const sheet = people.sheet;
+  const ids = await postJson<number[]>(`${base(sheet)}/${id}/watch`, { on });
+  if (people.sheet === sheet) {
+    watches.sheet = sheet;
+    watches.ids = ids;
+  }
+}
+
 /** This screen's choice to list retired people too: off when the screen opens, and left as it is
  *  by loading a sheet. */
 export const peopleView = $state({ showRetired: false });
@@ -85,13 +112,16 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.starting = {};
   settings.dated = {};
   settings.roles = [];
-  const [list, claimList, rateList, periodList, settingValues, roleList] = await Promise.all([
+  watches.sheet = '';
+  watches.ids = [];
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
     fetchPeriods(sheet),
     fetchSettings(sheet),
     fetchRoles(sheet),
+    getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`),
   ]);
   if (people.sheet !== sheet) return;
   claims.list = claimList;
@@ -101,6 +131,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.starting = settingValues.starting;
   settings.dated = settingValues.dated;
   settings.roles = roleList;
+  watches.sheet = sheet;
+  watches.ids = watchIds;
   people.list = list;
 }
 

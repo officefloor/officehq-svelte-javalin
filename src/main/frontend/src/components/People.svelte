@@ -8,6 +8,8 @@
     takeStatement,
     retirePerson,
     holdPerson,
+    watchPerson,
+    isWatched,
     addPatron,
     isRetired,
     StaleEdit,
@@ -50,6 +52,8 @@
   const retiring = new Set<number>();
   // People whose hold is waiting for its answer: another press meanwhile is ignored.
   const holding = new Set<number>();
+  // People whose watch toggle is waiting for its answer: another press meanwhile is ignored.
+  const watching = new Set<number>();
   // The hold dates typed on each row, not yet added: blank from is the sheet's today, blank to is open-ended.
   let holdFroms = $state<Record<number, string>>({});
   let holdTos = $state<Record<number, string>>({});
@@ -216,6 +220,20 @@
     }
   }
 
+  async function toggleWatch(person: Person): Promise<void> {
+    if (watching.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    watching.add(person.id);
+    try {
+      await watchPerson(person.id, !isWatched(person));
+    } catch {
+      rowError = { id: person.id, message: 'Could not change watching the person.' };
+    } finally {
+      watching.delete(person.id);
+    }
+  }
+
   async function statement(person: Person): Promise<void> {
     if (stating.has(person.id)) return;
     rowError = null;
@@ -347,7 +365,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -372,6 +390,12 @@
                 {/each}
               </ul>
             {/if}
+          </td>
+          <td>
+            <span data-testid="person-watched">{isWatched(person) ? 'yes' : 'no'}</span>
+            <button type="button" data-testid="person-watch" onclick={() => toggleWatch(person)}>
+              {isWatched(person) ? 'Unwatch' : 'Watch'}
+            </button>
           </td>
           <td data-testid="person-patrons">{patronNames(person)}</td>
           <td data-testid="person-backing">{personBacking(person, people.list)}</td>
@@ -443,7 +467,7 @@
         <td></td>
         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
         <td data-testid="rollup-overdue-total">{overdueTotal(people.list)}</td>
-        <td colspan={10 + periods.list.length}></td>
+        <td colspan={11 + periods.list.length}></td>
       </tr>
     </tfoot>
   </table>

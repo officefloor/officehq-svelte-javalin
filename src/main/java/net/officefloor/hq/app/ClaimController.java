@@ -526,6 +526,7 @@ public final class ClaimController {
             Audit.change(event, sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date(), "number=" + auditNumber,
                     "due=" + (settledDue == null ? "n/a" : claim.settledDue()));
+            WatchController.notify(c, sheet, by, was.personId(), stored.person(), auditNumber);
         } else if (reason != null) {
             Audit.change(event, sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date(), "number=" + auditNumber, "reason=" + reason);
@@ -586,6 +587,7 @@ public final class ClaimController {
             fields.add("old=" + (was.settledDue() == null ? "n/a" : was.settledDue()));
             fields.add("new=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
             Audit.change("CLAIM_RESETTLED", sheet, by, fields.toArray(String[]::new));
+            WatchController.notify(c, sheet, by, was.personId(), stored.person(), claim.number());
             log(c, sheet, claimId, "SETTLED", by);
             before.audit(c, by);
             return withLog(c, sheet, claim);

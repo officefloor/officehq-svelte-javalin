@@ -1,6 +1,6 @@
 // The signed-in user and the active sheet, shared by every component.
 import { postJson } from '../api/http';
-import { loadPeople } from './people.svelte';
+import { loadPeople, loadWatches } from './people.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 
 export const session = $state({ user: '', sheet: '', today: '' });
@@ -8,6 +8,8 @@ export const session = $state({ user: '', sheet: '', today: '' });
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ name: string }>('/api/signin', { name });
   session.user = res.name;
+  // What the signed-in user watches is theirs: re-read it for the sheet already shown.
+  if (session.sheet) await loadWatches(session.sheet);
 }
 
 export async function loadSheet(id: string): Promise<void> {
