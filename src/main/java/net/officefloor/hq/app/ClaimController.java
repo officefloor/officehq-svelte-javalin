@@ -119,6 +119,13 @@ public final class ClaimController {
             }
             // Written only once the change has been accepted; committed after the record is kept.
             audit("CLAIM_ADDED", sheet, user, personName, f);
+            if (PeriodController.softClosedAt(c, sheet, f.date)) {
+                try (PreparedStatement lp = c.prepareStatement("UPDATE claim SET late_entry = TRUE WHERE id = ?")) {
+                    lp.setLong(1, id);
+                    lp.executeUpdate();
+                }
+                audit("LATE_ENTRY", sheet, user, personName, f);
+            }
             log(c, sheet, id, "DRAFT", user);
             return withLog(c, sheet, withStated(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null,
                     f.corrects, dueBy), false, null));
@@ -969,8 +976,9 @@ public final class ClaimController {
         Map<Long, Integer> proofs = new java.util.HashMap<>();
         Map<Long, String> splitFrom = new java.util.HashMap<>();
         Map<Long, String> lockedBy = new java.util.HashMap<>();
+        java.util.Set<Long> late = new java.util.HashSet<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -985,6 +993,9 @@ public final class ClaimController {
                     if (rs.getString(5) != null) {
                         lockedBy.put(rs.getLong(1), rs.getString(5));
                     }
+                    if (rs.getBoolean(6)) {
+                        late.add(rs.getLong(1));
+                    }
                 }
             }
         }
@@ -994,6 +1005,7 @@ public final class ClaimController {
             claim.put("proofs", proofs.getOrDefault((Long) claim.get("id"), 0));
             claim.put("splitFrom", splitFrom.get((Long) claim.get("id")));
             claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
+            claim.put("lateEntry", late.contains((Long) claim.get("id")));
         }
     }
 

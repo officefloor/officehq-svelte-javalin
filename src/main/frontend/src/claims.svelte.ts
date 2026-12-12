@@ -15,7 +15,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The number of the claim this one was split off (null for one that was not split off another). */
   splitFrom: string | null;
   /** The user whose open editor locks the claim for everyone else (null when it is not locked). */
-  lockedBy: string | null };
+  lockedBy: string | null;
+  /** Whether the claim was added while its period was soft-closed. */
+  lateEntry: boolean };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 

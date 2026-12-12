@@ -599,7 +599,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -623,6 +623,7 @@
             <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button></td>
           <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
           <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
+          <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
           <td>
             <ol class="claim-log">
               {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}

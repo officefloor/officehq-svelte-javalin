@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -15,10 +15,10 @@
   // The last refused action on a period row: cleared when the next action on any row is taken.
   let rowError = $state<{ id: number; message: string } | null>(null);
 
-  async function close(p: Period): Promise<void> {
+  async function close(p: Period, soft = false): Promise<void> {
     rowError = null;
     try {
-      await closePeriod(p.id);
+      await (soft ? softClosePeriod(p.id) : closePeriod(p.id));
     } catch (e) {
       rowError = {
         id: p.id,
@@ -145,11 +145,12 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{showDue(periodDueCents(p))}</td>
-          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
             {/if}
+            <button type="button" data-testid="period-soft-close" onclick={() => close(p, true)}>Soft close</button>
             <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
             {#if rowError?.id === p.id}<p data-testid="period-error" role="alert">{rowError.message}</p>{/if}
           </td>

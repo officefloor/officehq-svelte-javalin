@@ -10,6 +10,8 @@ import { claimDueCents, hundredths } from './rates.svelte';
  *  each person's figure for it at `personTotals` (by person id; a person added later has none). */
 export type Period = {
   id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
+  /** Soft-closed: its figures are fixed as when closed, but claims dated in it can still change. */
+  soft: boolean;
   personTotals?: Record<string, string>;
 };
 
@@ -58,6 +60,19 @@ export async function closePeriod(id: number): Promise<Period> {
   return p;
 }
 
+/** Soft-closes an open period, fixing its figures; the store refuses one already (soft-)closed. */
+export async function softClosePeriod(id: number): Promise<Period> {
+  const sheet = session.sheet;
+  const p = await postJson<Period>(`${base(sheet)}/${id}/soft-close`, {}, session.user);
+  if (session.sheet === sheet) periods.list = periods.list.map((x) => (x.id === p.id ? p : x));
+  return p;
+}
+
+/** Whether a period's figures are fixed: closed or soft-closed. */
+export function isFixed(p: Period): boolean {
+  return p.closed || p.soft;
+}
+
 /** Reopens a closed period, making its due-total live again; only a steward may, and the store
  *  refuses one that is not closed. */
 export async function reopenPeriod(id: number): Promise<Period> {
@@ -99,7 +114,7 @@ function countsInPeriod(c: Claim, person: Person, period: Period): boolean {
  *  by their status at the period's end, added up; a due that is n/a adds nothing. A closed period
  *  keeps the figure the person had when it was closed (0.00 for a person added since). */
 export function personPeriodDueCents(period: Period, person: Person): bigint {
-  if (period.closed && period.personTotals) {
+  if (isFixed(period) && period.personTotals) {
     const fixed = period.personTotals[String(person.id)];
     return fixed === undefined ? 0n : hundredths(fixed);
   }
@@ -114,7 +129,7 @@ export function personPeriodDueCents(period: Period, person: Person): bigint {
 
 /** A period's due-total: the people's figures for it added up. */
 export function periodDueCents(period: Period): bigint {
-  if (period.closed && !period.personTotals && period.closedTotal !== null) return hundredths(period.closedTotal);
+  if (isFixed(period) && !period.personTotals && period.closedTotal !== null) return hundredths(period.closedTotal);
   let cents = 0n;
   for (const person of people.list) cents += personPeriodDueCents(period, person);
   return cents;
