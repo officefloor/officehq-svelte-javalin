@@ -1,0 +1,235 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 60316f6..b8deb99 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -26,12 +26,15 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** The claim's tags: trimmed, lower-cased, without repeats, sorted (empty for none). */
+   tags: string[];
+   /** The claim's comments, oldest first, each as `<user> on <date>: <text>`. */
+-  comments: string[] };
++  comments: string[];
++  /** The number of the settle batch (bulk settle) that settled the claim; null when it was settled one at a time or not settled. */
++  batch: number | null };
+ export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+ export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
+ 
+ /** `tags` is every tag ever used on the sheet, sorted. */
+-export const claims = $state({ sheet: '', list: [] as Claim[], tags: [] as string[] });
++/** `lastBatch` is the number of the sheet's last settle batch (0 for none). */
++export const claims = $state({ sheet: '', list: [] as Claim[], tags: [] as string[], lastBatch: 0 });
+ 
+ /** Adds the claim's tags to the sheet's tags used. */
+ function noteTags(c: Claim): void {
+@@ -63,16 +66,19 @@ export async function loadClaims(sheet: string): Promise<void> {
+     claims.sheet = sheet;
+     claims.list = [];
+     claims.tags = [];
++    claims.lastBatch = 0;
+     selectedClaims.clear();
+   }
+   if (!sheet) return;
+-  const [list, tags] = await Promise.all([
++  const [list, tags, batch] = await Promise.all([
+     getJson<Claim[]>(`${base(sheet)}/claims`),
+     getJson<string[]>(`${base(sheet)}/tags`),
++    getJson<{ lastBatch: number }>(`${base(sheet)}/claims/settle-batch`),
+   ]);
+   if (session.sheet === sheet) {
+     claims.list = list;
+     claims.tags = tags;
++    claims.lastBatch = batch.lastBatch;
+   }
+ }
+ 
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b99038e..07797c9 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -409,6 +409,7 @@
+ 
+   <p>
+     <button type="button" data-testid="bulk-settle" onclick={settleSelected}>Settle selected ({selectedClaims.size})</button>
++    Last batch <strong data-testid="bulk-settle-batch">{claims.lastBatch || ''}</strong>
+     {#if settleResult}
+       Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
+       refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong>
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index d680101..ee6d6c7 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -9,7 +9,7 @@
+     selectedClaims,
+   } from '../claims.svelte';
+   import { session } from '../session.svelte';
+-  import { settings } from '../settings.svelte';
++  import { settings, isViewer } from '../settings.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
+   import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
+@@ -505,7 +505,7 @@
+     patronError = '';
+     const typed = (inlineAmounts[c.id] ?? '').trim();
+     const negative = typed.startsWith('-') && /[1-9]/.test(typed);
+-    const refusal = settings.roles.some((r) => r.user === session.user && r.role === 'viewer')
++    const refusal = isViewer(session.user)
+       ? 'A viewer may change nothing.'
+       : c.lockedBy !== null && c.lockedBy !== session.user
+       ? `${c.lockedBy} is editing this claim.`
+@@ -610,7 +610,7 @@
+   function openEditor(c: Claim): void {
+     rowError = null;
+     patronError = '';
+-    const refusal = settings.roles.some((r) => r.user === session.user && r.role === 'viewer')
++    const refusal = isViewer(session.user)
+       ? 'A viewer may change nothing.'
+       : c.lockedBy !== null && c.lockedBy !== session.user
+       ? `${c.lockedBy} is editing this claim.`
+@@ -791,7 +791,7 @@
+   </form>
+ 
+   <table data-testid="claims-list">
+-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th></th></tr></thead>
++    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th></th></tr></thead>
+     <tbody>
+       {#each claims as c (c.id)}
+         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
+@@ -806,6 +806,7 @@
+           <td data-testid="claim-due-by">{dueBy(c)}</td>
+           <td data-testid="claim-overdue">{isOverdue(c, person) ? 'yes' : 'no'}</td>
+           <td data-testid="claim-status">{c.status}</td>
++          <td data-testid="claim-batch">{c.batch ?? ''}</td>
+           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
+           <td data-testid="claim-ref">{c.ref ?? ''}</td>
+           <td data-testid="claim-tags">{(c.tags ?? []).join(', ')}</td>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index e90df95..96d4ba4 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -151,6 +151,14 @@ export async function setRole(user: string, role: Role): Promise<void> {
+   }
+ }
+ 
++/** Whether the user is a viewer on the sheet's today: a viewer acting as a steward by a delegation in
++ *  force today is not one (as the store decides). */
++export function isViewer(user: string): boolean {
++  const today = session.today;
++  if (settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return false;
++  return settings.roles.some((r) => r.user === user && r.role === 'viewer');
++}
++
+ /** Delegates the steward role to `user` from `from` to `to` (blank from: the sheet's today; blank to: the from-date). */
+ export async function delegate(user: string, from: string, to: string): Promise<void> {
+   const sheet = session.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 66cc9bf..f525f44 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -77,6 +77,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
++            config.routes.get("/api/sheets/{id}/claims/settle-batch", AsOf.read(ClaimController::lastSettleBatch));
+             config.routes.post("/api/sheets/{id}/claims/reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index bb82b40..a7d18b0 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -55,7 +55,7 @@ public final class ClaimController {
+ 
+     /** The columns {@link #claim(ResultSet)} reads, in its order. */
+     static final String COLUMNS =
+-            "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by";
++            "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by, settle_batch";
+ 
+     /** A claim read from a row of {@link #COLUMNS}. */
+     static Map<String, Object> claim(ResultSet rs) throws SQLException {
+@@ -63,6 +63,8 @@ public final class ClaimController {
+                 rs.getDate(4).toLocalDate(), rs.getString(5), rs.getString(6),
+                 rs.getString(7), rs.getBigDecimal(8), rs.getString(9),
+                 rs.getString(12), rs.getDate(13).toLocalDate());
++        long batch = rs.getLong(14);
++        m.put("batch", rs.wasNull() ? null : batch);
+         return withStated(m, rs.getBoolean(10), rs.getBigDecimal(11));
+     }
+ 
+@@ -453,6 +455,51 @@ public final class ClaimController {
+         ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
+     }
+ 
++    /** GET /api/sheets/{id}/claims/settle-batch — the number of the sheet's last settle batch (0 for none). */
++    public static void lastSettleBatch(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long last = 0;
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    last = rs.getLong(1);
++                }
++            }
++        }
++        ctx.json(Map.of("lastBatch", last));
++    }
++
++    /**
++     * Puts a claim just settled by a bulk settle into the batch: the first claim it settles takes the
++     * sheet's next batch number, inside that claim's transaction; answers the batch number.
++     */
++    private static long joinSettleBatch(Connection c, String sheet, long claimId, long batch) throws SQLException {
++        if (batch == 0) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE sheet SET last_settle_batch = last_settle_batch + 1 WHERE id = ?")) {
++                ps.setString(1, sheet);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    rs.next();
++                    batch = rs.getLong(1);
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, batch);
++            ps.setLong(2, claimId);
++            ps.setString(3, sheet);
++            ps.executeUpdate();
++        }
++        return batch;
++    }
++
+     /**
+      * Applies {@code action} to each claim of the body's {@code ids} in list order, each in its own
+      * transaction as if taken alone; answers how many went through and how many were refused.
+@@ -473,11 +520,15 @@ public final class ClaimController {
+         int done = 0;
+         int refused = wanted.size() - ordered.size();
+         Transition t = TRANSITIONS.get(action);
++        long batch = 0;
+         for (long claimId : ordered) {
+             try (Connection c = Database.dataSource().getConnection()) {
+                 c.setAutoCommit(false);
+                 try {
+                     changeStatus(c, sheet, user, claimId, action, t, "");
++                    if ("settle".equals(action)) {
++                        batch = joinSettleBatch(c, sheet, claimId, batch);
++                    }
+                     c.commit();
+                     done++;
+                 } catch (io.javalin.http.HttpResponseException e) {
+diff --git a/src/main/resources/db/migration/V61__settle_batch.sql b/src/main/resources/db/migration/V61__settle_batch.sql
+new file mode 100644
+index 0000000..d3ce53e
+--- /dev/null
++++ b/src/main/resources/db/migration/V61__settle_batch.sql
+@@ -0,0 +1,5 @@
++-- A settle batch: a bulk settle that settles at least one claim (one that goes to PENDING counts)
++-- takes the sheet's next batch number (1, 2, ...). Each claim it settles keeps that number; a claim
++-- settled one at a time has none. The sheet keeps the last batch number given (0 for none).
++ALTER TABLE sheet ADD COLUMN last_settle_batch BIGINT NOT NULL DEFAULT 0;
++ALTER TABLE claim ADD COLUMN settle_batch BIGINT;
