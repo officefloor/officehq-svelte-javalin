@@ -5,7 +5,7 @@
 // the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, personTagsOf, type Claim } from './claims.svelte';
+import { cents, money, claims, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, personTagsOf, type Claim } from './claims.svelte';
 import { people, type Grade, type Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { crews, type Crew } from './crews.svelte';
@@ -277,10 +277,42 @@ export function claimDue(claim: Claim, person: Person): string {
   return shown(claimDueCents(claim, person));
 }
 
-/** The sum of a person's counted claims' figures (a claim with no figure adds
+/** A share's part of a claim's figure in whole cents: the figure times the share / 100, rounded
+ *  half to even. */
+function partCents(figure: bigint, share: string): bigint {
+  return halfEven(figure * BigInt(cents(share)), 10000n);
+}
+
+/** What a counted claim's figure leaves its own person once each holder has taken their part;
+ *  null when it has no figure. */
+function ownCents(claim: Claim, person: Person): bigint | null {
+  const figure = claimDueCents(claim, person);
+  if (figure === null) return null;
+  return claim.shares.reduce((rest, s) => rest - partCents(figure, s.share), figure);
+}
+
+/** The parts a person holds of other people's claims that count (of one kind: all, SETTLED, or
+ *  OPEN and PENDING), in whole cents; null when they hold no part of a claim with a figure. */
+function heldPartsCents(person: Person, kind: 'all' | 'settled' | 'open' = 'all'): bigint | null {
+  let total: bigint | null = null;
+  for (const c of claims.list) {
+    const share = (c.shares ?? []).find((s) => s.personId === person.id);
+    if (share === undefined || !counts(c)) continue;
+    if (kind === 'settled' && c.status !== 'SETTLED') continue;
+    if (kind === 'open' && !isOpen(c)) continue;
+    const owner = people.list.find((p) => p.id === c.personId);
+    const figure = owner ? claimDueCents(c, owner) : null;
+    if (figure === null) continue;
+    total = (total ?? 0n) + partCents(figure, share.share);
+  }
+  return total;
+}
+
+/** The sum of a person's counted claims' figures, each less the parts its holders take, plus the
+ *  parts they hold of other people's counted claims (a claim with no figure adds
  *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted claim keeps a
  *  figure (settled, stated, due at another grade: the one in force on the claim's date, or due at
- *  a rate when the grade's rate has run out by today). */
+ *  a rate when the grade's rate has run out by today) or they hold a part of a claim with a figure. */
 function figuresCents(person: Person): bigint | null {
   const counted = claimsOf(person.id).filter(counts);
   const now = gradeNow(person);
@@ -289,8 +321,9 @@ function figuresCents(person: Person): bigint | null {
   // rate has run out by today, is a figure of its own too.
   const ownFigure = (c: Claim) =>
     keepsFigure(c) || ((ended || gradeOn(person, c.date) !== now) && claimDueCents(c, person) !== null);
-  if (rateOf(now) === null && !counted.some(ownFigure)) return null;
-  return counted.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
+  const held = heldPartsCents(person);
+  if (rateOf(now) === null && !counted.some(ownFigure) && held === null) return null;
+  return counted.reduce((sum, c) => sum + (ownCents(c, person) ?? 0n), held ?? 0n);
 }
 
 /** The sheet's cap in force on its today, in whole cents; null when there is none. */
@@ -462,7 +495,7 @@ export function overdueTotal(people: Person[]): string {
 function splitCents(person: Person, settled: boolean): bigint {
   return claimsOf(person.id)
     .filter((c) => counts(c) && (settled ? c.status === 'SETTLED' : isOpen(c)))
-    .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
+    .reduce((sum, c) => sum + (ownCents(c, person) ?? 0n), heldPartsCents(person, settled ? 'settled' : 'open') ?? 0n);
 }
 
 export function personSettledTotal(person: Person): string {

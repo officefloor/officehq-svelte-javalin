@@ -452,6 +452,27 @@ public final class Rollup {
                 }
             }
         }
+        // A shared claim's holders each take their part of its figure; its own person keeps the rest.
+        Map<Long, List<ShareController.Share>> shares = ShareController.sharesOf(c, sheet);
+        Map<Long, BigDecimal> given = new HashMap<>();
+        Map<Long, BigDecimal> received = new HashMap<>();
+        for (List<Counted> own : claims.values()) {
+            for (Counted cl : own) {
+                List<ShareController.Share> held = shares.get(cl.id());
+                if (held == null || !cl.dueCounts()) {
+                    continue;
+                }
+                BigDecimal figure = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), late, numbered);
+                if (figure == null) {
+                    continue;
+                }
+                for (ShareController.Share sh : held) {
+                    BigDecimal part = ShareController.part(figure, new BigDecimal(sh.share()));
+                    given.merge(cl.id(), part, BigDecimal::add);
+                    received.merge(sh.personId(), part, BigDecimal::add);
+                }
+            }
+        }
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dueFigures = new ArrayList<>();
@@ -493,7 +514,7 @@ public final class Rollup {
                             overdueCount++;
                         }
                         if (figure != null) {
-                            due = due.add(figure);
+                            due = due.add(figure.subtract(given.getOrDefault(cl.id(), BigDecimal.ZERO)));
                             if (isOverdue) {
                                 overdue = overdue.add(figure);
                             }
@@ -502,6 +523,12 @@ public final class Rollup {
                                 settled = settled.add(figure);
                             }
                         }
+                    }
+                    // The parts of other people's claims they hold a share of are figures of their own.
+                    BigDecimal part = received.get(id);
+                    if (part != null) {
+                        due = due.add(part);
+                        kept = true;
                     }
                     overdueFigures.add(overdue);
                     boolean na = rates.on(gradeToday, today) == null && !kept;

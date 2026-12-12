@@ -139,7 +139,18 @@ public final class ClaimController {
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
             boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments, Integer batch,
-            List<Line> lines, boolean waived, int proofPhotos, boolean held) {
+            List<Line> lines, boolean waived, int proofPhotos, boolean held, List<ShareController.Share> shares) {
+
+        /** A claim whose shares are not known here; {@link ClaimController#withLog} reads them from the store. */
+        Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String settledDue, String openedBy, boolean stated, String statedDue,
+                String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+                boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments, Integer batch,
+                List<Line> lines, boolean waived, int proofPhotos, boolean held) {
+            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, remindedOn, ref, tags, comments,
+                    batch, lines, waived, proofPhotos, held, List.of());
+        }
 
         /** How many of the claim's proofs are receipts: every proof that is not a photo. */
         @com.fasterxml.jackson.annotation.JsonProperty("proofReceipts")
@@ -159,10 +170,10 @@ public final class ClaimController {
         /** The claim with its status log, reminded date and reference. */
         Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged,
                 List<Comment> written, Integer settleBatch, List<Line> itemised, boolean isWaived, int photos,
-                boolean isHeld) {
+                boolean isHeld, List<ShareController.Share> held) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded,
-                    reference, tagged, written, settleBatch, itemised, isWaived, photos, isHeld);
+                    reference, tagged, written, settleBatch, itemised, isWaived, photos, isHeld, held);
         }
     }
 
@@ -459,7 +470,8 @@ public final class ClaimController {
         }
         return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged,
                 comments(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), settleBatch,
-                lines(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), waived, photos, held);
+                lines(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), waived, photos, held,
+                ShareController.sharesOf(c, sheet).getOrDefault(claim.id(), List.of()));
     }
 
     /** The claims, each with its status log read from the store. */
@@ -467,11 +479,13 @@ public final class ClaimController {
         Map<Long, List<LogEntry>> all = logs(c, sheet, null);
         Map<Long, List<Comment>> written = comments(c, sheet, null);
         Map<Long, List<Line>> itemised = lines(c, sheet, null);
+        Map<Long, List<ShareController.Share>> shared = ShareController.sharesOf(c, sheet);
         List<Claim> out = new ArrayList<>();
         for (Claim claim : claims) {
             out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags(),
                     written.getOrDefault(claim.id(), List.of()), claim.batch(),
-                    itemised.getOrDefault(claim.id(), List.of()), claim.waived(), claim.proofPhotos(), claim.held()));
+                    itemised.getOrDefault(claim.id(), List.of()), claim.waived(), claim.proofPhotos(), claim.held(),
+                    shared.getOrDefault(claim.id(), List.of())));
         }
         return out;
     }
@@ -2187,7 +2201,7 @@ public final class ClaimController {
         }
     }
 
-    private record Stored(Claim claim, String person) {
+    record Stored(Claim claim, String person) {
     }
 
     /** The claim {@code claimId} on the sheet with its person's name; 404 when there is none. */
@@ -2203,7 +2217,7 @@ public final class ClaimController {
         }
     }
 
-    private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
+    static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
                         + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, cl.late_entry, cl.proof_photos, cl.held"
@@ -2234,12 +2248,19 @@ public final class ClaimController {
 
     /** A claim with a number carries {@code number=} at the end of its audit line. */
     private static void audit(String event, String sheet, String by, String person, Claim claim, String number) {
-        if (number == null) {
-            Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date());
-        } else {
-            Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date(),
-                    "number=" + number);
+        auditWith(event, sheet, by, person, claim, number);
+    }
+
+    /** A claim line naming the claim (its number at the end of that when it has one), then {@code extra}. */
+    static void auditWith(String event, String sheet, String by, String person, Claim claim, String number,
+            String... extra) {
+        List<String> fields = new ArrayList<>(List.of("person=" + person, "amount=" + claim.amount(),
+                "date=" + claim.date()));
+        if (number != null) {
+            fields.add("number=" + number);
         }
+        fields.addAll(List.of(extra));
+        Audit.change(event, sheet, by, fields.toArray(String[]::new));
     }
 
     /** A number taken for a claim: the old plain sheet-wide number (always null now: numbers are FY<yyyy>-<n> or per period) and the number shown. */

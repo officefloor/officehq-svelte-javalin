@@ -106,6 +106,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/share", ShareController::share);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/comment", ClaimController::addComment);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/line", ClaimController::addLine);

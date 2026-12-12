@@ -13,6 +13,7 @@
     remindClaim,
     waiveClaim,
     holdClaim,
+    shareClaim,
     claimTimeline,
     commentClaim,
     commentLine,
@@ -464,6 +465,44 @@
     }
   }
 
+  // The person and share typed to share each claim with, by claim id.
+  let shareWith = $state<Record<number, string>>({});
+  let sharePct = $state<Record<number, string>>({});
+  const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
+
+  /** The claim's holders as shown: `<name> <share>`, comma and space separated. */
+  function sharesShown(claim: Claim): string {
+    return (claim.shares ?? [])
+      .map((s) => `${people.list.find((p) => p.id === s.personId)?.name ?? '?'} ${s.share}`)
+      .join(', ');
+  }
+
+  async function share(claim: Claim): Promise<void> {
+    actionError = null;
+    const to = Number(shareWith[claim.id] ?? '');
+    const pct = (sharePct[claim.id] ?? '').trim();
+    if (!to) {
+      actionError = { id: claim.id, message: 'Choose the person to share the claim with.' };
+      return;
+    }
+    if (!SHARE.test(pct) || cents(pct) <= 0) {
+      actionError = { id: claim.id, message: 'A share is a percent with up to two decimals, more than 0.00.' };
+      return;
+    }
+    try {
+      await shareClaim(claim.id, to, pct);
+      delete sharePct[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status === 'SETTLED' || claim.status === 'VOID' || claim.status === 'DELETED'
+            ? `A ${claim.status} claim cannot be shared.`
+            : 'Could not share the claim: the person already holds a share, or the shares would total more than 100.00.',
+      };
+    }
+  }
+
   function reset(): void {
     amount = '';
     date = '';
@@ -673,6 +712,7 @@
         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
         <td data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</td>
         <td data-testid="claim-held">{claim.held ? 'yes' : 'no'}</td>
+        <td data-testid="claim-shares">{sharesShown(claim)}</td>
         <td>
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}
@@ -858,6 +898,32 @@
             {/each}
           </select>
           <button type="button" data-testid="claim-reassign" onclick={() => reassign(claim)}>Move</button>
+          <select
+            data-testid="claim-share-select"
+            aria-label="Share with"
+            value={shareWith[claim.id] ?? ''}
+            onchange={(e) => {
+              shareWith[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          >
+            <option value="">Share with…</option>
+            {#each people.list.filter((p) => p.id !== personId) as other (other.id)}
+              <option value={String(other.id)}>{other.name}</option>
+            {/each}
+          </select>
+          <input
+            data-testid="claim-share-pct"
+            aria-label="Share percent"
+            placeholder="Share %"
+            inputmode="decimal"
+            value={sharePct[claim.id] ?? ''}
+            oninput={(e) => {
+              sharePct[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-share-add" onclick={() => share(claim)}>Share</button>
           {#if actionError?.id === claim.id}
             <p data-testid="claim-error" role="alert">{actionError.message}</p>
           {/if}

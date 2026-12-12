@@ -65,6 +65,15 @@ export interface Claim {
   comments: ClaimComment[];
   /** The claim's lines, oldest first. A claim with lines has their total as its amount. */
   lines: ClaimLine[];
+  /** The other people holding a share of the claim, in the order they were given one. */
+  shares: ClaimShare[];
+}
+
+/** A share of a claim: the person holding it and their percent (two decimals). Their part is the
+ *  claim's due times the share divided by 100, rounded half to even. */
+export interface ClaimShare {
+  personId: number;
+  share: string;
 }
 
 /** A line of a claim: a label, a whole quantity (at least 1) and a unit amount (two decimals). */
@@ -411,6 +420,18 @@ export async function waiveClaim(id: number): Promise<void> {
 export async function holdClaim(id: number): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/hold`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Gives a person a share (a percent, two decimals) of a claim. Rejects when the server refuses. */
+export async function shareClaim(id: number, personId: number, share: string): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/share`, {
+    personId,
+    share,
+  });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;
