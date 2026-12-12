@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b8050643ed22346808bd531f91268e1f0bcda7a6",
+  "reset_sha": "",
+  "preagent_sha": "1e5d53aeca19342ef6336051540b646832dcd249",
+  "prev_sha": "1e5d53aeca19342ef6336051540b646832dcd249",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.532312,
+    "input_tokens": 26,
+    "output_tokens": 5229,
+    "cache_read_tokens": 470180,
+    "cache_creation_tokens": 41699,
+    "num_turns": 14,
+    "duration_ms": 147156,
+    "duration_api_ms": 48032,
+    "model": "claude-opus-5-5",
+    "session_id": "b26613b8-3e34-41d4-8753-a5bdd4f77d95",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a grade select and a \"Save grade\" button. Saving records the chosen grade from the sheet's today, the same way the person form's save does. `bin/e2e` passes all 4 acceptance tests.\n\n**Server** (`PersonController.grade`, at `POST /api/sheets/{id}/people/{personId}/grade`):\n- It works like the existing bulk grade, but for one person. If the chosen grade differs from the current one, it's recorded from the sheet's today.\n- It writes one `PERSON_EDITED` line followed by the usual rollup lines.\n- It bumps the person's version. So if someone else has that person's editor open, their next save is refused as stale; the test checks this.\n- A grade other than A, B or C is refused. Viewers are refused by the existing viewer check, which runs before every change to a sheet.\n\n**Front end** (`People.svelte` and `people.svelte.ts`):\n- The new column has the `person-inline-grade` select and the `person-inline-grade-save` button.\n- The select starts on the grade the row shows.\n- A refused save shows the row's existing `person-error`. The error clears when the select changes or another action on that row is taken.\n- I added a \"Change grade\" table header and widened the footer label by one column so the totals still line up.\n\nOne behaviour to know about: saving the grade a person already has still writes a `PERSON_EDITED` line but records no new grade. That matches what the person form does.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.532312,
+        "num_turns": 14,
+        "duration_ms": 147156,
+        "duration_api_ms": 48032,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,157 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fd42869..d826009 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -27,6 +27,7 @@
+     personSelection,
+     setPersonSelected,
+     bulkGradePeople,
++    gradePerson,
+     bulkRetirePeople,
+     StaleEdit,
+     GRADES,
+@@ -465,6 +466,25 @@
+ 
+   const shown = $derived(sortKey === 'added' ? listed : [...listed].sort((a, b) => compareBy(sortKey, a, b)));
+ 
++  // The grade chosen on each row (unset: the grade the row shows), and rows whose save is waiting.
++  let inlineGrades = $state<Record<number, Grade>>({});
++  const grading = new Set<number>();
++
++  async function saveInlineGrade(person: Person): Promise<void> {
++    if (grading.has(person.id)) return;
++    rowError = null;
++    patronError = null;
++    grading.add(person.id);
++    try {
++      await gradePerson(person.id, inlineGrades[person.id] ?? gradeNow(person));
++      delete inlineGrades[person.id];
++    } catch {
++      rowError = { id: person.id, message: 'Could not save the grade.' };
++    } finally {
++      grading.delete(person.id);
++    }
++  }
++
+   async function unretire(person: Person): Promise<void> {
+     if (retiring.has(person.id)) return;
+     rowError = null;
+@@ -803,7 +823,7 @@
+   </div>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shown as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+@@ -821,6 +841,20 @@
+           <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
+           <td data-testid="person-origin">{person.origin ?? ''}</td>
+           <td data-testid="person-grade">{gradeNow(person)}</td>
++          <td>
++            <select
++              data-testid="person-inline-grade"
++              aria-label="Grade"
++              value={inlineGrades[person.id] ?? gradeNow(person)}
++              onchange={(e) => {
++                inlineGrades[person.id] = e.currentTarget.value as Grade;
++                if (rowError?.id === person.id) rowError = null;
++              }}
++            >
++              {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++            </select>
++            <button type="button" data-testid="person-inline-grade-save" onclick={() => saveInlineGrade(person)}>Save grade</button>
++          </td>
+           <td data-testid="person-terms">{person.terms ?? ''}</td>
+           <td data-testid="person-contact">{person.contact ?? ''}</td>
+           <td data-testid="person-tags">{personTagsOf(person).join(', ')}</td>
+@@ -972,7 +1006,7 @@
+     </tbody>
+     <tfoot>
+       <tr>
+-        <th colspan="8">Claimed total</th>
++        <th colspan="9">Claimed total</th>
+         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
+         <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
+         <td></td>
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index a2d8063..a6d8ca8 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -302,6 +302,13 @@ export async function bulkRetirePeople(ids: number[], date: string): Promise<num
+   return done.retired;
+ }
+ 
++/** Records `grade` for the person from the sheet's today, as the person form's save would. */
++export async function gradePerson(id: number, grade: Grade): Promise<void> {
++  const sheet = people.sheet;
++  const graded = await postJson<Person>(`${base(sheet)}/${id}/grade`, { grade });
++  if (people.sheet === sheet) replace(graded);
++}
++
+ /** Retires the person from `date` (blank: the sheet's today). */
+ export async function retirePerson(id: number, date: string): Promise<void> {
+   const sheet = people.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b86efcd..8c75ddd 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -56,6 +56,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people-bulk/grade", PersonController::bulkGrade);
+             config.routes.post("/api/sheets/{id}/people-bulk/retire", PersonController::bulkRetire);
+             config.routes.post("/api/sheets/{id}/people-import", PersonController::importPeople);
++            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::grade);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 0ef9fe6..2d2bba2 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -373,6 +373,45 @@ public final class PersonController {
+         ctx.json(reply);
+     }
+ 
++    /** The body of a row's grade save: the grade chosen on the row. */
++    public record GradeInput(String grade) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/grade — records the grade chosen on the person's row
++     * from the sheet's today, exactly as the person form's save would (with its PERSON_EDITED and
++     * rollup lines). Refused (400) when the grade is not A, B or C; 404 when there is no such person.
++     */
++    public static void grade(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        String by = SessionController.user(ctx);
++        GradeInput body = ctx.bodyAsClass(GradeInput.class);
++        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("The grade must be A, B or C");
++        }
++        Person result = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            Person current = lockedPerson(c, sheet, personId);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
++            // As the person form's save: the grade the row shows records no grade.
++            if (!grade.equals(current.grade())) {
++                recordGrade(c, sheet, personId, grade, SheetController.today(c, sheet));
++            }
++            Person p = person(c, sheet, personId);
++            audit("PERSON_EDITED", sheet, by, p);
++            before.audit(c, by);
++            return p;
++        });
++        ctx.json(result);
++    }
++
+     /** The body of a bulk grade: the selected people, the grade and its from-date (blank: the sheet's today). */
+     public record BulkGradeInput(List<Long> ids, String grade, String from) {
+     }
