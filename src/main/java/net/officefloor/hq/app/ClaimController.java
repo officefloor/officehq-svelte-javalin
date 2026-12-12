@@ -252,6 +252,14 @@ public final class ClaimController {
             boolean settling = "SETTLED".equals(t.to());
             if (settling) {
                 due = stated ? statedDue : liveDue(c, sheet, grade, f.amount, f.date);
+                // A clerk settles only a claim whose due is at or below the clerk limit; n/a is within any.
+                if (due != null && SettingsController.CLERK.equals(SettingsController.roleOf(c, sheet, user))) {
+                    BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                    if (limit != null && due.compareTo(limit) > 0) {
+                        throw new ForbiddenResponse("The claim's due is above the clerk limit",
+                                Map.of("reason", "CLERK_LIMIT"));
+                    }
+                }
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {

@@ -10,6 +10,8 @@
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import { loadPeriods } from '../periods.svelte';
+  import Settings from './Settings.svelte';
+  import { loadSettings } from '../settings.svelte';
 
   // Retired people have no row unless "show retired" is on; their claims count in every total.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
@@ -43,7 +45,7 @@
     quickName = '';
     quickAmount = '';
     quickError = '';
-    Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet)])
+    Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
       .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
 
@@ -138,6 +140,8 @@
 <Rates />
 
 <Periods />
+
+<Settings />
 
 <section data-testid="people">
   <h2>People</h2>

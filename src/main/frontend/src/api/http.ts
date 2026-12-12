@@ -42,3 +42,10 @@ export function isPersonRetired(e: unknown): boolean {
   const details = (e.body as { details?: { reason?: string } } | null)?.details;
   return details?.reason === 'PERSON_RETIRED';
 }
+
+/** Whether a failure is the store refusing a clerk's settling of a claim due above the clerk limit. */
+export function isClerkLimit(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 403) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'CLERK_LIMIT';
+}

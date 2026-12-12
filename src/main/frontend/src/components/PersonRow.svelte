@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit } from '../api/http';
   import { takeStatement, retirePerson, holdPerson, liveClaims, type Person } from '../people.svelte';
   import {
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
@@ -98,6 +98,8 @@
           ? 'The claim is dated inside a closed period.'
           : e instanceof HttpError && e.status === 409
           ? `A ${c.status} claim cannot be changed that way.`
+          : isClerkLimit(e)
+          ? 'The claim is due above the clerk limit; a steward must settle it.'
           : e instanceof HttpError && e.status === 403
           ? 'The user who opened a claim cannot settle it.'
           : `Could not ${action} the claim.`,
