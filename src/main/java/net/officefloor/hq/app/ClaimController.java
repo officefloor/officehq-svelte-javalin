@@ -220,12 +220,15 @@ public final class ClaimController {
             // the sheet's floor); none when
             // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
             // Settling freezes in the late charge the claim has on the sheet's today.
+            Late late = Late.of(c, sheet);
             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
-                    : Late.of(c, sheet).withCharge(was.stated() && was.statedDue() != null
+                    : late.withCharge(was.stated() && was.statedDue() != null
                             ? new BigDecimal(was.statedDue())
                             : liveDue(new BigDecimal(was.amount()),
                                     rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())),
-                                    SettingController.floor(c, sheet)),
+                                    SettingController.floor(c, sheet),
+                                    late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
+                                            was.corrects()))),
                             new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()));
             // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
             // n/a is within any limit); a steward settles anything.
@@ -339,20 +342,48 @@ public final class ClaimController {
         return v == null ? null : v.setScale(2).toPlainString();
     }
 
-    /** amount × pct / 100, rounded half to even to the cent (as the screen works it); null without a rate. */
-    static BigDecimal due(BigDecimal amount, BigDecimal pct) {
-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    /** amount × pct / 100, rounded to the cent by {@code mode} (as the screen works it); null without a rate. */
+    static BigDecimal due(BigDecimal amount, BigDecimal pct, RoundingMode mode) {
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 
     /**
-     * What a sheet's late charge works from: its today, its terms and its late percent. A claim is
-     * overdue when it is OPEN and its due-by (its date plus the terms) is before today.
+     * The date a claim rounds by: its own date, or for a correction the date of the claim (of the
+     * same person) it corrects, when there is one.
      */
-    record Late(LocalDate today, int terms, BigDecimal pct) {
+    static LocalDate roundingDate(Connection c, String sheet, long personId, LocalDate date, Integer corrects)
+            throws SQLException {
+        if (corrects == null) {
+            return date;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_date FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setInt(3, corrects);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getDate(1).toLocalDate() : date;
+            }
+        }
+    }
+
+    /**
+     * What a sheet's late charge and rounding work from: its today, its terms, its late percent and
+     * its policy date (the sheet's today when blank). A claim is overdue when it is OPEN and its
+     * due-by (its date plus the terms) is before today.
+     */
+    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
 
         static Late of(Connection c, String sheet) throws SQLException {
-            return new Late(SheetController.today(c, sheet), SettingController.terms(c, sheet),
-                    SettingController.latePct(c, sheet));
+            LocalDate today = SheetController.today(c, sheet);
+            LocalDate policy = SettingController.policyDate(c, sheet);
+            return new Late(today, SettingController.terms(c, sheet), SettingController.latePct(c, sheet),
+                    policy == null ? today : policy);
+        }
+
+        /** How a claim rounding by {@code date} rounds: half up before the policy date, half to even on or after it. */
+        RoundingMode mode(LocalDate date) {
+            return date.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
         }
 
         /** The full 30 days an OPEN claim dated {@code date} is overdue on today; 0 when it is not. */
@@ -377,7 +408,7 @@ public final class ClaimController {
             if (figure == null || n == 0 || pct.signum() == 0) {
                 return figure;
             }
-            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(n))));
+            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(n)), mode(date)));
         }
     }
 
@@ -385,8 +416,8 @@ public final class ClaimController {
      * A claim's live due at {@code pct}: raised to the sheet's floor, except a correction's, which has
      * no floor; null without a rate.
      */
-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
-        BigDecimal due = due(amount, pct);
+    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
+        BigDecimal due = due(amount, pct, mode);
         return isCorrection(amount) ? due : floored(due, floor);
     }
 

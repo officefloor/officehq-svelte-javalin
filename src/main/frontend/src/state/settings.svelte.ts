@@ -1,6 +1,7 @@
-// The active sheet's settings (the clerk limit, the floor, the terms and the late percent) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
+import { session } from './session.svelte';
 
 export type RoleName = 'clerk' | 'steward';
 
@@ -35,6 +36,15 @@ export const LATE_PCT = /^(\d{1,7}(\.\d{1,2})?|\.\d{1,2})$/;
 /** The percent of an overdue claim's figure added per full 30 days overdue: 0.00 unless changed. */
 export function latePct(): string {
   return settings.values['late-pct'] || '0.00';
+}
+
+/** A policy date the server accepts: yyyy-mm-dd, or blank for the sheet's today. */
+export const POLICY_DATE = /^(\d{4}-\d{2}-\d{2})?$/;
+
+/** The date that splits rounding: a claim dated before it rounds half up, on or after it half to
+ *  even. The sheet's today when blank. */
+export function policyDate(): string {
+  return settings.values['policy-date'] || session.today;
 }
 
 function base(sheet: string): string {

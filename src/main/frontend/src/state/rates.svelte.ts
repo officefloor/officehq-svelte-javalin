@@ -6,7 +6,7 @@ import { cents, money, claimsOf, counts, isCorrection, type Claim } from './clai
 import type { Grade, Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { session } from './session.svelte';
-import { settings, termsDays, latePct } from './settings.svelte';
+import { settings, termsDays, latePct, policyDate } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -58,17 +58,38 @@ export function rateOf(grade: Grade): string | null {
   return rateOn(grade, session.today);
 }
 
-/** amount × rate / 100 in whole cents, rounded half to even (a negative amount rounds like its
- *  positive); null when there is no rate. Exact integer arithmetic: cents × hundredths-of-a-percent,
- *  divided by 10000. */
-function dueCents(amountCents: number, pct: string | null): bigint | null {
-  if (pct === null) return null;
-  if (amountCents < 0) return -(dueCents(-amountCents, pct) as bigint);
-  const product = BigInt(amountCents) * BigInt(cents(pct));
+/** How a claim's figures round: half up, or half to even. */
+type Rounding = 'half-up' | 'half-even';
+
+/** How a claim rounding by `date` rounds: half up before the sheet's policy date, half to even on
+ *  or after it. */
+function roundingOn(date: string): Rounding {
+  return date < policyDate() ? 'half-up' : 'half-even';
+}
+
+/** The date a claim rounds by: its own, or for a correction the date of the claim (of the same
+ *  person) it corrects. */
+function roundingDate(claim: Claim): string {
+  if (claim.corrects === null) return claim.date;
+  const corrected = claimsOf(claim.personId).find((c) => c.number === claim.corrects);
+  return corrected?.date ?? claim.date;
+}
+
+/** A non-negative product of cents × hundredths-of-a-percent, divided by 10000 and rounded. */
+function rounded(product: bigint, rounding: Rounding): bigint {
   const whole = product / 10000n;
   const rest = product % 10000n;
-  if (rest > 5000n || (rest === 5000n && whole % 2n === 1n)) return whole + 1n;
+  if (rest > 5000n || (rest === 5000n && (rounding === 'half-up' || whole % 2n === 1n))) return whole + 1n;
   return whole;
+}
+
+/** amount × rate / 100 in whole cents, rounded half up or half to even (a negative amount rounds
+ *  like its positive); null when there is no rate. Exact integer arithmetic: cents ×
+ *  hundredths-of-a-percent, divided by 10000. */
+function dueCents(amountCents: number, pct: string | null, rounding: Rounding): bigint | null {
+  if (pct === null) return null;
+  if (amountCents < 0) return -(dueCents(-amountCents, pct, rounding) as bigint);
+  return rounded(BigInt(amountCents) * BigInt(cents(pct)), rounding);
 }
 
 function shown(c: bigint | null): string {
@@ -103,9 +124,7 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
   if (figure === null || n === 0) return figure;
   const pct = BigInt(cents(latePct())) * BigInt(n);
   const product = figure * pct;
-  const whole = product / 10000n;
-  const rest = product % 10000n;
-  const charge = rest > 5000n || (rest === 5000n && whole % 2n === 1n) ? whole + 1n : whole;
+  const charge = product < 0n ? -rounded(-product, roundingOn(claim.date)) : rounded(product, roundingOn(claim.date));
   return figure + charge;
 }
 
@@ -116,11 +135,12 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
 export function claimDueCents(claim: Claim, person: Person): bigint | null {
   const grade = gradeOn(person, claim.date);
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
+  const rounding = roundingOn(roundingDate(claim));
   const base = claim.stated
     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
     : isCorrection(claim)
-      ? dueCents(cents(claim.amount), rateOn(grade, claim.date)) // a correction has no floor
-      : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
+      ? dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding) // a correction has no floor
+      : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding));
   return withLateCharge(claim, base);
 }
 

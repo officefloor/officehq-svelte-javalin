@@ -5,9 +5,12 @@ import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -16,7 +19,9 @@ import java.util.regex.Pattern;
  * The sheet's settings: {@code clerk-limit}, two decimals or blank (no limit); {@code floor}, two
  * decimals (1.00 to start), the least a claim's live due can be; {@code terms}, whole days (14 to
  * start), added to a claim's date to give its due-by; {@code late-pct}, two decimals (0.00 to start),
- * the percent of an overdue claim's figure added for every full 30 days it is overdue.
+ * the percent of an overdue claim's figure added for every full 30 days it is overdue;
+ * {@code policy-date}, yyyy-mm-dd or blank (the sheet's today): a claim dated before it rounds its live
+ * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date).
  */
 public final class SettingController {
 
@@ -24,6 +29,7 @@ public final class SettingController {
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
+    public static final String POLICY_DATE = "policy-date";
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -44,6 +50,8 @@ public final class SettingController {
             out.put(FLOOR, floor(c, sheet).toPlainString());
             out.put(TERMS, Integer.toString(terms(c, sheet)));
             out.put(LATE_PCT, latePct(c, sheet).toPlainString());
+            LocalDate policy = policyDate(c, sheet);
+            out.put(POLICY_DATE, policy == null ? "" : policy.toString());
         }
         ctx.json(out);
     }
@@ -81,6 +89,17 @@ public final class SettingController {
             }
             column = "late_pct";
             stored = new BigDecimal(raw).setScale(2);
+        } else if (POLICY_DATE.equals(key)) {
+            LocalDate d = null;
+            if (!raw.isEmpty()) {
+                try {
+                    d = LocalDate.parse(raw);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("The policy date must be yyyy-mm-dd, or blank");
+                }
+            }
+            column = "policy_date";
+            stored = d;
         } else {
             throw new BadRequestResponse("No such setting");
         }
@@ -90,7 +109,7 @@ public final class SettingController {
             // The floor and the late percent move dues, so the change audits the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, sheet);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
-                ps.setObject(1, stored);
+                ps.setObject(1, stored instanceof LocalDate d ? Date.valueOf(d) : stored);
                 ps.setString(2, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new NotFoundResponse("No such sheet");
@@ -138,6 +157,20 @@ public final class SettingController {
                     throw new NotFoundResponse("No such sheet");
                 }
                 return rs.getBigDecimal(1).setScale(2);
+            }
+        }
+    }
+
+    /** The sheet's policy date; null when blank (the sheet's today). */
+    static LocalDate policyDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                Date d = rs.getDate(1);
+                return d == null ? null : d.toLocalDate();
             }
         }
     }

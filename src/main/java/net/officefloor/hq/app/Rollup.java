@@ -80,7 +80,39 @@ public final class Rollup {
     }
 
     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
-            BigDecimal statedDue) {
+            BigDecimal statedDue, Integer corrects) {
+    }
+
+    /** The columns {@link #counted} reads, in order. */
+    private static final String COUNTED_COLUMNS =
+            "cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, cl.corrects";
+
+    private static Counted counted(ResultSet rs) throws SQLException {
+        return new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
+                rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getObject(8, Integer.class));
+    }
+
+    /** Each numbered claim's date, by person and number: what a correction rounds by. */
+    private static Map<Long, Map<Integer, LocalDate>> numberedDates(Connection c, String sheet) throws SQLException {
+        Map<Long, Map<Integer, LocalDate>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, claim_number, claim_date FROM claim WHERE sheet_id = ? AND claim_number IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getInt(2), rs.getDate(3).toLocalDate());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The date a counted claim rounds by: its own, or for a correction the corrected claim's. */
+    private static LocalDate roundingDate(Counted cl, Map<Long, Map<Integer, LocalDate>> numbered) {
+        if (cl.corrects() == null) {
+            return cl.date();
+        }
+        return numbered.getOrDefault(cl.personId(), Map.of()).getOrDefault(cl.corrects(), cl.date());
     }
 
     /**
@@ -88,12 +120,13 @@ public final class Rollup {
      * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
      */
     private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
-            BigDecimal floor, ClaimController.Late late) {
+            BigDecimal floor, ClaimController.Late late, Map<Long, Map<Integer, LocalDate>> numbered) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
         BigDecimal base = cl.stated() ? cl.statedDue()
-                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), floor);
+                : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), floor,
+                        late.mode(roundingDate(cl, numbered)));
         return late.withCharge(base, cl.amount(), cl.status(), cl.date());
     }
 
@@ -106,9 +139,10 @@ public final class Rollup {
         BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+        Map<Long, Map<Integer, LocalDate>> numbered = numberedDates(c, sheet);
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
+                "SELECT " + COUNTED_COLUMNS
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.sheet_id = ? AND " + COUNTED_CL
                         + " AND cl.claim_date >= ? AND cl.claim_date <= ?")) {
@@ -117,9 +151,8 @@ public final class Rollup {
             ps.setDate(3, Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Counted cl = new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3),
-                            rs.getDate(4).toLocalDate(), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7));
-                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), floor, late);
+                    Counted cl = counted(rs);
+                    BigDecimal f = figure(cl, rates, grades.getOrDefault(cl.personId(), List.of()), floor, late, numbered);
                     if (f != null) {
                         sum = sum.add(f);
                     }
@@ -150,16 +183,16 @@ public final class Rollup {
         BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+        Map<Long, Map<Integer, LocalDate>> numbered = numberedDates(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
+                "SELECT " + COUNTED_COLUMNS
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.sheet_id = ? AND " + COUNTED_CL)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Counted cl = new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3),
-                            rs.getDate(4).toLocalDate(), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7));
+                    Counted cl = counted(rs);
                     claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
                 }
             }
@@ -180,7 +213,7 @@ public final class Rollup {
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         claimed = claimed.add(cl.amount());
-                        BigDecimal figure = figure(cl, rates, personGrades, floor, late);
+                        BigDecimal figure = figure(cl, rates, personGrades, floor, late, numbered);
                         // A figure of its own: settled, stated, or due at another grade (the one in
                         // force on the claim's date).
                         kept |= cl.settledDue() != null || (cl.stated() && figure != null) || (figure != null

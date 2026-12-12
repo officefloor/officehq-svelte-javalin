@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, ROLES } from '../state/settings.svelte';
 
   let clerkLimit = $state('');
   let floor = $state('');
   let terms = $state('');
   let latePct = $state('');
+  let policyDate = $state('');
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false };
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -25,6 +26,7 @@
     const f = floor.trim();
     const t = terms.trim();
     const lp = latePct.trim();
+    const pd = policyDate.trim();
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
       return;
@@ -39,6 +41,10 @@
     }
     if (changed.latePct && !LATE_PCT.test(lp)) {
       settingsError = 'Type a late percent of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    if (changed.policyDate && !POLICY_DATE.test(pd)) {
+      settingsError = 'Type a policy date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
       return;
     }
     settingsBusy = true;
@@ -58,6 +64,10 @@
       if (changed.latePct) {
         await saveSetting('late-pct', lp);
         changed.latePct = false;
+      }
+      if (changed.policyDate) {
+        await saveSetting('policy-date', pd);
+        changed.policyDate = false;
       }
     } catch {
       settingsError = 'Could not save the settings.';
@@ -157,6 +167,26 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-late-pct-current">{settings.values['late-pct'] ?? ''}</strong></span>
+    <label>
+      Policy date
+      <input
+        data-testid="setting-policy-date"
+        placeholder="today"
+        bind:value={policyDate}
+        oninput={() => {
+          settingsError = '';
+          changed.policyDate = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets the sheet's today: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.policyDate = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-policy-date-current">{settings.values['policy-date'] ?? ''}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

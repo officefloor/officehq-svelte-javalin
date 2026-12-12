@@ -65,7 +65,9 @@ public final class StatementController {
                 } else {
                     String grade = person.gradeOn(LocalDate.parse(claim.date()));
                     figure = ClaimController.liveDue(new BigDecimal(claim.amount()),
-                            rateOn(c, sheet, grade, LocalDate.parse(claim.date())), floor);
+                            rateOn(c, sheet, grade, LocalDate.parse(claim.date())), floor,
+                            late.mode(ClaimController.roundingDate(c, sheet, personId, LocalDate.parse(claim.date()),
+                                    claim.corrects())));
                     // A due at another grade (the one in force on the claim's date) is a figure of its own.
                     kept |= figure != null && !grade.equals(person.grade());
                 }
