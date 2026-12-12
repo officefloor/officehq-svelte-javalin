@@ -256,6 +256,14 @@ export async function retirePerson(id: number, date: string): Promise<void> {
   if (people.sheet === sheet) replace(retired);
 }
 
+/** Moves the person one place up or down the list, swapping with their neighbour; the people are
+ *  re-read in their new order. */
+export async function movePerson(id: number, direction: 'up' | 'down'): Promise<void> {
+  const sheet = people.sheet;
+  const list = await postJson<Person[]>(`${base(sheet)}/${id}/move`, { direction });
+  if (people.sheet === sheet) people.list = list;
+}
+
 /** Adds a hold to the person from `from` (blank: the sheet's today) to `to` (blank: open-ended). */
 export async function holdPerson(id: number, from: string, to: string): Promise<void> {
   const sheet = people.sheet;

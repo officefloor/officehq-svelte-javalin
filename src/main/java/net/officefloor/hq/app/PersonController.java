@@ -484,6 +484,65 @@ public final class PersonController {
         ctx.json(saved);
     }
 
+    /** The body of a move: {@code up} or {@code down} the list. */
+    public record MoveInput(String direction) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/move — swaps the person's place in the list with the
+     * person above ({@code up}) or below ({@code down}); answers the sheet's people in list order.
+     * Refused (409) for the top row moving up or the bottom row moving down.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
+        MoveInput body = ctx.bodyAsClass(MoveInput.class);
+        String direction = body == null || body.direction() == null ? "" : body.direction().trim();
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("The direction must be up or down");
+        }
+        List<Person> moved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Person current = lockedPerson(c, sheet, personId);
+            List<long[]> order = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, list_pos FROM person WHERE sheet_id = ? AND merged_into IS NULL"
+                            + " AND transferred_to IS NULL ORDER BY list_pos, id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        order.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                    }
+                }
+            }
+            int at = 0;
+            while (order.get(at)[0] != personId) {
+                at++;
+            }
+            int to = direction.equals("up") ? at - 1 : at + 1;
+            if (to < 0) {
+                throw new ConflictResponse("The top row cannot move up");
+            }
+            if (to >= order.size()) {
+                throw new ConflictResponse("The bottom row cannot move down");
+            }
+            // Positions are renumbered in list order, so two people never share one, then the two swap.
+            try (PreparedStatement ps = c.prepareStatement("UPDATE person SET list_pos = ? WHERE id = ?")) {
+                for (int i = 0; i < order.size(); i++) {
+                    int place = i == at ? to : i == to ? at : i;
+                    ps.setLong(1, place + 1);
+                    ps.setLong(2, order.get(i)[0]);
+                    ps.executeUpdate();
+                }
+            }
+            Audit.change("PERSON_MOVED", sheet, by, "name=" + current.name(), "position=" + (to + 1));
+            before.audit(c, by);
+            return people(c, sheet);
+        });
+        ctx.json(moved);
+    }
+
     /** A hold's date as sent: null when blank; 400 when not yyyy-mm-dd. */
     private static LocalDate holdDate(String value, String what) {
         if (value == null || value.isBlank()) {
@@ -1139,7 +1198,7 @@ public final class PersonController {
     static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY id")) {
+                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

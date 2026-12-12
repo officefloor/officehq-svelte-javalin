@@ -8,6 +8,7 @@
     takeStatement,
     cancelStatement,
     retirePerson,
+    movePerson,
     holdPerson,
     watchPerson,
     isWatched,
@@ -389,6 +390,26 @@
       rowError = { id: person.id, message: 'Could not retire the person.' };
     } finally {
       retiring.delete(person.id);
+    }
+  }
+
+  // People whose move is waiting for its answer: another press meanwhile is ignored.
+  const moving = new Set<number>();
+
+  async function move(person: Person, direction: 'up' | 'down'): Promise<void> {
+    if (moving.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    moving.add(person.id);
+    try {
+      await movePerson(person.id, direction);
+    } catch {
+      rowError = {
+        id: person.id,
+        message: direction === 'up' ? 'The top row cannot move up.' : 'The bottom row cannot move down.',
+      };
+    } finally {
+      moving.delete(person.id);
     }
   }
 
@@ -793,6 +814,8 @@
               }}
             />
             <button type="button" data-testid="person-hold-toggle" onclick={() => hold(person)}>Hold</button>
+            <button type="button" data-testid="person-move-up" aria-label="Move up" onclick={() => move(person, 'up')}>Up</button>
+            <button type="button" data-testid="person-move-down" aria-label="Move down" onclick={() => move(person, 'down')}>Down</button>
             {#if rowError?.id === person.id}
               <p data-testid="person-error" role="alert">{rowError.message}</p>
             {/if}

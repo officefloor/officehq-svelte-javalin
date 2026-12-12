@@ -759,12 +759,13 @@ public final class ClaimController {
         return new Bulk(changed, wanted.size() - changed.size());
     }
 
-    /** The wanted claims on the sheet, in list order (people in the order they were added, newest claim first). */
+    /** The wanted claims on the sheet, in list order (people in their list positions, newest claim first). */
     private static List<Long> listOrder(String sheet, Set<Long> wanted) throws SQLException {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, listed DESC")) {
+                        "SELECT cl.id FROM claim cl JOIN person p ON p.id = cl.person_id"
+                                + " WHERE cl.sheet_id = ? ORDER BY p.list_pos, p.id, cl.listed DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
