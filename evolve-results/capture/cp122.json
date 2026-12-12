@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7e62ca087cc3381086ef4219589d69a947c4fa21",
+  "reset_sha": "",
+  "preagent_sha": "fc288fe9395bfcd5de64a4cc2f992e81d21ad8f1",
+  "prev_sha": "fc288fe9395bfcd5de64a4cc2f992e81d21ad8f1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.674135,
+    "input_tokens": 28,
+    "output_tokens": 8931,
+    "cache_read_tokens": 540455,
+    "cache_creation_tokens": 48414,
+    "num_turns": 14,
+    "duration_ms": 176366,
+    "duration_api_ms": 77037,
+    "model": "claude-opus-5-5",
+    "session_id": "afa08747-d162-44db-bb0c-7ef0d3fcf9e6",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now carry an optional from-date and to-date. All 4 tests in `bin/e2e` pass.\n\n**What it does now**\n- **Adding a member:** the pool's add-member row has new From and To fields (`pool-member-from`, `pool-member-to`). Leaving them blank means the membership has no start or end date. A badly formatted date, or a to-date before the from-date, is refused: the `pool-error` message shows and nothing is stored or written to the audit file. The server makes the same checks, and the database also rejects that date order.\n- **Audit:** `POOL_MEMBER_ADDED` gets ` from=<date>` and/or ` to=<date>` added at the end, only when they are given. Existing records are unchanged.\n- **Who counts:** a member whose dates don't include the sheet's today is left out of the pool's total share and balance, and gets no cut. Their `pool-cut` is blank, not `0.00`, and they add nothing to `person-cut-total` or `rollup-cut-total`. This works the same for people and for pools that are members of another pool.\n\n**Changes**\n- New migration `V73__pool_member_dates.sql` adds the two date columns to `pool_member`.\n- `PoolController.java` checks and stores the dates, writes them to the audit record, sends them back with each member, and leaves out-of-range members from the total and balance.\n- In `state/pools.svelte.ts`, a new `memberCurrent` check is used for the total share and the cuts. It compares against the sheet's today on screen, so it also follows a date set with \"as of\".\n- `Pools.svelte` has the two date fields, checks them before sending, and shows a member's dates next to them as `pool-member-dates`. That last item wasn't required; it's a new `data-testid`, so it becomes permanent once kept.\n\n**Not handled: merging people.** When two people in the same pool are merged, their shares are still added together into one membership, and that membership keeps the dates of the person it's merged into. The dates of the person merged away are dropped. The request didn't cover this, so I left it as it was.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.674135,
+        "num_turns": 14,
+        "duration_ms": 176366,
+        "duration_api_ms": 77037,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
