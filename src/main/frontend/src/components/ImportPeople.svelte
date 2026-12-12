@@ -3,8 +3,8 @@
 
   let text = $state('');
   let error = $state('');
-  // The last import's count; cleared while the next one runs.
-  let added = $state<number | null>(null);
+  // The last import's counts; cleared while the next one runs.
+  let result = $state<{ added: number; updated: number } | null>(null);
   // An import waiting for its answer: another meanwhile is ignored, so it adds its people once.
   let busy = false;
 
@@ -12,14 +12,14 @@
     event.preventDefault();
     if (busy) return;
     error = '';
-    added = null;
+    result = null;
     if (!text.trim()) {
       error = 'Paste lines of name,grade,terms,contact.';
       return;
     }
     busy = true;
     try {
-      added = await importPeople(text);
+      result = await importPeople(text);
       text = '';
     } catch {
       error = 'Could not import the people: check every line.';
@@ -35,6 +35,9 @@
     <textarea data-testid="import-people" rows="4" bind:value={text} oninput={() => (error = '')}></textarea>
   </label>
   <button type="submit" data-testid="import-submit">Import people</button>
-  {#if added !== null}<span>Added <strong data-testid="import-added">{added}</strong></span>{/if}
+  {#if result !== null}
+    <span>Added <strong data-testid="import-added">{result.added}</strong>, updated
+      <strong data-testid="import-updated">{result.updated}</strong></span>
+  {/if}
   {#if error}<p data-testid="import-error" role="alert">{error}</p>{/if}
 </form>

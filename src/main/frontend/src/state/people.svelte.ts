@@ -354,14 +354,20 @@ async function reloadAfterLeaving(sheet: string): Promise<void> {
   people.list = list;
 }
 
-/** Imports pasted lines of name,grade,terms,contact, each added as the person form would, or none;
- *  resolves to how many were added. */
-export async function importPeople(text: string): Promise<number> {
+/** Imports pasted lines of name,grade,terms,contact, or none: a line naming a person on the sheet
+ *  (by name or alias) updates them as the person form would, any other adds one; resolves to how
+ *  many were added and how many updated. */
+export async function importPeople(text: string): Promise<{ added: number; updated: number }> {
   const sheet = people.sheet;
-  const done = await postJson<{ added: number; people: Person[] }>(
+  const done = await postJson<{ added: number; updated: number; people: Person[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/people-import`,
     { text },
   );
-  if (people.sheet === sheet) people.list.push(...done.people);
-  return done.added;
+  if (people.sheet === sheet) {
+    for (const p of done.people) {
+      if (people.list.some((q) => q.id === p.id)) replace(p);
+      else people.list.push(p);
+    }
+  }
+  return { added: done.added, updated: done.updated };
 }

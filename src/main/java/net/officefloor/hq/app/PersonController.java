@@ -169,15 +169,18 @@ public final class PersonController {
     public record ImportInput(String text) {
     }
 
-    /** The people an import added, in the order of their lines. */
-    public record Imported(int added, List<Person> people) {
+    /** What an import did: how many it added and updated, and those people as stored now, in line order. */
+    public record Imported(int added, int updated, List<Person> people) {
     }
 
     /**
-     * POST /api/sheets/{id}/people-import — adds a person per pasted line of {@code name,grade,terms,contact}
-     * (terms and contact may be absent or blank), each as the person form adds one. Every line is
-     * checked first with the form's rules, and a name or contact given twice in the paste is refused;
-     * when any line fails nothing is added and nothing is written to the audit file.
+     * POST /api/sheets/{id}/people-import — per pasted line of {@code name,grade,terms,contact} (terms
+     * and contact may be absent or blank): a line whose name matches a person on the sheet (by name or
+     * alias, as names are compared) updates that person as the person form's save would — the grade
+     * from the sheet's today, the terms and contact only when the line gives them — writing
+     * PERSON_EDITED; any other line adds a person as the person form adds one. Every line is checked
+     * first with the form's rules, and a name, person or contact given twice in the paste is refused;
+     * when any line fails nothing is changed and nothing is written to the audit file.
      */
     public static void importPeople(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -202,7 +205,9 @@ public final class PersonController {
         Imported imported = Audit.held(() -> Database.transaction(c -> {
             Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole import
             Set<String> names = new HashSet<>();
+            Set<Long> targets = new HashSet<>();
             Set<String> contacts = new HashSet<>();
+            List<Person> matches = new ArrayList<>();
             for (PersonInput in : inputs) {
                 if (!names.add(key(c, in.name()))) {
                     throw new BadRequestResponse("The name " + in.name() + " is given twice in the paste");
@@ -210,18 +215,75 @@ public final class PersonController {
                 if (!in.contact().isEmpty() && !contacts.add(in.contact())) {
                     throw new BadRequestResponse("The contact " + in.contact() + " is given twice in the paste");
                 }
-                requireUniqueName(c, sheet, in.name(), null);
-                requireUniqueContact(c, sheet, in.contact().isEmpty() ? null : in.contact(), null);
+                Person match = byName(c, sheet, in.name());
+                matches.add(match);
+                String contact = in.contact().isEmpty() ? null : in.contact();
+                if (match == null) {
+                    requireUniqueName(c, sheet, in.name(), null);
+                    requireUniqueContact(c, sheet, contact, null);
+                } else {
+                    if (!targets.add(match.id())) {
+                        throw new BadRequestResponse("The person " + match.name() + " is given twice in the paste");
+                    }
+                    requireAliasesNotInTree(c, sheet, match.id());
+                    requireUniqueContact(c, sheet, contact, match.id());
+                }
             }
             List<Person> people = new ArrayList<>();
-            for (PersonInput in : inputs) {
-                people.add(insert(c, sheet, by, in.name(), in.grade(),
-                        in.terms().isEmpty() ? null : Integer.valueOf(in.terms()),
-                        in.contact().isEmpty() ? null : in.contact()));
+            int added = 0;
+            int updated = 0;
+            for (int i = 0; i < inputs.size(); i++) {
+                PersonInput in = inputs.get(i);
+                Integer terms = in.terms().isEmpty() ? null : Integer.valueOf(in.terms());
+                String contact = in.contact().isEmpty() ? null : in.contact();
+                Person match = matches.get(i);
+                if (match == null) {
+                    people.add(insert(c, sheet, by, in.name(), in.grade(), terms, contact));
+                    added++;
+                } else {
+                    people.add(importUpdate(c, sheet, by, match.id(), in.grade(), terms, contact));
+                    updated++;
+                }
             }
-            return new Imported(people.size(), people);
+            return new Imported(added, updated, people);
         }));
         ctx.status(201).json(imported);
+    }
+
+    /**
+     * Updates a matched person from an import line as the person form's save would, with no from-date:
+     * the grade is recorded from the sheet's today when it differs, and the terms and contact are set
+     * only when given (null: kept). Writes PERSON_EDITED and the rollup lines.
+     */
+    private static Person importUpdate(Connection c, String sheet, String by, long personId, String grade,
+            Integer givenTerms, String givenContact) throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        Person current = person(c, sheet, personId);
+        Integer terms = givenTerms == null ? current.terms() : givenTerms;
+        String contact = givenContact == null ? current.contact() : givenContact;
+        requireUniqueContact(c, sheet, contact, personId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET terms_days = ?, contact = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            ps.setObject(1, terms, Types.INTEGER);
+            ps.setString(2, contact);
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            executeUnique(ps);
+        }
+        if (!grade.equals(current.grade())) {
+            recordGrade(c, sheet, personId, grade, SheetController.today(c, sheet));
+        }
+        Person p = person(c, sheet, personId);
+        List<String> extra = new ArrayList<>();
+        if (!Objects.equals(terms, current.terms())) {
+            extra.add("terms=" + (terms == null ? "" : terms));
+        }
+        if (!Objects.equals(contact, current.contact())) {
+            extra.add("contact=" + (contact == null ? "" : contact));
+        }
+        audit("PERSON_EDITED", sheet, by, p, extra.toArray(String[]::new));
+        before.audit(c, by);
+        return p;
     }
 
     /**
