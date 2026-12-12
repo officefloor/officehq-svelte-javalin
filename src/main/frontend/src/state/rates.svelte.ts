@@ -6,7 +6,8 @@
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { cents, money, claims, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, personTagsOf, type Claim } from './claims.svelte';
-import { people, type Grade, type Person } from './people.svelte';
+import { people, poolMemberRetired, poolMemberHeld, type Grade, type Person } from './people.svelte';
+import { pools, personCutCents } from './pools.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { crews, type Crew } from './crews.svelte';
 import { sheetToday } from './session.svelte';
@@ -332,11 +333,21 @@ function capCents(): bigint | null {
   return cap ? BigInt(cents(cap)) : null;
 }
 
-/** A person's due-total held to the sheet's cap: the cap when their figures add up to more (an
- *  n/a is not capped). Everything that adds up due-totals adds these. */
+/** The cap a person's due-total is held to, in whole cents: the sheet's cap less their cut total
+ *  (the cap covers the due-total plus the cut total), not below 0.00; null when there is no cap. */
+function personCapCents(person: Person): bigint | null {
+  const cap = capCents();
+  if (cap === null) return null;
+  const cuts = personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired, poolMemberHeld);
+  const left = cap - BigInt(cuts.get(person.id) ?? 0);
+  return left < 0n ? 0n : left;
+}
+
+/** A person's due-total held to the sheet's cap less their cut total: that when their figures add up
+ *  to more (an n/a is not capped). Everything that adds up due-totals adds these. */
 export function personDueCents(person: Person): bigint | null {
   const sum = figuresCents(person);
-  const cap = capCents();
+  const cap = personCapCents(person);
   return sum === null || cap === null || sum <= cap ? sum : cap;
 }
 
@@ -344,7 +355,7 @@ export function personDue(person: Person): string {
   return shown(personDueCents(person));
 }
 
-/** What a person's figures add up to above the sheet's cap; 0.00 when not above it (or n/a). */
+/** What a person's figures add up to above the sheet's cap less their cut total; 0.00 when not above it (or n/a). */
 export function personExcess(person: Person): string {
   const sum = figuresCents(person);
   const capped = personDueCents(person);

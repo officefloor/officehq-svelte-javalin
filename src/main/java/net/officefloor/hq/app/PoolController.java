@@ -155,6 +155,113 @@ public final class PoolController {
         }
     }
 
+    /**
+     * Each person's cut total as the screen shows it, by person id: their cuts of the sheet's pot across
+     * every pool they are a member of, added up, as of the sheet's today (see the screen's pools state:
+     * a pool that is a member of none shares out the pot, a member pool its cut in the pool above; a
+     * balanced pool only; a retired or held person cuts 0.00, their share spread over the others; the
+     * remainder to the smallest non-zero cut, the latest added on a tie). People with no cut are absent.
+     */
+    static Map<Long, BigDecimal> cutsByPerson(Connection c, String sheet) throws SQLException {
+        Map<Long, BigDecimal> out = new HashMap<>();
+        BigDecimal pot = SettingController.pot(c, sheet);
+        if (pot == null) {
+            return out;
+        }
+        List<Pool> list = pools(c, sheet);
+        Set<Long> held = new HashSet<>(held(c, sheet, SheetController.today(c, sheet)));
+        Map<String, Map<String, Long>> all = new HashMap<>();
+        for (Pool p : list) {
+            cutsOf(list, p, pot.movePointRight(2).longValueExact(), held, all, new HashSet<>());
+        }
+        Map<Long, Long> cents = new LinkedHashMap<>();
+        for (Pool p : list) {
+            Map<String, Long> cuts = all.get(p.name());
+            if (cuts == null) {
+                continue;
+            }
+            for (Member m : p.members()) {
+                if (m.personId() == null) {
+                    continue;
+                }
+                Long cut = cuts.get(memberKey(m));
+                if (cut != null) {
+                    cents.merge(m.personId(), cut, Long::sum);
+                }
+            }
+        }
+        cents.forEach((id, v) -> out.put(id, BigDecimal.valueOf(v, 2)));
+        return out;
+    }
+
+    private static String memberKey(Member m) {
+        return m.pool() != null ? "pool:" + m.pool() : String.valueOf(m.personId());
+    }
+
+    /** A pool's cuts in cents by member key (memoised in {@code all}); null when it has none. */
+    private static Map<String, Long> cutsOf(List<Pool> list, Pool pool, long pot, Set<Long> held,
+            Map<String, Map<String, Long>> all, Set<String> seen) {
+        if (all.containsKey(pool.name())) {
+            return all.get(pool.name());
+        }
+        if (!seen.add(pool.name())) {
+            return null;
+        }
+        Pool above = list.stream().filter(p -> p.members().stream().anyMatch(m -> pool.name().equals(m.pool())))
+                .findFirst().orElse(null);
+        Long own = pot;
+        if (above != null) {
+            Map<String, Long> up = cutsOf(list, above, pot, held, all, seen);
+            own = up == null ? null : up.get("pool:" + pool.name());
+        }
+        Map<String, Long> cuts = own == null ? null : poolCuts(pool, own, held);
+        all.put(pool.name(), cuts);
+        return cuts;
+    }
+
+    private static long shareCents(Member m) {
+        return new BigDecimal(m.share()).movePointRight(2).longValue();
+    }
+
+    /** Each current member's cut of {@code pot} cents in a balanced pool; null when unbalanced or none cut. */
+    private static Map<String, Long> poolCuts(Pool pool, long pot, Set<Long> held) {
+        List<Member> members = pool.members().stream().filter(Member::current).toList();
+        if (members.stream().mapToLong(PoolController::shareCents).sum() != 10000) {
+            return null;
+        }
+        List<Member> cutting = members.stream()
+                .filter(m -> m.pool() != null || (!m.retired() && !held.contains(m.personId()))).toList();
+        if (cutting.isEmpty() && members.stream().allMatch(m -> m.pool() == null && m.retired())) {
+            return null;
+        }
+        long denom = cutting.stream().mapToLong(PoolController::shareCents).sum();
+        Map<String, Long> cents = new LinkedHashMap<>();
+        for (Member m : members) {
+            cents.put(memberKey(m), 0L);
+        }
+        long sum = 0;
+        Member target = null;
+        long targetSize = 0;
+        for (Member m : cutting) {
+            long cut = BigDecimal.valueOf(pot * shareCents(m))
+                    .divide(BigDecimal.valueOf(denom), 0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+            cents.put(memberKey(m), cut);
+            sum += cut;
+            long size = Math.abs(cut);
+            if (size != 0 && (targetSize == 0 || size <= targetSize)) {
+                target = m;
+                targetSize = size;
+            }
+        }
+        if (target == null && !cutting.isEmpty()) {
+            target = cutting.get(cutting.size() - 1);
+        }
+        if (target != null) {
+            cents.merge(memberKey(target), pot - sum, Long::sum);
+        }
+        return cents;
+    }
+
     /** The people of the sheet with a hold in force on {@code day}. */
     private static List<Long> held(Connection c, String sheet, LocalDate day) throws SQLException {
         List<Long> out = new ArrayList<>();
@@ -237,7 +344,8 @@ public final class PoolController {
         String memberPool = body.pool() == null ? "" : body.pool().trim();
         if (!memberPool.isEmpty()) {
             Pool pool = Database.transaction(c -> {
-                lockSheet(c, sheet);
+                // Cuts count against the cap, so a new member can move dues.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
                 Long id = poolId(c, sheet, poolName);
                 if (id == null) {
                     throw new NotFoundResponse("No such pool");
@@ -258,6 +366,7 @@ public final class PoolController {
                 }
                 Audit.change("POOL_MEMBER_ADDED", sheet, by, "pool=" + poolName, "name=" + memberPool,
                         "share=" + share.toPlainString() + dates);
+                before.audit(c, by);
                 return pools(c, sheet).stream().filter(p -> p.name().equals(poolName)).findFirst().orElseThrow();
             });
             ctx.status(201).json(pool);
@@ -268,7 +377,8 @@ public final class PoolController {
         }
         long personId = body.personId();
         Pool pool = Database.transaction(c -> {
-            lockSheet(c, sheet);
+            // Cuts count against the cap, so a new member can move dues.
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Long id = poolId(c, sheet, poolName);
             if (id == null) {
                 throw new NotFoundResponse("No such pool");
@@ -305,6 +415,7 @@ public final class PoolController {
             }
             Audit.change("POOL_MEMBER_ADDED", sheet, by, "pool=" + poolName, "name=" + person,
                     "share=" + share.toPlainString() + dates);
+            before.audit(c, by);
             return pools(c, sheet).stream().filter(p -> p.name().equals(poolName)).findFirst().orElseThrow();
         });
         ctx.status(201).json(pool);

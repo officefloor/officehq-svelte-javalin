@@ -191,8 +191,9 @@ public final class StatementController {
             bind.put(claim.id(), shown);
         }
         // n/a when the grade has no rate today, unless a counted claim keeps a figure.
-        // Held to the sheet's cap (an n/a is not capped).
-        BigDecimal dueTotal = todayRate == null && !kept ? null : SettingController.capped(total, SettingController.cap(c, sheet));
+        // Held to the sheet's cap less the person's cut total (an n/a is not capped).
+        BigDecimal dueTotal = todayRate == null && !kept ? null : SettingController.capped(total,
+                SettingController.capLessCut(SettingController.cap(c, sheet), PoolController.cutsByPerson(c, sheet).get(personId)));
         return new Figures(bind, counted, dueTotal);
     }
 

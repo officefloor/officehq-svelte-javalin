@@ -495,6 +495,8 @@ public final class SettingController {
             BigDecimal pot = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
             String shown = pot == null ? "" : pot.toPlainString();
             Database.transaction(c -> {
+                // The cuts count against the cap, so the pot moves dues: the change audits the figures it moved.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, pot);
                     ps.setString(2, sheet);
@@ -503,6 +505,7 @@ public final class SettingController {
                     }
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                before.audit(c, by);
                 return null;
             });
             ctx.json(new Setting(key, shown, null));
@@ -1031,5 +1034,15 @@ public final class SettingController {
     /** A due-total held to the cap: the cap when the sum is above it; the sum otherwise (or with no cap). */
     static BigDecimal capped(BigDecimal sum, BigDecimal cap) {
         return sum == null || cap == null || sum.compareTo(cap) <= 0 ? sum : cap;
+    }
+
+    /** The cap a person's due-total is held to: the sheet's cap less their cut total, not below 0.00
+     *  (the cap covers the due-total plus the cut total); null when there is no cap. */
+    static BigDecimal capLessCut(BigDecimal cap, BigDecimal cut) {
+        if (cap == null) {
+            return null;
+        }
+        BigDecimal left = cut == null ? cap : cap.subtract(cut);
+        return left.signum() < 0 ? BigDecimal.ZERO.setScale(2) : left.setScale(2);
     }
 }

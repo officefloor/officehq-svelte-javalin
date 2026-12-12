@@ -436,6 +436,8 @@ public final class Rollup {
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
         BigDecimal cap = SettingController.cap(c, sheet);
+        // The cap covers a person's due-total plus their cut total.
+        Map<Long, BigDecimal> cuts = PoolController.cutsByPerson(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
@@ -534,7 +536,7 @@ public final class Rollup {
                     overdueFigures.add(overdue);
                     sheetOverdueCount += overdueCount;
                     boolean na = rates.on(gradeToday, today) == null && !kept;
-                    due = SettingController.capped(due, cap);
+                    due = SettingController.capped(due, SettingController.capLessCut(cap, cuts.get(id)));
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {
                         dueFigures.add(due);
