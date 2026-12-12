@@ -25,6 +25,8 @@ export interface Person {
   retiredFrom: string | null;
   /** Whether the person is on hold: their OPEN claims then count in no total. */
   held: boolean;
+  /** The ids of the people the person has named as their patrons. */
+  patrons: number[];
 }
 
 export function isRetired(person: Person): boolean {
@@ -120,6 +122,13 @@ export async function retirePerson(id: number, date: string): Promise<void> {
 export async function holdPerson(id: number, held: boolean): Promise<void> {
   const sheet = people.sheet;
   const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
+  if (people.sheet === sheet) replace(saved);
+}
+
+/** Names the person `patronId` as one of the person's patrons. */
+export async function addPatron(id: number, patronId: number): Promise<void> {
+  const sheet = people.sheet;
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patron: patronId });
   if (people.sheet === sheet) replace(saved);
 }
 

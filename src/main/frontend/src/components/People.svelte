@@ -8,6 +8,7 @@
     takeStatement,
     retirePerson,
     holdPerson,
+    addPatron,
     isRetired,
     StaleEdit,
     GRADES,
@@ -17,6 +18,7 @@
   import { claimedBy, claimedTotal } from '../state/claims.svelte';
   import {
     personDue,
+    personBacking,
     dueTotal,
     personOverdueCount,
     personOverdueTotal,
@@ -42,6 +44,50 @@
   const retiring = new Set<number>();
   // People whose hold or release is waiting for its answer: another press meanwhile is ignored.
   const holding = new Set<number>();
+  // People whose add-patron is waiting for its answer: another press meanwhile is ignored.
+  const patronAdding = new Set<number>();
+  // The patron chosen on each row (a person id), not yet added.
+  let patronChoices = $state<Record<number, number | undefined>>({});
+  // A refused add-patron, shown on the person it belongs to.
+  let patronError = $state<{ id: number; message: string } | null>(null);
+
+  /** The person's patrons' names, sorted, comma and space separated. */
+  function patronNames(person: Person): string {
+    return people.list
+      .filter((p) => person.patrons.includes(p.id))
+      .map((p) => p.name)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join(', ');
+  }
+
+  async function addPatronTo(person: Person): Promise<void> {
+    if (patronAdding.has(person.id)) return;
+    patronError = null;
+    rowError = null;
+    const patronId = patronChoices[person.id];
+    if (patronId === undefined) {
+      patronError = { id: person.id, message: 'Choose a patron.' };
+      return;
+    }
+    if (patronId === person.id) {
+      patronError = { id: person.id, message: 'A person cannot be their own patron.' };
+      return;
+    }
+    if (person.patrons.includes(patronId)) {
+      patronError = { id: person.id, message: 'That person is already a patron.' };
+      return;
+    }
+    patronAdding.add(person.id);
+    try {
+      await addPatron(person.id, patronId);
+      patronChoices[person.id] = undefined;
+    } catch {
+      patronError = { id: person.id, message: 'Could not add the patron.' };
+    } finally {
+      patronAdding.delete(person.id);
+    }
+  }
+
   // The retire date typed on each row; blank is the sheet's today.
   let retireDates = $state<Record<number, string>>({});
 
@@ -51,6 +97,7 @@
   async function retire(person: Person): Promise<void> {
     if (retiring.has(person.id)) return;
     rowError = null;
+    patronError = null;
     const date = (retireDates[person.id] ?? '').trim();
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       rowError = { id: person.id, message: 'Type a date (yyyy-mm-dd), or leave it blank for today.' };
@@ -70,6 +117,7 @@
   async function toggleHold(person: Person): Promise<void> {
     if (holding.has(person.id)) return;
     rowError = null;
+    patronError = null;
     holding.add(person.id);
     try {
       await holdPerson(person.id, !person.held);
@@ -83,6 +131,7 @@
   async function statement(person: Person): Promise<void> {
     if (stating.has(person.id)) return;
     rowError = null;
+    patronError = null;
     stating.add(person.id);
     try {
       await takeStatement(person.id);
@@ -179,7 +228,7 @@
   </label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -195,7 +244,26 @@
           <td data-testid="person-retired">{isRetired(person) ? 'yes' : 'no'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
           <td data-testid="person-hold">{person.held ? 'yes' : 'no'}</td>
+          <td data-testid="person-patrons">{patronNames(person)}</td>
+          <td data-testid="person-backing">{personBacking(person, people.list)}</td>
           <td>
+            <select
+              data-testid="person-patron-select"
+              aria-label="Patron"
+              bind:value={patronChoices[person.id]}
+              onchange={() => {
+                if (patronError?.id === person.id) patronError = null;
+              }}
+            >
+              <option value={undefined}></option>
+              {#each people.list.filter((p) => p.id !== person.id) as other (other.id)}
+                <option value={other.id}>{other.name}</option>
+              {/each}
+            </select>
+            <button type="button" data-testid="person-patron-add" onclick={() => addPatronTo(person)}>Add patron</button>
+            {#if patronError?.id === person.id}
+              <p data-testid="person-patron-error" role="alert">{patronError.message}</p>
+            {/if}
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
             <input
@@ -226,7 +294,7 @@
         <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
         <td data-testid="rollup-overdue-total">{overdueTotal(people.list)}</td>
-        <td colspan="8"></td>
+        <td colspan="10"></td>
       </tr>
     </tfoot>
   </table>

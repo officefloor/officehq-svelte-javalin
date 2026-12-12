@@ -134,6 +134,12 @@ export function personDue(person: Person): string {
   return shown(personDueCents(person));
 }
 
+/** A person's backing: their patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */
+export function personBacking(person: Person, everyone: Person[]): string {
+  const patrons = everyone.filter((p) => person.patrons.includes(p.id));
+  return shown(patrons.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
+}
+
 /** Every person's due-total added up; a person whose due-total is n/a is skipped. */
 export function dueTotal(people: Person[]): string {
   return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
