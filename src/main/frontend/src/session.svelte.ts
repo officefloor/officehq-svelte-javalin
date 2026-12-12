@@ -27,8 +27,11 @@
 //   session.proofKinds // the loaded sheet's proof kinds, comma separated, '' for none (see missingProofKinds)
 //   session.lastBatch // the number of the loaded sheet's last bulk settle batch, 0 for none
 //   session.grades    // the loaded sheet's grades, in order: A, B and C, then each grade added to it
+//   session.policyVersions // the from-date (YYYY-MM-DD; null for none) of each of the loaded sheet's
+//                     // policy versions, in the order made: their count is the current version
+//                     // (see policyVersionOn, api/settings.ts)
 //   session.locale    // the signed-in user's locale (en, de): how figures are shown (see locale.svelte.ts)
 
 import type { DatedValues } from './api/settings';
 
-export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', preview: '', sheetToday: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', pendingSla: '', scoreMid: '', scoreHigh: '', proofKinds: '', locale: 'en', grades: ['A', 'B', 'C'] as string[] });
+export const session = $state({ user: '', sheetId: '', today: '', policyDate: '', dated: {} as DatedValues, asOf: '', preview: '', sheetToday: '', lastBatch: 0, parent: '', fiscalStartMonth: 1, reviewSla: '', pendingSla: '', scoreMid: '', scoreHigh: '', proofKinds: '', locale: 'en', grades: ['A', 'B', 'C'] as string[], policyVersions: [] as (string | null)[] });

@@ -42,6 +42,7 @@
   import { claimTimeline } from '../api/audit';
   import type { Retirement } from '../api/people';
   import { addClaimFromTemplate } from '../api/templates';
+  import { policyVersionOn } from '../api/settings';
 
   // One person's claims, listed newest first, with the one claim form: it adds a claim, or saves
   // the claim being edited (`editingId`). Every claim the store returns goes to `onsaved`, which
@@ -1087,7 +1088,7 @@
   {#if claims.length > 0}
     <table data-testid="claim-list">
       <thead>
-        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Proofs</th><th>Review late</th><th>Pending late</th><th>Review assigned</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
+        <tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Policy</th><th>Note</th><th>Reference</th><th>Tags</th><th>Period</th><th>Late entry</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Stated</th><th>Opened by</th><th>Deferred</th><th>Reminded</th><th>Waived</th><th>Held</th><th>Proofs</th><th>Review late</th><th>Pending late</th><th>Review assigned</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Split from</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr>
       </thead>
       <tbody>
         {#each claims as claim (claim.id)}
@@ -1100,6 +1101,7 @@
             <td data-testid="claim-number">{claim.number ?? ''}</td>
             <td data-testid="claim-amount">{fig(claim.amount)}</td>
             <td data-testid="claim-date">{claim.date}</td>
+            <td data-testid="claim-policy">{policyVersionOn(session.policyVersions, claim.date)}</td>
             <td data-testid="claim-note">{claim.note}</td>
             <td data-testid="claim-ref">{claim.ref ?? ''}</td>
             <td data-testid="claim-tags">{formatTags(claim)}</td>

@@ -47,6 +47,14 @@ export function settingOn(dated: DatedValues, key: string, date: string): string
   return found === undefined ? (STARTING[key] ?? null) : found.value;
 }
 
+/**
+ * The policy version in force on `date` (YYYY-MM-DD): how many of the versions (their from-dates,
+ * null for none) take effect on or before it; a version with no from-date counts always.
+ */
+export function policyVersionOn(versions: (string | null)[], date: string): number {
+  return versions.filter((from) => from === null || from <= date).length;
+}
+
 export interface Settings {
   /** The clerk limit with two decimals; null: no limit. */
   clerkLimit: string | null;
@@ -82,6 +90,8 @@ export interface Settings {
   reviewSla: string;
   /** The pending SLA: a PENDING claim whose pending day plus this many days is before the sheet's today is pending-late; blank: none. Not dated. */
   pendingSla: string;
+  /** The from-date (YYYY-MM-DD; null for none) of each policy version, in the order made; their count is the current version. */
+  policyVersions: (string | null)[];
   /** The maximum of open claims per person: opening a claim is refused while its person has this many OPEN or PENDING; blank: none. Not dated. */
   maxOpen: string;
   /** The mid score threshold, a whole number: with the high one set, a person scoring at or above it is MID; blank: unset. Not dated. */

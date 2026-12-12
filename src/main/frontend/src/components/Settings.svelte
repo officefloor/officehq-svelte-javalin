@@ -184,6 +184,7 @@
       roles = s.roles;
       delegations = s.delegations;
       session.dated = s.dated;
+      session.policyVersions = s.policyVersions;
       limitInput = s.clerkLimit ?? '';
       floorInput = s.floor;
       termsInput = String(s.terms);
@@ -509,6 +510,7 @@
         ...(Object.keys(from).length > 0 ? { from } : {}),
       });
       session.dated = s.dated;
+      session.policyVersions = s.policyVersions;
       session.policyDate = s.policyDate;
       numberingFrom = s.periodNumberingFrom;
       graceNow = s.graceDays;

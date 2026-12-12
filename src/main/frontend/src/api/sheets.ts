@@ -37,6 +37,8 @@ export interface Sheet {
   sheetToday: string;
   /** The sheet's grades, in order: A, B and C, then each grade added to it, in the order added. */
   grades: string[];
+  /** The from-date (YYYY-MM-DD; null for none) of each policy version, in the order made; their count is the current version. */
+  policyVersions: (string | null)[];
 }
 
 /**

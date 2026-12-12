@@ -172,6 +172,7 @@
     session.scoreMid = sheet.scoreMid;
     session.scoreHigh = sheet.scoreHigh;
     session.grades = sheet.grades;
+    session.policyVersions = sheet.policyVersions;
     loads += 1;
     shownAsOf = session.asOf;
     shownPreview = session.preview;

@@ -96,7 +96,8 @@ public final class SettingsController {
             Map<String, List<DatedSettings.Value>> dated, String proofThreshold, Map<String, String> permissions,
             String graceDays, List<Delegations.Delegation> delegations, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, String pot, String parent, int fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+            String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla,
+            List<String> policyVersions) {
     }
 
     /**
@@ -495,6 +496,7 @@ public final class SettingsController {
             for (Map.Entry<String, String> e : dated.entrySet()) {
                 java.time.LocalDate from = given.get(e.getKey());
                 DatedSettings.record(c, sheet, e.getKey(), from == null ? today : from, e.getValue());
+                DatedSettings.recordVersion(c, sheet, e.getKey(), from == null ? today : from);
                 List<String> fields = new ArrayList<>(List.of("key=" + e.getKey(),
                         "value=" + (e.getValue() == null ? "" : e.getValue())));
                 if (from != null) {
@@ -808,7 +810,7 @@ public final class SettingsController {
 
     /**
      * Whether a clerk settling {@code claim} with due {@code due} is above the clerk limit in force on
-     * the sheet's today (its person's grade's own when one is set then, else the sheet's) (the claim then waits, PENDING, for a steward). A due of n/a (null) is within
+     * the claim's date (its person's grade's own when one is set then, else the sheet's) (the claim then waits, PENDING, for a steward). A due of n/a (null) is within
      * any limit; no limit, and a steward, are never over it.
      */
     static boolean overClerkLimit(Connection c, String sheet, String user, ClaimController.Claim claim,
@@ -817,7 +819,7 @@ public final class SettingsController {
             return false;
         }
         BigDecimal limit = DatedSettings.of(c, sheet).clerkLimitOf(Late.of(c, sheet).gradeOf(claim),
-                SheetController.today(c, sheet));
+                java.time.LocalDate.parse(claim.date()));
         return limit != null && due.compareTo(limit) > 0;
     }
 
@@ -1093,7 +1095,8 @@ public final class SettingsController {
                 scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
                 scoreLog(c, sheet) ? "on" : "",
                 maxOpen(c, sheet) == null ? "" : String.valueOf(maxOpen(c, sheet)),
-                pendingSla(c, sheet) == null ? "" : String.valueOf(pendingSla(c, sheet)));
+                pendingSla(c, sheet) == null ? "" : String.valueOf(pendingSla(c, sheet)),
+                DatedSettings.policyVersions(c, sheet));
     }
 
     /** Whether the sheet's score log is on. */

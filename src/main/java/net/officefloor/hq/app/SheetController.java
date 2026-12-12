@@ -37,11 +37,13 @@ public final class SheetController {
      * percent, each as in force on the sheet's today; {@code dated} every dated setting value recorded;
      * {@code lastBatch} the number of the sheet's last bulk settle batch (0: none); {@code parent}
      * the parent sheet's id, blank for none; {@code reviewSla} the review SLA in days, blank for none;
-     * {@code pendingSla} the pending SLA in days, blank for none.
+     * {@code pendingSla} the pending SLA in days, blank for none; {@code policyVersions} the from-date
+     * of each policy version in the order made (null: none), their count the current version.
      */
     public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
             Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent, int fiscalStartMonth,
-            String reviewSla, String scoreMid, String scoreHigh, String sheetToday, List<String> grades, String pendingSla) {
+            String reviewSla, String scoreMid, String scoreHigh, String sheetToday, List<String> grades, String pendingSla,
+            List<String> policyVersions) {
     }
 
     /**
@@ -68,7 +70,8 @@ public final class SheetController {
                 SettingsController.reviewSla(c, id) == null ? "" : String.valueOf(SettingsController.reviewSla(c, id)),
                 SettingsController.scoreThreshold(c, id, "score_mid"), SettingsController.scoreThreshold(c, id, "score_high"),
                 (sheetToday == null ? today : sheetToday).toString(), Grades.all(c, id),
-                SettingsController.pendingSla(c, id) == null ? "" : String.valueOf(SettingsController.pendingSla(c, id)));
+                SettingsController.pendingSla(c, id) == null ? "" : String.valueOf(SettingsController.pendingSla(c, id)),
+                DatedSettings.policyVersions(c, id));
     }
 
     /** Body of POST /api/sheets/{id}/today. */

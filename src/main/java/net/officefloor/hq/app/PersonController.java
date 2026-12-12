@@ -603,6 +603,7 @@ public final class PersonController {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         boolean anyFigure = false;
         int counted = 0;
+        LocalDate latest = null; // the date of the person's latest claim that counts
         Map<Long, BigDecimal> figures = new LinkedHashMap<>();
         List<Holds.Hold> holds = person.holds();
         for (ClaimController.Claim claim : claims) {
@@ -614,6 +615,10 @@ public final class PersonController {
                 continue;
             }
             counted++;
+            LocalDate claimDate = LocalDate.parse(claim.date());
+            if (latest == null || claimDate.isAfter(latest)) {
+                latest = claimDate;
+            }
             BigDecimal figure = figureOf(c, sheet, claim, late.rounding());
             // the statement binds the due as shown: a settled claim's frozen due, else its figure
             // (or the due an earlier statement bound) with the late charge on it now and the floor
@@ -642,7 +647,7 @@ public final class PersonController {
         // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
         BigDecimal dueTotal = anyFigure
                 || ClaimController.dueNow(c, sheet, person.id(), null, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
-        BigDecimal cap = late.settings().capOn(today);
+        BigDecimal cap = late.settings().capOfLatest(latest, today);
         BigDecimal cut = cap == null ? null
                 : Rollup.cutTotals(c, sheet).getOrDefault(person.id(), BigDecimal.ZERO.setScale(2));
         return new Stated(figures, counted, Rollup.capped(dueTotal, cap, cut));

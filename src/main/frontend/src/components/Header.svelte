@@ -133,6 +133,7 @@
   <span>My crews: due <strong data-testid="my-crew-due-total">{fig(myCrewTotal ?? '')}</strong></span>
   <span>Watched: due <strong data-testid="watched-due-total">{fig(watchedDueTotal)}</strong></span>
   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+  <span>Policy version <strong data-testid="policy-version">{session.policyVersions.length}</strong></span>
 </header>
 
 <p data-testid="consolidated" class="consolidated">

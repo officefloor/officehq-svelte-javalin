@@ -110,6 +110,8 @@ public final class CloneController {
                 "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting_value) "
                         + "SELECT ?, setting_key, from_date, setting_value FROM setting_value WHERE sheet_id = ? "
                         + "ORDER BY setting_key, from_date",
+                "INSERT INTO policy_version (sheet_id, setting_key, from_date) "
+                        + "SELECT ?, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO sheet_role (sheet_id, user_name, role) "
                         + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 "INSERT INTO sheet_permission (sheet_id, action, roles) "

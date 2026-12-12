@@ -462,18 +462,26 @@
     return aged;
   }
 
-  // the cap in force on the sheet's today
-  const capCents = $derived.by(() => {
-    const cap = settingOn(session.dated, 'cap', session.today);
+  /**
+   * A person's cap in cents: the one in force on the date of their latest claim that counts (on the
+   * sheet's today when none does); null for none.
+   */
+  function capCents(person: Person): number | null {
+    let latest = '';
+    for (const claim of claimsByPerson.get(person.id) ?? []) {
+      if (countsLive(claim) && claim.date > latest) latest = claim.date;
+    }
+    const cap = settingOn(session.dated, 'cap', latest === '' ? session.today : latest);
     return cap === null ? null : toCents(cap);
-  });
+  }
 
   /**
-   * The most a person's due-total can be: the sheet's cap less their cut total, not below 0;
+   * The most a person's due-total can be: their cap less their cut total, not below 0;
    * null when there is no cap.
    */
   function roomCents(person: Person): number | null {
-    return capCents === null ? null : Math.max(0, capCents - (cutCentsById.get(person.id) ?? 0));
+    const cap = capCents(person);
+    return cap === null ? null : Math.max(0, cap - (cutCentsById.get(person.id) ?? 0));
   }
 
   /**

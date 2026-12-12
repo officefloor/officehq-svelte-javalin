@@ -78,6 +78,45 @@ final class DatedSettings {
         }
     }
 
+    /** The policy settings: every change to one of them is the sheet's next policy version. */
+    static final java.util.Set<String> POLICY_KEYS = java.util.Set.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
+
+    /**
+     * Records the sheet's next policy version when {@code key} is a policy setting: its value from
+     * {@code from} (null: counts on every date).
+     */
+    static void recordVersion(Connection c, String sheet, String key, LocalDate from) throws SQLException {
+        if (!POLICY_KEYS.contains(key)) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO policy_version (sheet_id, setting_key, from_date) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            ps.setObject(3, from == null ? null : java.sql.Date.valueOf(from), java.sql.Types.DATE);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * The from-date (YYYY-MM-DD; null for none) of each of the sheet's policy versions, in the order
+     * made: version n is the n-th. Their count is the current version number.
+     */
+    static List<String> policyVersions(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.sql.Date d = rs.getDate(1);
+                    out.add(d == null ? null : d.toLocalDate().toString());
+                }
+            }
+        }
+        return out;
+    }
+
     /** The value of {@code key} in force on {@code date}; null when blank or none is recorded on or before it. */
     private String on(String key, LocalDate date) {
         TreeMap<LocalDate, String> values = byKey.get(key);
@@ -149,6 +188,14 @@ final class DatedSettings {
     BigDecimal capOn(LocalDate date) {
         String v = on(CAP, date);
         return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /**
+     * A person's cap: the one in force on the latest of the dates of their claims that count
+     * ({@code latest}), or on {@code today} when none counts; null for none.
+     */
+    BigDecimal capOfLatest(LocalDate latest, LocalDate today) {
+        return capOn(latest == null ? today : latest);
     }
 
     /** The proof threshold in force on {@code date}; null for none. */

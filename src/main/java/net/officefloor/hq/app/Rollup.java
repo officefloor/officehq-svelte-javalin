@@ -106,7 +106,6 @@ final class Rollup {
         Map<Long, Long> seqs = addedSeqs(c, sheet);
         Late late = Late.of(c, sheet);
         DatedSettings floor = late.settings();
-        BigDecimal cap = floor.capOn(today);
         Map<Long, BigDecimal> cuts = cutTotals(c, sheet);
         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -154,6 +153,7 @@ final class Rollup {
             BigDecimal openOwn = zero();
             int overdueCount = 0;
             boolean keepsFigure = false;
+            LocalDate latest = null; // the date of the person's latest claim that counts
             for (ClaimController.Claim claim : claimsByPerson.getOrDefault(id, List.of())) {
                 // a correction counts toward due but not toward claimed; a hold leaves the
                 // claim in claimed and takes only its due out
@@ -163,7 +163,11 @@ final class Rollup {
                 if (!countsLive(claim, held, retiredFrom, today)) {
                     continue;
                 }
-                String grade = Grades.on(first, dated, LocalDate.parse(claim.date()));
+                LocalDate claimDate = LocalDate.parse(claim.date());
+                if (latest == null || claimDate.isAfter(latest)) {
+                    latest = claimDate;
+                }
+                String grade = Grades.on(first, dated, claimDate);
                 BigDecimal figure = due(claim, grade, rates, floor, late, seqs.get(claim.id()));
                 if (late.overdue(claim)) {
                     overdueCount++;
@@ -207,7 +211,8 @@ final class Rollup {
             settledOwn = settledOwn.add(shared.inSettled().getOrDefault(id, zero()));
             openOwn = openOwn.add(shared.inOpen().getOrDefault(id, zero()));
             BigDecimal cut = cuts.getOrDefault(id, zero());
-            due = capped(due, cap, cut);
+            // the cap in force on the date of the person's latest claim that counts
+            due = capped(due, floor.capOfLatest(latest, today), cut);
             people.put(id, new Figures(row.name(), claimed, due, overdue,
                     score(settled, overdueCount), overdueCount, settledOwn, openOwn, cut));
             claimedTotal = claimedTotal.add(claimed);
