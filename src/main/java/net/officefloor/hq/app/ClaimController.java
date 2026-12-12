@@ -258,9 +258,9 @@ public final class ClaimController {
         return v == null ? null : v.setScale(2).toPlainString();
     }
 
-    /** amount × pct / 100, rounded half up to the cent (as the screen works it); null without a rate. */
+    /** amount × pct / 100, rounded half to even to the cent (as the screen works it); null without a rate. */
     private static BigDecimal due(BigDecimal amount, BigDecimal pct) {
-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
     }
 
     /**

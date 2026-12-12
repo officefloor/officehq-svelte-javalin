@@ -2,7 +2,7 @@
 // from-date), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, countedCents, type Claim } from './claims.svelte';
+import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { session } from './session.svelte';
 
@@ -56,35 +56,47 @@ export function rateOf(grade: Grade): string | null {
   return rateOn(grade, session.today);
 }
 
-/** amount × rate / 100 in whole cents, rounded half up; null when there is no rate. Exact
+/** amount × rate / 100 in whole cents, rounded half to even; null when there is no rate. Exact
  *  integer arithmetic: cents × hundredths-of-a-percent, divided by 10000. */
 function dueCents(amountCents: number, pct: string | null): bigint | null {
   if (pct === null) return null;
   const product = BigInt(amountCents) * BigInt(cents(pct));
-  return (product + 5000n) / 10000n;
+  const whole = product / 10000n;
+  const rest = product % 10000n;
+  if (rest > 5000n || (rest === 5000n && whole % 2n === 1n)) return whole + 1n;
+  return whole;
 }
 
 function shown(c: bigint | null): string {
   return c === null ? NA : money(Number(c));
 }
 
-/** A settled claim's fixed due, or its due at the rate in force on the claim's date. */
-export function claimDue(claim: Claim, grade: Grade): string {
-  if (claim.settledDue !== null) return claim.settledDue;
-  return shown(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
+/** A claim's figure in whole cents: its settled due, or its live due at the rate in force on the
+ *  claim's date; null when it has neither. */
+function claimDueCents(claim: Claim, grade: Grade): bigint | null {
+  if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
+  return dueCents(cents(claim.amount), rateOn(grade, claim.date));
 }
 
-/** A person's due-total stays at the rate in force on the sheet's today over all their counted
- *  claims. */
+/** A settled claim's fixed due, or its due at the rate in force on the claim's date. */
+export function claimDue(claim: Claim, grade: Grade): string {
+  return shown(claimDueCents(claim, grade));
+}
+
+/** A person's due-total: the sum of their counted claims' figures (a claim with no figure adds
+ *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted settled claim
+ *  keeps a figure. */
 function personDueCents(person: Person): bigint | null {
-  return dueCents(countedCents(person.id), rateOf(person.grade));
+  const counted = claimsOf(person.id).filter(counts);
+  if (rateOf(person.grade) === null && !counted.some((c) => c.settledDue !== null)) return null;
+  return counted.reduce((sum, c) => sum + (claimDueCents(c, person.grade) ?? 0n), 0n);
 }
 
 export function personDue(person: Person): string {
   return shown(personDueCents(person));
 }
 
-/** Every person's due-total added up; a person whose grade has no rate is skipped. */
+/** Every person's due-total added up; a person whose due-total is n/a is skipped. */
 export function dueTotal(people: Person[]): string {
   return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
 }
