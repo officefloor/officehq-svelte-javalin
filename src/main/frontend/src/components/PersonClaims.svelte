@@ -6,6 +6,7 @@
     reassignClaim,
     resettleClaim,
     deferClaim,
+    redateClaim,
     addClaimProof,
     splitClaim,
     isDeferred,
@@ -129,6 +130,30 @@
           claim.status !== 'OPEN'
             ? `A ${claim.status} claim cannot be deferred.`
             : 'Could not defer the claim: the date must be after today, and the claim not in a closed period.',
+      };
+    }
+  }
+
+  // The new date typed for each claim, by claim id.
+  let redateTo = $state<Record<number, string>>({});
+
+  async function redate(claim: Claim): Promise<void> {
+    actionError = null;
+    const to = (redateTo[claim.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      actionError = { id: claim.id, message: 'Type the new date for the claim (yyyy-mm-dd).' };
+      return;
+    }
+    try {
+      await redateClaim(claim.id, to);
+      delete redateTo[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'OPEN' && claim.status !== 'PENDING'
+            ? `A ${claim.status} claim cannot be re-dated.`
+            : "Could not re-date the claim: only a steward can, not in or into a closed period, nor after the person's retirement.",
       };
     }
   }
@@ -325,6 +350,17 @@
             }}
           />
           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
+          <input
+            type="date"
+            data-testid="claim-date-new"
+            aria-label="New date"
+            value={redateTo[claim.id] ?? ''}
+            oninput={(e) => {
+              redateTo[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-redate" onclick={() => redate(claim)}>Re-date</button>
           <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
           <input
             data-testid="claim-split-amount"
