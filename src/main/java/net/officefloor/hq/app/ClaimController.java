@@ -340,6 +340,23 @@ public final class ClaimController {
             }
             return;
         }
+        if ("comment".equals(ctx.pathParam("action"))) {
+            Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+            String commentText = text(body.get("text"));
+            if (commentText.isEmpty()) {
+                throw new BadRequestResponse("A comment needs some text");
+            }
+            if (commentText.length() > 2000) {
+                throw new BadRequestResponse("The comment is too long");
+            }
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                Map<String, Object> claim = comment(c, sheet, text(ctx.header("X-User")), claimId, commentText);
+                c.commit();
+                ctx.json(claim);
+            }
+            return;
+        }
         if ("proof".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
@@ -906,6 +923,49 @@ public final class ClaimController {
                 openedBy, f.corrects, dueBy), stated, statedDue));
     }
 
+    /**
+     * Adds a comment to a claim inside the caller's transaction, kept with the user and the sheet's
+     * today. Writes COMMENT_ADDED naming the claim and ending with the text.
+     */
+    private static Map<String, Object> comment(Connection c, String sheet, String user, long claimId, String commentText)
+            throws SQLException {
+        String personName;
+        Fields f;
+        String number;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.number, cl.corrects "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personName = rs.getString(1);
+                f = new Fields(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getString(6));
+                number = rs.getString(5);
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) VALUES (?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, user);
+            ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
+            ps.setString(5, commentText);
+            ps.executeUpdate();
+        }
+        List<String> fields = new ArrayList<>(List.of("person=" + personName,
+                "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));
+        if (number != null) {
+            fields.add("number=" + number);
+        }
+        fields.add("text=" + commentText);
+        Audit.change("COMMENT_ADDED", sheet, user, fields.toArray(String[]::new));
+        return read(c, sheet, claimId);
+    }
+
     /** The statuses a claim may be reminded in. */
     private static final Set<String> REMINDABLE = Set.of("OPEN", "PENDING");
 
@@ -1103,6 +1163,18 @@ public final class ClaimController {
                 }
             }
         }
+        // Each claim's comments, oldest first.
+        Map<Long, List<String>> comments = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, by_user, on_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    comments.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " on "
+                            + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
+                }
+            }
+        }
         // Each claim's deferred-until date (null when never deferred) and proofs count.
         Map<Long, String> deferred = new java.util.HashMap<>();
         Map<Long, Integer> proofs = new java.util.HashMap<>();
@@ -1146,6 +1218,7 @@ public final class ClaimController {
         }
         for (Map<String, Object> claim : claims) {
             claim.put("log", logs.getOrDefault((Long) claim.get("id"), List.of()));
+            claim.put("comments", comments.getOrDefault((Long) claim.get("id"), List.of()));
             claim.put("deferredUntil", deferred.get((Long) claim.get("id")));
             claim.put("proofs", proofs.getOrDefault((Long) claim.get("id"), 0));
             claim.put("splitFrom", splitFrom.get((Long) claim.get("id")));

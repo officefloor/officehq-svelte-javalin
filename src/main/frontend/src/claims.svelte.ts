@@ -24,7 +24,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The claim's external reference (null for none); unique on the sheet without regard to case. */
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted (empty for none). */
-  tags: string[] };
+  tags: string[];
+  /** The claim's comments, oldest first, each as `<user> on <date>: <text>`. */
+  comments: string[] };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
 
@@ -184,6 +186,14 @@ export async function redateClaim(id: number, date: string): Promise<Claim> {
 export async function addProof(id: number): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/proof`, {}, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** Adds a comment to a claim, kept with the user and the sheet's today; the store refuses an empty one. */
+export async function commentClaim(id: number, text: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/comment`, { text }, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }

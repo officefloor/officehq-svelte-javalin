@@ -5,7 +5,7 @@
     takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
@@ -291,6 +291,36 @@
       };
     } finally {
       proving = false;
+    }
+  }
+
+  // The comment being written on each claim, by claim id.
+  let commentTexts = $state<Record<number, string>>({});
+  let commenting = false;
+
+  async function comment(c: Claim): Promise<void> {
+    if (commenting) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const text = (commentTexts[c.id] ?? '').trim();
+    if (!text) {
+      rowError = { id: c.id, message: 'Write a comment first.' };
+      return;
+    }
+    commenting = true;
+    try {
+      await commentClaim(c.id, text);
+      delete commentTexts[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'You may not comment on this claim.'
+          : 'Could not add the comment.',
+      };
+    } finally {
+      commenting = false;
     }
   }
 
@@ -761,7 +791,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -794,6 +824,15 @@
             <ol class="claim-log">
               {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
             </ol>
+          </td>
+          <td>
+            <ol class="claim-comments">
+              {#each c.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
+            </ol>
+            <input data-testid="claim-comment-text" aria-label="Comment" placeholder="Comment"
+              value={commentTexts[c.id] ?? ''}
+              oninput={(e) => { commentTexts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-comment-add" onclick={() => comment(c)}>Comment</button>
           </td>
           <td>
             <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reject reason"
@@ -850,5 +889,5 @@
   .person { margin-bottom: 1rem; }
   .person-head { display: flex; gap: 1rem; align-items: baseline; }
   .editing { background: #fff6d5; }
-  .claim-log { margin: 0; padding-left: 1.2rem; font-size: 0.85em; white-space: nowrap; }
+  .claim-log, .claim-comments { margin: 0; padding-left: 1.2rem; font-size: 0.85em; white-space: nowrap; }
 </style>
