@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0c1ce4b7f26ca81e2ebe2201fb7c43e16c0315a4",
+  "reset_sha": "",
+  "preagent_sha": "42525de999ba86dea54f113af3adc68eb2df3a24",
+  "prev_sha": "42525de999ba86dea54f113af3adc68eb2df3a24",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.22779000000000002,
+    "input_tokens": 10,
+    "output_tokens": 3119,
+    "cache_read_tokens": 105810,
+    "cache_creation_tokens": 18026,
+    "num_turns": 5,
+    "duration_ms": 57848,
+    "duration_api_ms": 26811,
+    "model": "claude-opus-5-5",
+    "session_id": "ef7f96dd-0301-41d3-b889-b14f188cfb98",
+    "stop_reason": "success",
+    "result_text": "I made person names unique on each sheet, and `bin/e2e` passes. Adding or editing a person to a name already in use is refused with the error \"That name is already in use on this sheet.\" on the person form, and nothing is saved. The comparison ignores case and any spaces before or after the name, so \"Ada\", \"ADA\" and \" Ada \" count as the same name.\n\nThe server already removed spaces before and after a name when storing it, so names were already saved and shown that way.\n\nWhat I changed:\n- **Stored data** (`V4__person_name_unique.sql`): a new migration adds a lower-cased copy of each name and a unique index on sheet plus that name. This also stops a duplicate getting in if two users save at the same moment.\n- **Server** (`PersonController.java`): adding or editing a person first checks whether another person on the sheet has that name (a person keeping their own name is fine). If so, it returns a 409 \"conflict\" response. If the database index catches a duplicate instead, that becomes the same 409. Other database errors are treated as before.\n- **Front end** (`http.ts`, `People.svelte`): failed requests now carry their HTTP status, so the form can show the duplicate-name message for a 409 and keep its existing messages for other failures.\n\nThe migration also strips surrounding spaces from names already stored. If an existing sheet already held two names that differ only in case, the migration would fail. That can't happen here because the database is in-memory and starts empty.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.22779000000000002,
+        "num_turns": 5,
+        "duration_ms": 57848,
+        "duration_api_ms": 26811,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
