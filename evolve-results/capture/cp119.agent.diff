@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 11fd671..6083f69 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -17,6 +17,7 @@
+     mergePerson,
+     transferPerson,
+     isRetired,
++    poolMemberRetired,
+     personSelection,
+     setPersonSelected,
+     bulkGradePeople,
+@@ -43,13 +44,18 @@
+     sheetOverdueTotal,
+   } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+-  import { GRADE_TERMS } from '../state/settings.svelte';
++  import { pools, personCutCents } from '../state/pools.svelte';
++  import { GRADE_TERMS, settings } from '../state/settings.svelte';
+   import { periods, personPeriodDue } from '../state/periods.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+   import PasteClaims from './PasteClaims.svelte';
+   import ImportPeople from './ImportPeople.svelte';
+ 
++  // Each person's cut total in hundredths, by person id, from the pools and the sheet's pot.
++  const cutCents = $derived(personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired));
++  const sheetCutCents = $derived(people.list.reduce((sum, p) => sum + (cutCents.get(p.id) ?? 0), 0));
++
+   let name = $state('');
+   let grade = $state<Grade>('A');
+   // The date the grade is recorded from; blank is the sheet's today.
+@@ -667,7 +673,7 @@
+   </div>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shown as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+@@ -720,6 +726,7 @@
+           <td data-testid="person-backing">{personBacking(person, people.list)}</td>
+           <td data-testid="person-settled-total">{personSettledTotal(person)}</td>
+           <td data-testid="person-open-total">{personOpenTotal(person)}</td>
++          <td data-testid="person-cut-total">{money(cutCents.get(person.id) ?? 0)}</td>
+           {#each periods.list as p (p.name)}
+             <td data-testid="person-period-{p.name}-due-total">{personPeriodDue(p, person)}</td>
+           {/each}
+@@ -835,6 +842,7 @@
+         <td colspan="14"></td>
+         <td data-testid="rollup-settled-total">{sheetSettledTotal(people.list)}</td>
+         <td data-testid="rollup-open-total">{sheetOpenTotal(people.list)}</td>
++        <td data-testid="rollup-cut-total">{money(sheetCutCents)}</td>
+         <td colspan={2 + periods.list.length}></td>
+       </tr>
+     </tfoot>
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index e5a4ab2..7db18c2 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
+-  import { people, isRetired } from '../state/people.svelte';
++  import { people, poolMemberRetired } from '../state/people.svelte';
+   import { settings } from '../state/settings.svelte';
+ 
+   let name = $state('');
+@@ -15,10 +15,7 @@
+   let errors = $state<Record<string, string>>({});
+   const memberBusy = new Set<string>();
+ 
+-  function retired(m: PoolMember): boolean {
+-    const p = people.list.find((x) => x.id === m.personId);
+-    return p ? isRetired(p) : m.retired;
+-  }
++  const retired = poolMemberRetired;
+ 
+   function memberName(m: PoolMember): string {
+     if (m.pool !== null) return `pool:${m.pool}`;
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 413f01a..7619473 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -6,7 +6,7 @@ import { periods, fetchPeriods } from './periods.svelte';
+ import { holidays, fetchHolidays } from './holidays.svelte';
+ import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
+ import { templates, fetchTemplates } from './templates.svelte';
+-import { pools, fetchPools } from './pools.svelte';
++import { pools, fetchPools, type PoolMember } from './pools.svelte';
+ import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
+ import { descendants, clearDescendants, fetchDescendants, fetchOwnTotals } from './descendants.svelte';
+ import { view } from './view.svelte';
+@@ -60,6 +60,12 @@ export function heldOn(person: Person, date: string): boolean {
+   return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
+ }
+ 
++/** Whether a pool member is retired now: a person on the sheet by their record, else as the server sent it. */
++export function poolMemberRetired(m: PoolMember): boolean {
++  const p = people.list.find((x) => x.id === m.personId);
++  return p ? isRetired(p) : m.retired;
++}
++
+ export function isRetired(person: Person): boolean {
+   return person.retiredFrom !== null;
+ }
+diff --git a/src/main/frontend/src/state/pools.svelte.ts b/src/main/frontend/src/state/pools.svelte.ts
+index 881778f..78c9185 100644
+--- a/src/main/frontend/src/state/pools.svelte.ts
++++ b/src/main/frontend/src/state/pools.svelte.ts
+@@ -83,6 +83,24 @@ export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember)
+   return out;
+ }
+ 
++/** Each person's cut total in hundredths, by person id: their cuts across every pool they are a
++ *  member of, added up; a pool that shows no cuts (see allPoolCuts) adds nothing. */
++export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMember) => boolean): Map<number, number> {
++  const out = new Map<number, number>();
++  const all = allPoolCuts(list, pot, retired);
++  for (const pool of list) {
++    const cuts = all.get(pool.name);
++    if (!cuts) continue;
++    for (const m of pool.members) {
++      if (m.personId === null) continue;
++      const cut = cuts.get(memberKey(m));
++      if (cut === undefined) continue;
++      out.set(m.personId, (out.get(m.personId) ?? 0) + Math.round(Number(cut) * 100));
++    }
++  }
++  return out;
++}
++
+ /** The pool's total share in hundredths: a retired member's share counts as 0.00. `retired` tells
+  *  whether a member is retired now. */
+ export function poolTotalCents(pool: Pool, retired: (m: PoolMember) => boolean): number {

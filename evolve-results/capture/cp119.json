@@ -1,0 +1,64 @@
+{
+  "checkpoint": 119,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp119_cut-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7daca6f19374327372d9c263d675a26857b30ff3",
+  "reset_sha": "",
+  "preagent_sha": "dfaed4d5ba0e7536be793babf374cf47c8f491bd",
+  "prev_sha": "dfaed4d5ba0e7536be793babf374cf47c8f491bd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5402584,
+    "input_tokens": 22,
+    "output_tokens": 4587,
+    "cache_read_tokens": 391512,
+    "cache_creation_tokens": 46266,
+    "num_turns": 11,
+    "duration_ms": 134402,
+    "duration_api_ms": 42003,
+    "model": "claude-opus-5-5",
+    "session_id": "048425b0-b179-4a6e-aff1-ac6117f05c40",
+    "stop_reason": "success",
+    "result_text": "Each person now shows their cut total, and the people table's footer shows the sheet's cut total. All 4 Playwright tests pass with `bin/e2e`.\n\n**How it works:** pool cuts were already worked out in the browser, so the new totals are too. I didn't need to touch the server, the database or the audit file.\n\n- **The calculation:** `personCutCents` in `state/pools.svelte.ts` adds up each person's cuts across every pool they belong to. It reuses the existing pool-cut logic, so the totals always match the per-pool \"cut\" figures. A pool that shows no cuts adds nothing: that covers a pool whose shares don't add up to 100, no pot being set, or a nested pool whose parent has no cuts.\n- **Per person:** a new \"Cut total\" column (`person-cut-total`) after \"Open total\" in `components/People.svelte`.\n- **Sheet total:** `rollup-cut-total` in the footer is everyone's totals added up.\n- **Small refactor:** the check for whether a pool member is retired was only in `Pools.svelte`. I moved it into `state/people.svelte.ts` as `poolMemberRetired` so the pools list and the people table share the same rule.\n\nRetired people count as 0.00, as they already do in pools. Someone on hold still gets their cut; the test expects that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5402584,
+        "num_turns": 11,
+        "duration_ms": 134402,
+        "duration_api_ms": 42003,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp119.agent.jsonl",
+  "agent_diff_file": "cp119.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
