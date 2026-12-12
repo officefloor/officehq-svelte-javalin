@@ -15,6 +15,7 @@
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
+  import Dashboard from '../components/Dashboard.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
@@ -174,6 +175,7 @@
 
   {#if session.sheet}
     <Header />
+    <Dashboard />
     <Consolidated />
     <p>Sheet: <strong data-testid="sheet-current-id">{session.loaded}</strong></p>
     <p>

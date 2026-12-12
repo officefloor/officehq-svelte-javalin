@@ -224,6 +224,16 @@ export async function setRole(user: string, role: string): Promise<void> {
   else settings.roles.push(saved);
 }
 
+/** The role `user` has on the active sheet on the date its figures are worked out for (the as-of
+ *  date while one is set, with the roles and delegations the sheet had then): steward while a
+ *  delegation of the steward role covers that date, else as assigned (clerk unless one was). */
+export function roleOf(user: string): RoleName {
+  const assigned = settings.roles.find((r) => r.user === user)?.role ?? 'clerk';
+  if (assigned === 'steward') return assigned;
+  const day = sheetToday();
+  return settings.delegations.some((d) => d.user === user && d.from <= day && d.to >= day) ? 'steward' : assigned;
+}
+
 export function fetchDelegations(sheet: string): Promise<Delegation[]> {
   return getJson<Delegation[]>(`${base(sheet)}/delegations`);
 }
