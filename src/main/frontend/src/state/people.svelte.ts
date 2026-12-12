@@ -204,10 +204,12 @@ export async function addPatron(id: number, patronId: number): Promise<void> {
   if (people.sheet === sheet) replace(saved);
 }
 
-/** Takes the person's statement: their counting claims are bound to their figures as of now. */
-export async function takeStatement(id: number): Promise<void> {
+/** Takes the person's statement: their counting claims are bound to their figures as of now, or,
+ *  given `asOf` (yyyy-mm-dd, on or before the sheet's today), as they stood at the end of that date. */
+export async function takeStatement(id: number, asOf = ''): Promise<void> {
   const sheet = people.sheet;
-  const taken = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, {});
+  const taken = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`,
+    asOf ? { asOf } : {});
   if (people.sheet !== sheet) return;
   for (const claim of taken.claims) {
     const i = claims.list.findIndex((c) => c.id === claim.id);

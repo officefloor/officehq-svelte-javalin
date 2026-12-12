@@ -52,6 +52,8 @@
   let rowError = $state<{ id: number; message: string } | null>(null);
   // People whose statement is waiting for its answer: another press meanwhile is ignored.
   const stating = new Set<number>();
+  // The as-of date typed beside each row's statement button; blank takes the statement now.
+  let statementDates = $state<Record<number, string>>({});
   // People whose retire is waiting for its answer: another press meanwhile is ignored.
   const retiring = new Set<number>();
   // People whose hold is waiting for its answer: another press meanwhile is ignored.
@@ -244,7 +246,8 @@
     patronError = null;
     stating.add(person.id);
     try {
-      await takeStatement(person.id);
+      await takeStatement(person.id, (statementDates[person.id] ?? '').trim());
+      statementDates[person.id] = '';
     } catch {
       rowError = { id: person.id, message: 'Could not take the statement.' };
     } finally {
@@ -460,6 +463,15 @@
               <p data-testid="person-patron-error" role="alert">{patronError.message}</p>
             {/if}
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+            <input
+              type="date"
+              data-testid="person-statement-asof"
+              aria-label="Statement as of"
+              bind:value={statementDates[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
             <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
             <button type="button" data-testid="person-unstate" onclick={() => unstate(person)}>Cancel statement</button>
             <input

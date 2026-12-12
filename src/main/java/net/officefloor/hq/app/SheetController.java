@@ -57,6 +57,8 @@ public final class SheetController {
             // its own, only the rollup of the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
             LocalDate was = today(c, id);
+            // What the sheet stores now is how it stood at the end of the old today.
+            SheetHistory.record(c, id, was, date);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(date));
                 ps.setString(2, id);
