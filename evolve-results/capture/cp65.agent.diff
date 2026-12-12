@@ -1,0 +1,110 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 6060866..d38dc77 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -59,6 +59,8 @@
+       return action === 'approve'
+         ? 'Only a steward who did not open this claim can approve it.' + proof
+         : 'Only a steward can reject this claim.';
++    if (action === 'void' && claim.status === 'SETTLED')
++      return 'Only a steward can void a settled claim, within 7 days of its settlement and not in a closed period.';
+     return `A ${claim.status} claim cannot be changed that way, or your role may not ${action} a claim.`;
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 79c45af..94e3907 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -30,7 +30,8 @@ import java.util.regex.Pattern;
+  * puts it PENDING instead: a steward other than its opener approves it (SETTLED) or rejects it with a
+  * reason (back to OPEN). A PENDING claim is otherwise handled like an OPEN one, except that no
+  * statement binds it. SETTLED and VOID are final, except that a steward can re-settle a SETTLED
+- * claim (freezing its due again at today's figure). A steward can move a DRAFT, OPEN or PENDING claim
++ * claim (freezing its due again at today's figure), and can void a SETTLED claim (not in a closed
++ * period) within 7 days of its settlement: it keeps its frozen figure, which then counts in no total. A steward can move a DRAFT, OPEN or PENDING claim
+  * to another person: it keeps its number and date, loses any figure a statement bound it to and is
+  * listed as its new person's newest claim. Only a DRAFT can be edited; a voided claim keeps
+  * its number.
+@@ -52,7 +53,10 @@ public final class ClaimController {
+             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
+             "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
+             "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
+-            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"));
++            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"));
++
++    /** How many days after its settlement (the status log's SETTLED date) a steward may void a settled claim. */
++    private static final int VOID_SETTLED_DAYS = 7;
+ 
+     /** Whether a claim of {@code status} counts as open: OPEN, or PENDING a steward's approval. */
+     static boolean isOpen(String status) {
+@@ -427,9 +431,24 @@ public final class ClaimController {
+         if (!t.from().contains(was.status())) {
+             throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
+         }
++        // A SETTLED claim is voided only by a steward, within VOID_SETTLED_DAYS of its settlement by
++        // the sheet's today (its period open, checked above); its frozen figure is kept on the claim
++        // but, VOID, it counts in no total.
++        boolean voidingSettled = "VOID".equals(t.to()) && "SETTLED".equals(was.status());
++        if (voidingSettled) {
++            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
++                throw new ConflictResponse("Only a steward can void a settled claim");
++            }
++            LocalDate settledOn = settledOn(c, sheet, claimId);
++            if (settledOn == null
++                    || SheetController.today(c, sheet).isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
++                throw new ConflictResponse("A settled claim can be voided only within " + VOID_SETTLED_DAYS
++                        + " days of its settlement");
++            }
++        }
+         // The permission matrix: the roles that may open, settle or void (approving and rejecting
+         // stay with stewards, below).
+-        String action = PERMISSION.get(t.event());
++        String action = voidingSettled ? null : PERMISSION.get(t.event());
+         if (action != null && !RoleController.allowed(c, sheet, by, action)) {
+             throw new ConflictResponse("Your role may not " + action + " a claim");
+         }
+@@ -471,7 +490,8 @@ public final class ClaimController {
+         // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim is
+         // bound by no statement, so approving it freezes its live figure.
+         Late late = Late.of(c, sheet);
+-        BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
++        BigDecimal settledDue = voidingSettled ? (was.settledDue() == null ? null : new BigDecimal(was.settledDue()))
++                : !"SETTLED".equals(t.to()) ? null
+                 : late.withCharge(bound(was.status(), was.stated()) && was.statedDue() != null
+                         ? new BigDecimal(was.statedDue())
+                         : liveDue(new BigDecimal(was.amount()),
+@@ -528,6 +548,14 @@ public final class ClaimController {
+                     "date=" + claim.date(), "number=" + auditNumber,
+                     "due=" + (settledDue == null ? "n/a" : claim.settledDue()));
+             WatchController.notify(c, sheet, by, was.personId(), stored.person(), auditNumber);
++        } else if (voidingSettled) {
++            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
++                    "date=" + claim.date()));
++            if (auditNumber != null) {
++                fields.add("number=" + auditNumber);
++            }
++            fields.add("reversed=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
++            Audit.change(event, sheet, by, fields.toArray(String[]::new));
+         } else if (reason != null) {
+             Audit.change(event, sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),
+                     "date=" + claim.date(), "number=" + auditNumber, "reason=" + reason);
+@@ -539,6 +567,19 @@ public final class ClaimController {
+         return withLog(c, sheet, claim);
+     }
+ 
++    /** The date the claim was last settled, as its status log records it; null when it has no SETTLED line. */
++    private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'"
++                        + " ORDER BY id DESC LIMIT 1")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, claimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getDate(1).toLocalDate() : null;
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward re-settles a SETTLED claim (not in a
+      * closed period): its settled due is frozen again at the figure it would have today as an open
