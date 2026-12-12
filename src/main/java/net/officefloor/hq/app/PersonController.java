@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -547,6 +548,75 @@ public final class PersonController {
                 changed.add(p);
             }
             return new BulkGradeResult(changed.size(), changed);
+        });
+        ctx.json(result);
+    }
+
+    /** The body of a grade merge: the grade merged and the grade it is merged into. */
+    public record GradeMergeInput(String from, String into) {
+    }
+
+    /** What a grade merge did: how many people it regraded, and those people as stored now. */
+    public record GradeMergeResult(int merged, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades/merge — a steward merges a grade into another: every person whose
+     * grade in force on the sheet's today is the merged grade is given the other from the sheet's
+     * today, each in list order exactly as the person form's save would (PERSON_EDITED and the rollup
+     * lines), after GRADE_MERGED; then the rollup lines of the figures the whole merge moved. Refused (400) when a grade is not A, B or C or both are the same,
+     * (403) for anyone but a steward. A refusal stores nothing.
+     */
+    public static void mergeGrades(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        GradeMergeInput body = ctx.bodyAsClass(GradeMergeInput.class);
+        String from = body == null || body.from() == null ? "" : body.from().trim();
+        String into = body == null || body.into() == null ? "" : body.into().trim();
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("The grades must be A, B or C");
+        }
+        if (from.equals(into)) {
+            throw new BadRequestResponse("A grade cannot be merged into itself");
+        }
+        GradeMergeResult result = Database.transaction(c -> {
+            if (SheetController.archived(c, sheet)) {
+                throw new ConflictResponse("An archived sheet cannot be changed");
+            }
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ForbiddenResponse("Only a steward can merge grades");
+            }
+            // The figures the merge as a whole moved are audited after each person's own lines.
+            Rollup.Snapshot merge = Rollup.before(c, sheet);
+            List<Long> ordered = new ArrayList<>();
+            for (Person p : people(c, sheet)) {
+                if (from.equals(p.grade())) {
+                    ordered.add(p.id());
+                }
+            }
+            if (!ordered.isEmpty()) {
+                GradeController.requireNotRetired(c, sheet, into);
+            }
+            Audit.change("GRADE_MERGED", sheet, by, "from=" + from, "into=" + into);
+            LocalDate today = SheetController.today(c, sheet);
+            List<Person> changed = new ArrayList<>();
+            for (long personId : ordered) {
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                lockedPerson(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                recordGrade(c, sheet, personId, into, today);
+                Person p = person(c, sheet, personId);
+                audit("PERSON_EDITED", sheet, by, p);
+                before.audit(c, by);
+                changed.add(p);
+            }
+            merge.audit(c, by);
+            return new GradeMergeResult(changed.size(), changed);
         });
         ctx.json(result);
     }

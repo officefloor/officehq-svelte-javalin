@@ -559,3 +559,15 @@ export async function importPeople(text: string): Promise<{ added: number; updat
   }
   return { added: done.added, updated: done.updated };
 }
+
+/** A steward merges grade `from` into `into`: everyone whose grade in force today is `from` is
+ *  given `into` from the sheet's today, as the person form's save would; resolves to how many. */
+export async function mergeGrades(from: Grade, into: Grade): Promise<number> {
+  const sheet = people.sheet;
+  const done = await postJson<{ merged: number; people: Person[] }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/grades/merge`,
+    { from, into },
+  );
+  if (people.sheet === sheet) done.people.forEach(replace);
+  return done.merged;
+}
