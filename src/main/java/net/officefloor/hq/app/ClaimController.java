@@ -506,8 +506,9 @@ public final class ClaimController {
         String person = personName(c, sheet, personId);
         PersonController.requireNotRetiredOn(c, sheet, personId, in.date());
         requireCorrectable(c, sheet, personId, in);
-        // The claim belongs to the period holding the due-by it is fixed with now.
-        int terms = SettingController.termsOn(c, sheet, personId, in.date());
+        // The claim belongs to the period holding the due-by it is fixed with now, with the terms in
+        // force on the day it is created (the sheet's today).
+        int terms = termsNow(c, sheet, personId);
         LocalDate dueBy = HolidayController.dueBy(c, sheet, in.date(), terms);
         PeriodController.requireOpen(c, sheet, dueBy);
         boolean late = PeriodController.softClosed(c, sheet, dueBy);
@@ -564,11 +565,19 @@ public final class ClaimController {
 
     /**
      * The due-by a claim dated {@code date} for the person would be fixed with now: the terms-th
-     * business day after its date (skipping weekends and the sheet's holidays), with its person's own
-     * terms, else those of their grade in force on that date, else the sheet's.
+     * business day after its date (skipping weekends and the sheet's holidays), with the terms in force
+     * on the day it is created ({@link #termsNow}).
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return HolidayController.dueBy(c, sheet, date, SettingController.termsOn(c, sheet, personId, date));
+        return HolidayController.dueBy(c, sheet, date, termsNow(c, sheet, personId));
+    }
+
+    /**
+     * The terms a claim of the person created now is fixed with: those in force on the sheet's today
+     * — the person's own then, else those of the grade they have then, else the sheet's then.
+     */
+    static int termsNow(Connection c, String sheet, long personId) throws SQLException {
+        return SettingController.termsOn(c, sheet, personId, SheetController.today(c, sheet));
     }
 
     /** Refuses (409) a claim about to be added for the person when its due-by falls in a closed period. */
@@ -1874,7 +1883,8 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
-            int terms = SettingController.termsOn(c, sheet, was.personId(), date);
+            // The part split off is a claim created now: the terms in force on the sheet's today.
+            int terms = SettingController.termsOn(c, sheet, was.personId(), today);
             LocalDate dueBy = HolidayController.dueBy(c, sheet, date, terms);
             // The new claim is a late entry when its own due-by falls in a soft-closed period.
             boolean late = PeriodController.softClosed(c, sheet, dueBy);

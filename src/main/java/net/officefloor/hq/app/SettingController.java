@@ -59,11 +59,12 @@ import java.util.regex.Pattern;
  * today when it went to REVIEW) plus the SLA is before the sheet's today is review-late;
  * {@code proof-kinds}, a comma separated list of proof kinds (receipt, photo) or blank (none), not dated:
  * while set, a claim above its proof threshold needs a proof of each listed kind to be settled or approved.
- * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
+ * A claim's due-by is fixed when it is created, from the terms in force on the day it is created (the
+ * sheet's today then): its person's own, else those of the grade they had that day, else the sheet's.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
  * limit and the cap) are dated: a save records the value from a from-date (blank: the sheet's today),
- * kept in {@code setting_dated}. A claim takes the floor, late percent and terms in force on its date;
+ * kept in {@code setting_dated}. A claim takes the floor and late percent in force on its date, the terms in force on the day it is created;
  * the clerk limit and the cap are those in force on the sheet's today. Before every from-date a key
  * has its starting value. The policy date, the period numbering date, the entry date and the grace days are not
  * dated.

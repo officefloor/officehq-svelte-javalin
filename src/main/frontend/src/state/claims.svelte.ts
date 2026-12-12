@@ -31,8 +31,9 @@ export interface Claim {
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted and comma separated (no
    *  spaces); null when none. */
   tags: string | null;
-  /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the person's own
-   *  terms, else the terms of their grade in force on that date, else the sheet's then. */
+  /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms in
+   *  force on the day it was created (the sheet's today then): the person's own, else those of the
+   *  grade they had that day, else the sheet's. */
   dueBy: string;
   /** The claim's status log, oldest first: one entry per status it has had. */
   log: ClaimLogEntry[];
