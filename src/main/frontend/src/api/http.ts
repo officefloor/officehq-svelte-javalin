@@ -94,3 +94,10 @@ export function isClaimLocked(e: unknown): boolean {
   const details = (e.body as { details?: { reason?: string } } | null)?.details;
   return details?.reason === 'CLAIM_LOCKED';
 }
+
+/** The store refused a void: while the sheet has void reasons, one from the list is required. */
+export function isNeedsVoidReason(e: unknown): boolean {
+  if (!(e instanceof HttpError)) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'NEEDS_VOID_REASON';
+}

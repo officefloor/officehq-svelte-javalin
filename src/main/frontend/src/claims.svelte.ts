@@ -2,6 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { SvelteSet } from 'svelte/reactivity';
 import { session } from './session.svelte';
+import { loadVoidReasons } from './voidReasons.svelte';
 import { hundredths, showHundredths } from './rates.svelte';
 
 /** A claim; `number` is given when it is opened (sheet-wide `1`, `2`, ..., or, while period numbering is on, `<period name>-<n>` / `X-<n>`; none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim); `dueBy` is its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade in force on its date; `log` is its status log, one line per status it has had, oldest first (`<STATUS> by <user> on <date> due=<due>`). */
@@ -124,9 +125,11 @@ export function releaseLocks(): void {
 
 export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
   const sheet = session.sheet;
-  const body = action === 'reject' ? { reason } : {};
+  const body = action === 'reject' || action === 'void' ? { reason } : {};
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/${action}`, body, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  // A void counts towards its reason in the summary.
+  if (action === 'void') await loadVoidReasons(sheet).catch(() => {});
   return c;
 }
 

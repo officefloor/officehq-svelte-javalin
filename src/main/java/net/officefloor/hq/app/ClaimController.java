@@ -401,6 +401,10 @@ public final class ClaimController {
                     throw new BadRequestResponse("The reason is too long");
                 }
             }
+            if ("void".equals(ctx.pathParam("action"))) {
+                Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+                reason = text(body.get("reason"));
+            }
             Map<String, Object> claim = changeStatus(c, sheet, user, claimId, ctx.pathParam("action"), t, reason);
             c.commit();
             ctx.json(claim);
@@ -548,6 +552,8 @@ public final class ClaimController {
                         + " days of its settlement", Map.of("reason", "VOID_WINDOW"));
             }
         }
+        // While the sheet has void reasons, a void needs one from the list; the claim keeps it.
+        String voidReason = "void".equals(action) ? VoidReasonController.refuseBadReason(c, sheet, reason) : null;
         // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
         if ("settle".equals(action) && deferred) {
             throw new ConflictResponse("A deferred claim cannot be settled", Map.of("reason", "DEFERRED"));
@@ -611,14 +617,18 @@ public final class ClaimController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ?, "
+                        + "void_reason = CASE WHEN ? THEN ? ELSE void_reason END "
+                        + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
             ps.setString(1, to);
             ps.setString(2, newNumber);
             ps.setBigDecimal(3, due);
             ps.setString(4, newOpenedBy);
-            ps.setLong(5, claimId);
-            ps.setString(6, sheet);
-            ps.setString(7, status);
+            ps.setBoolean(5, "VOID".equals(to));
+            ps.setString(6, voidReason);
+            ps.setLong(7, claimId);
+            ps.setString(8, sheet);
+            ps.setString(9, status);
             if (ps.executeUpdate() == 0) {
                 throw new ConflictResponse("The claim was changed by someone else");
             }
@@ -628,10 +638,20 @@ public final class ClaimController {
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
                     "due=" + (due == null ? "n/a" : due.toPlainString()));
             PersonController.notifyWatchers(c, sheet, user, personId, personName, auditNumber);
-        } else if (reversing) {
-            Audit.change(event, sheet, user, "person=" + personName,
-                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
-                    "reversed=" + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+        } else if (reversing || ("void".equals(action) && voidReason != null)) {
+            // A void's line ends with the reason it was given, when one was.
+            List<String> fields = new ArrayList<>(List.of("person=" + personName,
+                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));
+            if (auditNumber != null || reversing) {
+                fields.add("number=" + auditNumber);
+            }
+            if (reversing) {
+                fields.add("reversed=" + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+            }
+            if (voidReason != null) {
+                fields.add("reason=" + voidReason);
+            }
+            Audit.change(event, sheet, user, fields.toArray(new String[0]));
         } else if ("reject".equals(action)) {
             Audit.change(event, sheet, user, "person=" + personName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
     takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
@@ -10,6 +10,7 @@
   } from '../claims.svelte';
   import { session } from '../session.svelte';
   import { settings } from '../settings.svelte';
+  import { voidReasons } from '../voidReasons.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
   import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
 
@@ -221,24 +222,33 @@
 
   // The reason typed for rejecting each claim, by claim id.
   let rejectReasons = $state<Record<number, string>>({});
+  // The void reason chosen for each claim, by claim id.
+  let voidChoices = $state<Record<number, string>>({});
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     rowError = null;
     personError = '';
     patronError = '';
-    const reason = (rejectReasons[c.id] ?? '').trim();
+    const reason = action === 'void' ? (voidChoices[c.id] ?? '') : (rejectReasons[c.id] ?? '').trim();
     if (action === 'reject' && !reason) {
       rowError = { id: c.id, message: 'Give a reason to reject the claim.' };
+      return;
+    }
+    if (action === 'void' && voidReasons.list.length > 0 && !voidReasons.list.some((r) => r.reason === reason)) {
+      rowError = { id: c.id, message: 'Choose a reason from the list to void the claim.' };
       return;
     }
     try {
       await changeClaimStatus(c.id, action, reason);
       if (action === 'reject') rejectReasons[c.id] = '';
+      if (action === 'void') voidChoices[c.id] = '';
     } catch (e) {
       rowError = {
         id: c.id,
         message: isPeriodClosed(e)
           ? 'The claim is due inside a closed period.'
+          : isNeedsVoidReason(e)
+          ? 'Choose a reason from the list to void the claim.'
           : isVoidWindow(e)
           ? 'A settled claim can only be voided within 7 days of its settlement.'
           : isNeedsProof(e)
@@ -789,6 +799,14 @@
             <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reject reason"
               value={rejectReasons[c.id] ?? ''}
               oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            {#if voidReasons.list.length > 0}
+              <select data-testid="claim-void-reason" aria-label="Reason to void"
+                value={voidChoices[c.id] ?? ''}
+                onchange={(e) => { voidChoices[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }}>
+                <option value="">Void reason…</option>
+                {#each voidReasons.list as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
+              </select>
+            {/if}
             {#each ACTIONS as a (a.action)}
               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
             {/each}

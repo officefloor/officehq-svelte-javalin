@@ -4,6 +4,7 @@
   import { statusCounts } from '../totals.svelte';
   import { periods, periodDueCents } from '../periods.svelte';
   import { personDueCents, showDue } from '../rates.svelte';
+  import { voidReasons } from '../voidReasons.svelte';
 
 
   // Per grade: the people on it today (retired people left out), their due-totals added up,
@@ -60,6 +61,17 @@
         <tr>
           <td>{s.status}</td>
           <td data-testid="summary-status-{s.status}-count">{s.count}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table data-testid="summary-void-reasons">
+    <thead><tr><th>Void reason</th><th>Claims voided with it</th></tr></thead>
+    <tbody>
+      {#each voidReasons.list as r (r.reason)}
+        <tr>
+          <td>{r.reason}</td>
+          <td data-testid="summary-void-{r.reason}-count">{r.count}</td>
         </tr>
       {/each}
     </tbody>
