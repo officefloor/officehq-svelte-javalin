@@ -592,11 +592,24 @@ public final class SettingController {
     }
 
     /**
-     * The terms a new claim of the person dated {@code date} takes: the person's own terms when they
-     * have any; else those of the person's grade in force on that date, or the sheet's in force on that
+     * The terms a new claim of the person dated {@code date} takes: the person's own terms in force on
+     * that date (the latest from-date on or before it) when they have any; else those of the person's grade in force on that date, or the sheet's in force on that
      * date when the grade has none of its own.
      */
     public static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return termsOn(c, sheet, personId, date, true);
+    }
+
+    /**
+     * As {@link #termsOn(Connection, String, long, LocalDate)}, but from before a person's own terms
+     * were dated: their terms from the beginning of time only. For the migrations that ran then.
+     */
+    public static int termsOnUndated(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return termsOn(c, sheet, personId, date, false);
+    }
+
+    private static int termsOn(Connection c, String sheet, long personId, LocalDate date, boolean dated)
+            throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT terms_days FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
@@ -604,6 +617,10 @@ public final class SettingController {
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     Integer own = rs.getObject(1, Integer.class);
+                    if (dated) {
+                        own = PersonController.termsOn(own,
+                                PersonController.datedTerms(c, sheet).getOrDefault(personId, java.util.List.of()), date);
+                    }
                     if (own != null) {
                         return own;
                     }

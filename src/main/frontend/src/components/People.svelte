@@ -83,6 +83,8 @@
   let gradeFrom = $state('');
   // The person's own terms in whole days; blank for none.
   let terms = $state('');
+  // The date the terms are recorded from; blank is the beginning of time.
+  let termsFrom = $state('');
   // The person's contact; blank for none. Stored trimmed and lower-cased.
   let contact = $state('');
   // The person's tags, comma separated; blank for none. Stored trimmed, lower-cased, without repeats.
@@ -647,6 +649,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    termsFrom = '';
     contact = '';
     tags = '';
     editingId = null;
@@ -661,6 +664,7 @@
     grade = gradeNow(person);
     gradeFrom = '';
     terms = person.terms === null ? '' : String(person.terms);
+    termsFrom = '';
     contact = person.contact ?? '';
     tags = personTagsOf(person).join(', ');
   }
@@ -702,6 +706,11 @@
       refuse('Type a from-date (yyyy-mm-dd), or leave it blank for today.');
       return;
     }
+    const ownTermsFrom = termsFrom.trim();
+    if (ownTermsFrom && !/^\d{4}-\d{2}-\d{2}$/.test(ownTermsFrom)) {
+      refuse('Type a terms from-date (yyyy-mm-dd), or leave it blank for the beginning of time.');
+      return;
+    }
     const ownTerms = terms.trim();
     if (!GRADE_TERMS.test(ownTerms)) {
       refuse('Type the terms as a whole number of days, or leave them blank for none.');
@@ -711,8 +720,8 @@
     const ownContact = contact.trim().toLowerCase();
     busy = true;
     try {
-      if (editingId === null) await addPerson(trimmed, grade, ownTerms, ownContact, tags.trim());
-      else await updatePerson(editingId, trimmed, grade, from, ownTerms, ownContact, tags.trim(), editingVersion);
+      if (editingId === null) await addPerson(trimmed, grade, ownTerms, ownContact, tags.trim(), ownTermsFrom);
+      else await updatePerson(editingId, trimmed, grade, from, ownTerms, ownContact, tags.trim(), editingVersion, ownTermsFrom);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
@@ -758,6 +767,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" bind:value={terms} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Terms from
+      <input type="date" data-testid="person-form-terms-from" bind:value={termsFrom} oninput={() => (error = '')} />
     </label>
     <label>
       Contact

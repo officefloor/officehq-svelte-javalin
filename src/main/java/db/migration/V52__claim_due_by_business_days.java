@@ -48,7 +48,7 @@ public class V52__claim_due_by_business_days extends BaseJavaMigration {
                 // decide when they fall in that range; else the run is taken as moved past.
                 int low = (int) Math.max(0, ChronoUnit.DAYS.between(date, unshifted));
                 int high = (int) Math.max(0, ChronoUnit.DAYS.between(date, dueBy));
-                int expected = SettingController.termsOn(c, rs.getString(2), rs.getLong(5), date);
+                int expected = SettingController.termsOnUndated(c, rs.getString(2), rs.getLong(5), date);
                 int terms = expected >= low && expected <= high ? expected : low;
                 up.setDate(1, Date.valueOf(HolidayController.businessDaysAfter(sheetHolidays, date, terms)));
                 up.setLong(2, rs.getLong(1));

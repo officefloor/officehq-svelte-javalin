@@ -53,7 +53,7 @@ public class V58__claim_terms extends BaseJavaMigration {
                         }
                     }
                 }
-                int expected = SettingController.termsOn(c, rs.getString(2), rs.getLong(5), date);
+                int expected = SettingController.termsOnUndated(c, rs.getString(2), rs.getLong(5), date);
                 up.setInt(1, expected >= low && expected <= high ? expected : low);
                 up.setLong(2, rs.getLong(1));
                 up.executeUpdate();

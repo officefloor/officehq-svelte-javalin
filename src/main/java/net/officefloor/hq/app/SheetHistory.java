@@ -31,7 +31,7 @@ import java.util.StringJoiner;
 public final class SheetHistory {
 
     /** Tables kept whole: their rows are replaced by the kept ones. */
-    private static final List<String> REPLACED = List.of("person_grade", "person_hold", "rate", "setting_dated",
+    private static final List<String> REPLACED = List.of("person_grade", "person_terms", "person_hold", "rate", "setting_dated",
             "grade_terms", "statement", "person_patron", "person_watch", "sheet_role", "sheet_delegation",
             "sheet_permission", "person_alias", "person_retirement");
 

@@ -242,10 +242,18 @@ export async function loadPeople(sheet: string): Promise<void> {
   people.list = list;
 }
 
-/** Adds a person with their own terms, contact and tags (comma separated; blank: none). */
-export async function addPerson(name: string, grade: Grade, terms: string, contact: string, tags: string): Promise<void> {
+/** Adds a person with their own terms (from `termsFrom`; blank: from the beginning of time),
+ *  contact and tags (comma separated; blank: none). */
+export async function addPerson(
+  name: string,
+  grade: Grade,
+  terms: string,
+  contact: string,
+  tags: string,
+  termsFrom = '',
+): Promise<void> {
   const sheet = people.sheet;
-  const added = await postJson<Person>(base(sheet), { name, grade, terms, contact, tags });
+  const added = await postJson<Person>(base(sheet), { name, grade, terms, termsFrom, contact, tags });
   if (people.sheet === sheet) people.list.push(added);
 }
 
@@ -256,7 +264,8 @@ function replace(person: Person): void {
 
 /** Saves a person against the version its editor loaded, recording the grade from `gradeFrom`
  *  (blank: the sheet's today; with the grade left as the row showed it, records no grade) and their
- *  own terms, contact and tags (blank: none); rejects
+ *  own terms from `termsFrom` (blank: from the beginning of time; then, left as the row showed
+ *  them, records no terms), contact and tags (blank: none); rejects
  *  with StaleEdit when someone else saved the person since. */
 export async function updatePerson(
   id: number,
@@ -267,11 +276,12 @@ export async function updatePerson(
   contact: string,
   tags: string,
   version: number,
+  termsFrom = '',
 ): Promise<void> {
   const sheet = people.sheet;
   let saved: Person;
   try {
-    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, tags, version });
+    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, termsFrom, contact, tags, version });
   } catch (e) {
     const body = e instanceof HttpError ? (e.body as { error?: string; current?: Person } | null) : null;
     if (body?.error === 'stale' && body.current) {

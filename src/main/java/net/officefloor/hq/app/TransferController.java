@@ -217,6 +217,12 @@ public final class TransferController {
         exec(c, "INSERT INTO person_grade (sheet_id, person_id, grade, from_date)"
                 + " SELECT ?, ?, grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?",
                 to, newId, sheet, person.id());
+        // the person's own terms move whole: those from the beginning of time and every dated record
+        exec(c, "UPDATE person SET terms_days = (SELECT o.terms_days FROM person o WHERE o.id = ?) WHERE id = ?",
+                person.id(), newId);
+        exec(c, "INSERT INTO person_terms (sheet_id, person_id, from_date, terms_days)"
+                + " SELECT ?, ?, from_date, terms_days FROM person_terms WHERE sheet_id = ? AND person_id = ?",
+                to, newId, sheet, person.id());
         exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias)"
                 + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 to, newId, sheet, person.id());

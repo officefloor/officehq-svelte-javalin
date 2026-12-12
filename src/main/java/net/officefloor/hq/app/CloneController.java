@@ -191,6 +191,9 @@ public final class CloneController {
             exec(c, "INSERT INTO person_grade (sheet_id, person_id, grade, from_date)"
                     + " SELECT ?, ?, grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?",
                     to, newId, sheet, id);
+            exec(c, "INSERT INTO person_terms (sheet_id, person_id, from_date, terms_days)"
+                    + " SELECT ?, ?, from_date, terms_days FROM person_terms WHERE sheet_id = ? AND person_id = ?",
+                    to, newId, sheet, id);
             exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias)"
                     + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                     to, newId, sheet, id);
