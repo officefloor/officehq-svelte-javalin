@@ -1,0 +1,101 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 52afad0..3688519 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -1,8 +1,8 @@
+ <script lang="ts">
+   import { figure } from '../state/locale.svelte';
+   import { crews, addCrew, addCrewMember, type Crew, type CrewPerson } from '../state/crews.svelte';
+-  import { people, type Person } from '../state/people.svelte';
+-  import { dueTotal } from '../state/rates.svelte';
++  import { people } from '../state/people.svelte';
++  import { crewDueTotal } from '../state/rates.svelte';
+ 
+   let name = $state('');
+   let lead = $state('');
+@@ -18,12 +18,6 @@
+     return people.list.find((p) => p.id === m.personId)?.name ?? m.name;
+   }
+ 
+-  /** The crew's lead and members as they stand on the sheet now. */
+-  function crewPeople(crew: Crew): Person[] {
+-    const ids = [crew.lead.personId, ...crew.members.map((m) => m.personId)];
+-    return people.list.filter((p) => ids.includes(p.id));
+-  }
+-
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (busy) return;
+@@ -106,7 +100,7 @@
+       <li data-testid="crew-row-{crew.name}">
+         <strong>{crew.name}</strong>
+         — lead <span data-testid="crew-lead">{nameOf(crew.lead)}</span>,
+-        due-total <span data-testid="crew-due-total">{figure(dueTotal(crewPeople(crew)))}</span>
++        due-total <span data-testid="crew-due-total">{figure(crewDueTotal(crew))}</span>
+         <ul>
+           {#each crew.members as m (m.personId)}
+             <li data-testid="crew-member-line">{nameOf(m)}</li>
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 72f39ca..440b176 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -4,7 +4,7 @@
+   // worked out by the same function: the status counts are the summary's, the totals the rollup's.
+   import { people } from '../state/people.svelte';
+   import { statusCounts } from '../state/claims.svelte';
+-  import { sheetDueTotal, sheetOverdueTotal, personDue, personOverdueTotal } from '../state/rates.svelte';
++  import { sheetDueTotal, sheetOverdueTotal, personDue, personOverdueTotal, leadCrewTotal } from '../state/rates.svelte';
+   import { session } from '../state/session.svelte';
+ 
+   const byStatus = $derived(statusCounts());
+@@ -28,6 +28,7 @@
+   <span>Overdue-total <strong data-testid="header-overdue-total">{figure(sheetOverdueTotal(people.list))}</strong></span>
+   <span>My due-total <strong data-testid="my-due-total">{figure(me ? personDue(me) : '')}</strong></span>
+   <span>My overdue-total <strong data-testid="my-overdue-total">{figure(me ? personOverdueTotal(me) : '')}</strong></span>
++  <span>My crew due-total <strong data-testid="my-crew-due-total">{figure(me ? leadCrewTotal(me) : '')}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 946ceb5..c900143 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -7,6 +7,7 @@ import { getJson, postJson } from '../api/http';
+ import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, personTagsOf, type Claim } from './claims.svelte';
+ import { people, type Grade, type Person } from './people.svelte';
+ import { gradeOn, gradeNow } from './grades';
++import { crews, type Crew } from './crews.svelte';
+ import { sheetToday } from './session.svelte';
+ import { latePctOn, floorOn, policyDate, settingNow, graceOn, roundingModeOn } from './settings.svelte';
+ 
+@@ -382,7 +383,29 @@ export function monthDueTotal(month: string, everyone: Person[]): string {
+ 
+ /** Every person's due-total added up; a person whose due-total is n/a is skipped. */
+ export function dueTotal(people: Person[]): string {
+-  return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
++  return shown(peopleDueCents(people));
++}
++
++function peopleDueCents(everyone: Person[]): bigint {
++  return everyone.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n);
++}
++
++/** A crew's lead and members as they stand on the sheet now. */
++export function crewPeople(crew: Crew): Person[] {
++  const ids = [crew.lead.personId, ...crew.members.map((m) => m.personId)];
++  return people.list.filter((p) => ids.includes(p.id));
++}
++
++/** A crew's due-total: the due-totals of its lead and members added up. */
++export function crewDueTotal(crew: Crew): string {
++  return dueTotal(crewPeople(crew));
++}
++
++/** The due-totals of the crews a person leads, added up; blank when they lead none. */
++export function leadCrewTotal(person: Person): string {
++  const led = crews.list.filter((c) => c.lead.personId === person.id);
++  if (led.length === 0) return '';
++  return shown(led.reduce((sum, c) => sum + peopleDueCents(crewPeople(c)), 0n));
+ }
+ 
+ /** A claim's due-by (yyyy-mm-dd), fixed by the server when the claim was created. */

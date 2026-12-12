@@ -1,0 +1,64 @@
+{
+  "checkpoint": 167,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp167_crew-lead-total",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1e4e0cddd9265c9eac53071f57b29f0cb492bc47",
+  "reset_sha": "",
+  "preagent_sha": "d1e97896f962bc2e1d3d9156eff6b1a1697a3aa1",
+  "prev_sha": "d1e97896f962bc2e1d3d9156eff6b1a1697a3aa1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3657408,
+    "input_tokens": 22,
+    "output_tokens": 3592,
+    "cache_read_tokens": 321584,
+    "cache_creation_tokens": 28687,
+    "num_turns": 11,
+    "duration_ms": 156766,
+    "duration_api_ms": 34861,
+    "model": "claude-opus-5-5",
+    "session_id": "01e21a4b-e219-48d1-9a38-a7cc6d97b56d",
+    "stop_reason": "success",
+    "result_text": "The header now shows your crew total: when a person with your name (or one of their aliases, matched the same way as \"My due-total\") leads one or more crews, it shows those crews' due-totals added up; otherwise it's blank. All 4 tests in `bin/e2e` pass.\n\n- **Header** (`src/main/frontend/src/components/Header.svelte`): added \"My crew due-total\" with the `data-testid` the test expects, `my-crew-due-total`.\n- **Shared calculation** (`src/main/frontend/src/state/rates.svelte.ts`): I moved the per-crew due-total out of `Crews.svelte` into this file and added `leadCrewTotal(person)` next to it. The crew rows and the header now use the same function, so their figures always agree.\n- **No server or data changes.** Crews and people were already being loaded, so this was front-end only.\n\nIf one person is in two crews you lead, their dues are counted once per crew. That follows the request's \"crew due-totals, added up\", but it does count them twice.\n\nThe type checker (`svelte-check`) reports 2 errors in `src/components/Pools.svelte`. They're in code this change doesn't touch, and they don't stop the build.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3657408,
+        "num_turns": 11,
+        "duration_ms": 156766,
+        "duration_api_ms": 34861,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp167.agent.jsonl",
+  "agent_diff_file": "cp167.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
