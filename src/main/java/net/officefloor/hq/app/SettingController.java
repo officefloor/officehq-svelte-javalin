@@ -23,7 +23,9 @@ import java.util.regex.Pattern;
  * {@code policy-date}, yyyy-mm-dd or blank (the sheet's today): a claim dated before it rounds its live
  * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date);
  * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a
- * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period).
+ * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period);
+ * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims.
+ * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  */
 public final class SettingController {
 
@@ -33,6 +35,9 @@ public final class SettingController {
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
+    public static final String GRADE_TERMS = "terms-";
+    private static final java.util.List<String> GRADES = java.util.List.of("A", "B", "C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -52,6 +57,11 @@ public final class SettingController {
             out.put(CLERK_LIMIT, limit == null ? "" : limit.toPlainString());
             out.put(FLOOR, floor(c, sheet).toPlainString());
             out.put(TERMS, Integer.toString(terms(c, sheet)));
+            Map<String, Integer> byGrade = gradeTerms(c, sheet);
+            for (String g : GRADES) {
+                Integer t = byGrade.get(g);
+                out.put(GRADE_TERMS + g, t == null ? "" : t.toString());
+            }
             out.put(LATE_PCT, latePct(c, sheet).toPlainString());
             LocalDate policy = policyDate(c, sheet);
             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
@@ -68,6 +78,10 @@ public final class SettingController {
         Setting body = ctx.bodyAsClass(Setting.class);
         String key = body == null || body.key() == null ? "" : body.key().trim();
         String raw = body == null || body.value() == null ? "" : body.value().trim();
+        if (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length()))) {
+            ctx.json(setGradeTerms(sheet, by, key, key.substring(GRADE_TERMS.length()), raw));
+            return;
+        }
         String column;
         Object stored;
         if (TERMS.equals(key)) {
@@ -136,6 +150,63 @@ public final class SettingController {
             return null;
         });
         ctx.json(new Setting(key, value));
+    }
+
+    /** Sets (or, blank, clears) a grade's own terms. Terms move no figures. */
+    private static Setting setGradeTerms(String sheet, String by, String key, String grade, String raw)
+            throws SQLException {
+        if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
+            throw new BadRequestResponse("A grade's terms must be a whole number of days, 0 or more, or blank");
+        }
+        Integer days = raw.isEmpty() ? null : Integer.parseInt(raw);
+        String value = days == null ? "" : days.toString();
+        Database.transaction(c -> {
+            terms(c, sheet); // 404 when there is no sheet
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.executeUpdate();
+            }
+            if (days != null) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO grade_terms (sheet_id, grade, terms_days) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setInt(3, days);
+                    ps.executeUpdate();
+                }
+            }
+            Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + value);
+            return null;
+        });
+        return new Setting(key, value);
+    }
+
+    /** Each grade's own terms, by grade; a grade without its own is absent. */
+    static Map<String, Integer> gradeTerms(Connection c, String sheet) throws SQLException {
+        Map<String, Integer> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, terms_days FROM grade_terms WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString(1), rs.getInt(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The terms a new claim of the person dated {@code date} takes: those of the person's grade in
+     * force on that date, or the sheet's when the grade has none of its own.
+     */
+    static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        String grade = PersonController.gradeOn(
+                PersonController.grades(c, sheet).getOrDefault(personId, java.util.List.of()), date);
+        Integer own = grade == null ? null : gradeTerms(c, sheet).get(grade);
+        return own != null ? own : terms(c, sheet);
     }
 
     /** The sheet's floor, two decimals: the least a claim's live due can be. */

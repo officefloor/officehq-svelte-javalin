@@ -74,11 +74,12 @@ public final class ClaimController {
      * A claim as sent to the screen; {@code amount} is a string with two decimals. {@code settledDue}
      * is the due fixed when the claim was settled (two decimals), or null when it has none.
      * {@code stated} tells whether the person's last statement bound the claim, and {@code statedDue}
-     * is the figure it was bound to (null when it had none).
+     * is the figure it was bound to (null when it had none). {@code dueBy} is fixed when the claim is
+     * created: its date plus the terms of its person's grade in force on that date.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
-            String corrects) {
+            String corrects, String dueBy) {
     }
 
     /** {@code corrects} is the number of the claim a correction corrects; null for any other claim. */
@@ -109,14 +110,14 @@ public final class ClaimController {
 
     /** The columns {@link #row} reads, in order. */
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects";
+            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim row(ResultSet rs) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                money(rs.getBigDecimal(11)), rs.getString(12));
+                money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString());
     }
 
     /** POST /api/sheets/{id}/people/{personId}/claims — adds a claim; a blank date is the sheet's today. */
@@ -140,7 +141,7 @@ public final class ClaimController {
         PersonController.requireNotRetiredOn(c, sheet, personId, in.date());
         requireCorrectable(c, sheet, personId, in);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -149,10 +150,13 @@ public final class ClaimController {
             ps.setString(5, in.note());
             ps.setObject(6, in.corrects());
             ps.setLong(7, nextListed(c, sheet));
+            LocalDate dueBy = in.date().plusDays(SettingController.termsOn(c, sheet, personId, in.date()));
+            ps.setDate(8, Date.valueOf(dueBy));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null);
+                Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null,
+                        dueBy.toString());
                 audit("CLAIM_ADDED", sheet, by, person, claim);
                 before.audit(c, by);
                 return claim;
@@ -204,7 +208,7 @@ public final class ClaimController {
             }
             Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status(), stored.claim().number(),
                     stored.claim().settledDue(), stored.claim().openedBy(), stored.claim().stated(),
-                    stored.claim().statedDue());
+                    stored.claim().statedDue(), stored.claim().dueBy());
             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
             before.audit(c, by);
             return claim;
@@ -338,7 +342,8 @@ public final class ClaimController {
                                 SettingController.floor(c, sheet),
                                 late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
                                         was.corrects()))),
-                        new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()));
+                        new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
+                        LocalDate.parse(was.dueBy()));
         // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
         // n/a is within any limit); above it the claim goes PENDING a steward's approval. A steward
         // settles anything.
@@ -370,7 +375,7 @@ public final class ClaimController {
             }
         }
         Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), to, number,
-                money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects());
+                money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects(), was.dueBy());
         // A numbered claim's audit line carries its number; a settled one ends with its due.
         String auditNumber = number;
         if ("SETTLED".equals(to)) {
@@ -442,7 +447,7 @@ public final class ClaimController {
                 }
             }
             Claim claim = new Claim(was.id(), toId, was.amount(), was.date(), was.note(), was.status(),
-                    was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects());
+                    was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy());
             List<String> fields = new ArrayList<>(List.of("person=" + to, "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -479,7 +484,7 @@ public final class ClaimController {
     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
-                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects"
+                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -491,7 +496,8 @@ public final class ClaimController {
                 Claim claim = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                         rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
-                        rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12));
+                        rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                        rs.getDate(13).toLocalDate().toString());
                 return new Stored(claim, rs.getString(6));
             }
         }
@@ -578,9 +584,9 @@ public final class ClaimController {
     }
 
     private static Claim claim(long id, long personId, Valid in, String status, String number,
-            String settledDue, String openedBy, boolean stated, String statedDue) {
+            String settledDue, String openedBy, boolean stated, String statedDue, String dueBy) {
         return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number,
-                settledDue, openedBy, stated, statedDue, in.corrects());
+                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy);
     }
 
     /** Two decimals, or null. */
@@ -614,16 +620,16 @@ public final class ClaimController {
     }
 
     /**
-     * What a sheet's late charge and rounding work from: its today, its terms, its late percent and
-     * its policy date (the sheet's today when blank). A claim is overdue when it is OPEN (or
-     * PENDING) and its due-by (its date plus the terms) is before today.
+     * What a sheet's late charge and rounding work from: its today, its late percent and its policy
+     * date (the sheet's today when blank). A claim is overdue when it is OPEN (or PENDING) and its
+     * due-by (fixed when it was created) is before today.
      */
-    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
+    record Late(LocalDate today, BigDecimal pct, LocalDate policy) {
 
         static Late of(Connection c, String sheet) throws SQLException {
             LocalDate today = SheetController.today(c, sheet);
             LocalDate policy = SettingController.policyDate(c, sheet);
-            return new Late(today, SettingController.terms(c, sheet), SettingController.latePct(c, sheet),
+            return new Late(today, SettingController.latePct(c, sheet),
                     policy == null ? today : policy);
         }
 
@@ -632,12 +638,12 @@ public final class ClaimController {
             return date.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
         }
 
-        /** The full 30 days an open claim dated {@code date} is overdue on today; 0 when it is not. */
-        int periods(String status, LocalDate date) {
+        /** The full 30 days an open claim due by {@code dueBy} is overdue on today; 0 when it is not. */
+        int periods(String status, LocalDate dueBy) {
             if (!isOpen(status)) {
                 return 0;
             }
-            long days = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(terms), today);
+            long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today);
             return days <= 0 ? 0 : (int) (days / 30);
         }
 
@@ -646,11 +652,11 @@ public final class ClaimController {
          * days the claim is overdue, rounded like a due. A null figure stays null; a correction
          * ({@code amount} below zero) has no late charge.
          */
-        BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date) {
+        BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy) {
             if (isCorrection(amount)) {
                 return figure;
             }
-            int n = periods(status, date);
+            int n = periods(status, dueBy);
             if (figure == null || n == 0 || pct.signum() == 0) {
                 return figure;
             }

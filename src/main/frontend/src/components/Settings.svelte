@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, GRADE_TERMS, ROLES } from '../state/settings.svelte';
+  import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
   let floor = $state('');
@@ -7,6 +8,9 @@
   let latePct = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
+  // Each grade's own terms (blank: the sheet's terms).
+  let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  const gradeTermsChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
   let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
   let settingsError = $state('');
@@ -53,6 +57,12 @@
       settingsError = 'Type a period numbering date as yyyy-mm-dd, or leave it blank to number claims across the sheet.';
       return;
     }
+    for (const g of GRADES) {
+      if (gradeTermsChanged[g] && !GRADE_TERMS.test(gradeTerms[g].trim())) {
+        settingsError = `Type grade ${g}'s terms as 0 or more whole days, or leave it blank for the sheet's terms.`;
+        return;
+      }
+    }
     settingsBusy = true;
     try {
       if (changed.clerkLimit) {
@@ -66,6 +76,12 @@
       if (changed.terms) {
         await saveSetting('terms', t);
         changed.terms = false;
+      }
+      for (const g of GRADES) {
+        if (gradeTermsChanged[g]) {
+          await saveSetting(`terms-${g}`, gradeTerms[g].trim());
+          gradeTermsChanged[g] = false;
+        }
       }
       if (changed.latePct) {
         await saveSetting('late-pct', lp);
@@ -164,6 +180,29 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-terms-current">{settings.values['terms'] ?? ''}</strong></span>
+    {#each GRADES as g (g)}
+      <label>
+        Grade {g} terms (days)
+        <input
+          data-testid="setting-terms-{g}"
+          inputmode="numeric"
+          placeholder="sheet's terms"
+          bind:value={gradeTerms[g]}
+          oninput={() => {
+            settingsError = '';
+            gradeTermsChanged[g] = true;
+          }}
+          onkeydown={(e) => {
+            // Clearing the field, even one already blank, sets the sheet's terms: no input event fires then.
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              settingsError = '';
+              gradeTermsChanged[g] = true;
+            }
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-terms-{g}-current">{settings.values[`terms-${g}`] ?? ''}</strong></span>
+    {/each}
     <label>
       Late percent
       <input

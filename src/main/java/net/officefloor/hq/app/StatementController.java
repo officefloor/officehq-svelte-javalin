@@ -75,7 +75,7 @@ public final class StatementController {
                 // the claim has today (a settled claim's is frozen into its figure already).
                 BigDecimal shown = claim.settledDue() != null ? figure
                         : late.withCharge(figure, new BigDecimal(claim.amount()), claim.status(),
-                                LocalDate.parse(claim.date()));
+                                LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()));
                 if (shown != null) {
                     total = total.add(shown);
                 }

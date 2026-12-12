@@ -80,16 +80,16 @@ public final class Rollup {
     }
 
     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
-            BigDecimal statedDue, String corrects) {
+            BigDecimal statedDue, String corrects, LocalDate dueBy) {
     }
 
     /** The columns {@link #counted} reads, in order. */
     private static final String COUNTED_COLUMNS =
-            "cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, cl.corrects";
+            "cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, cl.corrects, cl.due_by";
 
     private static Counted counted(ResultSet rs) throws SQLException {
         return new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
-                rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getString(8));
+                rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getString(8), rs.getDate(9).toLocalDate());
     }
 
     /** Each numbered claim's date, by person and number: what a correction rounds by. */
@@ -127,7 +127,7 @@ public final class Rollup {
         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
                 : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), floor,
                         late.mode(roundingDate(cl, numbered)));
-        return late.withCharge(base, cl.amount(), cl.status(), cl.date());
+        return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy());
     }
 
     /**

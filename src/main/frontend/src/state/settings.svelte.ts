@@ -1,4 +1,4 @@
-// The active sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering date) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit, the floor, the terms and each grade's own terms, the late percent, the policy date and the period numbering date) and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { session } from './session.svelte';
@@ -24,11 +24,9 @@ export const FLOOR = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})$/;
 /** Terms the server accepts: a whole number of days, 0 or more. */
 export const TERMS = /^\d{1,4}$/;
 
-/** The days from a claim's date to its due-by: the sheet's terms, 14 unless changed. */
-export function termsDays(): number {
-  const t = settings.values['terms'];
-  return t ? Number(t) : 14;
-}
+/** A grade's own terms the server accepts: a whole number of days, 0 or more, or blank for the
+ *  sheet's terms. */
+export const GRADE_TERMS = /^(\d{1,4})?$/;
 
 /** A late percent the server accepts: 0 or more, up to two decimals. */
 export const LATE_PCT = /^(\d{1,7}(\.\d{1,2})?|\.\d{1,2})$/;

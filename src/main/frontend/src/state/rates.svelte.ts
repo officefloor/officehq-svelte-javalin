@@ -6,7 +6,7 @@ import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, type Cla
 import type { Grade, Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { session } from './session.svelte';
-import { settings, termsDays, latePct, policyDate } from './settings.svelte';
+import { settings, latePct, policyDate } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -177,11 +177,9 @@ export function dueTotal(people: Person[]): string {
   return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
 }
 
-/** A claim's due-by: its date plus the sheet's terms in days (yyyy-mm-dd). */
+/** A claim's due-by (yyyy-mm-dd), fixed by the server when the claim was created. */
 export function dueBy(claim: Claim): string {
-  const d = new Date(`${claim.date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + termsDays());
-  return d.toISOString().slice(0, 10);
+  return claim.dueBy;
 }
 
 /** A claim is overdue when it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
