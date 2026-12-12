@@ -57,6 +57,13 @@ export function isNeedsProof(e: unknown): boolean {
   return details?.reason === 'NEEDS_PROOF';
 }
 
+/** Whether a failure is the store refusing to void a SETTLED claim more than 7 days after its settlement. */
+export function isVoidWindow(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 409) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'VOID_WINDOW';
+}
+
 /** Whether a failure is the store refusing an approval or rejection by a user who is not a steward. */
 export function isNotSteward(e: unknown): boolean {
   if (!(e instanceof HttpError) || e.status !== 403) return false;

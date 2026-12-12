@@ -199,7 +199,7 @@ public final class ClaimController {
     private static final Map<String, Transition> TRANSITIONS = Map.of(
             "open", new Transition("OPEN", Set.of("DRAFT"), "CLAIM_OPENED"),
             "settle", new Transition("SETTLED", Set.of("OPEN"), "CLAIM_SETTLED"),
-            "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING"), "CLAIM_VOIDED"),
+            "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "CLAIM_VOIDED"),
             "approve", new Transition("SETTLED", Set.of("PENDING"), "CLAIM_APPROVED"),
             "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"));
 
@@ -395,6 +395,21 @@ public final class ClaimController {
         if (!t.from().contains(status)) {
             throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
         }
+        // Only a steward voids a SETTLED claim, and only within VOID_SETTLED_DAYS of its settlement
+        // (the status log's last SETTLED date) by the sheet's today.
+        boolean reversing = "void".equals(action) && "SETTLED".equals(status);
+        if (reversing) {
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ForbiddenResponse("Only a steward can void a settled claim",
+                        Map.of("reason", "NOT_STEWARD"));
+            }
+            LocalDate settledOn = settledOn(c, sheet, claimId);
+            if (settledOn == null
+                    || SheetController.today(c, sheet).isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+                throw new ConflictResponse("A settled claim can only be voided within " + VOID_SETTLED_DAYS
+                        + " days of its settlement", Map.of("reason", "VOID_WINDOW"));
+            }
+        }
         // A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.
         if ("settle".equals(action) && deferred) {
             throw new ConflictResponse("A deferred claim cannot be settled", Map.of("reason", "DEFERRED"));
@@ -465,6 +480,10 @@ public final class ClaimController {
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
                     "due=" + (due == null ? "n/a" : due.toPlainString()));
             PersonController.notifyWatchers(c, sheet, user, personId, personName, auditNumber);
+        } else if (reversing) {
+            Audit.change(event, sheet, user, "person=" + personName,
+                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
+                    "reversed=" + (due == null ? "n/a" : due.setScale(2).toPlainString()));
         } else if ("reject".equals(action)) {
             Audit.change(event, sheet, user, "person=" + personName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
@@ -476,6 +495,22 @@ public final class ClaimController {
         Rollup.audit(c, sheet, user, before);
         return withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, to, newNumber, due,
                 newOpenedBy, f.corrects, dueBy), stated, statedDue));
+    }
+
+    /** How many days after its settlement a steward may still void a SETTLED claim. */
+    private static final int VOID_SETTLED_DAYS = 7;
+
+    /** The date of a claim's last SETTLED status log line (null when it has none). */
+    private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
     }
 
     /**

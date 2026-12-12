@@ -63,7 +63,7 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<Claim>
   return c;
 }
 
-/** Opens, settles, voids, approves or rejects (with a reason) a claim, or (a steward) re-settles a SETTLED one at today's figure; the store refuses a change its status does not allow. */
+/** Opens, settles, voids (a steward: a SETTLED one within 7 days of its settlement), approves or rejects (with a reason) a claim, or (a steward) re-settles a SETTLED one at today's figure; the store refuses a change its status does not allow. */
 export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
   const sheet = session.sheet;
   const body = action === 'reject' ? { reason } : {};

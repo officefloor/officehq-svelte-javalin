@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow } from '../api/http';
   import {
     takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
@@ -182,6 +182,8 @@
         id: c.id,
         message: isPeriodClosed(e)
           ? 'The claim is dated inside a closed period.'
+          : isVoidWindow(e)
+          ? 'A settled claim can only be voided within 7 days of its settlement.'
           : isNeedsProof(e)
           ? 'The claim is due above the proof threshold; add a proof before it is settled.'
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(c)
@@ -191,7 +193,7 @@
           : isClerkLimit(e)
           ? 'The claim is due above the clerk limit; a steward must settle it.'
           : isNotSteward(e)
-          ? `Only a steward can ${action} a claim.`
+          ? `Only a steward can ${action} ${action === 'void' && c.status === 'SETTLED' ? 'a settled' : 'a'} claim.`
           : isNotAllowed(e)
           ? `Your role may not ${action} a claim.`
           : e instanceof HttpError && e.status === 403
