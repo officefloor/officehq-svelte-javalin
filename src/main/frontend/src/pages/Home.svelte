@@ -5,6 +5,7 @@
   import Periods from '../components/Periods.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
+  import Header from '../components/Header.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -89,6 +90,7 @@
   </form>
 
   {#if session.sheet}
+    <Header />
     <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>

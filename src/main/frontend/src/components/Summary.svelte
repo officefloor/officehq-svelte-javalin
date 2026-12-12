@@ -2,12 +2,10 @@
   // The sheet's figures gathered by grade, period and status, worked out from the same state and
   // functions the lists use, so every figure agrees with them.
   import { people, isRetired, GRADES } from '../state/people.svelte';
-  import { claims } from '../state/claims.svelte';
+  import { statusCounts } from '../state/claims.svelte';
   import { periods, periodDue } from '../state/periods.svelte';
   import { dueTotal } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
-
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
   // Per grade: the people on it today, retired people left out.
   const byGrade = $derived(
@@ -17,12 +15,7 @@
     }),
   );
 
-  const byStatus = $derived(
-    STATUSES.map((status) => ({
-      status,
-      count: claims.list.filter((c) => (c.status as string) === status).length,
-    })),
-  );
+  const byStatus = $derived(statusCounts());
 </script>
 
 <section data-testid="summary">

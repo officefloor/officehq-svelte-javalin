@@ -50,6 +50,16 @@ export function logLine(entry: ClaimLogEntry): string {
  *  SETTLED and VOID are final. */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
+export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+/** The sheet's claims counted per status, in STATUSES order: the summary and the header both show these. */
+export function statusCounts(): { status: ClaimStatus; count: number }[] {
+  return STATUSES.map((status) => ({
+    status,
+    count: claims.list.filter((c) => (c.status as string) === status).length,
+  }));
+}
+
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
 /** Whether a claim counts as open: OPEN, or PENDING a steward's approval. */
