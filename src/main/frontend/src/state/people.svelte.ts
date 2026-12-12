@@ -110,6 +110,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   claims.list = [];
   claims.locks = {};
   claimSelection.ids = [];
+  personSelection.ids = [];
   rates.sheet = sheet;
   rates.list = [];
   periods.sheet = sheet;
@@ -185,6 +186,27 @@ export async function updatePerson(
     throw e;
   }
   if (people.sheet === sheet) replace(saved);
+}
+
+/** The people ticked for a bulk action, by id. */
+export const personSelection = $state({ ids: [] as number[] });
+
+export function setPersonSelected(id: number, selected: boolean): void {
+  const has = personSelection.ids.includes(id);
+  if (selected && !has) personSelection.ids.push(id);
+  else if (!selected && has) personSelection.ids = personSelection.ids.filter((x) => x !== id);
+}
+
+/** Gives every given person `grade` from `from` (blank: the sheet's today), each as the person
+ *  form's save would, in list order; resolves to how many were changed. */
+export async function bulkGradePeople(ids: number[], grade: Grade, from: string): Promise<number> {
+  const sheet = people.sheet;
+  const done = await postJson<{ graded: number; people: Person[] }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/people-bulk/grade`,
+    { ids, grade, from },
+  );
+  if (people.sheet === sheet) done.people.forEach(replace);
+  return done.graded;
 }
 
 /** Retires the person from `date` (blank: the sheet's today). */

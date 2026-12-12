@@ -13,6 +13,9 @@
     isWatched,
     addPatron,
     isRetired,
+    personSelection,
+    setPersonSelected,
+    bulkGradePeople,
     StaleEdit,
     GRADES,
     type Grade,
@@ -184,6 +187,42 @@
       settleError = 'Could not settle the claims.';
     } finally {
       settleBusy = false;
+    }
+  }
+
+  // The bulk grade's choices, and the last one's count (cleared while the next one runs).
+  let bulkGradeChoice = $state<Grade>('A');
+  let bulkGradeFrom = $state('');
+  let gradedCount = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGradeBusy = false;
+
+  /** Gives every ticked person the chosen grade from the from-date (blank: the sheet's today). */
+  async function bulkGrade(): Promise<void> {
+    if (bulkGradeBusy) return;
+    gradedCount = null;
+    bulkGradeError = '';
+    rowError = null;
+    patronError = null;
+    const ids = [...personSelection.ids];
+    if (ids.length === 0) {
+      bulkGradeError = 'Tick the people to grade.';
+      return;
+    }
+    const from = bulkGradeFrom.trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      bulkGradeError = 'Type a from-date (yyyy-mm-dd), or leave it blank for today.';
+      return;
+    }
+    bulkGradeBusy = true;
+    try {
+      gradedCount = await bulkGradePeople(ids, bulkGradeChoice, from);
+      personSelection.ids = [];
+      bulkGradeFrom = '';
+    } catch {
+      bulkGradeError = 'Could not grade the people.';
+    } finally {
+      bulkGradeBusy = false;
     }
   }
 
@@ -406,11 +445,38 @@
     {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
   </div>
 
+  <div data-testid="bulk-grade-bar">
+    <label>
+      Grade selected
+      <select data-testid="bulk-grade" bind:value={bulkGradeChoice} onchange={() => (bulkGradeError = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      From
+      <input type="date" data-testid="bulk-grade-from" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-grade-apply" onclick={bulkGrade}>Grade selected people</button>
+    {#if gradedCount !== null}
+      <span>Changed <strong data-testid="bulk-graded">{gradedCount}</strong></span>
+    {/if}
+    {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+  </div>
+
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
+          <td>
+            <input
+              type="checkbox"
+              data-testid="person-select"
+              aria-label="Select {person.name}"
+              checked={personSelection.ids.includes(person.id)}
+              onchange={(e) => setPersonSelected(person.id, e.currentTarget.checked)}
+            />
+          </td>
           <td data-testid="person-name">{person.name}</td>
           <td data-testid="person-grade">{gradeNow(person)}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
@@ -515,7 +581,7 @@
     </tbody>
     <tfoot>
       <tr>
-        <th colspan="2">Claimed total</th>
+        <th colspan="3">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
         <td></td>
