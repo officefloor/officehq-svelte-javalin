@@ -226,7 +226,8 @@ function heldClaim(claim: Claim): boolean {
 }
 
 /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
- *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward claimed, due-total and every total;
+ *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward due-total and every due total
+ *  (a held claim still counts in claimed — see `countsClaimed`);
  *  a deferred claim counts in none. Claimed further leaves out corrections. */
 export function counts(claim: Claim): boolean {
   if (isDeferred(claim)) return false;
@@ -246,9 +247,20 @@ export function isActive(personId: number): boolean {
   return claimsOf(personId).some((c) => isOpen(c) && counts(c) && c.date >= since && c.date <= today);
 }
 
-/** Whether a claim adds to claimed: it counts and does not correct another. */
+/** Whether a claim's amount counts in claimed and the claimed-total: as `counts`, but a hold (the
+ *  claim's own or its person's) does not take it out — only its due leaves the totals while held. */
+function countsClaimed(claim: Claim): boolean {
+  if (isDeferred(claim)) return false;
+  if (claim.status === 'SETTLED') return true;
+  if (!isOpen(claim)) return false;
+  if (isBound(claim)) return true;
+  const person = people.list.find((p) => p.id === claim.personId);
+  return !(person !== undefined && person.retiredFrom !== null && person.retiredFrom <= sheetToday());
+}
+
+/** Whether a claim adds to claimed: its amount counts and it does not correct another. */
 function claimedClaim(claim: Claim): boolean {
-  return counts(claim) && !isCorrection(claim);
+  return countsClaimed(claim) && !isCorrection(claim);
 }
 
 /** The whole cents of a person's claimed: their counted claims, corrections left out. */

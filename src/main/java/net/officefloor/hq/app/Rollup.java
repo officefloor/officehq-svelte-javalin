@@ -39,6 +39,15 @@ public final class Rollup {
      */
     static final String COUNTED_CL = countedWith("cl.status");
 
+    /**
+     * The claims (alias {@code cl}, joined to their person {@code p}) whose amount counts in claimed
+     * and the claimed-total: as {@link #COUNTED_CL}, but a hold (the claim's own or its person's) does
+     * not take a claim out — only its due leaves the totals while held.
+     */
+    static final String CLAIMED_CL = "((cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
+            + "cl.stated OR NOT " + PersonController.RETIRED_NOW_P + "))) AND NOT "
+            + ClaimController.DEFERRED_CL + ")";
+
     /** {@link #COUNTED_CL} with the claim's status taken from the SQL expression {@code status}. */
     private static String countedWith(String status) {
         return "((" + status + " = 'SETTLED' OR (" + status + " IN ('OPEN', 'PENDING') AND ("
@@ -150,7 +159,7 @@ public final class Rollup {
     }
 
     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
-            BigDecimal statedDue, String corrects, LocalDate dueBy, long id) {
+            BigDecimal statedDue, String corrects, LocalDate dueBy, long id, boolean dueCounts) {
     }
 
     /** The columns {@link #counted} reads, in order. */
@@ -160,7 +169,7 @@ public final class Rollup {
     private static Counted counted(ResultSet rs) throws SQLException {
         return new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
                 rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getString(8), rs.getDate(9).toLocalDate(),
-                rs.getLong(10));
+                rs.getLong(10), true);
     }
 
     /** Each numbered claim's date, by person and number: what a correction rounds by. */
@@ -375,13 +384,16 @@ public final class Rollup {
         BigDecimal cap = SettingController.cap(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT " + COUNTED_COLUMNS
+                "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
-                        + " WHERE cl.sheet_id = ? AND " + COUNTED_CL)) {
+                        + " WHERE cl.sheet_id = ? AND " + CLAIMED_CL)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Counted cl = counted(rs);
+                    Counted read = counted(rs);
+                    boolean dueCounts = rs.getBoolean(11);
+                    Counted cl = new Counted(read.personId(), read.status(), read.amount(), read.date(), read.settledDue(),
+                            read.stated(), read.statedDue(), read.corrects(), read.dueBy(), read.id(), dueCounts);
                     claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
                 }
             }
@@ -409,6 +421,10 @@ public final class Rollup {
                         // Claimed leaves out corrections (a negative amount); their due still counts.
                         if (cl.amount().signum() >= 0) {
                             claimed = claimed.add(cl.amount());
+                        }
+                        // A held claim counts in claimed only: its due leaves the totals while held.
+                        if (!cl.dueCounts()) {
+                            continue;
                         }
                         BigDecimal figure = figure(cl, rates, personGrades, late, numbered);
                         // A figure of its own: settled, stated, or due at another grade (the one in
