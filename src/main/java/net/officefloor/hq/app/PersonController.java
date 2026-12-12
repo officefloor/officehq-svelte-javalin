@@ -303,6 +303,7 @@ public final class PersonController {
                     }
                 }
             }
+            ClaimController.withLogs(c, sheet, claims);
             Audit.change("STATEMENT", sheet, user, "name=" + name,
                     "due-total=" + (total == null ? "n/a" : total.toPlainString()), "claims=" + counted);
             Rollup.audit(c, sheet, user, before);

@@ -321,7 +321,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Period</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Period</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -340,6 +340,11 @@
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
+          <td>
+            <ol class="claim-log">
+              {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+            </ol>
+          </td>
           <td>
             <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reject reason"
               value={rejectReasons[c.id] ?? ''}
@@ -371,4 +376,5 @@
   .person { margin-bottom: 1rem; }
   .person-head { display: flex; gap: 1rem; align-items: baseline; }
   .editing { background: #fff6d5; }
+  .claim-log { margin: 0; padding-left: 1.2rem; font-size: 0.85em; white-space: nowrap; }
 </style>

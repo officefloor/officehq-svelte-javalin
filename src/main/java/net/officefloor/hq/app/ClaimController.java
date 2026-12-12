@@ -48,6 +48,7 @@ public final class ClaimController {
                     claims.add(claim(rs));
                 }
             }
+            withLogs(c, sheet, claims);
         }
         ctx.json(claims);
     }
@@ -118,7 +119,9 @@ public final class ClaimController {
             }
             // Written only once the change has been accepted; committed after the record is kept.
             audit("CLAIM_ADDED", sheet, user, personName, f);
-            return withStated(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null, f.corrects, dueBy), false, null);
+            log(c, sheet, id, "DRAFT", user);
+            return withLog(c, sheet, withStated(claim(id, personId, f.amount, f.date, f.note, "DRAFT", null, null, null,
+                    f.corrects, dueBy), false, null));
         }
     }
 
@@ -185,8 +188,8 @@ public final class ClaimController {
             audit("CLAIM_EDITED", sheet, user, personName, f, number);
             Rollup.audit(c, sheet, user, before);
             c.commit();
-            ctx.json(withStated(claim(claimId, personId, f.amount, f.date, f.note, status, number, due, openedBy, f.corrects, dueBy),
-                    stated, statedDue));
+            ctx.json(withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, status, number, due,
+                    openedBy, f.corrects, dueBy), stated, statedDue)));
         }
     }
 
@@ -394,9 +397,80 @@ public final class ClaimController {
         } else {
             audit(event, sheet, user, personName, f, auditNumber);
         }
+        log(c, sheet, claimId, to, user);
         Rollup.audit(c, sheet, user, before);
-        return withStated(claim(claimId, personId, f.amount, f.date, f.note, to, newNumber, due, newOpenedBy, f.corrects, dueBy),
-                stated, statedDue);
+        return withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, to, newNumber, due,
+                newOpenedBy, f.corrects, dueBy), stated, statedDue));
+    }
+
+    /**
+     * Writes a line of a claim's status log, inside the caller's transaction, once the claim has its
+     * new status: the status, who moved it, the sheet's today, and the claim's due as it shows now.
+     */
+    private static void log(Connection c, String sheet, long claimId, String status, String user) throws SQLException {
+        BigDecimal due = shownDue(c, sheet, claimId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, status);
+            ps.setString(4, user);
+            ps.setDate(5, Date.valueOf(SheetController.today(c, sheet)));
+            ps.setString(6, due == null ? "n/a" : due.setScale(2).toPlainString());
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * A claim's due as the screen shows it: the due fixed when it was settled, otherwise the figure its
+     * person's last statement bound it to (not for a PENDING claim), otherwise its live figure; with
+     * its late charge on top. Null when it is n/a.
+     */
+    private static BigDecimal shownDue(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
+                        + ROUND_DATE + ", cl.due_by FROM claim cl WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                String status = rs.getString(7);
+                LocalDate date = rs.getDate(3).toLocalDate();
+                LocalDate roundDate = rs.getDate(8).toLocalDate();
+                BigDecimal fixed = rs.getBigDecimal(4);
+                BigDecimal figure = fixed != null ? fixed
+                        : rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
+                        : liveDue(c, sheet, PersonController.gradeOn(c, rs.getLong(1), date), rs.getBigDecimal(2), date,
+                                roundDate);
+                return withLate(figure, status, rs.getDate(9).toLocalDate(), roundDate, Late.of(c, sheet));
+            }
+        }
+    }
+
+    /** One claim with its status log ({@code log}: its lines, oldest first). */
+    static Map<String, Object> withLog(Connection c, String sheet, Map<String, Object> claim) throws SQLException {
+        withLogs(c, sheet, List.of(claim));
+        return claim;
+    }
+
+    /** Puts on each claim of the sheet its status log ({@code log}: its lines, oldest first). */
+    static void withLogs(Connection c, String sheet, List<Map<String, Object>> claims) throws SQLException {
+        Map<Long, List<String>> logs = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    logs.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " by "
+                            + rs.getString(3) + " on " + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
+                }
+            }
+        }
+        for (Map<String, Object> claim : claims) {
+            claim.put("log", logs.getOrDefault((Long) claim.get("id"), List.of()));
+        }
     }
 
     /** The statuses a claim may be moved to another person from. */
@@ -483,8 +557,8 @@ public final class ClaimController {
             Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
             c.commit();
-            ctx.json(withStated(claim(claimId, toId, f.amount, f.date, f.note, status, number, due, openedBy, f.corrects, dueBy),
-                    false, null));
+            ctx.json(withLog(c, sheet, withStated(claim(claimId, toId, f.amount, f.date, f.note, status, number, due,
+                    openedBy, f.corrects, dueBy), false, null)));
         }
     }
 
