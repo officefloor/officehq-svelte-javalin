@@ -145,14 +145,16 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
-/** Whether the claim is dated within one of its person's holds. */
+/** Whether the claim is dated within one of its person's holds, or its person's retirement date is
+ *  reached (the sheet's today on or after it). */
 function heldClaim(claim: Claim): boolean {
   const person = people.list.find((p) => p.id === claim.personId);
-  return person !== undefined && heldOn(person, claim.date);
+  if (person === undefined) return false;
+  return heldOn(person, claim.date) || (person.retiredFrom !== null && person.retiredFrom <= session.today);
 }
 
 /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
- *  (or bound by a statement whatever their date), count toward claimed, due-total and every total;
+ *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward claimed, due-total and every total;
  *  a deferred claim counts in none. */
 export function counts(claim: Claim): boolean {
   if (isDeferred(claim)) return false;

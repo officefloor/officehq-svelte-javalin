@@ -54,13 +54,14 @@ public final class StatementController {
             List<long[]> unbind = new ArrayList<>();
             List<Object[]> bind = new ArrayList<>();
             for (ClaimController.Claim claim : claims(c, sheet, personId)) {
-                // OPEN and PENDING claims dated within a hold (and not already bound) count in no total,
-                // so a statement leaves them unbound.
+                // OPEN and PENDING claims dated within a hold, or of a person whose retirement date is
+                // reached (and not already bound), count in no total, so a statement leaves them unbound.
                 // A claim deferred past today counts in no total either, bound before or not.
                 if (!COUNTING.contains(claim.status()) || ClaimController.deferred(claim.deferredUntil(), today)
                         || (ClaimController.isOpen(claim.status())
                         && !ClaimController.bound(claim.status(), claim.stated())
-                        && person.heldOn(LocalDate.parse(claim.date())))) {
+                        && (person.heldOn(LocalDate.parse(claim.date()))
+                                || (person.retiredFrom() != null && !LocalDate.parse(person.retiredFrom()).isAfter(today))))) {
                     unbind.add(new long[] {claim.id()});
                     continue;
                 }

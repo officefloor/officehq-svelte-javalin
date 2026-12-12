@@ -46,6 +46,13 @@ public final class PersonController {
     static final String HELD_ON_CL = "EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = cl.person_id"
             + " AND h.from_date <= cl.claim_date AND (h.to_date IS NULL OR h.to_date >= cl.claim_date))";
 
+    /**
+     * The SQL condition that the person {@code p}'s retirement date is reached: the sheet's today is on
+     * or after it. From then on their live claims leave the totals, as a hold's would.
+     */
+    static final String RETIRED_NOW_P = "(p.retired_from IS NOT NULL AND p.retired_from <="
+            + " (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id))";
+
     /** A hold of a person: from {@code from} to {@code to} inclusive (null: open-ended). */
     public record Hold(String from, String to) {
 
