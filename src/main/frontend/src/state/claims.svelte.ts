@@ -25,6 +25,8 @@ export interface Claim {
   statedDue: string | null;
   /** A correction's (negative amount's) number of the SETTLED claim it corrects; null otherwise. */
   corrects: string | null;
+  /** The claim's external reference, unique on the sheet without regard to case; null when none. */
+  ref: string | null;
   /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the person's own
    *  terms, else the terms of their grade in force on that date, else the sheet's then. */
   dueBy: string;
@@ -195,6 +197,8 @@ export interface ClaimInput {
   note: string;
   /** The number of the settled claim a correction corrects; blank for any other claim. */
   corrects: string;
+  /** The claim's external reference; blank for none. */
+  ref: string;
 }
 
 export async function addClaim(personId: number, input: ClaimInput): Promise<void> {
