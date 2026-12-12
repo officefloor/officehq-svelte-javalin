@@ -222,7 +222,7 @@
       rowError = {
         id: person.id,
         message: e instanceof HttpError && e.status === 409
-          ? 'Only a steward can transfer a person who is not retired, to another sheet without their name, aliases or contact.'
+          ? 'Only a steward can transfer a person who is not retired, to another sheet without their contact (a name or alias there must belong to one person, not retired, to merge into).'
           : 'Could not transfer the person.',
       };
     } finally {

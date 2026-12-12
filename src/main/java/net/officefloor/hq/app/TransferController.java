@@ -12,14 +12,19 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Transferring a person to another sheet. The person arrives on the other sheet as a new person
  * with every grade they were given (and its from-date), their terms, contact and aliases, and their
  * claims (status, dates, note, tags, frozen figures, logs and comments kept); they leave this sheet
- * entirely.
+ * entirely. When a person on the other sheet already has their name or an alias (as names are
+ * compared), the arriving person is merged into that person instead, as a merge does.
  */
 public final class TransferController {
 
@@ -46,7 +51,9 @@ public final class TransferController {
      * each was opened, then by the order they were added); a figure a statement bound is lost, the
      * statement count starts at 0, and references are not carried. Patron links, pool memberships,
      * holds and watches are dropped. Refused (409) for anyone but a steward, a retired person, this
-     * sheet's own id, an archived other sheet, or a name, alias or contact already on the other sheet;
+     * sheet's own id, an archived other sheet, or a contact already on the other sheet; a name or
+     * alias already on the other sheet merges the person into whoever has it there (refused when
+     * that is more than one person, or they are retired);
      * 400 when no sheet id is given; 404 when the person is not on the sheet. A refusal writes nothing.
      */
     public static void transfer(Context ctx) throws SQLException {
@@ -87,22 +94,105 @@ public final class TransferController {
             if (person.retiredFrom() != null) {
                 throw new ConflictResponse("A retired person cannot be transferred");
             }
-            PersonController.requireUniqueName(c, to, person.name(), null, personId);
-            for (String alias : person.aliases()) {
-                PersonController.requireUniqueName(c, to, alias, null, personId);
+            PersonController.Person into = mergeTarget(c, to, person);
+            long newId;
+            if (into == null) {
+                PersonController.requireUniqueName(c, to, person.name(), null, personId);
+                for (String alias : person.aliases()) {
+                    PersonController.requireUniqueName(c, to, alias, null, personId);
+                }
+                PersonController.requireUniqueContact(c, to, person.contact(), null);
+                newId = arrive(c, sheet, to, person);
+            } else {
+                if (into.retiredFrom() != null) {
+                    throw new ConflictResponse("A retired person cannot be merged");
+                }
+                // The joined names must still be unique across the other sheet's tree.
+                Set<String> treeKeys = PersonController.treeKeys(c, to, personId);
+                for (String name : names(person)) {
+                    if (treeKeys.contains(key(name))) {
+                        throw new ConflictResponse("That name is already in use");
+                    }
+                }
+                newId = into.id();
+                mergeInto(c, sheet, to, person, newId);
             }
-            PersonController.requireUniqueContact(c, to, person.contact(), null);
-
-            long newId = arrive(c, sheet, to, person);
             leave(c, sheet, to, personId);
 
             Audit.change("PERSON_TRANSFERRED", sheet, by, "name=" + person.name(), "to=" + to);
             here.audit(c, by);
             Audit.change("PERSON_TRANSFERRED", to, by, "name=" + person.name(), "from=" + sheet);
+            if (into != null) {
+                Audit.change("PERSON_MERGED", to, by, "from=" + person.name(), "into=" + into.name());
+            }
             there.audit(c, by);
             return new Transferred(to, newId);
         }));
         ctx.json(done);
+    }
+
+    /** The person's name and aliases. */
+    private static List<String> names(PersonController.Person person) {
+        List<String> out = new ArrayList<>();
+        out.add(person.name());
+        out.addAll(person.aliases());
+        return out;
+    }
+
+    /** A name as names are compared: trimmed and lower-cased. */
+    private static String key(String name) {
+        return name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The person on the sheet {@code to} whose name or an alias is, as names are compared, the
+     * arriving person's name or one of their aliases; null when there is none. Refused (409) when
+     * these name more than one person there.
+     */
+    private static PersonController.Person mergeTarget(Connection c, String to, PersonController.Person person)
+            throws SQLException {
+        Set<String> keys = new HashSet<>();
+        for (String name : names(person)) {
+            keys.add(key(name));
+        }
+        Set<Long> found = new LinkedHashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name_key FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL"
+                        + " UNION ALL SELECT a.person_id, a.alias_key FROM person_alias a JOIN person p ON p.id = a.person_id"
+                        + " WHERE a.sheet_id = ? AND p.merged_into IS NULL AND p.transferred_to IS NULL")) {
+            ps.setString(1, to);
+            ps.setString(2, to);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (keys.contains(rs.getString(2))) {
+                        found.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            return null;
+        }
+        if (found.size() > 1) {
+            throw new ConflictResponse("The person's names belong to more than one person on the other sheet");
+        }
+        return PersonController.person(c, to, found.iterator().next());
+    }
+
+    /**
+     * Merges the arriving person into the person {@code intoId} on the sheet {@code to}, as a merge
+     * does: their claims are listed after the other's (taking the other sheet's numbers, each losing
+     * any figure a statement bound), their aliases and name become the other's aliases; their grades,
+     * terms and contact are not carried.
+     */
+    private static void mergeInto(Connection c, String sheet, String to, PersonController.Person person, long intoId)
+            throws SQLException {
+        exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias)"
+                + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                to, intoId, sheet, person.id());
+        exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", to, intoId, person.name());
+        moveClaims(c, sheet, to, person.id(), intoId);
+        exec(c, "UPDATE person SET version = version + 1 WHERE id = ?", intoId);
     }
 
     /** Adds the person, with their grades, aliases and claims, to the sheet {@code to}: their id there. */
@@ -126,7 +216,16 @@ public final class TransferController {
         exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias)"
                 + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 to, newId, sheet, person.id());
+        moveClaims(c, sheet, to, person.id(), newId);
+        return newId;
+    }
 
+    /**
+     * Copies the claims of the person {@code fromId} on the sheet to the person {@code newId} on the
+     * sheet {@code to}, listed after the claims there.
+     */
+    private static void moveClaims(Connection c, String sheet, String to, long fromId, long newId)
+            throws SQLException {
         // The claims, in the order they are listed (oldest first), so they keep that order there.
         List<Moving> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -135,7 +234,7 @@ public final class TransferController {
                         + " cl.claim_date)"
                         + " FROM claim cl WHERE cl.sheet_id = ? AND cl.person_id = ? ORDER BY cl.listed")) {
             ps.setString(1, sheet);
-            ps.setLong(2, person.id());
+            ps.setLong(2, fromId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(new Moving(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
@@ -185,7 +284,6 @@ public final class TransferController {
                     to, claimId, m.id());
             ClaimController.useTags(c, to, m.tags());
         }
-        return newId;
     }
 
     /**

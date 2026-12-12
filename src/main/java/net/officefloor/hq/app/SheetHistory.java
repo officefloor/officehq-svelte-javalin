@@ -170,6 +170,8 @@ public final class SheetHistory {
         // What hangs off claims and periods goes first, then claims and periods made since.
         exec(c, "DELETE FROM claim_log WHERE sheet_id = ?", sheet);
         exec(c, "DELETE FROM claim_lock WHERE sheet_id = ?", sheet);
+        // A comment written while the sheet's today was after the date was not there yet.
+        exec(c, "DELETE FROM claim_comment WHERE sheet_id = ? AND comment_date > ?", sheet, Date.valueOf(date));
         exec(c, "DELETE FROM period_person_due WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?)", sheet);
         deleteOthers(c, "claim", sheet, claimIds);
         deleteOthers(c, "period", sheet, periodIds);
