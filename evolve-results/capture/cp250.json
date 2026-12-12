@@ -1,0 +1,64 @@
+{
+  "checkpoint": 250,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp250_policy-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the policy versions as a CSV file: a header line\nversion,from,key,value,claims,due-total then one line per version with its claims' count and the\ndue of those that count, added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the policy versions as a CSV file: a header line\nversion,from,key,value,claims,due-total then one line per version with its claims' count and the\ndue of those that count, added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "49ca907bb6a2bda2dc85246647ff63620f1941a3",
+  "reset_sha": "",
+  "preagent_sha": "56f5783c92dd87c8bc244abc3a872793066bc201",
+  "prev_sha": "56f5783c92dd87c8bc244abc3a872793066bc201",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7075923999999999,
+    "input_tokens": 42,
+    "output_tokens": 7745,
+    "cache_read_tokens": 820062,
+    "cache_creation_tokens": 48564,
+    "num_turns": 22,
+    "duration_ms": 430995,
+    "duration_api_ms": 80473,
+    "model": "claude-opus-5-5",
+    "session_id": "437855ac-c363-4e39-a62e-ed6e4d532203",
+    "stop_reason": "success",
+    "result_text": "I added the policy CSV export. The main \"policy export\" test passes, and so do scenarios 1 and 3. **Scenario 2 still fails**, at a step that has nothing to do with the export.\n\n**What I changed:** only `src/main/frontend/src/components/PolicyViewer.svelte`. It now has a button (`data-testid=\"export-policy\"`) that downloads `policy.csv`:\n- The header line is `version,from,key,value,claims,due-total`, then one line per policy version, oldest first.\n- **claims** is the number of non-deleted claims that fall under that version (the version in force on the claim's date). This is the same count the policy viewer already shows.\n- **due-total** adds up the due of only those claims that count toward totals, using the same figure each claim's row shows. Amounts are added in whole cents to avoid rounding drift.\n- A version with no from-date gets an empty `from` field.\n\nEverything it needs is already loaded in the browser, so the server and stored data didn't need to change.\n\n**Why scenario 2 fails:** at `e2e/specs/acceptance.spec.ts:947`, the test expects user `vic`, who has the `restricted` role, to be refused when soft-closing period `2026-04`. The server allows it. A restricted user is treated as a clerk, and clerks may close periods by default. I removed my button and re-ran the suite to check: scenario 2 failed at the same line, so the failure was already there before my change. I couldn't find any rule in the code that should refuse this soft-close. Rather than guess at a period/role rule outside this request, I left the server as it is. If you know which rule the test means, I can add it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7075923999999999,
+        "num_turns": 22,
+        "duration_ms": 430995,
+        "duration_api_ms": 80473,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp250.agent.jsonl",
+  "agent_diff_file": "cp250.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
