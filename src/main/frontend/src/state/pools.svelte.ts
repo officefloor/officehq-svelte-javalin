@@ -1,10 +1,13 @@
-// The active sheet's pools, in the order added, each with its members (people of the sheet with a
-// share percent) in the order added. Loaded with the sheet's people (people.svelte.ts).
+// The active sheet's pools, in the order added, each with its members (people of the sheet, or other
+// pools of it, with a share percent) in the order added. Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 
 export interface PoolMember {
-  personId: number;
-  /** The person's name when the server sent the pool. */
+  /** The person, or null when the member is another pool. */
+  personId: number | null;
+  /** The member pool's name, or null when the member is a person. */
+  pool: string | null;
+  /** The person's (or member pool's) name when the server sent the pool. */
   name: string;
   /** The share percent, two decimals. */
   share: string;
@@ -42,16 +45,48 @@ export async function addPool(name: string): Promise<void> {
   put(sheet, await postJson<Pool>(base(sheet), { name }));
 }
 
-/** Add a person to a pool with a share; rejects when refused (a bad share, or already in the pool). */
-export async function addPoolMember(pool: string, personId: number, share: string): Promise<void> {
+/** A member's key, unique within a pool: the person id, or `pool:<name>` for a member pool. */
+export function memberKey(m: PoolMember): string {
+  return m.pool !== null ? `pool:${m.pool}` : String(m.personId);
+}
+
+/** Add a person or (`member` as `pool:<name>`) another pool to a pool with a share; rejects when
+ *  refused (a bad share, already in the pool, or a pool nesting that is not allowed). */
+export async function addPoolMember(pool: string, member: string, share: string): Promise<void> {
   const sheet = pools.sheet;
-  put(sheet, await postJson<Pool>(`${base(sheet)}/${encodeURIComponent(pool)}/members`, { personId, share }));
+  const body = member.startsWith('pool:') ? { pool: member.slice(5), share } : { personId: Number(member), share };
+  put(sheet, await postJson<Pool>(`${base(sheet)}/${encodeURIComponent(pool)}/members`, body));
+}
+
+/** The pool a pool is a member of, or undefined when it is a member of none. */
+export function parentPool(list: Pool[], name: string): Pool | undefined {
+  return list.find((p) => p.members.some((m) => m.pool === name));
+}
+
+/** Each pool's cuts by member key (see poolCuts), by pool name. A pool that is a member of none
+ *  shares out the sheet's pot; a member pool shares out its cut in the pool above, so it has no cuts
+ *  when the pool above has none. */
+export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) => boolean): Map<string, Map<string, string> | null> {
+  const out = new Map<string, Map<string, string> | null>();
+  const cutsOf = (pool: Pool, seen: Set<string>): Map<string, string> | null => {
+    if (out.has(pool.name)) return out.get(pool.name)!;
+    if (seen.has(pool.name)) return null;
+    seen.add(pool.name);
+    const above = parentPool(list, pool.name);
+    let own: string | null = pot;
+    if (above) own = cutsOf(above, seen)?.get(`pool:${pool.name}`) ?? null;
+    const cuts = own === null ? null : poolCuts(pool, own, retired);
+    out.set(pool.name, cuts);
+    return cuts;
+  };
+  for (const p of list) cutsOf(p, new Set());
+  return out;
 }
 
 /** The pool's total share in hundredths: a retired member's share counts as 0.00. `retired` tells
  *  whether a member is retired now. */
 export function poolTotalCents(pool: Pool, retired: (m: PoolMember) => boolean): number {
-  return pool.members.reduce((sum, m) => sum + (retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
+  return pool.members.reduce((sum, m) => sum + (m.pool === null && retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
 }
 
 function halfEvenDiv(n: bigint, d: bigint): bigint {
@@ -60,29 +95,29 @@ function halfEvenDiv(n: bigint, d: bigint): bigint {
   return r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q;
 }
 
-/** Each member's cut of the pot (two decimals), by person id, in a balanced pool; null when the pool
+/** Each member's cut of the pot (two decimals), by member key (memberKey), in a balanced pool; null when the pool
  *  is unbalanced or there is no pot. A member's cut is the pot times their share / 100, rounded half
  *  to even; a retired member cuts 0.00. The remainder (the pot minus the cuts) goes to the member with
  *  the largest share, the earliest added on a tie, so the cuts total exactly the pot. */
-export function poolCuts(pool: Pool, pot: string, retired: (m: PoolMember) => boolean): Map<number, string> | null {
+export function poolCuts(pool: Pool, pot: string, retired: (m: PoolMember) => boolean): Map<string, string> | null {
   if (pot.trim() === '' || poolTotalCents(pool, retired) !== 10000) return null;
   const potCents = BigInt(Math.round(Number(pot) * 100));
-  const cents = new Map<number, bigint>();
+  const cents = new Map<string, bigint>();
   let sum = 0n;
   let top: PoolMember | null = null;
   for (const m of pool.members) {
-    if (retired(m)) {
-      cents.set(m.personId, 0n);
+    if (m.pool === null && retired(m)) {
+      cents.set(memberKey(m), 0n);
       continue;
     }
     const share = BigInt(Math.round(Number(m.share) * 100));
     const cut = halfEvenDiv(potCents * share, 10000n);
-    cents.set(m.personId, cut);
+    cents.set(memberKey(m), cut);
     sum += cut;
     if (top === null || Number(m.share) > Number(top.share)) top = m;
   }
-  if (top !== null) cents.set(top.personId, cents.get(top.personId)! + potCents - sum);
-  const out = new Map<number, string>();
+  if (top !== null) cents.set(memberKey(top), cents.get(memberKey(top))! + potCents - sum);
+  const out = new Map<string, string>();
   for (const [id, c] of cents) {
     const neg = c < 0n;
     const a = neg ? -c : c;

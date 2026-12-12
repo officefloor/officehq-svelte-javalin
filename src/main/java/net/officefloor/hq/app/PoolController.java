@@ -10,20 +10,26 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * The sheet's pools: each a name with members, people of the sheet each with a share percent. A
  * pool is balanced when its members' shares total exactly 100.00; a retired member's share counts
- * as 0.00 toward the total.
+ * as 0.00 toward the total. A member may also be another pool of the sheet, with a share like a
+ * person's: a pool is a member of at most one pool, never contains itself through any chain, and a
+ * chain of pools is at most {@value #MAX_DEPTH} deep.
  */
 public final class PoolController {
 
     private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+    private static final int MAX_DEPTH = 3;
 
     private PoolController() {
     }
@@ -31,11 +37,15 @@ public final class PoolController {
     public record PoolInput(String name) {
     }
 
-    public record MemberInput(Long personId, String share) {
+    /** A member to add: a person ({@code personId}) or another pool of the sheet ({@code pool}). */
+    public record MemberInput(Long personId, String pool, String share) {
     }
 
-    /** A member of a pool: the person, their name now, their share and whether they are retired. */
-    public record Member(long personId, String name, String share, boolean retired) {
+    /**
+     * A member of a pool: a person (their id, name now and whether they are retired) or another pool
+     * ({@code pool} its name, {@code personId} null), with its share.
+     */
+    public record Member(Long personId, String pool, String name, String share, boolean retired) {
     }
 
     /** A pool with its members in the order added, its total share and whether it is balanced. */
@@ -76,9 +86,11 @@ public final class PoolController {
     }
 
     /**
-     * POST /api/sheets/{id}/pools/{name}/members — adds a person to the pool with a share; refused
-     * when the share is not 0.01..100.00 with at most two decimals (400), the person is not on the
-     * sheet (404) or already in the pool (409). Answers the pool as it stands.
+     * POST /api/sheets/{id}/pools/{name}/members — adds a person or another pool to the pool with a
+     * share; refused when the share is not 0.01..100.00 with at most two decimals (400), the person or
+     * pool is not on the sheet (404), the person is already in the pool, the member pool is already a
+     * member of a pool, would contain itself, or would make a chain of pools more than three deep (409).
+     * Answers the pool as it stands.
      */
     public static void addMember(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -92,6 +104,33 @@ public final class PoolController {
         BigDecimal share = new BigDecimal(text).setScale(2);
         if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
             throw new BadRequestResponse("A share is more than 0.00 and at most 100.00");
+        }
+        String memberPool = body.pool() == null ? "" : body.pool().trim();
+        if (!memberPool.isEmpty()) {
+            Pool pool = Database.transaction(c -> {
+                lockSheet(c, sheet);
+                Long id = poolId(c, sheet, poolName);
+                if (id == null) {
+                    throw new NotFoundResponse("No such pool");
+                }
+                Long memberId = poolId(c, sheet, memberPool);
+                if (memberId == null) {
+                    throw new NotFoundResponse("No such pool");
+                }
+                checkNesting(c, sheet, id, memberId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO pool_member (pool_id, member_pool_id, share) VALUES (?, ?, ?)")) {
+                    ps.setLong(1, id);
+                    ps.setLong(2, memberId);
+                    ps.setBigDecimal(3, share);
+                    ps.executeUpdate();
+                }
+                Audit.change("POOL_MEMBER_ADDED", sheet, by, "pool=" + poolName, "name=" + memberPool,
+                        "share=" + share.toPlainString());
+                return pools(c, sheet).stream().filter(p -> p.name().equals(poolName)).findFirst().orElseThrow();
+            });
+            ctx.status(201).json(pool);
+            return;
         }
         if (body.personId() == null) {
             throw new BadRequestResponse("Choose a person");
@@ -138,6 +177,57 @@ public final class PoolController {
         ctx.status(201).json(pool);
     }
 
+    /**
+     * Refuses (409) putting pool {@code member} into pool {@code pool}: when it is the pool itself, is
+     * already a member of a pool, already contains the pool through some chain, or the chain of pools
+     * would be more than {@value #MAX_DEPTH} deep.
+     */
+    private static void checkNesting(Connection c, String sheet, long pool, long member) throws SQLException {
+        if (pool == member) {
+            throw new ConflictResponse("A pool cannot be a member of itself");
+        }
+        Map<Long, Long> parent = new HashMap<>();
+        Map<Long, List<Long>> children = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT m.pool_id, m.member_pool_id FROM pool_member m JOIN pool o ON o.id = m.pool_id"
+                        + " WHERE o.sheet_id = ? AND m.member_pool_id IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    parent.put(rs.getLong(2), rs.getLong(1));
+                    children.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+                }
+            }
+        }
+        if (parent.containsKey(member)) {
+            throw new ConflictResponse("That pool is already a member of a pool");
+        }
+        // The pools above `pool`, counting itself: none may be the member (it would contain itself).
+        int depth = 0;
+        Set<Long> seen = new HashSet<>();
+        for (Long p = pool; p != null && seen.add(p); p = parent.get(p)) {
+            if (p == member) {
+                throw new ConflictResponse("A pool cannot contain itself");
+            }
+            depth++;
+        }
+        if (depth + height(children, member, new HashSet<>()) > MAX_DEPTH) {
+            throw new ConflictResponse("A chain of pools is at most " + MAX_DEPTH + " deep");
+        }
+    }
+
+    /** How many pools deep the chains below {@code pool} go, counting itself. */
+    private static int height(Map<Long, List<Long>> children, long pool, Set<Long> seen) {
+        if (!seen.add(pool)) {
+            return 0;
+        }
+        int below = 0;
+        for (long child : children.getOrDefault(pool, List.of())) {
+            below = Math.max(below, height(children, child, seen));
+        }
+        return 1 + below;
+    }
+
     private static void lockSheet(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
             ps.setString(1, sheet);
@@ -173,14 +263,18 @@ public final class PoolController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from IS NOT NULL"
-                        + " FROM pool_member m JOIN pool o ON o.id = m.pool_id JOIN person p ON p.id = m.person_id"
+                "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from IS NOT NULL, q.name"
+                        + " FROM pool_member m JOIN pool o ON o.id = m.pool_id"
+                        + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id"
                         + " WHERE o.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    members.get(rs.getLong(1)).add(new Member(rs.getLong(2), rs.getString(3),
-                            rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getBoolean(5)));
+                    String share = rs.getBigDecimal(4).setScale(2).toPlainString();
+                    String sub = rs.getString(6);
+                    members.get(rs.getLong(1)).add(sub != null
+                            ? new Member(null, sub, sub, share, false)
+                            : new Member(rs.getLong(2), null, rs.getString(3), share, rs.getBoolean(5)));
                 }
             }
         }

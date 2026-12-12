@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { pools, addPool, addPoolMember, poolTotalCents, poolCuts, type Pool, type PoolMember } from '../state/pools.svelte';
+  import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
   import { people, isRetired } from '../state/people.svelte';
   import { settings } from '../state/settings.svelte';
 
@@ -7,7 +7,9 @@
   let formError = $state('');
   let busy = false;
 
-  // Per pool: the chosen person, the typed share and the pool's error.
+  const cutsByPool = $derived(allPoolCuts(pools.list, settings.values['pot'] ?? '', retired));
+
+  // Per pool: the chosen member (a person id, or pool:<name>), the typed share and the pool's error.
   let chosen = $state<Record<string, string>>({});
   let shares = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
@@ -19,6 +21,7 @@
   }
 
   function memberName(m: PoolMember): string {
+    if (m.pool !== null) return `pool:${m.pool}`;
     return people.list.find((x) => x.id === m.personId)?.name ?? m.name;
   }
 
@@ -53,14 +56,22 @@
   async function addMember(pool: Pool): Promise<void> {
     if (memberBusy.has(pool.name)) return;
     errors[pool.name] = '';
-    const personId = Number(chosen[pool.name] ?? '');
+    const member = chosen[pool.name] ?? '';
     const share = (shares[pool.name] ?? '').trim();
-    if (!personId) {
-      errors[pool.name] = 'Choose a person.';
+    if (!member) {
+      errors[pool.name] = 'Choose a person or a pool.';
       return;
     }
-    if (pool.members.some((m) => m.personId === personId)) {
-      errors[pool.name] = 'That person is already in the pool.';
+    if (pool.members.some((m) => memberKey(m) === member)) {
+      errors[pool.name] = 'That member is already in the pool.';
+      return;
+    }
+    if (member === `pool:${pool.name}`) {
+      errors[pool.name] = 'A pool cannot be a member of itself.';
+      return;
+    }
+    if (member.startsWith('pool:') && parentPool(pools.list, member.slice(5))) {
+      errors[pool.name] = 'That pool is already a member of a pool.';
       return;
     }
     const cents = /^\d{1,3}(\.\d{1,2})?$/.test(share) ? Math.round(Number(share) * 100) : NaN;
@@ -70,10 +81,12 @@
     }
     memberBusy.add(pool.name);
     try {
-      await addPoolMember(pool.name, personId, share);
+      await addPoolMember(pool.name, member, share);
       shares[pool.name] = '';
     } catch {
-      errors[pool.name] = 'Could not add the member: a bad share, or already in the pool.';
+      errors[pool.name] =
+        'Could not add the member: a bad share, already in the pool, already in another pool, ' +
+        'a pool containing itself, or a chain of pools more than three deep.';
     } finally {
       memberBusy.delete(pool.name);
     }
@@ -94,21 +107,21 @@
 
   <ul data-testid="pool-list">
     {#each pools.list as pool (pool.name)}
-      {@const cuts = poolCuts(pool, settings.values['pot'] ?? '', retired)}
+      {@const cuts = cutsByPool.get(pool.name) ?? null}
       <li data-testid="pool-row-{pool.name}">
         <strong>{pool.name}</strong>
         — total share <span data-testid="pool-total-share">{(total(pool) / 100).toFixed(2)}</span>,
         balanced <span data-testid="pool-balanced">{total(pool) === 10000 ? 'yes' : 'no'}</span>
         <ul>
-          {#each pool.members as m (m.personId)}
-            <li data-testid="pool-member-{pool.name}-{m.personId}">
-              {memberName(m)}: <span data-testid="pool-share">{m.share}</span>{retired(m) ? ' (retired)' : ''}
-              — cut <span data-testid="pool-cut">{cuts?.get(m.personId) ?? ''}</span>
+          {#each pool.members as m (memberKey(m))}
+            <li data-testid="pool-member-{pool.name}-{m.pool !== null ? `pool-${m.pool}` : m.personId}">
+              {memberName(m)}: <span data-testid="pool-share">{m.share}</span>{m.pool === null && retired(m) ? ' (retired)' : ''}
+              — cut <span data-testid="pool-cut">{cuts?.get(memberKey(m)) ?? ''}</span>
             </li>
           {/each}
         </ul>
         <label>
-          Person
+          Member
           <select
             data-testid="pool-member-select"
             bind:value={chosen[pool.name]}
@@ -117,6 +130,9 @@
             <option value="">—</option>
             {#each people.list as p (p.id)}
               <option value={String(p.id)}>{p.name}</option>
+            {/each}
+            {#each pools.list as q (q.name)}
+              <option value="pool:{q.name}">pool:{q.name}</option>
             {/each}
           </select>
         </label>
