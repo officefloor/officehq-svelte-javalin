@@ -91,7 +91,13 @@ export function parentPool(list: Pool[], name: string): Pool | undefined {
 /** Each pool's cuts by member key (see poolCuts), by pool name. A pool that is a member of none
  *  shares out the sheet's pot; a member pool shares out its cut in the pool above, so it has no cuts
  *  when the pool above has none. */
-export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) => boolean, held: (m: PoolMember) => boolean = () => false): Map<string, Map<string, string> | null> {
+export function allPoolCuts(
+  list: Pool[],
+  pot: string,
+  retired: (m: PoolMember) => boolean,
+  held: (m: PoolMember) => boolean = () => false,
+  today: string = sheetToday(),
+): Map<string, Map<string, string> | null> {
   const out = new Map<string, Map<string, string> | null>();
   const cutsOf = (pool: Pool, seen: Set<string>): Map<string, string> | null => {
     if (out.has(pool.name)) return out.get(pool.name)!;
@@ -100,7 +106,7 @@ export function allPoolCuts(list: Pool[], pot: string, retired: (m: PoolMember) 
     const above = parentPool(list, pool.name);
     let own: string | null = pot;
     if (above) own = cutsOf(above, seen)?.get(`pool:${pool.name}`) ?? null;
-    const cuts = own === null ? null : poolCuts(pool, own, retired, held);
+    const cuts = own === null ? null : poolCuts(pool, own, retired, held, today);
     out.set(pool.name, cuts);
     return cuts;
   };
@@ -128,8 +134,8 @@ export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMembe
 
 /** The pool's total share in hundredths: every member's share counts as given (a retired member's
  *  too), and a member whose dates do not include the sheet's today is left out. */
-export function poolTotalCents(pool: Pool): number {
-  return pool.members.reduce((sum, m) => sum + (memberCurrent(m) ? Math.round(Number(m.share) * 100) : 0), 0);
+export function poolTotalCents(pool: Pool, today: string = sheetToday()): number {
+  return pool.members.reduce((sum, m) => sum + (memberCurrent(m, today) ? Math.round(Number(m.share) * 100) : 0), 0);
 }
 
 function halfEvenDiv(n: bigint, d: bigint): bigint {
@@ -152,11 +158,12 @@ export function poolCuts(
   pot: string,
   retired: (m: PoolMember) => boolean,
   held: (m: PoolMember) => boolean = () => false,
+  today: string = sheetToday(),
 ): Map<string, string> | null {
-  if (pot.trim() === '' || poolTotalCents(pool) !== 10000) return null;
+  if (pot.trim() === '' || poolTotalCents(pool, today) !== 10000) return null;
   const potCents = BigInt(Math.round(Number(pot) * 100));
   const shareOf = (m: PoolMember): bigint => BigInt(Math.round(Number(m.share) * 100));
-  const members = pool.members.filter((m) => memberCurrent(m));
+  const members = pool.members.filter((m) => memberCurrent(m, today));
   const cutting = members.filter((m) => m.pool !== null || (!retired(m) && !held(m)));
   if (cutting.length === 0 && members.every((m) => m.pool === null && retired(m))) return null;
   const denom = cutting.reduce((sum, m) => sum + shareOf(m), 0n);
@@ -184,4 +191,32 @@ export function poolCuts(
     out.set(id, `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`);
   }
   return out;
+}
+
+/** The sheet as it stood at the end of a period whose to-date is on or before the sheet's today:
+ *  that day as the sheet's today, the pot then ('' when none), the pools and their members then,
+ *  and the people with a hold in force that day. */
+export interface PeriodPools {
+  period: string;
+  today: string;
+  pot: string;
+  pools: Pool[];
+  held: number[];
+}
+
+/** Each ended period's pools (see PeriodPools), by from-date; read from the store. */
+export function fetchPoolHistory(sheet: string): Promise<PeriodPools[]> {
+  return getJson<PeriodPools[]>(`${base(sheet)}/history`);
+}
+
+/** Each pool's cuts by member key at the end of a period, by pool name (see allPoolCuts): a
+ *  member's retirement and holds as they stood that day. */
+export function periodPoolCuts(past: PeriodPools): Map<string, Map<string, string> | null> {
+  return allPoolCuts(
+    past.pools,
+    past.pot,
+    (m) => m.pool === null && m.retired,
+    (m) => m.personId !== null && past.held.includes(m.personId),
+    past.today,
+  );
 }

@@ -61,6 +61,77 @@ public final class PoolController {
     public record Pool(String name, List<Member> members, String total, boolean balanced, boolean crew) {
     }
 
+    /**
+     * The sheet as it stood at the end of a period (its to-date as the sheet's today): the pools and
+     * their members then, the pot then (blank: none), and the people with a hold in force that day.
+     */
+    public record PeriodPools(String period, String today, String pot, List<Pool> pools, List<Long> held) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/pools/history — for every period whose to-date is on or before the sheet's
+     * today, by from-date, the pools as they stood at the end of it (see {@link SheetHistory#view}),
+     * each computed on the sheet restored and then rolled back.
+     */
+    public static void history(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        java.util.concurrent.locks.ReentrantLock lock = AsOfController.lock(sheet);
+        lock.lock();
+        try (Connection c = Database.dataSource().getConnection()) {
+            boolean auto = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                LocalDate today = SheetController.today(c, sheet);
+                Map<String, LocalDate> ends = new LinkedHashMap<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date")) {
+                    ps.setString(1, sheet);
+                    ps.setObject(2, today);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            ends.put(rs.getString(1), rs.getObject(2, LocalDate.class));
+                        }
+                    }
+                }
+                List<PeriodPools> out = new ArrayList<>();
+                for (Map.Entry<String, LocalDate> e : ends.entrySet()) {
+                    java.sql.Savepoint past = c.setSavepoint();
+                    try {
+                        SheetHistory.view(c, sheet, e.getValue());
+                        BigDecimal pot = SettingController.pot(c, sheet);
+                        out.add(new PeriodPools(e.getKey(), e.getValue().toString(),
+                                pot == null ? "" : pot.toPlainString(), pools(c, sheet), held(c, sheet, e.getValue())));
+                    } finally {
+                        c.rollback(past);
+                    }
+                }
+                ctx.json(out);
+            } finally {
+                c.rollback();
+                c.setAutoCommit(auto);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The people of the sheet with a hold in force on {@code day}. */
+    private static List<Long> held(Connection c, String sheet, LocalDate day) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT DISTINCT person_id FROM person_hold WHERE sheet_id = ?"
+                + " AND from_date <= ? AND (to_date IS NULL OR to_date >= ?)")) {
+            ps.setString(1, sheet);
+            ps.setObject(2, day);
+            ps.setObject(3, day);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
+    }
+
     /** GET /api/sheets/{id}/pools — the sheet's pools, in the order added. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();

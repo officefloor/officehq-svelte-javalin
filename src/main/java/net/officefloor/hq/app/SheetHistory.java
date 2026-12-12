@@ -68,6 +68,8 @@ public final class SheetHistory {
         data.put("period", rows(c, "SELECT * FROM period WHERE sheet_id = ?", sheet));
         data.put("period_person_due", rows(c, "SELECT d.* FROM period_person_due d JOIN period p ON p.id = d.period_id"
                 + " WHERE p.sheet_id = ?", sheet));
+        data.put("pool_member", rows(c, "SELECT m.* FROM pool_member m JOIN pool o ON o.id = m.pool_id"
+                + " WHERE o.sheet_id = ?", sheet));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO sheet_snapshot (sheet_id, was_today, new_today, data) VALUES (?, ?, ?, ?)")) {
             ps.setString(1, sheet);
@@ -177,7 +179,7 @@ public final class SheetHistory {
             row.put("ID", sheet);
         }
         data.put("sheet", new ArrayList<>(fresh));
-        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due")) {
+        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due", "pool_member")) {
             data.put(table, List.of());
         }
         for (String table : REPLACED) {
@@ -232,6 +234,13 @@ public final class SheetHistory {
         }
         for (Map<String, Object> row : data.get("period_person_due")) {
             insert(c, "period_person_due", row);
+        }
+        // The pools' members as they were (kept since pools were; a pool added since has none).
+        if (data.containsKey("pool_member")) {
+            exec(c, "DELETE FROM pool_member WHERE pool_id IN (SELECT id FROM pool WHERE sheet_id = ?)", sheet);
+            for (Map<String, Object> row : data.get("pool_member")) {
+                insert(c, "pool_member", row);
+            }
         }
         return new Past(ids(data.get("person")), claimIds);
     }

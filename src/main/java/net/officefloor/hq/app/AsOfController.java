@@ -29,6 +29,11 @@ public final class AsOfController {
     private AsOfController() {
     }
 
+    /** The lock held while the sheet is restored to a past date on a connection, then rolled back. */
+    static ReentrantLock lock(String sheet) {
+        return SHEETS.computeIfAbsent(sheet, k -> new ReentrantLock());
+    }
+
     /** The request's as-of date, or null when its screen shows the sheet as it stands. */
     static LocalDate asOf(Context ctx) {
         String raw = ctx.header(HEADER);
@@ -61,7 +66,7 @@ public final class AsOfController {
             return;
         }
         String sheet = ctx.pathParam("id").trim();
-        ReentrantLock lock = SHEETS.computeIfAbsent(sheet, k -> new ReentrantLock());
+        ReentrantLock lock = lock(sheet);
         lock.lock();
         Connection c = null;
         try {

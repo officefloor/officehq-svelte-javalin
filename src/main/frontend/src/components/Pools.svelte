@@ -1,6 +1,21 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { pools, addPool, addPoolMember, poolTotalCents, allPoolCuts, memberKey, parentPool, type Pool, type PoolMember } from '../state/pools.svelte';
+  import {
+    pools,
+    addPool,
+    addPoolMember,
+    poolTotalCents,
+    allPoolCuts,
+    memberKey,
+    parentPool,
+    fetchPoolHistory,
+    periodPoolCuts,
+    type Pool,
+    type PoolMember,
+    type PeriodPools,
+  } from '../state/pools.svelte';
+  import { periods } from '../state/periods.svelte';
+  import { sheetToday } from '../state/session.svelte';
   import { people, poolMemberRetired, poolMemberHeld } from '../state/people.svelte';
   import { settings } from '../state/settings.svelte';
   import { downloadCsv } from '../csv';
@@ -10,6 +25,39 @@
   let busy = false;
 
   const cutsByPool = $derived(allPoolCuts(pools.list, settings.values['pot'] ?? '', retired, poolMemberHeld));
+
+  // Each period ended on or before the sheet's today, with its pools' cuts as they stood at its end.
+  let history = $state<PeriodPools[]>([]);
+  const pastCuts = $derived(history.map((past) => ({ period: past.period, cuts: periodPoolCuts(past) })));
+
+  // What the history is computed from: re-read from the store whenever any of it changes here.
+  const historyKey = $derived(
+    JSON.stringify([
+      pools.sheet,
+      sheetToday(),
+      pools.list,
+      periods.list,
+      settings.values['pot'] ?? '',
+      people.list.map((p) => [p.id, p.retiredFrom, p.holds]),
+    ]),
+  );
+  let historyLoads = 0;
+  $effect(() => {
+    historyKey;
+    const sheet = pools.sheet;
+    const load = ++historyLoads;
+    if (!sheet) {
+      history = [];
+      return;
+    }
+    fetchPoolHistory(sheet)
+      .then((list) => {
+        if (load === historyLoads && pools.sheet === sheet) history = list;
+      })
+      .catch(() => {
+        if (load === historyLoads) history = [];
+      });
+  });
 
   // Per pool: the chosen member (a person id, or pool:<name>), the typed share and the pool's error.
   let chosen = $state<Record<string, string>>({});
@@ -149,6 +197,10 @@
               {memberName(m)}: <span data-testid="pool-share">{figure(m.share)}</span>{m.pool === null && retired(m) ? ' (retired)' : ''}{#if m.from || m.to}
                 (<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>){/if}
               — cut <span data-testid="pool-cut">{figure(cuts?.get(memberKey(m)) ?? '')}</span>
+              {#each pastCuts as past (past.period)}
+                , {past.period}
+                <span data-testid="pool-cut-{past.period}">{figure(past.cuts.get(pool.name)?.get(memberKey(m)) ?? '')}</span>
+              {/each}
             </li>
           {/each}
         </ul>
