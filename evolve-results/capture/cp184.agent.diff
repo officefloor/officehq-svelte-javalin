@@ -1,0 +1,106 @@
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index dae1cc0..9b91d08 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -226,7 +226,8 @@ function heldClaim(claim: Claim): boolean {
+ }
+ 
+ /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
+- *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward claimed, due-total and every total;
++ *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward due-total and every due total
++ *  (a held claim still counts in claimed — see `countsClaimed`);
+  *  a deferred claim counts in none. Claimed further leaves out corrections. */
+ export function counts(claim: Claim): boolean {
+   if (isDeferred(claim)) return false;
+@@ -246,9 +247,20 @@ export function isActive(personId: number): boolean {
+   return claimsOf(personId).some((c) => isOpen(c) && counts(c) && c.date >= since && c.date <= today);
+ }
+ 
+-/** Whether a claim adds to claimed: it counts and does not correct another. */
++/** Whether a claim's amount counts in claimed and the claimed-total: as `counts`, but a hold (the
++ *  claim's own or its person's) does not take it out — only its due leaves the totals while held. */
++function countsClaimed(claim: Claim): boolean {
++  if (isDeferred(claim)) return false;
++  if (claim.status === 'SETTLED') return true;
++  if (!isOpen(claim)) return false;
++  if (isBound(claim)) return true;
++  const person = people.list.find((p) => p.id === claim.personId);
++  return !(person !== undefined && person.retiredFrom !== null && person.retiredFrom <= sheetToday());
++}
++
++/** Whether a claim adds to claimed: its amount counts and it does not correct another. */
+ function claimedClaim(claim: Claim): boolean {
+-  return counts(claim) && !isCorrection(claim);
++  return countsClaimed(claim) && !isCorrection(claim);
+ }
+ 
+ /** The whole cents of a person's claimed: their counted claims, corrections left out. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 86f0d94..ffd8460 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -39,6 +39,15 @@ public final class Rollup {
+      */
+     static final String COUNTED_CL = countedWith("cl.status");
+ 
++    /**
++     * The claims (alias {@code cl}, joined to their person {@code p}) whose amount counts in claimed
++     * and the claimed-total: as {@link #COUNTED_CL}, but a hold (the claim's own or its person's) does
++     * not take a claim out — only its due leaves the totals while held.
++     */
++    static final String CLAIMED_CL = "((cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
++            + "cl.stated OR NOT " + PersonController.RETIRED_NOW_P + "))) AND NOT "
++            + ClaimController.DEFERRED_CL + ")";
++
+     /** {@link #COUNTED_CL} with the claim's status taken from the SQL expression {@code status}. */
+     private static String countedWith(String status) {
+         return "((" + status + " = 'SETTLED' OR (" + status + " IN ('OPEN', 'PENDING') AND ("
+@@ -150,7 +159,7 @@ public final class Rollup {
+     }
+ 
+     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
+-            BigDecimal statedDue, String corrects, LocalDate dueBy, long id) {
++            BigDecimal statedDue, String corrects, LocalDate dueBy, long id, boolean dueCounts) {
+     }
+ 
+     /** The columns {@link #counted} reads, in order. */
+@@ -160,7 +169,7 @@ public final class Rollup {
+     private static Counted counted(ResultSet rs) throws SQLException {
+         return new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
+                 rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getString(8), rs.getDate(9).toLocalDate(),
+-                rs.getLong(10));
++                rs.getLong(10), true);
+     }
+ 
+     /** Each numbered claim's date, by person and number: what a correction rounds by. */
+@@ -375,13 +384,16 @@ public final class Rollup {
+         BigDecimal cap = SettingController.cap(c, sheet);
+         Map<Long, List<Counted>> claims = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT " + COUNTED_COLUMNS
++                "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
+                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+-                        + " WHERE cl.sheet_id = ? AND " + COUNTED_CL)) {
++                        + " WHERE cl.sheet_id = ? AND " + CLAIMED_CL)) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    Counted cl = counted(rs);
++                    Counted read = counted(rs);
++                    boolean dueCounts = rs.getBoolean(11);
++                    Counted cl = new Counted(read.personId(), read.status(), read.amount(), read.date(), read.settledDue(),
++                            read.stated(), read.statedDue(), read.corrects(), read.dueBy(), read.id(), dueCounts);
+                     claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
+                 }
+             }
+@@ -410,6 +422,10 @@ public final class Rollup {
+                         if (cl.amount().signum() >= 0) {
+                             claimed = claimed.add(cl.amount());
+                         }
++                        // A held claim counts in claimed only: its due leaves the totals while held.
++                        if (!cl.dueCounts()) {
++                            continue;
++                        }
+                         BigDecimal figure = figure(cl, rates, personGrades, late, numbered);
+                         // A figure of its own: settled, stated, or due at another grade (the one in
+                         // force on the claim's date).
