@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** A person's claims: an amount (0.00 or more, up to two decimals), a date and a note. */
@@ -37,13 +39,13 @@ public final class ClaimController {
         List<Map<String, Object>> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, person_id, amount, claim_date, note FROM claim "
+                        "SELECT id, person_id, amount, claim_date, note, status FROM claim "
                                 + "WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claims.add(claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3),
-                            rs.getDate(4).toLocalDate(), rs.getString(5)));
+                            rs.getDate(4).toLocalDate(), rs.getString(5), rs.getString(6)));
                 }
             }
         }
@@ -76,7 +78,7 @@ public final class ClaimController {
                 // Written only once the change has been accepted; committed after the record is kept.
                 audit("CLAIM_ADDED", sheet, user, personName, f);
                 c.commit();
-                ctx.json(claim(id, personId, f.amount, f.date, f.note));
+                ctx.json(claim(id, personId, f.amount, f.date, f.note, "DRAFT"));
             }
         }
     }
@@ -90,8 +92,9 @@ public final class ClaimController {
             c.setAutoCommit(false);
             long personId;
             String personName;
+            String status;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT cl.person_id, p.name FROM claim cl JOIN person p ON p.id = cl.person_id "
+                    "SELECT cl.person_id, p.name, cl.status FROM claim cl JOIN person p ON p.id = cl.person_id "
                             + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -101,6 +104,7 @@ public final class ClaimController {
                     }
                     personId = rs.getLong(1);
                     personName = rs.getString(2);
+                    status = rs.getString(3);
                 }
             }
             Fields f = fields(ctx, c, sheet);
@@ -117,7 +121,66 @@ public final class ClaimController {
             }
             audit("CLAIM_EDITED", sheet, user, personName, f);
             c.commit();
-            ctx.json(claim(claimId, personId, f.amount, f.date, f.note));
+            ctx.json(claim(claimId, personId, f.amount, f.date, f.note, status));
+        }
+    }
+
+    /** The status each action moves a claim to, and the statuses it may move from. */
+    private record Transition(String to, Set<String> from, String event) {
+    }
+
+    private static final Map<String, Transition> TRANSITIONS = Map.of(
+            "open", new Transition("OPEN", Set.of("DRAFT"), "CLAIM_OPENED"),
+            "settle", new Transition("SETTLED", Set.of("OPEN"), "CLAIM_SETTLED"),
+            "void", new Transition("VOID", Set.of("DRAFT", "OPEN"), "CLAIM_VOIDED"));
+
+    /** POST /api/sheets/{id}/claims/{claimId}/{action} — opens, settles or voids a claim. */
+    public static void changeStatus(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long claimId = id(ctx.pathParam("claimId"), "No such claim");
+        Transition t = TRANSITIONS.get(ctx.pathParam("action"));
+        if (t == null) {
+            throw new NotFoundResponse("No such action");
+        }
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            long personId;
+            String personName;
+            Fields f;
+            String status;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status "
+                            + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                            + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    personId = rs.getLong(1);
+                    personName = rs.getString(2);
+                    f = new Fields(rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5));
+                    status = rs.getString(6);
+                }
+            }
+            if (!t.from().contains(status)) {
+                throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setString(1, t.to());
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, status);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
+            }
+            audit(t.event(), sheet, user, personName, f);
+            c.commit();
+            ctx.json(claim(claimId, personId, f.amount, f.date, f.note, t.to()));
         }
     }
 
@@ -190,13 +253,15 @@ public final class ClaimController {
         return sheet;
     }
 
-    private static Map<String, Object> claim(long id, long personId, BigDecimal amount, LocalDate date, String note) {
+    private static Map<String, Object> claim(long id, long personId, BigDecimal amount, LocalDate date, String note,
+            String status) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("personId", personId);
         m.put("amount", amount.setScale(2).toPlainString());
         m.put("date", date.toString());
         m.put("note", note);
+        m.put("status", status);
         return m;
     }
 

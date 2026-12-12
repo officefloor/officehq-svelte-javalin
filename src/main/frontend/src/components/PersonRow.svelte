@@ -1,7 +1,9 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import type { Person } from '../people.svelte';
-  import { addClaim, updateClaim, sumAmounts, AMOUNT, type Claim } from '../claims.svelte';
+  import {
+    addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
+  } from '../claims.svelte';
   import { rateOf, dueCents, showDue } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
@@ -15,6 +17,28 @@
   let date = $state('');
   let note = $state('');
   let formError = $state('');
+  // The refusal of the last action taken on a claim, shown on that claim's row.
+  let rowError = $state<{ id: number; message: string } | null>(null);
+
+  const ACTIONS: { action: ClaimAction; label: string }[] = [
+    { action: 'open', label: 'Open' },
+    { action: 'settle', label: 'Settle' },
+    { action: 'void', label: 'Void' },
+  ];
+
+  async function act(c: Claim, action: ClaimAction): Promise<void> {
+    rowError = null;
+    try {
+      await changeClaimStatus(c.id, action);
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim cannot be changed that way.`
+          : `Could not ${action} the claim.`,
+      };
+    }
+  }
 
   function reset(): void {
     editingId = null;
@@ -25,6 +49,7 @@
   }
 
   function openEditor(c: Claim): void {
+    rowError = null;
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -82,7 +107,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th></th></tr></thead>
+    <thead><tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -90,12 +115,17 @@
           <td data-testid="claim-date">{c.date}</td>
           <td data-testid="claim-note">{c.note}</td>
           <td data-testid="claim-due">{showDue(dueCents(c.amount, rate))}</td>
+          <td data-testid="claim-status">{c.status}</td>
           <td>
+            {#each ACTIONS as a (a.action)}
+              <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
+            {/each}
             {#if editingId === c.id}
               <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
             {:else}
               <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
             {/if}
+            {#if rowError?.id === c.id}<p data-testid="claim-error" role="alert">{rowError.message}</p>{/if}
           </td>
         </tr>
       {/each}
