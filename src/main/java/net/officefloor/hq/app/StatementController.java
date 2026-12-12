@@ -263,4 +263,47 @@ public final class StatementController {
         }
         return out;
     }
+
+    /**
+     * Gives the person {@code intoId} on the sheet {@code to} copies of the statements of the person
+     * {@code fromId} on the sheet {@code from}, so they count with their own. Statements are ordered
+     * by id, the last being the person's last: the copies go first and the person's own statements
+     * are put back after them, so their last stays theirs (having none, the other's last becomes
+     * theirs). The caller removes the other's statements.
+     */
+    static void carry(Connection c, String from, long fromId, String to, long intoId) throws SQLException {
+        List<Long> own = new java.util.ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY id")) {
+            ps.setString(1, to);
+            ps.setLong(2, intoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    own.add(rs.getLong(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on)"
+                        + " SELECT ?, ?, due_total, claims, taken_on FROM statement"
+                        + " WHERE sheet_id = ? AND person_id = ? ORDER BY id")) {
+            ps.setString(1, to);
+            ps.setLong(2, intoId);
+            ps.setString(3, from);
+            ps.setLong(4, fromId);
+            ps.executeUpdate();
+        }
+        for (long id : own) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on)"
+                            + " SELECT sheet_id, person_id, due_total, claims, taken_on FROM statement WHERE id = ?")) {
+                ps.setLong(1, id);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
+                ps.setLong(1, id);
+                ps.executeUpdate();
+            }
+        }
+    }
 }

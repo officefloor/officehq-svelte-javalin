@@ -48,8 +48,9 @@ public final class TransferController {
      * POST /api/sheets/{id}/people/{personId}/transfer — a steward transfers the person to the sheet
      * {@code to} (started empty when that id was never used). Each claim that had a number takes the
      * next number of the other sheet, in the order the claims were opened (by the sheet's today when
-     * each was opened, then by the order they were added); a figure a statement bound is lost, the
-     * statement count starts at 0, and references are not carried. Patron links, pool memberships,
+     * each was opened, then by the order they were added); a figure a statement bound is kept, their
+     * statements come with them (counted with those of whoever they merge into, whose last statement
+     * stays last), and references are not carried. Patron links, pool memberships,
      * holds and watches are dropped. Refused (409) for anyone but a steward, a retired person, this
      * sheet's own id, an archived other sheet, or a contact already on the other sheet; a name or
      * alias already on the other sheet merges the person into whoever has it there (refused when
@@ -181,8 +182,8 @@ public final class TransferController {
 
     /**
      * Merges the arriving person into the person {@code intoId} on the sheet {@code to}, as a merge
-     * does: their claims are listed after the other's (taking the other sheet's numbers, each losing
-     * any figure a statement bound), their aliases and name become the other's aliases; their grades,
+     * does: their claims are listed after the other's (taking the other sheet's numbers, each keeping
+     * any figure a statement bound), their statements join the other's, their aliases and name become the other's aliases; their grades,
      * terms and contact are not carried.
      */
     private static void mergeInto(Connection c, String sheet, String to, PersonController.Person person, long intoId)
@@ -192,10 +193,11 @@ public final class TransferController {
                 to, intoId, sheet, person.id());
         exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", to, intoId, person.name());
         moveClaims(c, sheet, to, person.id(), intoId);
+        StatementController.carry(c, sheet, person.id(), to, intoId);
         exec(c, "UPDATE person SET version = version + 1 WHERE id = ?", intoId);
     }
 
-    /** Adds the person, with their grades, aliases and claims, to the sheet {@code to}: their id there. */
+    /** Adds the person, with their grades, aliases, claims and statements, to the sheet {@code to}: their id there. */
     private static long arrive(Connection c, String sheet, String to, PersonController.Person person)
             throws SQLException {
         long newId;
@@ -219,6 +221,7 @@ public final class TransferController {
                 + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 to, newId, sheet, person.id());
         moveClaims(c, sheet, to, person.id(), newId);
+        StatementController.carry(c, sheet, person.id(), to, newId);
         return newId;
     }
 
@@ -263,7 +266,7 @@ public final class TransferController {
                             + " proofs, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
                             + " settle_batch, terms_days)"
                             + " SELECT ?, ?, claim_date, note, ?, opened_by, settled_due,"
-                            + " FALSE, NULL, ?, ?, status, amount, ?, due_by, deferred_until,"
+                            + " stated, stated_due, ?, ?, status, amount, ?, due_by, deferred_until,"
                             + " proofs, ?, late_entry, reminded_on, NULL, tags, void_reason, edited_by,"
                             + " NULL, terms_days FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {

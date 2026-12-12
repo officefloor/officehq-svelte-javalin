@@ -803,11 +803,13 @@ public final class PersonController {
     /**
      * POST /api/sheets/{id}/people/{personId}/merge — a steward merges the person into another on the
      * sheet. The merged person's claims move to the other (numbers and dates kept, listed after the
-     * other's claims in the order they were added, each losing any figure a statement bound); their
+     * other's claims in the order they were added, each keeping any figure a statement bound); their
      * name and aliases become aliases of the other; their patrons are added to the other's (never the
      * other themself, no repeats); anyone naming them as patron names the other instead (no repeats);
      * their pool memberships move to the other (shares added where the other is already a member).
-     * Their statements, holds, watchers and contact are dropped, and they leave the sheet. Refused
+     * Their statements count with the other's (the other's last statement stays their last; having
+     * none, the merged person's last becomes it). Their holds, watchers and contact are dropped, and
+     * they leave the sheet. Refused
      * (409) for anyone but a steward, the same person, or when either of them is retired (or a pool
      * share would pass 100.00); 404 when either is not on the sheet. A refusal writes nothing.
      */
@@ -870,7 +872,7 @@ public final class PersonController {
                 update(c, "DELETE FROM pool_member WHERE id = ?", a[0]);
             }
 
-            // Claims: listed after the other's, in the order they were added, unbound from any statement.
+            // Claims: listed after the other's, in the order they were added, keeping any figure a statement bound.
             List<Long> claimIds = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed")) {
@@ -883,7 +885,7 @@ public final class PersonController {
                 }
             }
             for (long claimId : claimIds) {
-                update(c, "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                update(c, "UPDATE claim SET person_id = ?,"
                         + " listed = (SELECT COALESCE(MAX(listed), 0) + 1 FROM claim WHERE sheet_id = ?)"
                         + " WHERE id = ?", intoId, sheet, claimId);
             }
@@ -905,7 +907,8 @@ public final class PersonController {
                     + " (SELECT person_id FROM person_patron WHERE patron_id = ?))", personId, intoId, intoId);
             update(c, "UPDATE person_patron SET patron_id = ? WHERE patron_id = ?", intoId, personId);
 
-            // Statements, holds, watchers and contact are dropped; the merged person leaves the sheet.
+            // Statements join the other's (whose last stays last); holds, watchers and contact are dropped.
+            StatementController.carry(c, sheet, personId, sheet, intoId);
             update(c, "DELETE FROM statement WHERE person_id = ?", personId);
             update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
             update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
