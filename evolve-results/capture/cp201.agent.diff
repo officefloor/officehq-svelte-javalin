@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 846473e..5226758 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -3,21 +3,39 @@
+   // The consolidated figures over the loaded sheet and all its descendants: its own figures as the
+   // screen shows them, plus its descendants' as each of those sheets shows them (while shown as of a
+   // date, every sheet of the tree as it stood at the end of that day).
+-  import { people } from '../state/people.svelte';
+-  import { cents, money } from '../state/claims.svelte';
+-  import { sheetDueTotal, sheetOverdueTotal } from '../state/rates.svelte';
++  import { people, isRetired, GRADES } from '../state/people.svelte';
++  import { cents, money, statusCounts } from '../state/claims.svelte';
++  import { sheetDueTotal, sheetOverdueTotal, dueTotal } from '../state/rates.svelte';
++  import { gradeNow } from '../state/grades';
+   import { descendants } from '../state/descendants.svelte';
+ 
+   const below = $derived(descendants.sheet === people.sheet ? descendants.totals : null);
+   const count = $derived(people.list.length + (below?.people ?? 0));
+   const due = $derived(money(cents(sheetDueTotal(people.list)) + cents(below?.dueTotal ?? '0.00')));
+   const overdue = $derived(money(cents(sheetOverdueTotal(people.list)) + cents(below?.overdueTotal ?? '0.00')));
++  // Per grade: the due-totals of the people on it today (retired people left out), over the tree.
++  const byGrade = $derived(
++    GRADES.map((grade) => {
++      const own = dueTotal(people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade));
++      return { grade, due: money(cents(own) + cents(below?.gradeDueTotals[grade] ?? '0.00')) };
++    }),
++  );
++  // Per status: how many claims are in it, over the tree.
++  const byStatus = $derived(
++    statusCounts().map((s) => ({ status: s.status, count: s.count + (below?.statusCounts[s.status] ?? 0) })),
++  );
+ </script>
+ 
+ <section data-testid="consolidated">
+   <span>Consolidated people <strong data-testid="consolidated-people-count">{count}</strong></span>
+   <span>Consolidated due-total <strong data-testid="consolidated-due-total">{figure(due)}</strong></span>
+   <span>Consolidated overdue-total <strong data-testid="consolidated-overdue-total">{figure(overdue)}</strong></span>
++  {#each byGrade as g (g.grade)}
++    <span>Grade {g.grade} due-total <strong data-testid="consolidated-grade-{g.grade}-due-total">{figure(g.due)}</strong></span>
++  {/each}
++  {#each byStatus as s (s.status)}
++    <span>{s.status} claims <strong data-testid="consolidated-status-{s.status}-count">{s.count}</strong></span>
++  {/each}
+ </section>
+ 
+ <style>
+diff --git a/src/main/frontend/src/state/descendants.svelte.ts b/src/main/frontend/src/state/descendants.svelte.ts
+index c13eb17..0f31da2 100644
+--- a/src/main/frontend/src/state/descendants.svelte.ts
++++ b/src/main/frontend/src/state/descendants.svelte.ts
+@@ -10,9 +10,13 @@ export interface DescendantTotals {
+   dueTotal: string;
+   /** Two decimals. */
+   overdueTotal: string;
++  /** Per grade: the due-totals of the people on it today, retired people left out (two decimals). */
++  gradeDueTotals: Record<string, string>;
++  /** Per claim status: how many claims are in it. */
++  statusCounts: Record<string, number>;
+ }
+ 
+-const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
++const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {} };
+ 
+ export const descendants = $state<{ sheet: string; totals: DescendantTotals }>({
+   sheet: '',
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index ee88b57..b82cc2e 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -453,8 +453,17 @@ public final class Rollup {
+                 money(trimmedSum(overdueFigures)));
+     }
+ 
+-    /** The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals. */
+-    public record Descendants(int people, String dueTotal, String overdueTotal) {
++    /** The grades and claim statuses the consolidated figures are given per. */
++    private static final List<String> GRADES = List.of("A", "B", "C");
++    private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
++
++    /**
++     * The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals;
++     * per grade, the due-totals of the people on it today (retired people left out); per status, how
++     * many claims are in it.
++     */
++    public record Descendants(int people, String dueTotal, String overdueTotal, Map<String, String> gradeDueTotals,
++            Map<String, Integer> statusCounts) {
+     }
+ 
+     /**
+@@ -465,13 +474,51 @@ public final class Rollup {
+         int count = 0;
+         BigDecimal due = BigDecimal.ZERO.setScale(2);
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
++        for (String g : GRADES) {
++            gradeDue.put(g, BigDecimal.ZERO.setScale(2));
++        }
++        Map<String, Integer> statusCounts = new LinkedHashMap<>();
++        for (String st : STATUSES) {
++            statusCounts.put(st, 0);
++        }
+         for (String d : SheetController.descendants(c, sheet)) {
+             Snapshot s = take(c, d);
+             count += s.people().size();
+             due = due.add(new BigDecimal(s.dueTotal()));
+             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++            LocalDate today = SheetController.today(c, d);
++            Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, d);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NULL")) {
++                ps.setString(1, d);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        long id = rs.getLong(1);
++                        Figures f = s.people().get(id);
++                        if (f == null || NA.equals(f.dueTotal())) {
++                            continue;
++                        }
++                        String grade = PersonController.gradeOn(grades.getOrDefault(id, List.of()), today);
++                        if (grade != null && gradeDue.containsKey(grade)) {
++                            gradeDue.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
++                        }
++                    }
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
++                ps.setString(1, d);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        statusCounts.merge(rs.getString(1), rs.getInt(2), Integer::sum);
++                    }
++                }
++            }
+         }
+-        return new Descendants(count, money(due), money(overdue));
++        Map<String, String> gradeDueTotals = new LinkedHashMap<>();
++        gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
++        return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts);
+     }
+ 
+     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */

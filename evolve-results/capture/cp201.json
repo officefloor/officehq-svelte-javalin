@@ -1,0 +1,64 @@
+{
+  "checkpoint": 201,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp201_consolidated-grades",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b37cb60db1d01fe0fc6acabd0d2781de79f6deb9",
+  "reset_sha": "",
+  "preagent_sha": "752ea28b41892eb0e54b57edd5fba9e9c0c72b77",
+  "prev_sha": "752ea28b41892eb0e54b57edd5fba9e9c0c72b77",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5485111999999999,
+    "input_tokens": 32,
+    "output_tokens": 6309,
+    "cache_read_tokens": 563136,
+    "cache_creation_tokens": 38697,
+    "num_turns": 16,
+    "duration_ms": 147866,
+    "duration_api_ms": 57815,
+    "model": "claude-opus-5-5",
+    "session_id": "45ff44fb-b392-4579-a61a-f6c1b61c7bf3",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now show, for each grade, the due-totals of that grade's people added up over the whole sheet tree, with retired people left out. They also show how many claims are in each status across the tree. `bin/e2e` passes all 4 tests in the spec.\n\n- **Server** (`Rollup.java`): the existing descendants totals endpoint now also returns, for every sheet below the loaded one:\n  - **Per grade (A, B, C):** each person's due-total, grouped by the grade they're on that sheet's today. Retired people and people with no due-total (\"n/a\") are skipped.\n  - **Per status (DRAFT, OPEN, PENDING, SETTLED, VOID, REVIEW):** the number of claims.\n\n  Because it reuses that endpoint, it also follows the \"as of a date\" view the way the existing consolidated figures do.\n- **Front end** (`descendants.svelte.ts`, `Consolidated.svelte`): the loaded sheet's own figures are worked out the same way the Summary does them, then added to the totals from the sheets below. They show as `consolidated-grade-<G>-due-total` and `consolidated-status-<S>-count`.\n\nNo database changes were needed, and nothing new is written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5485111999999999,
+        "num_turns": 16,
+        "duration_ms": 147866,
+        "duration_api_ms": 57815,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp201.agent.jsonl",
+  "agent_diff_file": "cp201.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
