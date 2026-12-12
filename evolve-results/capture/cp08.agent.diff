@@ -1,0 +1,340 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 01a991d..5e21236 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -1,5 +1,13 @@
+ <script lang="ts">
+-  import { addClaim, updateClaim, claimsOf, AMOUNT, type Claim } from '../state/claims.svelte';
++  import {
++    addClaim,
++    updateClaim,
++    changeClaimStatus,
++    claimsOf,
++    AMOUNT,
++    type Claim,
++    type ClaimAction,
++  } from '../state/claims.svelte';
+   import { claimDue } from '../state/rates.svelte';
+   import type { Grade } from '../state/people.svelte';
+ 
+@@ -12,6 +20,23 @@
+   let note = $state('');
+   let editingId = $state<number | null>(null);
+   let error = $state('');
++  // A refused status change, shown on the claim it belongs to.
++  let actionError = $state<{ id: number; message: string } | null>(null);
++
++  const ACTIONS: { action: ClaimAction; label: string }[] = [
++    { action: 'open', label: 'Open' },
++    { action: 'settle', label: 'Settle' },
++    { action: 'void', label: 'Void' },
++  ];
++
++  async function act(claim: Claim, action: ClaimAction): Promise<void> {
++    actionError = null;
++    try {
++      await changeClaimStatus(claim.id, action);
++    } catch {
++      actionError = { id: claim.id, message: `A ${claim.status} claim cannot be changed that way.` };
++    }
++  }
+ 
+   function reset(): void {
+     amount = '';
+@@ -81,6 +106,15 @@
+         <td data-testid="claim-date">{claim.date}</td>
+         <td data-testid="claim-note">{claim.note}</td>
+         <td data-testid="claim-due">{claimDue(claim.amount, grade)}</td>
++        <td data-testid="claim-status">{claim.status}</td>
++        <td>
++          {#each ACTIONS as { action, label } (action)}
++            <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
++          {/each}
++          {#if actionError?.id === claim.id}
++            <p data-testid="claim-error" role="alert">{actionError.message}</p>
++          {/if}
++        </td>
+         <td>
+           {#if editingId === claim.id}
+             <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index cb67d81..8193554 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -7,8 +7,14 @@ export interface Claim {
+   amount: string; // two decimals, e.g. "10.50"
+   date: string; // yyyy-mm-dd
+   note: string;
++  status: ClaimStatus;
+ }
+ 
++/** DRAFT → OPEN → SETTLED; a DRAFT or OPEN claim can be voided. SETTLED and VOID are final. */
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
++
++export type ClaimAction = 'open' | 'settle' | 'void';
++
+ export const claims = $state({ sheet: '', list: [] as Claim[] });
+ 
+ /** An amount the server accepts: 0 or more, up to two decimals. */
+@@ -32,12 +38,22 @@ export function claimsOf(personId: number): Claim[] {
+   return claims.list.filter((c) => c.personId === personId);
+ }
+ 
++/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
++export function counts(claim: Claim): boolean {
++  return claim.status === 'OPEN' || claim.status === 'SETTLED';
++}
++
++/** The whole cents of a person's counted claims. */
++export function countedCents(personId: number): number {
++  return claimsOf(personId).reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0);
++}
++
+ export function claimedBy(personId: number): string {
+-  return money(claimsOf(personId).reduce((sum, c) => sum + cents(c.amount), 0));
++  return money(countedCents(personId));
+ }
+ 
+ export function claimedTotal(): string {
+-  return money(claims.list.reduce((sum, c) => sum + cents(c.amount), 0));
++  return money(claims.list.reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0));
+ }
+ 
+ export interface ClaimInput {
+@@ -62,3 +78,12 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<void>
+   const i = claims.list.findIndex((c) => c.id === id);
+   if (i >= 0) claims.list[i] = saved;
+ }
++
++/** Changes a claim's status; rejects when the server refuses the change. */
++export async function changeClaimStatus(id: number, action: ClaimAction): Promise<void> {
++  const sheet = claims.sheet;
++  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/${action}`, {});
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((c) => c.id === id);
++  if (i >= 0) claims.list[i] = saved;
++}
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 5b02521..a514f8a 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -1,7 +1,7 @@
+ // The active sheet's rate for each grade (a percent, two decimals), and the dues they give.
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+-import { cents, money, claimsOf } from './claims.svelte';
++import { cents, money, countedCents } from './claims.svelte';
+ import type { Grade, Person } from './people.svelte';
+ 
+ export interface Rate {
+@@ -56,7 +56,7 @@ export function claimDue(amount: string, grade: Grade): string {
+ }
+ 
+ function personDueCents(person: Person): bigint | null {
+-  return dueCents(claimsOf(person.id).reduce((sum, c) => sum + cents(c.amount), 0), person.grade);
++  return dueCents(countedCents(person.id), person.grade);
+ }
+ 
+ export function personDue(person: Person): string {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 01acae4..250f550 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -43,6 +43,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+         }).start(port);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 963834f..223c86a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+@@ -14,13 +15,28 @@ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Map;
++import java.util.Set;
+ import java.util.regex.Pattern;
+ 
+-/** A person's claims: an amount (0.00 or more, up to two decimals), a date and a note. */
++/**
++ * A person's claims: an amount (0.00 or more, up to two decimals), a date, a note and a status.
++ * A claim starts as DRAFT; it can be opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim
++ * can be voided (VOID). SETTLED and VOID are final.
++ */
+ public final class ClaimController {
+ 
+     private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
+ 
++    /** A status change: the statuses it may start from, the status it leads to and its audit event. */
++    private record Transition(Set<String> from, String to, String event) {
++    }
++
++    private static final Map<String, Transition> TRANSITIONS = Map.of(
++            "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
++            "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
++            "void", new Transition(Set.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
++
+     private ClaimController() {
+     }
+ 
+@@ -28,7 +44,7 @@ public final class ClaimController {
+     }
+ 
+     /** A claim as sent to the screen; {@code amount} is a string with two decimals. */
+-    public record Claim(long id, long personId, String amount, String date, String note) {
++    public record Claim(long id, long personId, String amount, String date, String note, String status) {
+     }
+ 
+     private record Valid(BigDecimal amount, LocalDate date, String note) {
+@@ -40,12 +56,12 @@ public final class ClaimController {
+         List<Claim> out = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                        "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     out.add(new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5)));
++                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6)));
+                 }
+             }
+         }
+@@ -72,7 +88,7 @@ public final class ClaimController {
+                 ps.executeUpdate();
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+-                    Claim claim = claim(keys.getLong(1), personId, in);
++                    Claim claim = claim(keys.getLong(1), personId, in, "DRAFT");
+                     audit("CLAIM_ADDED", sheet, by, person, claim);
+                     return claim;
+                 }
+@@ -89,21 +105,7 @@ public final class ClaimController {
+         ClaimInput body = ctx.bodyAsClass(ClaimInput.class);
+         Claim saved = Database.transaction(c -> {
+             Valid in = valid(body, SheetController.today(c, sheet));
+-            long personId;
+-            String person;
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT cl.person_id, p.name FROM claim cl JOIN person p ON p.id = cl.person_id"
+-                            + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+-                ps.setLong(1, claimId);
+-                ps.setString(2, sheet);
+-                try (ResultSet rs = ps.executeQuery()) {
+-                    if (!rs.next()) {
+-                        throw new NotFoundResponse("No such claim");
+-                    }
+-                    personId = rs.getLong(1);
+-                    person = rs.getString(2);
+-                }
+-            }
++            Stored stored = stored(c, sheet, claimId);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                 ps.setBigDecimal(1, in.amount());
+@@ -113,20 +115,77 @@ public final class ClaimController {
+                 ps.setString(5, sheet);
+                 ps.executeUpdate();
+             }
+-            Claim claim = claim(claimId, personId, in);
+-            audit("CLAIM_EDITED", sheet, by, person, claim);
++            Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status());
++            audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
++            return claim;
++        });
++        ctx.json(saved);
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/{action} — changes a claim's status: {@code open},
++     * {@code settle} or {@code void}. A change its current status does not allow is refused (409).
++     */
++    public static void changeStatus(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        Transition t = TRANSITIONS.get(ctx.pathParam("action"));
++        if (t == null) {
++            throw new NotFoundResponse("No such action");
++        }
++        String by = SessionController.user(ctx);
++        Claim saved = Database.transaction(c -> {
++            Stored stored = stored(c, sheet, claimId);
++            Claim was = stored.claim();
++            if (!t.from().contains(was.status())) {
++                throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
++                ps.setString(1, t.to());
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                ps.setString(4, was.status());
++                if (ps.executeUpdate() == 0) {
++                    throw new ConflictResponse("The claim was changed by someone else");
++                }
++            }
++            Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), t.to());
++            audit(t.event(), sheet, by, stored.person(), claim);
+             return claim;
+         });
+         ctx.json(saved);
+     }
+ 
++    private record Stored(Claim claim, String person) {
++    }
++
++    /** The claim {@code claimId} on the sheet with its person's name; 404 when there is none. */
++    private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name"
++                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
++                        + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such claim");
++                }
++                Claim claim = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
++                        rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5));
++                return new Stored(claim, rs.getString(6));
++            }
++        }
++    }
++
+     /** Amounts as the screen shows them (two decimals), dates as yyyy-mm-dd. */
+     private static void audit(String event, String sheet, String by, String person, Claim claim) {
+         Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date());
+     }
+ 
+-    private static Claim claim(long id, long personId, Valid in) {
+-        return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note());
++    private static Claim claim(long id, long personId, Valid in, String status) {
++        return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status);
+     }
+ 
+     private static Valid valid(ClaimInput in, LocalDate today) {
+diff --git a/src/main/resources/db/migration/V7__claim_status.sql b/src/main/resources/db/migration/V7__claim_status.sql
+new file mode 100644
+index 0000000..0952f51
+--- /dev/null
++++ b/src/main/resources/db/migration/V7__claim_status.sql
+@@ -0,0 +1,4 @@
++-- A claim's status: DRAFT -> OPEN -> SETTLED; a DRAFT or OPEN claim can be VOID.
++-- Only OPEN and SETTLED claims count toward the totals.
++ALTER TABLE claim ADD COLUMN status VARCHAR(10) DEFAULT 'DRAFT' NOT NULL
++    CHECK (status IN ('DRAFT', 'OPEN', 'SETTLED', 'VOID'));
