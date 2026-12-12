@@ -22,6 +22,8 @@ export interface Person {
   /** The date the person is retired from; null when not retired. A person with a date counts as
    *  retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: their OPEN claims then count in no total. */
+  held: boolean;
 }
 
 export function isRetired(person: Person): boolean {
@@ -104,6 +106,13 @@ export async function retirePerson(id: number, date: string): Promise<void> {
   const sheet = people.sheet;
   const retired = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date });
   if (people.sheet === sheet) replace(retired);
+}
+
+/** Puts the person on hold (`held` true) or takes them off it (false). */
+export async function holdPerson(id: number, held: boolean): Promise<void> {
+  const sheet = people.sheet;
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
+  if (people.sheet === sheet) replace(saved);
 }
 
 /** Takes the person's statement: their counting claims are bound to their figures as of now. */

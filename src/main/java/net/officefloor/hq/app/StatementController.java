@@ -14,7 +14,7 @@ import java.util.Set;
 
 /**
  * A person's statements. Taking one records the person's due-total at that moment and binds every
- * claim of theirs that counts (OPEN or SETTLED) to the figure it has then: from then on the claim
+ * claim of theirs that counts (SETTLED, or OPEN while they are not held) to the figure it has then: from then on the claim
  * shows and totals that figure, whatever later rate or grade changes would make it, until the
  * person's next statement. A claim of theirs that does not count at a statement is left unbound.
  */
@@ -47,7 +47,8 @@ public final class StatementController {
             List<long[]> unbind = new ArrayList<>();
             List<Object[]> bind = new ArrayList<>();
             for (ClaimController.Claim claim : claims(c, sheet, personId)) {
-                if (!COUNTING.contains(claim.status())) {
+                // A held person's OPEN claims count in no total, so a statement leaves them unbound.
+                if (!COUNTING.contains(claim.status()) || (person.held() && claim.status().equals("OPEN"))) {
                     unbind.add(new long[] {claim.id()});
                     continue;
                 }

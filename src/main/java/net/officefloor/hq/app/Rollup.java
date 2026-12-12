@@ -29,6 +29,12 @@ public final class Rollup {
 
     private static final String NA = "n/a";
 
+    /**
+     * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
+     * SETTLED ones, and OPEN ones whose person is not on hold.
+     */
+    static final String COUNTED_CL = "(cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND NOT p.held))";
+
     private Rollup() {
     }
 
@@ -98,7 +104,7 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, p.grade"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
-                        + " WHERE cl.sheet_id = ? AND cl.status IN ('OPEN', 'SETTLED')"
+                        + " WHERE cl.sheet_id = ? AND " + COUNTED_CL
                         + " AND cl.claim_date >= ? AND cl.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
@@ -137,8 +143,9 @@ public final class Rollup {
         List<Rate> rates = rates(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, amount, claim_date, settled_due, stated, stated_due FROM claim"
-                        + " WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED')")) {
+                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
+                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                        + " WHERE cl.sheet_id = ? AND " + COUNTED_CL)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

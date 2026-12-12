@@ -33,18 +33,23 @@ public final class PersonController {
 
     /**
      * A person as sent to the screen, with their statements: how many were taken, and the last one's
-     * due-total ("n/a" when it had none) and date; both null before the first statement.
+     * due-total ("n/a" when it had none) and date; both null before the first statement. {@code held}:
+     * whether the person is on hold (their OPEN claims then count in no live total).
      */
     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
-            String statedOn, String retiredFrom) {
+            String statedOn, String retiredFrom, boolean held) {
 
-        Person(long id, String name, String grade, int version, String retiredFrom) {
-            this(id, name, grade, version, 0, null, null, retiredFrom);
+        Person(long id, String name, String grade, int version, String retiredFrom, boolean held) {
+            this(id, name, grade, version, 0, null, null, retiredFrom, held);
         }
 
         Person withStatements(Statements s) {
-            return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom);
+            return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held);
         }
+    }
+
+    /** The body of a hold: true to put the person on hold, false to take them off it. */
+    public record HoldInput(Boolean held) {
     }
 
     /** The body of a retire: the date the person is retired from; blank is the sheet's today. */
@@ -109,7 +114,8 @@ public final class PersonController {
                     return new StaleEdit("stale", person(c, sheet, personId));
                 }
             }
-            Person p = new Person(personId, in.name(), in.grade(), in.version() + 1, current.retiredFrom())
+            Person p = new Person(personId, in.name(), in.grade(), in.version() + 1, current.retiredFrom(),
+                    current.held())
                     .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE));
             audit("PERSON_EDITED", sheet, by, p);
             before.audit(c, by);
@@ -155,6 +161,40 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/{personId}/hold — puts the person on hold ({@code held} true) or
+     * takes them off it (false). Refused (409) when the person already is as asked, so a press made
+     * on a stale screen changes nothing.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
+        HoldInput body = ctx.bodyAsClass(HoldInput.class);
+        if (body == null || body.held() == null) {
+            throw new BadRequestResponse("Say whether the person is to be held");
+        }
+        boolean held = body.held();
+        Person saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Person current = person(c, sheet, personId);
+            if (current.held() == held) {
+                throw new ConflictResponse(held ? "The person is already on hold" : "The person is not on hold");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBoolean(1, held);
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change(held ? "PERSON_HELD" : "PERSON_RELEASED", sheet, by, "name=" + current.name());
+            before.audit(c, by);
+            return person(c, sheet, personId);
+        });
+        ctx.json(saved);
+    }
+
+    /**
      * Refuses (409) a claim dated after the person's retirement date; claims on or before it are
      * allowed. 404 when there is no such person.
      */
@@ -186,7 +226,7 @@ public final class PersonController {
             executeUnique(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                Person p = new Person(keys.getLong(1), name, grade, 1, null);
+                Person p = new Person(keys.getLong(1), name, grade, 1, null, false);
                 audit("PERSON_ADDED", sheet, by, p);
                 before.audit(c, by);
                 return p;
@@ -214,14 +254,15 @@ public final class PersonController {
 
     private static Person lockedPerson(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT id, name, grade, version, retired_from, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), date(rs.getDate(5)));
+                return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), date(rs.getDate(5)),
+                        rs.getBoolean(6));
             }
         }
     }
@@ -279,12 +320,12 @@ public final class PersonController {
     static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4),
-                            date(rs.getDate(5))));
+                            date(rs.getDate(5)), rs.getBoolean(6)));
                 }
             }
         }

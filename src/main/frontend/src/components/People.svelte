@@ -7,6 +7,7 @@
     updatePerson,
     takeStatement,
     retirePerson,
+    holdPerson,
     isRetired,
     StaleEdit,
     GRADES,
@@ -32,6 +33,8 @@
   const stating = new Set<number>();
   // People whose retire is waiting for its answer: another press meanwhile is ignored.
   const retiring = new Set<number>();
+  // People whose hold or release is waiting for its answer: another press meanwhile is ignored.
+  const holding = new Set<number>();
   // The retire date typed on each row; blank is the sheet's today.
   let retireDates = $state<Record<number, string>>({});
 
@@ -54,6 +57,19 @@
       rowError = { id: person.id, message: 'Could not retire the person.' };
     } finally {
       retiring.delete(person.id);
+    }
+  }
+
+  async function toggleHold(person: Person): Promise<void> {
+    if (holding.has(person.id)) return;
+    rowError = null;
+    holding.add(person.id);
+    try {
+      await holdPerson(person.id, !person.held);
+    } catch {
+      rowError = { id: person.id, message: person.held ? 'Could not release the person.' : 'Could not hold the person.' };
+    } finally {
+      holding.delete(person.id);
     }
   }
 
@@ -156,7 +172,7 @@
   </label>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -169,6 +185,7 @@
           <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
           <td data-testid="person-retired">{isRetired(person) ? 'yes' : 'no'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+          <td data-testid="person-hold">{person.held ? 'yes' : 'no'}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
@@ -182,6 +199,9 @@
               }}
             />
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
+            <button type="button" data-testid="person-hold-toggle" onclick={() => toggleHold(person)}>
+              {person.held ? 'Release' : 'Hold'}
+            </button>
             {#if rowError?.id === person.id}
               <p data-testid="person-error" role="alert">{rowError.message}</p>
             {/if}
@@ -195,7 +215,7 @@
         <th colspan="2">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
-        <td colspan="7"></td>
+        <td colspan="8"></td>
       </tr>
     </tfoot>
   </table>
