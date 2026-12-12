@@ -19,6 +19,13 @@ export interface Person {
   statedTotal: string | null;
   /** The sheet's today when the last statement was taken; null before the first statement. */
   statedOn: string | null;
+  /** The date the person is retired from; null when not retired. A person with a date counts as
+   *  retired at once, whatever the date. */
+  retiredFrom: string | null;
+}
+
+export function isRetired(person: Person): boolean {
+  return person.retiredFrom !== null;
 }
 
 /** A save refused because someone else saved the person since the editor loaded it; `current` is
@@ -30,6 +37,10 @@ export class StaleEdit extends Error {
 }
 
 export const people = $state({ sheet: '', list: [] as Person[] });
+
+/** This screen's choice to list retired people too: off when the screen opens, and left as it is
+ *  by loading a sheet. */
+export const peopleView = $state({ showRetired: false });
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
@@ -86,6 +97,13 @@ export async function updatePerson(id: number, name: string, grade: Grade, versi
     throw e;
   }
   if (people.sheet === sheet) replace(saved);
+}
+
+/** Retires the person from `date` (blank: the sheet's today). */
+export async function retirePerson(id: number, date: string): Promise<void> {
+  const sheet = people.sheet;
+  const retired = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date });
+  if (people.sheet === sheet) replace(retired);
 }
 
 /** Takes the person's statement: their counting claims are bound to their figures as of now. */

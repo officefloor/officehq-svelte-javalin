@@ -1,6 +1,18 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, addPerson, updatePerson, takeStatement, StaleEdit, GRADES, type Grade, type Person } from '../state/people.svelte';
+  import {
+    people,
+    peopleView,
+    addPerson,
+    updatePerson,
+    takeStatement,
+    retirePerson,
+    isRetired,
+    StaleEdit,
+    GRADES,
+    type Grade,
+    type Person,
+  } from '../state/people.svelte';
   import { claimedBy, claimedTotal } from '../state/claims.svelte';
   import { personDue, dueTotal } from '../state/rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -18,6 +30,32 @@
   let rowError = $state<{ id: number; message: string } | null>(null);
   // People whose statement is waiting for its answer: another press meanwhile is ignored.
   const stating = new Set<number>();
+  // People whose retire is waiting for its answer: another press meanwhile is ignored.
+  const retiring = new Set<number>();
+  // The retire date typed on each row; blank is the sheet's today.
+  let retireDates = $state<Record<number, string>>({});
+
+  // Retired people are listed only when "show retired" is on; every total still counts them.
+  const shown = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+
+  async function retire(person: Person): Promise<void> {
+    if (retiring.has(person.id)) return;
+    rowError = null;
+    const date = (retireDates[person.id] ?? '').trim();
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      rowError = { id: person.id, message: 'Type a date (yyyy-mm-dd), or leave it blank for today.' };
+      return;
+    }
+    retiring.add(person.id);
+    try {
+      await retirePerson(person.id, date);
+      retireDates[person.id] = '';
+    } catch {
+      rowError = { id: person.id, message: 'Could not retire the person.' };
+    } finally {
+      retiring.delete(person.id);
+    }
+  }
 
   async function statement(person: Person): Promise<void> {
     if (stating.has(person.id)) return;
@@ -112,10 +150,15 @@
 
   <QuickAdd />
 
+  <label>
+    <input type="checkbox" data-testid="show-retired" bind:checked={peopleView.showRetired} />
+    Show retired
+  </label>
+
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr></thead>
     <tbody>
-      {#each people.list as person (person.id)}
+      {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name">{person.name}</td>
           <td data-testid="person-grade">{person.grade}</td>
@@ -124,9 +167,21 @@
           <td data-testid="person-statement-count">{person.statements}</td>
           <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
           <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
+          <td data-testid="person-retired">{isRetired(person) ? 'yes' : 'no'}</td>
+          <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
+            <input
+              type="date"
+              data-testid="person-retire-date"
+              aria-label="Retire from"
+              bind:value={retireDates[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
             {#if rowError?.id === person.id}
               <p data-testid="person-error" role="alert">{rowError.message}</p>
             {/if}
@@ -140,7 +195,7 @@
         <th colspan="2">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
-        <td colspan="5"></td>
+        <td colspan="7"></td>
       </tr>
     </tfoot>
   </table>
