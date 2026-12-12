@@ -2,10 +2,13 @@
   import { HttpError } from '../api/http';
   import type { Person } from '../people.svelte';
   import { addClaim, updateClaim, sumAmounts, AMOUNT, type Claim } from '../claims.svelte';
+  import { rateOf, dueCents, showDue } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
   const claimed = $derived(sumAmounts(claims));
+  const rate = $derived(rateOf(person.grade));
+  const dueTotal = $derived(showDue(dueCents(claimed, rate)));
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -66,6 +69,7 @@
     <span data-testid="person-name">{person.name}</span>
     <span>Grade <span data-testid="person-grade">{person.grade}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
+    <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
   </div>
 
@@ -78,13 +82,14 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>Amount</th><th>Date</th><th>Note</th><th></th></tr></thead>
+    <thead><tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
           <td data-testid="claim-amount">{c.amount}</td>
           <td data-testid="claim-date">{c.date}</td>
           <td data-testid="claim-note">{c.note}</td>
+          <td data-testid="claim-due">{showDue(dueCents(c.amount, rate))}</td>
           <td>
             {#if editingId === c.id}
               <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>

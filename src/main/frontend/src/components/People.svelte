@@ -3,9 +3,20 @@
   import { session } from '../session.svelte';
   import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts } from '../claims.svelte';
+  import { loadRates, rateOf, dueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
+  import Rates from './Rates.svelte';
 
   const claimedTotal = $derived(sumAmounts(claims.list));
+
+  // Everyone's due-total added up; a person whose grade has no rate is skipped.
+  const dueTotal = $derived.by(() => {
+    let cents = 0n;
+    for (const p of people.list) {
+      cents += dueCents(sumAmounts(claimsOf(p.id)), rateOf(p.grade)) ?? 0n;
+    }
+    return showDue(cents);
+  });
 
   let editingId = $state<number | null>(null);
   let name = $state('');
@@ -17,7 +28,7 @@
     void session.loadCount;
     const sheet = session.sheet;
     reset();
-    Promise.all([loadClaims(sheet), loadPeople(sheet)])
+    Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet)])
       .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
 
@@ -59,6 +70,8 @@
   }
 </script>
 
+<Rates />
+
 <section data-testid="people">
   <h2>People</h2>
   <form data-testid="person-form" onsubmit={submit} oninput={() => (formError = '')}>
@@ -76,6 +89,7 @@
   </form>
 
   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+  <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
 
   <ul data-testid="people-list">
     {#each people.list as p (p.id)}
