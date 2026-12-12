@@ -1,0 +1,214 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c21720f..d38df3e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { HttpError, isPersonRetired } from '../api/http';
+   import { session } from '../session.svelte';
+   import {
+-    people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
++    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
+   } from '../people.svelte';
+   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle } from '../claims.svelte';
+   import { loadRates, personDueCents, showDue } from '../rates.svelte';
+@@ -66,6 +66,9 @@
+     quickName = '';
+     quickAmount = '';
+     quickError = '';
++    pasteText = '';
++    pasteAdded = null;
++    pasteError = '';
+     bulkResult = null;
+     bulkError = '';
+     settleResult = null;
+@@ -149,6 +152,32 @@
+     }
+   }
+ 
++  // The paste box: lines of name,amount,date,note; the last paste's count is gone while one runs.
++  let pasteText = $state('');
++  let pasteAdded = $state<number | null>(null);
++  let pasteError = $state('');
++  let pasting = false;
++
++  async function submitPaste(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (pasting) return;
++    pasteAdded = null;
++    pasteError = '';
++    if (!pasteText.trim()) {
++      pasteError = 'Paste at least one line of name,amount,date,note.';
++      return;
++    }
++    pasting = true;
++    try {
++      pasteAdded = await pasteClaims(pasteText);
++    } catch (e) {
++      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
++      pasteError = message ? `Nothing was added: ${message}.` : 'Nothing was added.';
++    } finally {
++      pasting = false;
++    }
++  }
++
+   function reset(): void {
+     editingId = null;
+     name = '';
+@@ -243,6 +272,15 @@
+     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+   </form>
+ 
++  <form data-testid="paste-box" onsubmit={submitPaste} oninput={() => (pasteError = '')}>
++    <label>Paste claims (name,amount,date,note per line)
++      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText}></textarea>
++    </label>
++    <button type="submit" data-testid="paste-submit">Add claims</button>
++    {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
++    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
++  </form>
++
+   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index b8f91a6..1881218 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -1,6 +1,6 @@
+ // The people on the active sheet, in the order they were added. Shared reactive state.
+ import { getJson, postJson, HttpError } from './api/http';
+-import { claims, type Claim } from './claims.svelte';
++import { claims, loadClaims, type Claim } from './claims.svelte';
+ import { session } from './session.svelte';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+@@ -166,3 +166,14 @@ export async function quickAdd(name: string, amount: string): Promise<Claim> {
+   }
+   return r.claim;
+ }
++
++/** The paste box: lines of `name,amount,date,note`, each a DRAFT claim for the named person, added in
++ *  order. One change: if any line fails the claim form's rules, nothing is added. Answers how many
++ *  were added; the sheet's claims are re-read so they show in the store's order. */
++export async function pasteClaims(text: string): Promise<number> {
++  const sheet = session.sheet;
++  const r = await postJson<{ added: number }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/paste`, { text }, session.user);
++  if (session.sheet === sheet) await loadClaims(sheet);
++  return r.added;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index aef2ed3..c77c4eb 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -45,6 +45,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
++            config.routes.post("/api/sheets/{id}/paste", PasteController::paste);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
+diff --git a/src/main/java/net/officefloor/hq/app/PasteController.java b/src/main/java/net/officefloor/hq/app/PasteController.java
+new file mode 100644
+index 0000000..7e32bd4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PasteController.java
+@@ -0,0 +1,97 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * The paste box: lines of {@code name,amount,date,note} each make a DRAFT claim, in order, for the
++ * named person on the sheet. The note may hold commas, the date may be blank (the sheet's today) and
++ * the note may be absent.
++ */
++public final class PasteController {
++
++    private PasteController() {
++    }
++
++    private record Line(long personId, String personName, ClaimController.Fields fields) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/paste {text} — one change: every line is checked by the claim form's rules
++     * before anything is written, so one bad line refuses the whole paste. Answers {added}.
++     */
++    public static void paste(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = text(ctx.header("X-User"));
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        String pasted = body.get("text") == null ? "" : body.get("text").toString();
++        List<String> raw = new ArrayList<>();
++        for (String l : pasted.split("\\r?\\n|\\r")) {
++            if (!l.isBlank()) {
++                raw.add(l);
++            }
++        }
++        if (raw.isEmpty()) {
++            throw new BadRequestResponse("Paste at least one line");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                List<Line> lines = new ArrayList<>();
++                int n = 0;
++                for (String l : raw) {
++                    n++;
++                    lines.add(check(c, sheet, l, n));
++                }
++                Rollup.Snapshot before = Rollup.before(c, sheet);
++                for (Line l : lines) {
++                    ClaimController.insert(c, sheet, user, l.personId(), l.personName(), l.fields());
++                }
++                Rollup.audit(c, sheet, user, before);
++                c.commit();
++                ctx.json(Map.of("added", lines.size()));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
++    private static Line check(Connection c, String sheet, String line, int n) throws SQLException {
++        String[] parts = line.split(",", 4);
++        if (parts.length < 2) {
++            throw new BadRequestResponse("Line " + n + ": give name,amount,date,note");
++        }
++        String name = parts[0].trim();
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("Line " + n + ": a name is required");
++        }
++        Map<String, Object> person = PersonController.findByName(c, sheet, name);
++        if (person == null) {
++            throw new BadRequestResponse("Line " + n + ": " + name + " is not on the sheet");
++        }
++        Map<String, Object> input = new HashMap<>();
++        input.put("amount", parts[1]);
++        input.put("date", parts.length > 2 ? parts[2] : "");
++        input.put("note", parts.length > 3 ? parts[3] : "");
++        ClaimController.Fields f = ClaimController.fields(input, c, sheet);
++        long personId = ((Number) person.get("id")).longValue();
++        PeriodController.refuseIfClosed(c, sheet, f.date());
++        PersonController.refuseIfRetired(c, sheet, personId, f.date());
++        ClaimController.refuseBadCorrection(c, sheet, personId, f);
++        return new Line(personId, (String) person.get("name"), f);
++    }
++
++    private static String text(Object value) {
++        return value == null ? "" : value.toString().trim();
++    }
++}
