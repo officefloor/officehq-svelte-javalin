@@ -1,0 +1,202 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 4703569..14c3015 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -23,13 +23,14 @@
+   let gradeTermsTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+   let latePct = $state('');
+   let proofThreshold = $state('');
++  let noteThreshold = $state('');
+   let policyDate = $state('');
+   let periodNumberingFrom = $state('');
+   // Grace days: blank means off (no period is closed when the sheet's today moves).
+   let graceDays = $state('');
+   // The from-date of each dated setting: blank means the sheet's today.
+-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '' });
+-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '' };
++  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
++  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
+   // The values in force follow the sheet's today: re-read them when it changes.
+   let seenToday = '';
+   $effect(() => {
+@@ -40,7 +41,7 @@
+     seenToday = today;
+     if (!first) loadSettings(sheet).catch(() => {});
+   });
+-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false });
++  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false });
+   $effect(() => {
+     const inForce = settings.clerkLimit ?? '';
+     if (!touched.limit) limit = inForce;
+@@ -72,6 +73,10 @@
+     const inForce = settings.proofThreshold ?? '';
+     if (!touched.proofThreshold) proofThreshold = inForce;
+   });
++  $effect(() => {
++    const inForce = settings.noteThreshold ?? '';
++    if (!touched.noteThreshold) noteThreshold = inForce;
++  });
+   $effect(() => {
+     const inForce = settings.policyDate;
+     if (!touched.policyDate) policyDate = inForce;
+@@ -233,6 +238,15 @@
+       values.proofThreshold = value;
+       if (!dated('proofThreshold')) return;
+     }
++    if (touched.noteThreshold) {
++      const value = noteThreshold.trim();
++      if (value && !LIMIT.test(value)) {
++        settingsError = 'The note threshold must be 0.00 or more, with up to two decimals.';
++        return;
++      }
++      values.noteThreshold = value;
++      if (!dated('noteThreshold')) return;
++    }
+     if (touched.policyDate) {
+       const value = policyDate.trim();
+       if (value && !DATE.test(value)) {
+@@ -270,7 +284,7 @@
+     try {
+       await saveSettings(values);
+       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
+-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
++      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false };
+       gradeTermsTouched = { A: false, B: false, C: false };
+       from = { ...NO_FROM };
+     } catch {
+@@ -349,6 +363,15 @@
+       <input data-testid="setting-proof-threshold-from" placeholder="the sheet's today" bind:value={from['proofThreshold']}
+         oninput={() => (touched.proofThreshold = true)} />
+     </label>
++    <label>Note threshold
++      <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="none" bind:value={noteThreshold}
++        onfocus={() => (touched.noteThreshold = true)} oninput={() => (touched.noteThreshold = true)} />
++    </label>
++    <span>In force: <strong data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</strong></span>
++    <label>From
++      <input data-testid="setting-note-threshold-from" placeholder="the sheet's today" bind:value={from['noteThreshold']}
++        oninput={() => (touched.noteThreshold = true)} />
++    </label>
+     <label>Policy date
+       <input data-testid="setting-policy-date" placeholder="the sheet's today" bind:value={policyDate}
+         onfocus={() => (touched.policyDate = true)} oninput={() => (touched.policyDate = true)} />
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 4054f84..94c15cb 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -33,7 +33,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
+ export type Permissions = Record<PermAction, string>;
+ const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+ 
+-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string };
++type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string };
+ 
+ /** Every value is the one in force on the sheet's today.
+  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
+@@ -45,8 +45,9 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
+  *  or '' when blank: then it is the sheet's today; `periodNumberingFrom` is the yyyy-mm-dd date from
+  *  which (while the sheet's today is on or after it) a claim opened is numbered within its period, or
+  *  '' when off; `proofThreshold` is the two-decimal figure above which a claim's due needs a proof before
+- *  it is settled or approved (the one in force on the claim's date counts), or null when there is none. */
+-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
++ *  it is settled or approved (the one in force on the claim's date counts), or null when there is none;
++ *  `noteThreshold` likewise the figure above which a claim's due needs a note before it is opened. */
++export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+ 
+ /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
+ function inForceOn(values: DatedValues, date: string, start: string): string {
+@@ -84,6 +85,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.sheet = sheet;
+     settings.clerkLimit = null;
+     settings.proofThreshold = null;
++    settings.noteThreshold = null;
+     settings.floor = DEFAULT_FLOOR;
+     settings.cap = null;
+     settings.terms = DEFAULT_TERMS;
+@@ -102,6 +104,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+   if (session.sheet === sheet) {
+     settings.clerkLimit = s.clerkLimit;
+     settings.proofThreshold = s.proofThreshold;
++    settings.noteThreshold = s.noteThreshold;
+     settings.floor = s.floor;
+     settings.cap = s.cap;
+     settings.terms = s.terms;
+@@ -133,13 +136,13 @@ export async function delegate(user: string, from: string, to: string): Promise<
+ }
+ 
+ /** The settings that carry a figure: each is recorded from a from-date (`<key>From`, blank: the sheet's today). */
+-export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'terms-B', 'terms-C', 'latePct', 'proofThreshold'] as const;
++export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'terms-B', 'terms-C', 'latePct', 'proofThreshold', 'noteThreshold'] as const;
+ export type DatedKey = (typeof DATED_KEYS)[number];
+ 
+ /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
+ export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | `perm-${PermAction}`, string>>;
+ 
+-/** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit, cap or proof threshold means none, a blank floor, terms or late percent the
++/** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit, cap, proof or note threshold means none, a blank floor, terms or late percent the
+  *  default, blank terms of a grade the sheet's terms, a blank policy date the sheet's today, a blank period numbering from-date turns it off,
+  *  blank grace days turn the closing of periods past them off. */
+ export async function saveSettings(values: SettingsValues): Promise<void> {
+@@ -148,6 +151,7 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
+   if (session.sheet === sheet) {
+     settings.clerkLimit = r.clerkLimit;
+     settings.proofThreshold = r.proofThreshold;
++    settings.noteThreshold = r.noteThreshold;
+     settings.floor = r.floor;
+     settings.cap = r.cap;
+     settings.terms = r.terms;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 72e97d4..e06693e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -522,6 +522,15 @@ public final class ClaimController {
+             throw new ForbiddenResponse("Only a steward can approve or reject a claim",
+                     Map.of("reason", "NOT_STEWARD"));
+         }
++        // A claim due above the note threshold in force on its date cannot be opened with an empty note.
++        if ("open".equals(action) && (f.note == null || f.note.isBlank())) {
++            BigDecimal threshold = SettingsController.history(c, sheet).noteThreshold(f.date);
++            BigDecimal shown = threshold == null ? null : shownDue(c, sheet, claimId);
++            if (shown != null && shown.compareTo(threshold) > 0) {
++                throw new ConflictResponse("The claim needs a note before it can be opened",
++                        Map.of("reason", "NEEDS_NOTE"));
++            }
++        }
+         String to = t.to();
+         String event = t.event();
+         // Opening records who opened it; it is kept from then on, also when the claim is voided.
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index b6bc308..82ea91b 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -84,6 +84,8 @@ public final class SettingsController {
+         m.put("latePct", h.latePct(today).setScale(2).toPlainString());
+         BigDecimal threshold = h.proofThreshold(today);
+         m.put("proofThreshold", threshold == null ? null : threshold.setScale(2).toPlainString());
++        BigDecimal noteThreshold = h.noteThreshold(today);
++        m.put("noteThreshold", noteThreshold == null ? null : noteThreshold.setScale(2).toPlainString());
+         LocalDate policy = policyDateSet(c, sheet);
+         m.put("policyDate", policy == null ? "" : policy.toString());
+         LocalDate numbering = periodNumberingFrom(c, sheet);
+@@ -159,6 +161,8 @@ public final class SettingsController {
+                 "The late percent must be 0.00 or more, with up to two decimals", true));
+         keys.add(new DatedKey("proofThreshold", "proof-threshold", LIMIT,
+                 "The proof threshold must be 0.00 or more, with up to two decimals", true));
++        keys.add(new DatedKey("noteThreshold", "note-threshold", LIMIT,
++                "The note threshold must be 0.00 or more, with up to two decimals", true));
+         return keys;
+     }
+ 
+@@ -465,6 +469,12 @@ public final class SettingsController {
+             return v == null ? null : new BigDecimal(v);
+         }
+ 
++        /** The note threshold in force on a date, or null when there is none. */
++        BigDecimal noteThreshold(LocalDate date) {
++            String v = on("note-threshold", date);
++            return v == null ? null : new BigDecimal(v);
++        }
++
+         /** The cap in force on a date, or null when there is none: a person's due-total is at most this figure. */
+         BigDecimal cap(LocalDate date) {
+             String v = on("cap", date);
