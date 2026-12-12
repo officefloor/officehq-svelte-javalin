@@ -1,0 +1,323 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 20432c4..be3b18b 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -10,6 +10,8 @@
+     resettleClaim,
+     deferClaim,
+     remindClaim,
++    commentClaim,
++    commentLine,
+     redateClaim,
+     addClaimProof,
+     splitClaim,
+@@ -170,6 +172,24 @@
+     }
+   }
+ 
++  // The comment typed for each claim, by claim id.
++  let commentText = $state<Record<number, string>>({});
++
++  async function comment(claim: Claim): Promise<void> {
++    actionError = null;
++    const text = (commentText[claim.id] ?? '').trim();
++    if (!text) {
++      actionError = { id: claim.id, message: 'Type a comment for the claim.' };
++      return;
++    }
++    try {
++      await commentClaim(claim.id, text);
++      commentText[claim.id] = '';
++    } catch {
++      actionError = { id: claim.id, message: 'Could not add the comment: your role may not change the sheet.' };
++    }
++  }
++
+   // The new date typed for each claim, by claim id.
+   let redateTo = $state<Record<number, string>>({});
+ 
+@@ -445,6 +465,24 @@
+             {/each}
+           </ol>
+         </td>
++        <td>
++          <ol data-testid="claim-comments">
++            {#each claim.comments as c, i (i)}
++              <li data-testid="claim-comments-line">{commentLine(c)}</li>
++            {/each}
++          </ol>
++          <input
++            data-testid="claim-comment-text"
++            aria-label="Comment"
++            placeholder="Comment"
++            value={commentText[claim.id] ?? ''}
++            oninput={(e) => {
++              commentText[claim.id] = e.currentTarget.value;
++              if (actionError?.id === claim.id) actionError = null;
++            }}
++          />
++          <button type="button" data-testid="claim-comment-add" onclick={() => comment(claim)}>Comment</button>
++        </td>
+         <td>
+           {#each ACTIONS as { action, label } (action)}
+             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index e2b5883..e8ebc98 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -135,7 +135,7 @@
+ 
+   {#if session.sheet}
+     <Header />
+-    <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
++    <p>Sheet: <strong data-testid="sheet-current-id">{session.loaded}</strong></p>
+     <p>
+       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 382a2ed..f942b4f 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -47,6 +47,20 @@ export interface Claim {
+   lateEntry: boolean;
+   /** The sheet's today (yyyy-mm-dd) the claim was last reminded on; null when never reminded. */
+   remindedOn: string | null;
++  /** The claim's comments, oldest first. */
++  comments: ClaimComment[];
++}
++
++/** A comment on a claim: who wrote it, the sheet's today when it was written (yyyy-mm-dd), its text. */
++export interface ClaimComment {
++  by: string;
++  date: string;
++  text: string;
++}
++
++/** A comment as shown on its claim: `<user> on <date>: <text>`. */
++export function commentLine(c: ClaimComment): string {
++  return `${c.by} on ${c.date}: ${c.text}`;
+ }
+ 
+ /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
+@@ -299,6 +313,16 @@ export async function remindClaim(id: number): Promise<void> {
+   if (i >= 0) claims.list[i] = saved;
+ }
+ 
++/** Adds a comment to a claim, kept with the signed-in user and the sheet's today. Rejects when the
++ *  server refuses. */
++export async function commentClaim(id: number, text: string): Promise<void> {
++  const sheet = claims.sheet;
++  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/comment`, { text });
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((c) => c.id === id);
++  if (i >= 0) claims.list[i] = saved;
++}
++
+ /** Re-dates an OPEN or PENDING claim (a steward's) to `date`: its due-by and any bound figure stay,
+  *  so it keeps its period and its number. Rejects when the server refuses. */
+ export async function redateClaim(id: number, date: string): Promise<void> {
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+index f3d8125..ece26a3 100644
+--- a/src/main/frontend/src/state/session.svelte.ts
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -5,7 +5,8 @@ import { periods, fetchPeriods } from './periods.svelte';
+ import { claims } from './claims.svelte';
+ import { view } from './view.svelte';
+ 
+-export const session = $state({ user: '', sheet: '', today: '', archived: false });
++// `loaded` is the active sheet once its people and claims are on screen (blank while loading).
++export const session = $state({ user: '', sheet: '', loaded: '', today: '', archived: false });
+ 
+ /** The date every figure on screen is worked out for: the as-of date while one is set, else the
+  *  sheet's today. */
+@@ -32,9 +33,14 @@ export async function loadSheet(id: string): Promise<void> {
+     {},
+   );
+   session.sheet = res.id;
++  session.loaded = '';
+   session.today = res.today;
+   session.archived = res.archived;
+-  await loadPeople(res.id);
++  try {
++    await loadPeople(res.id);
++  } finally {
++    if (session.sheet === res.id) session.loaded = res.id;
++  }
+ }
+ 
+ /** Change the active sheet's today: every date decision and default date in the sheet uses it. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 641c8e5..9d18b24 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -73,6 +73,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/comment", ClaimController::addComment);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+             config.routes.get("/api/sheets/{id}/claim-locks", ClaimLockController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index cc60074..e082a1e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -111,11 +111,12 @@ public final class ClaimController {
+      * {@code remindedOn} is the sheet's today the claim was last reminded on (null when never).
+      * {@code ref} is the claim's external reference (null when none).
+      * {@code tags} are the claim's tags, sorted and comma separated (null when none).
++     * {@code comments} are the claim's comments, oldest first.
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue,
+             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+-            boolean lateEntry, String remindedOn, String ref, String tags) {
++            boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments) {
+ 
+         /** A claim whose reminded date and reference are not known here; {@link ClaimController#withLog} reads them from the store. */
+         Claim(long id, long personId, String amount, String date, String note, String status,
+@@ -123,17 +124,26 @@ public final class ClaimController {
+                 String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+                 boolean lateEntry) {
+             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null);
++                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null, List.of());
+         }
+ 
+         /** The claim with its status log, reminded date and reference. */
+-        Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged) {
++        Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged,
++                List<Comment> written) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded,
+-                    reference, tagged);
++                    reference, tagged, written);
+         }
+     }
+ 
++    /** A comment on a claim: who wrote it, the sheet's today when it was written, and its text. */
++    public record Comment(String by, String date, String text) {
++    }
++
++    /** The text of a comment to add. */
++    public record CommentInput(String text) {
++    }
++
+     /**
+      * A line of a claim's status log: the status, who changed it, the sheet's today then and the
+      * claim's due as computed then (two decimals; null: n/a).
+@@ -207,6 +217,68 @@ public final class ClaimController {
+         return out;
+     }
+ 
++    /** The sheet's claims' comments (or one claim's), by claim id, each oldest first. */
++    private static Map<Long, List<Comment>> comments(Connection c, String sheet, Long claimId) throws SQLException {
++        Map<Long, List<Comment>> out = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ?"
++                        + (claimId == null ? "" : " AND claim_id = ?") + " ORDER BY id")) {
++            ps.setString(1, sheet);
++            if (claimId != null) {
++                ps.setLong(2, claimId);
++            }
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Comment(rs.getString(2),
++                            rs.getDate(3).toLocalDate().toString(), rs.getString(4)));
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/comment — adds a comment to the claim, kept with the
++     * signed-in user and the sheet's today; COMMENT_ADDED is audited, naming the claim like every
++     * claim line and ending {@code text=<text>}. A blank comment is refused (400) before anything is
++     * written.
++     */
++    public static void addComment(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String by = SessionController.user(ctx);
++        CommentInput body = ctx.bodyAsClass(CommentInput.class);
++        String text = body == null || body.text() == null ? "" : body.text().trim();
++        if (text.isEmpty()) {
++            throw new BadRequestResponse("A comment cannot be empty");
++        }
++        if (text.length() > 2000) {
++            throw new BadRequestResponse("A comment is at most 2000 characters");
++        }
++        Claim saved = Database.transaction(c -> {
++            Stored stored = stored(c, sheet, claimId);
++            Claim was = stored.claim();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, claimId);
++                ps.setString(3, by);
++                ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
++                ps.setString(5, text);
++                ps.executeUpdate();
++            }
++            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + was.amount(),
++                    "date=" + was.date()));
++            if (was.number() != null) {
++                fields.add("number=" + was.number());
++            }
++            fields.add("text=" + text);
++            Audit.change("COMMENT_ADDED", sheet, by, fields.toArray(String[]::new));
++            return withLog(c, sheet, was);
++        });
++        ctx.json(saved);
++    }
++
+     /** The claim with its status log, reminded date and reference read from the store. */
+     static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
+         String reminded = null;
+@@ -224,15 +296,18 @@ public final class ClaimController {
+                 }
+             }
+         }
+-        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged);
++        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged,
++                comments(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()));
+     }
+ 
+     /** The claims, each with its status log read from the store. */
+     static List<Claim> withLogs(Connection c, String sheet, List<Claim> claims) throws SQLException {
+         Map<Long, List<LogEntry>> all = logs(c, sheet, null);
++        Map<Long, List<Comment>> written = comments(c, sheet, null);
+         List<Claim> out = new ArrayList<>();
+         for (Claim claim : claims) {
+-            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags()));
++            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags(),
++                    written.getOrDefault(claim.id(), List.of())));
+         }
+         return out;
+     }
+@@ -247,7 +322,7 @@ public final class ClaimController {
+                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
+-                rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19), rs.getString(20));
++                rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19), rs.getString(20), List.of());
+     }
+ 
+     /** A date as yyyy-mm-dd, or null. */
+diff --git a/src/main/resources/db/migration/V56__claim_comments.sql b/src/main/resources/db/migration/V56__claim_comments.sql
+new file mode 100644
+index 0000000..146daac
+--- /dev/null
++++ b/src/main/resources/db/migration/V56__claim_comments.sql
+@@ -0,0 +1,10 @@
++-- A claim's comments, oldest first: who wrote each and the sheet's today when it was written.
++CREATE TABLE claim_comment (
++    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id     VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    claim_id     BIGINT        NOT NULL REFERENCES claim (id) ON DELETE CASCADE,
++    by_user      VARCHAR(200)  NOT NULL,
++    comment_date DATE          NOT NULL,
++    text         VARCHAR(2000) NOT NULL
++);
++CREATE INDEX claim_comment_sheet ON claim_comment (sheet_id, claim_id, id);
