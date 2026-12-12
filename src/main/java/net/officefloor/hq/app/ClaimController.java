@@ -849,6 +849,44 @@ public final class ClaimController {
         ctx.json(new BulkResult(done.changed().size(), done.refused(), done.changed()));
     }
 
+    /** The claims to void together: their ids, and the reason chosen (while the sheet has void reasons). */
+    public record BulkVoidInput(List<Long> ids, String reason) {
+    }
+
+    /** What a bulk void did: how many it voided, how many it refused, and the claims it voided. */
+    public record BulkVoidResult(int voided, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims-bulk/void — voids every selected claim that can be voided, each on
+     * its own exactly as the single void does (with the chosen reason), in list order (people in the
+     * order they were added, newest claim first within a person). A claim that cannot be voided (or is
+     * not on the sheet) is left as it is and counted as refused.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        BulkVoidInput body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkVoidInput.class);
+        Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
+        wanted.remove(null);
+        String reason = body == null || body.reason() == null ? "" : body.reason().trim();
+        if (RoleController.viewer(ctx) || SheetController.archived(ctx)) {
+            // a viewer's bulk change, or any on an archived sheet, does nothing
+            ctx.json(new BulkVoidResult(0, wanted.size(), List.of()));
+            return;
+        }
+        Transition voidT = TRANSITIONS.get("void");
+        List<Claim> voided = new ArrayList<>();
+        for (long claimId : listOrder(sheet, wanted)) {
+            try {
+                voided.add(Database.transaction(c -> transition(c, sheet, by, claimId, voidT, null, reason)));
+            } catch (HttpResponseException refused) {
+                // Left as it is: the refusal rolled back its own transaction only.
+            }
+        }
+        ctx.json(new BulkVoidResult(voided.size(), wanted.size() - voided.size(), voided));
+    }
+
     /** What a bulk settle did: how many it settled (or put PENDING), how many it refused, and those claims. */
     public record BulkSettleResult(int settled, int refused, List<Claim> claims) {
     }

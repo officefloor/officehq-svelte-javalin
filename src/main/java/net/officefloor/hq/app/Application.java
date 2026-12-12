@@ -91,6 +91,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/claims-bulk/reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/claims-bulk/redate", ClaimController::bulkRedate);
+            config.routes.post("/api/sheets/{id}/claims-bulk/void", ClaimController::bulkVoid);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", ClaimController::timeline);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);

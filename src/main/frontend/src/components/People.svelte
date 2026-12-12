@@ -38,7 +38,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, personTagsOf } from '../state/claims.svelte';
+  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, bulkRedateClaims, bulkVoidClaims, personTagsOf } from '../state/claims.svelte';
   import {
     personDue,
     personDueCents,
@@ -70,6 +70,7 @@
   import { session } from '../state/session.svelte';
   import { GRADE_TERMS, settings } from '../state/settings.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../state/periods.svelte';
+  import { voidReasons, refreshVoidReasons } from '../state/voidReasons.svelte';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import QuickAdd from './QuickAdd.svelte';
@@ -427,6 +428,36 @@
       redateError = 'Could not re-date the claims.';
     } finally {
       redateBusy = false;
+    }
+  }
+
+  // The bulk void's reason, and the last one's counts; cleared while the next one runs.
+  let voidReason = $state('');
+  let voidResult = $state<{ voided: number; refused: number } | null>(null);
+  let voidError = $state('');
+  let voidBusy = false;
+
+  /** Voids every ticked claim that can be voided, each as its row's void does; the rest are left as they are. */
+  async function bulkVoid(): Promise<void> {
+    if (voidBusy) return;
+    voidResult = null;
+    voidError = '';
+    const ids = [...claimSelection.ids];
+    if (ids.length === 0) {
+      voidError = 'Tick the claims to void.';
+      return;
+    }
+    voidBusy = true;
+    try {
+      const reason = voidReasons.list.length > 0 ? voidReason : '';
+      const { voided, refused } = await bulkVoidClaims(ids, reason);
+      claimSelection.ids = [];
+      voidResult = { voided, refused };
+      if (voided > 0 && reason) void refreshVoidReasons().catch(() => undefined);
+    } catch {
+      voidError = 'Could not void the claims.';
+    } finally {
+      voidBusy = false;
     }
   }
 
@@ -916,6 +947,28 @@
         refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
     {/if}
     {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-void-bar">
+    {#if voidReasons.list.length > 0}
+      <select
+        data-testid="bulk-void-reason"
+        aria-label="Reason for voiding selected claims"
+        bind:value={voidReason}
+        onchange={() => (voidError = '')}
+      >
+        <option value="">Reason…</option>
+        {#each voidReasons.list as r (r.reason)}
+          <option value={r.reason}>{r.reason}</option>
+        {/each}
+      </select>
+    {/if}
+    <button type="button" data-testid="bulk-void" onclick={bulkVoid}>Void selected claims</button>
+    {#if voidResult}
+      <span>Voided <strong data-testid="bulk-voided">{voidResult.voided}</strong>,
+        refused <strong data-testid="bulk-void-refused">{voidResult.refused}</strong></span>
+    {/if}
+    {#if voidError}<p data-testid="bulk-void-error" role="alert">{voidError}</p>{/if}
   </div>
 
   <div data-testid="bulk-grade-bar">

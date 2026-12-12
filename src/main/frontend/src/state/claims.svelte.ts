@@ -593,6 +593,30 @@ export async function bulkRedateClaims(ids: number[], date: string): Promise<Bul
   return result;
 }
 
+export interface BulkVoidResult {
+  voided: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/** Voids every given claim that can be voided, each as the single void does (with `reason`, while
+ *  the sheet has void reasons), in list order; the rest are left as they are. Puts the voided
+ *  claims on the list. */
+export async function bulkVoidClaims(ids: number[], reason: string): Promise<BulkVoidResult> {
+  const sheet = claims.sheet;
+  const result = await postJson<BulkVoidResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-bulk/void`, {
+    ids,
+    reason,
+  });
+  if (claims.sheet === sheet) {
+    for (const saved of result.claims) {
+      const i = claims.list.findIndex((c) => c.id === saved.id);
+      if (i >= 0) claims.list[i] = saved;
+    }
+  }
+  return result;
+}
+
 export interface PasteResult {
   added: number;
   claims: Claim[];
