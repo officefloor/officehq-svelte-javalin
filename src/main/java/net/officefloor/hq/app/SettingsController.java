@@ -496,7 +496,7 @@ public final class SettingsController {
             for (Map.Entry<String, String> e : dated.entrySet()) {
                 java.time.LocalDate from = given.get(e.getKey());
                 DatedSettings.record(c, sheet, e.getKey(), from == null ? today : from, e.getValue());
-                DatedSettings.recordVersion(c, sheet, e.getKey(), from == null ? today : from);
+                DatedSettings.recordVersion(c, sheet, e.getKey(), from == null ? today : from, e.getValue());
                 List<String> fields = new ArrayList<>(List.of("key=" + e.getKey(),
                         "value=" + (e.getValue() == null ? "" : e.getValue())));
                 if (from != null) {

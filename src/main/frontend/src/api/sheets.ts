@@ -152,3 +152,22 @@ export interface GradeDues {
 export function loadGradeDues(id: string): Promise<GradeDues> {
   return getJson<GradeDues>(`/api/sheets/${encodeURIComponent(id)}/grade-dues`);
 }
+
+/** One of the sheet's policy versions, as the policy viewer shows it. */
+export interface PolicyVersion {
+  /** Its number: versions are numbered from 1 in the order made. */
+  version: number;
+  /** The date it takes effect from (YYYY-MM-DD); blank for the start. */
+  from: string;
+  /** The policy setting it changed. */
+  key: string;
+  /** The value it set; blank for none. */
+  value: string;
+  /** How many claims it is the policy version of. */
+  claims: number;
+}
+
+/** The sheet's policy versions, oldest first. */
+export function listPolicyVersions(id: string): Promise<PolicyVersion[]> {
+  return getJson<PolicyVersion[]>(`/api/sheets/${encodeURIComponent(id)}/policy-versions`);
+}

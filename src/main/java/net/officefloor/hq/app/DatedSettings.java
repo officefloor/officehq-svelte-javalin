@@ -83,17 +83,18 @@ final class DatedSettings {
 
     /**
      * Records the sheet's next policy version when {@code key} is a policy setting: its value from
-     * {@code from} (null: counts on every date).
+     * {@code from} (null: counts on every date), set to {@code value} (null: blank).
      */
-    static void recordVersion(Connection c, String sheet, String key, LocalDate from) throws SQLException {
+    static void recordVersion(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
         if (!POLICY_KEYS.contains(key)) {
             return;
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO policy_version (sheet_id, setting_key, from_date) VALUES (?, ?, ?)")) {
+                "INSERT INTO policy_version (sheet_id, setting_key, from_date, setting_value) VALUES (?, ?, ?, ?)")) {
             ps.setString(1, sheet);
             ps.setString(2, key);
             ps.setObject(3, from == null ? null : java.sql.Date.valueOf(from), java.sql.Types.DATE);
+            ps.setString(4, value);
             ps.executeUpdate();
         }
     }

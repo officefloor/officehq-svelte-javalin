@@ -68,6 +68,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/tree-people", SearchController::treePeople);
             config.routes.get("/api/sheets/{id}/duplicates", DuplicatesController::list);
+            config.routes.get("/api/sheets/{id}/policy-versions", PolicyController::list);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);

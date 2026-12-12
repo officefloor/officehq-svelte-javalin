@@ -10,6 +10,7 @@
   import Activity from '../components/Activity.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import Duplicates from '../components/Duplicates.svelte';
+  import PolicyViewer from '../components/PolicyViewer.svelte';
   import { loadLocale, saveLocale } from '../api/user';
   import { LOCALES } from '../locale.svelte';
   import { COLUMNS, readColumns, resetColumns, setShown, shows } from '../columns.svelte';
@@ -440,6 +441,7 @@
         <Notes sheetId={session.sheetId} />
         <TreeSearch sheetId={session.sheetId} />
         <Duplicates sheetId={session.sheetId} />
+        <PolicyViewer sheetId={session.sheetId} />
         <AuditViewer sheetId={session.sheetId} />
         <Activity sheetId={session.sheetId} />
       {/key}
