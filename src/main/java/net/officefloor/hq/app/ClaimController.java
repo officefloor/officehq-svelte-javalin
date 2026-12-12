@@ -210,15 +210,16 @@ public final class ClaimController {
             refuseUsedRef(c, sheet, ref, claimId);
             String tags = tags(ctx.bodyAsClass(Map.class));
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, locked_by = NULL WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, locked_by = NULL, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount);
                 ps.setDate(2, Date.valueOf(f.date));
                 ps.setString(3, f.note);
                 ps.setString(4, f.corrects);
                 ps.setString(5, ref);
                 ps.setString(6, tags);
-                ps.setLong(7, claimId);
-                ps.setString(8, sheet);
+                ps.setString(7, user);
+                ps.setLong(8, claimId);
+                ps.setString(9, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
@@ -518,9 +519,10 @@ public final class ClaimController {
         BigDecimal statedDue;
         LocalDate dueBy;
         boolean deferred;
+        String editedBy;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, cl.person_id, cl.opened_by, "
-                        + "cl.stated, cl.stated_due, cl.corrects, cl.due_by, " + Rollup.DEFERRED_SQL + " "
+                        + "cl.stated, cl.stated_due, cl.corrects, cl.due_by, " + Rollup.DEFERRED_SQL + ", cl.edited_by "
                         + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -542,6 +544,7 @@ public final class ClaimController {
                 stated = rs.getBoolean(11);
                 statedDue = rs.getBigDecimal(12);
                 dueBy = rs.getDate(14).toLocalDate();
+                editedBy = rs.getString(16);
             }
         }
         // A viewer changes nothing (each claim of a bulk action by a viewer is refused).
@@ -578,6 +581,10 @@ public final class ClaimController {
         // Four eyes: the user who opened a claim cannot settle or approve it.
         if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
             throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+        }
+        // ... and neither can the user who last edited it.
+        if ("SETTLED".equals(t.to()) && user.equals(editedBy)) {
+            throw new ForbiddenResponse("The user who last edited a claim cannot settle it");
         }
         // Only a steward approves or rejects a PENDING claim.
         boolean deciding = "approve".equals(action) || "reject".equals(action);
