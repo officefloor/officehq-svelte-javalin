@@ -1,0 +1,259 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 6b25ec6..60316f6 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -245,3 +245,15 @@ export async function bulkSettle(ids: number[]): Promise<{ settled: number; refu
+   }
+   return res;
+ }
++
++/** Moves the selected claims to one person together; the store moves each it can, in list order, by
++ *  the rules of moving one claim, and leaves the rest. */
++export async function bulkReassign(ids: number[], personId: number): Promise<{ reassigned: number; refused: number }> {
++  const sheet = session.sheet;
++  const res = await postJson<{ reassigned: number; refused: number }>(`${base(sheet)}/claims/reassign`, { ids, personId }, session.user);
++  if (session.sheet === sheet) {
++    selectedClaims.clear();
++    await loadClaims(sheet);
++  }
++  return res;
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8d03f79..57b4f3d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import {
+     people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
+   } from '../people.svelte';
+-  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle } from '../claims.svelte';
++  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
+   import { loadRates, personDueCents, showDue } from '../rates.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import Rates from './Rates.svelte';
+@@ -80,6 +80,9 @@
+     bulkError = '';
+     settleResult = null;
+     settleError = '';
++    reassignTo = '';
++    reassignResult = null;
++    reassignError = '';
+     bulkGradeValue = 'A';
+     bulkGradeFrom = '';
+     bulkGraded = null;
+@@ -107,6 +110,30 @@
+     }
+   }
+ 
++  // The last bulk move's counts; gone while one runs.
++  let reassignTo = $state('');
++  let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
++  let reassignError = $state('');
++  let reassignRunning = false;
++
++  async function reassignSelected(): Promise<void> {
++    if (reassignRunning) return;
++    reassignResult = null;
++    reassignError = '';
++    if (!reassignTo) {
++      reassignError = 'Choose the person to move the claims to.';
++      return;
++    }
++    reassignRunning = true;
++    try {
++      reassignResult = await bulkReassign([...selectedClaims], Number(reassignTo));
++    } catch {
++      reassignError = 'Could not move the selected claims.';
++    } finally {
++      reassignRunning = false;
++    }
++  }
++
+   // The last bulk settle's counts; gone while one runs.
+   let settleResult = $state<{ settled: number; refused: number } | null>(null);
+   let settleError = $state('');
+@@ -381,6 +408,20 @@
+     {#if settleError}<span data-testid="bulk-settle-error" role="alert">{settleError}</span>{/if}
+   </p>
+ 
++  <p>
++    <select data-testid="bulk-reassign-to" aria-label="Move selected to" bind:value={reassignTo}
++      onchange={() => (reassignError = '')}>
++      <option value="">Move to…</option>
++      {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
++    </select>
++    <button type="button" data-testid="bulk-reassign" onclick={reassignSelected}>Move selected ({selectedClaims.size})</button>
++    {#if reassignResult}
++      Moved <strong data-testid="bulk-reassigned">{reassignResult.reassigned}</strong>,
++      refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong>
++    {/if}
++    {#if reassignError}<span data-testid="bulk-reassign-error" role="alert">{reassignError}</span>{/if}
++  </p>
++
+   <p oninput={() => (bulkGradeError = '')}>
+     <label>Grade
+       <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3eb7729..66cc9bf 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -77,6 +77,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
++            config.routes.post("/api/sheets/{id}/claims/reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+@@ -102,7 +103,7 @@ public class Application {
+         }).start(port);
+     }
+ 
+-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle");
++    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign");
+ 
+     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+@@ -121,7 +122,7 @@ public class Application {
+         }
+     }
+ 
+-    private static final java.util.Set<String> ARCHIVED_PASSES = java.util.Set.of("load", "archive", "claims/open", "claims/settle");
++    private static final java.util.Set<String> ARCHIVED_PASSES = java.util.Set.of("load", "archive", "claims/open", "claims/settle", "claims/reassign");
+ 
+     private static void refuseArchived(Context ctx) throws java.sql.SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c0041b7..e6e6263 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -467,19 +467,7 @@ public final class ClaimController {
+             wanted.add(id(text(o), "No such claim"));
+         }
+         // The selected claims of the sheet in list order; any id not on the sheet is refused.
+-        List<Long> ordered = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+-            ps.setString(1, sheet);
+-            try (ResultSet rs = ps.executeQuery()) {
+-                while (rs.next()) {
+-                    if (wanted.contains(rs.getLong(1))) {
+-                        ordered.add(rs.getLong(1));
+-                    }
+-                }
+-            }
+-        }
++        List<Long> ordered = listOrder(sheet, wanted);
+         int done = 0;
+         int refused = wanted.size() - ordered.size();
+         Transition t = TRANSITIONS.get(action);
+@@ -499,6 +487,24 @@ public final class ClaimController {
+         return new int[] {done, refused};
+     }
+ 
++    /** The {@code wanted} claims of the sheet in list order (people in list order, newest claim first). */
++    private static List<Long> listOrder(String sheet, Set<Long> wanted) throws SQLException {
++        List<Long> ordered = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (wanted.contains(rs.getLong(1))) {
++                        ordered.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        return ordered;
++    }
++
+     /**
+      * Moves one claim by {@code t} inside the caller's transaction, writing its audit lines and the
+      * rollup; refuses (writing nothing) a move its status, period or user does not allow.
+@@ -1254,6 +1260,62 @@ public final class ClaimController {
+         long toId = id(text(body.get("personId")), "No such person");
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
++            Map<String, Object> moved = move(c, sheet, user, claimId, toId, false);
++            c.commit();
++            ctx.json(moved);
++        }
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/reassign {ids, personId} — moves the given claims to one person
++     * together. Each is moved in list order (people in list order, newest claim first within a
++     * person) by the rules of moving it alone, each in its own transaction with its own audit lines;
++     * one that cannot be moved is left as it is. A claim already the person's is moved in place (it
++     * lists as their newest). Answers how many were moved and how many were refused.
++     */
++    public static void bulkReassign(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        String user = text(ctx.header("X-User"));
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        long toId = id(text(body.get("personId")), "No such person");
++        Object raw = body.get("ids");
++        if (!(raw instanceof List<?> given)) {
++            throw new BadRequestResponse("The claims are required");
++        }
++        Set<Long> wanted = new java.util.HashSet<>();
++        for (Object o : given) {
++            wanted.add(id(text(o), "No such claim"));
++        }
++        List<Long> ordered = listOrder(sheet, wanted);
++        int done = 0;
++        int refused = wanted.size() - ordered.size();
++        for (long claimId : ordered) {
++            try (Connection c = Database.dataSource().getConnection()) {
++                c.setAutoCommit(false);
++                try {
++                    move(c, sheet, user, claimId, toId, true);
++                    c.commit();
++                    done++;
++                } catch (io.javalin.http.HttpResponseException e) {
++                    c.rollback();
++                    refused++;
++                }
++            }
++        }
++        ctx.json(Map.of("reassigned", done, "refused", refused));
++    }
++
++    /**
++     * Moves one claim to person {@code toId} inside the caller's transaction, writing CLAIM_REASSIGNED
++     * and the rollup; refuses (writing nothing) a move its status, period, user or the person does not
++     * allow. {@code sameAllowed}: a claim already the person's is moved in place rather than refused.
++     */
++    private static Map<String, Object> move(Connection c, String sheet, String user, long claimId, long toId,
++            boolean sameAllowed) throws SQLException {
++        {
++            // Each claim of a bulk move by a viewer, or on an archived sheet, is refused.
++            SheetController.refuseArchived(c, sheet);
++            SettingsController.refuseViewer(c, sheet, user);
+             Rollup.Snapshot before = Rollup.before(c, sheet);
+             if (!SettingsController.allowed(c, sheet, user, "reassign")) {
+                 throw new ForbiddenResponse("Your role may not move a claim", Map.of("reason", "NOT_STEWARD"));
+@@ -1291,7 +1353,7 @@ public final class ClaimController {
+             if (!MOVABLE.contains(status)) {
+                 throw new ConflictResponse("A " + status + " claim cannot be moved to another person");
+             }
+-            if (toId == fromId) {
++            if (toId == fromId && !sameAllowed) {
+                 throw new BadRequestResponse("The claim is already that person's");
+             }
+             String toName = personName(c, sheet, toId);
+@@ -1321,9 +1383,8 @@ public final class ClaimController {
+             fields.add("to=" + toName);
+             Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
+             Rollup.audit(c, sheet, user, before);
+-            c.commit();
+-            ctx.json(withLog(c, sheet, withStated(claim(claimId, toId, f.amount, f.date, f.note, status, number, due,
+-                    openedBy, f.corrects, dueBy), false, null)));
++            return withLog(c, sheet, withStated(claim(claimId, toId, f.amount, f.date, f.note, status, number, due,
++                    openedBy, f.corrects, dueBy), false, null));
+         }
+     }
+ 
