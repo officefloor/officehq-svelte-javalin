@@ -5,6 +5,7 @@
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    selectedClaims,
   } from '../claims.svelte';
   import { periodOf } from '../periods.svelte';
   import { claimDueCents, personDueCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
@@ -275,10 +276,13 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Period</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Period</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
+          <td><input type="checkbox" data-testid="claim-select" aria-label="Select claim"
+            checked={selectedClaims.has(c.id)}
+            onchange={(e) => (e.currentTarget.checked ? selectedClaims.add(c.id) : selectedClaims.delete(c.id))} /></td>
           <td data-testid="claim-number">{c.number ?? ''}</td>
           <td data-testid="claim-amount">{c.amount}</td>
           <td data-testid="claim-date">{c.date}</td>

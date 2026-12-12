@@ -1,5 +1,6 @@
 // The claims on the active sheet, newest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
+import { SvelteSet } from 'svelte/reactivity';
 import { session } from './session.svelte';
 import { hundredths, showHundredths } from './rates.svelte';
 
@@ -10,6 +11,9 @@ export type ClaimAction = 'open' | 'settle' | 'void';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
+
+/** The ids of the claims ticked for a bulk action on the active sheet. */
+export const selectedClaims = new SvelteSet<number>();
 
 /** An amount as entered: 0.00 or more, with up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
@@ -31,6 +35,7 @@ export async function loadClaims(sheet: string): Promise<void> {
   if (claims.sheet !== sheet) {
     claims.sheet = sheet;
     claims.list = [];
+    selectedClaims.clear();
   }
   if (!sheet) return;
   const list = await getJson<Claim[]>(`${base(sheet)}/claims`);
@@ -74,4 +79,15 @@ export function sumAmounts(list: Claim[]): string {
   let cents = 0n;
   for (const c of list.filter(counts)) cents += hundredths(c.amount);
   return showHundredths(cents);
+}
+
+/** Opens the selected claims together; the store opens each it can, in list order, and leaves the rest. */
+export async function bulkOpen(ids: number[]): Promise<{ opened: number; refused: number }> {
+  const sheet = session.sheet;
+  const res = await postJson<{ opened: number; refused: number }>(`${base(sheet)}/claims/open`, { ids }, session.user);
+  if (session.sheet === sheet) {
+    selectedClaims.clear();
+    await loadClaims(sheet);
+  }
+  return res;
 }
