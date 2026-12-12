@@ -38,6 +38,9 @@ export interface Person {
   /** The person's past retirements, in the order they were unretired: from `from` to the day they
    *  were unretired, `to`. No claim of theirs may be dated strictly between the two. */
   retirements: Retirement[];
+  /** One line per SNAPSHOT written for the person, oldest first: the day being left and their
+   *  due-total as it stood ("n/a": none). */
+  snapshots: SnapshotLine[];
   /** Whether the person has any hold. */
   held: boolean;
   /** Every hold of the person, in the order made: from `from` to `to` inclusive (null: open-ended).
@@ -58,6 +61,11 @@ export interface Person {
   clashing: boolean;
   /** The id of the sheet the person was transferred from; null: they did not arrive by a transfer. */
   origin: string | null;
+}
+
+export interface SnapshotLine {
+  day: string;
+  dueTotal: string;
 }
 
 export interface Retirement {

@@ -64,7 +64,7 @@ public final class SheetController {
             LocalDate was = today(c, id);
             // Each person's due-total as it stood on the day being left, before the change takes effect.
             if (!date.equals(was)) {
-                before.auditSnapshot(by);
+                before.auditSnapshot(c, by, was);
             }
             // What the sheet stores now is how it stood at the end of the old today.
             SheetHistory.record(c, id, was, date);

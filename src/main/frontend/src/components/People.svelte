@@ -872,7 +872,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -923,6 +923,11 @@
           <td>
             {#each person.retirements as r, i (i)}
               <div data-testid="person-retirement-line">{r.from} to {r.to}</div>
+            {/each}
+          </td>
+          <td>
+            {#each person.snapshots as s, i (i)}
+              <div data-testid="person-snapshot-line">{s.day} {s.dueTotal}</div>
             {/each}
           </td>
           <td>

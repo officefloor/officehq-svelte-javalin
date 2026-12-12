@@ -63,6 +63,10 @@ public final class PersonController {
         }
     }
 
+    /** A SNAPSHOT written for a person: the day being left and their due-total as it stood ("n/a": none). */
+    public record SnapshotLine(String day, String dueTotal) {
+    }
+
     /** A past retirement of a person: from its from-date to the day they were unretired. */
     public record Retirement(String from, String to) {
     }
@@ -82,44 +86,51 @@ public final class PersonController {
     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
             String statedOn, String retiredFrom, boolean held, List<Long> patrons, List<GradeFrom> grades,
             List<Hold> holds, Integer terms, String contact, List<String> aliases, boolean clashing,
-            String origin, List<Retirement> retirements, String tags) {
+            String origin, List<Retirement> retirements, String tags, List<SnapshotLine> snapshots) {
 
         /** The person with their past retirements, in the order they were unretired. */
         Person withRetirements(List<Retirement> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, clashing, origin, List.copyOf(all), tags);
+                    patrons, grades, holds, terms, contact, aliases, clashing, origin, List.copyOf(all), tags, snapshots);
         }
 
         Person(long id, String name, int version, String retiredFrom, Integer terms, String contact) {
             this(id, name, null, version, 0, null, null, retiredFrom, false, List.of(), List.of(), List.of(), terms,
-                    contact, List.of(), false, null, List.of(), null);
+                    contact, List.of(), false, null, List.of(), null, List.of());
+        }
+
+        /** The person with their snapshot lines, oldest first. */
+        Person withSnapshots(List<SnapshotLine> all) {
+            return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
+                    patrons, grades, holds, terms, contact, aliases, clashing, origin, retirements, tags,
+                    List.copyOf(all));
         }
 
         /** The person with their tags (sorted and comma separated; null: none). */
         Person withTags(String all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, clashing, origin, retirements, all);
+                    patrons, grades, holds, terms, contact, aliases, clashing, origin, retirements, all, snapshots);
         }
 
         Person withAliases(List<String> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, List.copyOf(all), clashing, origin, retirements, tags);
+                    patrons, grades, holds, terms, contact, List.copyOf(all), clashing, origin, retirements, tags, snapshots);
         }
 
         Person withClashing(boolean c) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, c, origin, retirements, tags);
+                    patrons, grades, holds, terms, contact, aliases, c, origin, retirements, tags, snapshots);
         }
 
         /** The person as having come, by a transfer, from the sheet {@code from} ({@code null}: not). */
         Person withOrigin(String from) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, clashing, from, retirements, tags);
+                    patrons, grades, holds, terms, contact, aliases, clashing, from, retirements, tags, snapshots);
         }
 
         Person withHolds(List<Hold> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, !all.isEmpty(),
-                    patrons, grades, List.copyOf(all), terms, contact, aliases, clashing, origin, retirements, tags);
+                    patrons, grades, List.copyOf(all), terms, contact, aliases, clashing, origin, retirements, tags, snapshots);
         }
 
         /** Whether {@code date} is within one of the person's holds. */
@@ -129,17 +140,17 @@ public final class PersonController {
 
         Person withStatements(Statements s) {
             return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, clashing, origin, retirements, tags);
+                    patrons, grades, holds, terms, contact, aliases, clashing, origin, retirements, tags, snapshots);
         }
 
         Person withPatrons(List<Long> ids) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    List.copyOf(ids), grades, holds, terms, contact, aliases, clashing, origin, retirements, tags);
+                    List.copyOf(ids), grades, holds, terms, contact, aliases, clashing, origin, retirements, tags, snapshots);
         }
 
         Person withGrades(List<GradeFrom> all, LocalDate today) {
             return new Person(id, name, PersonController.gradeOn(all, today), version, statements, statedTotal, statedOn,
-                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases, clashing, origin, retirements, tags);
+                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases, clashing, origin, retirements, tags, snapshots);
         }
 
         /** The person's grade in force on {@code date}. */
@@ -738,6 +749,22 @@ public final class PersonController {
         return out;
     }
 
+    /** The snapshot lines of every person on the sheet who has any, by person id, oldest first. */
+    static Map<Long, List<SnapshotLine>> snapshots(Connection c, String sheet) throws SQLException {
+        Map<Long, List<SnapshotLine>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, snap_day, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new SnapshotLine(date(rs.getDate(2)), rs.getString(3)));
+                }
+            }
+        }
+        return out;
+    }
+
     /** The holds of every person on the sheet who has any, by person id, in the order made. */
     static Map<Long, List<Hold>> holds(Connection c, String sheet) throws SQLException {
         Map<Long, List<Hold>> out = new HashMap<>();
@@ -1082,6 +1109,7 @@ public final class PersonController {
                 .withPatrons(patrons(c, sheet).getOrDefault(personId, List.of()))
                 .withHolds(holds(c, sheet).getOrDefault(personId, List.of()))
                 .withRetirements(retirements(c, sheet).getOrDefault(personId, List.of()))
+                .withSnapshots(snapshots(c, sheet).getOrDefault(personId, List.of()))
                 .withAliases(aliases(c, sheet).getOrDefault(personId, List.of()))
                 .withClashing(clashing(c, sheet).contains(personId));
     }
@@ -1431,10 +1459,12 @@ public final class PersonController {
         Map<Long, List<Hold>> holds = holds(c, sheet);
         Map<Long, List<String>> aliases = aliases(c, sheet);
         Map<Long, List<Retirement>> retirements = retirements(c, sheet);
+        Map<Long, List<SnapshotLine>> snapshots = snapshots(c, sheet);
         out.replaceAll(p -> p.withStatements(statements.getOrDefault(p.id(), Statements.NONE))
                 .withPatrons(patrons.getOrDefault(p.id(), List.of()))
                 .withHolds(holds.getOrDefault(p.id(), List.of()))
                 .withRetirements(retirements.getOrDefault(p.id(), List.of()))
+                .withSnapshots(snapshots.getOrDefault(p.id(), List.of()))
                 .withAliases(aliases.getOrDefault(p.id(), List.of())));
         Set<Long> clashing = clashing(c, sheet);
         out.replaceAll(p -> p.withClashing(clashing.contains(p.id())));

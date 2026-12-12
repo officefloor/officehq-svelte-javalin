@@ -72,10 +72,22 @@ public final class Rollup {
     public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal,
             String overdueTotal) {
 
-        /** Audits each person's due-total as this snapshot holds it, one SNAPSHOT line per person in list order. */
-        public void auditSnapshot(String by) {
-            for (Figures f : people.values()) {
-                Audit.change("SNAPSHOT", sheet, by, "name=" + f.name(), "due-total=" + f.dueTotal());
+        /**
+         * Audits each person's due-total as this snapshot holds it, one SNAPSHOT line per person in list
+         * order, and keeps each as one of the person's snapshot lines for {@code day}, the day being left.
+         */
+        public void auditSnapshot(Connection c, String by, LocalDate day) throws SQLException {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_snapshot (sheet_id, person_id, snap_day, due_total) VALUES (?, ?, ?, ?)")) {
+                for (Map.Entry<Long, Figures> e : people.entrySet()) {
+                    Figures f = e.getValue();
+                    ps.setString(1, sheet);
+                    ps.setLong(2, e.getKey());
+                    ps.setDate(3, Date.valueOf(day));
+                    ps.setString(4, f.dueTotal());
+                    ps.executeUpdate();
+                    Audit.change("SNAPSHOT", sheet, by, "name=" + f.name(), "due-total=" + f.dueTotal());
+                }
             }
         }
 
