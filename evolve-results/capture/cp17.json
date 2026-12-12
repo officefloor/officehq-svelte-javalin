@@ -1,0 +1,64 @@
+{
+  "checkpoint": 17,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp17_periods",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "be459103b082eae8ee3b9c25f5a0e03be72a8551",
+  "reset_sha": "",
+  "preagent_sha": "ca880e25c5ed28aef5fe34bdfeb648f288672d39",
+  "prev_sha": "ca880e25c5ed28aef5fe34bdfeb648f288672d39",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6664604000000001,
+    "input_tokens": 28,
+    "output_tokens": 8615,
+    "cache_read_tokens": 491762,
+    "cache_creation_tokens": 49462,
+    "num_turns": 15,
+    "duration_ms": 132378,
+    "duration_api_ms": 70431,
+    "model": "claude-opus-5-5",
+    "session_id": "02a65004-2a8e-4352-9aac-542042a71643",
+    "stop_reason": "success",
+    "result_text": "Periods are in, and `bin/e2e` passes all 4 Playwright tests in the spec.\n\n**Stored data:** a new migration (`V14__period.sql`) adds a `period` table. Each period has a name, unique on its sheet, and a from and to date. The database also rejects any period whose from-date is after its to-date.\n\n**Server:** `PeriodController.java` handles listing and adding periods. When adding, it refuses:\n- a missing name or a badly formed date, or a from-date after the to-date;\n- a name already used on the sheet, or dates that overlap another period.\n\nIt locks the sheet while checking so two users can't add clashing periods at the same moment. A successful add writes `PERIOD_ADDED sheet=\u2026 by=\u2026 period=<name> from=<date> to=<date>` to the audit file; a refused one writes nothing.\n\n**Front end:**\n- A new Periods section has the add form (with its error message) and a list of periods. Each period shows its due-total: the dues of its open and settled claims dated inside it. A claim with no rate adds nothing.\n- Each claim row has a new Period column with the name of the period its date falls in, or blank if none.\n\nThe claim's period and the due-totals are worked out on screen from the dates; nothing extra is saved on the claim. So adding a period immediately groups claims that already exist, and no rollup lines are written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6664604000000001,
+        "num_turns": 15,
+        "duration_ms": 132378,
+        "duration_api_ms": 70431,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp17.agent.jsonl",
+  "agent_diff_file": "cp17.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
