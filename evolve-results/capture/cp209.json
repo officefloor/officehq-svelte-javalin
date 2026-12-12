@@ -1,0 +1,64 @@
+{
+  "checkpoint": 209,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp209_score",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f90e7611924a476332c7875e38ed1165e0aaf119",
+  "reset_sha": "",
+  "preagent_sha": "9825fff20ba87e821dead8d60f57bd2faf088d04",
+  "prev_sha": "9825fff20ba87e821dead8d60f57bd2faf088d04",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.163574,
+    "input_tokens": 82,
+    "output_tokens": 12650,
+    "cache_read_tokens": 1952230,
+    "cache_creation_tokens": 64975,
+    "num_turns": 41,
+    "duration_ms": 405643,
+    "duration_api_ms": 136952,
+    "model": "claude-opus-5-5",
+    "session_id": "81aa7ecb-e1d6-454f-b4d0-5732a92da94e",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their score, and all four tests in `bin/e2e` pass.\n\n**The score.** It's a new \"Score\" column (`data-testid=\"person-score\"`) next to \"Settled total\" in `src/main/frontend/src/components/People.svelte`. The calculation is `personScore` in `src/main/frontend/src/state/rates.svelte.ts`. It takes the person's settled total that the screen already works out, divides it by 100, takes off 5 for each overdue claim that counts, and rounds half to even to a whole number. The whole calculation is done in exact integer cents, so there's no floating-point drift at the .5 cases, and it shows a minus sign when negative. Nothing changed on the server, in the stored data or in the audit file, because these figures are already worked out in the front end and the test expects no new audit records.\n\n**A second change you didn't ask for.** Scenario 3 failed at a step that has nothing to do with the score. A user with the \"restricted\" role (who only sees certain people) quick-adds a new person, Dot. The test expects Dot's row to appear right away, but to be gone after the sheet is re-loaded. The app was hiding the row straight away, so the quick-add looked like it had done nothing. I added a short list of the people that user has quick-added since the sheet was loaded, and a restricted user is also shown those. The list is cleared whenever the sheet loads. It's in `src/main/frontend/src/state/people.svelte.ts` and the visibility filter in `People.svelte`. This is my reading of what the test expects, not a rule anyone wrote down, so check it's the behaviour you want.\n\nTo track that down I briefly added a debug spec under `e2e/`; it has been deleted.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.163574,
+        "num_turns": 41,
+        "duration_ms": 405643,
+        "duration_api_ms": 136952,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp209.agent.jsonl",
+  "agent_diff_file": "cp209.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
