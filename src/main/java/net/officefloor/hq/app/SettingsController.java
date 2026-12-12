@@ -87,6 +87,8 @@ public final class SettingsController {
         m.put("policyDate", policy == null ? "" : policy.toString());
         LocalDate numbering = periodNumberingFrom(c, sheet);
         m.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
+        Integer grace = graceDays(c, sheet);
+        m.put("graceDays", grace == null ? "" : grace.toString());
         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
         Map<String, Object> dated = new LinkedHashMap<>();
         for (String key : List.of("floor", "late-pct")) {
@@ -174,6 +176,17 @@ public final class SettingsController {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         boolean setPolicy = body.containsKey("policyDate");
         boolean setNumbering = body.containsKey("periodNumberingFrom");
+        boolean setGrace = body.containsKey("graceDays");
+        Integer grace = null;
+        if (setGrace) {
+            String text = text(body.get("graceDays"));
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The grace days must be a whole number of days, 0 or more");
+                }
+                grace = Integer.parseInt(text);
+            }
+        }
         List<DatedSave> saves = new ArrayList<>();
         for (DatedKey k : datedKeys()) {
             if (!body.containsKey(k.field())) {
@@ -299,6 +312,19 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, by, "key=period-numbering-from",
                         "value=" + (numbering == null ? "" : numbering.toString()));
             }
+            if (setGrace) {
+                // Grace days act only when the sheet's today is changed; they move no figure now.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                    if (grace == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, grace);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=grace-days", "value=" + (grace == null ? "" : grace));
+            }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 if (e.getValue().isEmpty()) {
                     try (PreparedStatement ps = c.prepareStatement(
@@ -337,6 +363,20 @@ public final class SettingsController {
             try (ResultSet rs = ps.executeQuery()) {
                 java.sql.Date d = rs.next() ? rs.getDate(1) : null;
                 return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The sheet's grace days, or null when blank (off). */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
             }
         }
     }

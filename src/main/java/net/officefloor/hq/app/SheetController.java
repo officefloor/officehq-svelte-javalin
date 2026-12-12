@@ -69,6 +69,8 @@ public final class SheetController {
                     throw new BadRequestResponse("Load the sheet first");
                 }
             }
+            // Periods past their grace days close now, before the figures the change moves are told.
+            PeriodController.autoClose(c, id, user, date);
             Rollup.audit(c, id, user, before);
             c.commit();
         }

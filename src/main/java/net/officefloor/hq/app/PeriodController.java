@@ -177,59 +177,100 @@ public final class PeriodController {
                 if (!SettingsController.allowed(c, sheet, user, "close")) {
                     throw new ForbiddenResponse("Your role may not close a period");
                 }
-                String name;
-                LocalDate from;
-                LocalDate to;
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ?")) {
-                    ps.setLong(1, id);
-                    ps.setString(2, sheet);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new NotFoundResponse("No such period");
-                        }
-                        if (rs.getBoolean(4)) {
-                            throw new ConflictResponse("The period is already closed");
-                        }
-                        name = rs.getString(1);
-                        from = rs.getDate(2).toLocalDate();
-                        to = rs.getDate(3).toLocalDate();
-                    }
-                }
-                // Fixes each person's figure for the period too; the period's total is their sum.
-                Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
-                BigDecimal total = BigDecimal.ZERO.setScale(2);
-                Map<String, String> personTotals = new LinkedHashMap<>();
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period_person_total (period_id, person_id, due) VALUES (?, ?, ?)")) {
-                    for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
-                        ps.setLong(1, id);
-                        ps.setLong(2, e.getKey());
-                        ps.setBigDecimal(3, e.getValue());
-                        ps.addBatch();
-                        total = total.add(e.getValue());
-                        personTotals.put(Long.toString(e.getKey()), e.getValue().toPlainString());
-                    }
-                    ps.executeBatch();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
-                    ps.setBigDecimal(1, total);
-                    ps.setLong(2, id);
-                    ps.setString(3, sheet);
-                    if (ps.executeUpdate() == 0) {
-                        throw new ConflictResponse("The period is already closed");
-                    }
-                }
-                Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
+                Map<String, Object> closed = closePeriod(c, sheet, user, id, false);
                 c.commit();
-                Map<String, Object> closed = period(id, name, from, to, true, total);
-                closed.put("personTotals", personTotals);
                 ctx.json(closed);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
             }
+        }
+    }
+
+    /**
+     * Closes an open period inside the caller's transaction (the sheet row locked), fixing each
+     * person's due and the period's total at this moment, and writes PERIOD_CLOSED ({@code auto=yes}
+     * at its end when closed by the grace days). Refused (409) when it is already closed.
+     */
+    static Map<String, Object> closePeriod(Connection c, String sheet, String user, long id, boolean auto)
+            throws SQLException {
+        String name;
+        LocalDate from;
+        LocalDate to;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such period");
+                }
+                if (rs.getBoolean(4)) {
+                    throw new ConflictResponse("The period is already closed");
+                }
+                name = rs.getString(1);
+                from = rs.getDate(2).toLocalDate();
+                to = rs.getDate(3).toLocalDate();
+            }
+        }
+        // Fixes each person's figure for the period too; the period's total is their sum.
+        Map<Long, BigDecimal> byPerson = Rollup.periodDueByPerson(c, sheet, from, to);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        Map<String, String> personTotals = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_person_total (period_id, person_id, due) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+                ps.setLong(1, id);
+                ps.setLong(2, e.getKey());
+                ps.setBigDecimal(3, e.getValue());
+                ps.addBatch();
+                total = total.add(e.getValue());
+                personTotals.put(Long.toString(e.getKey()), e.getValue().toPlainString());
+            }
+            ps.executeBatch();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
+            ps.setBigDecimal(1, total);
+            ps.setLong(2, id);
+            ps.setString(3, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The period is already closed");
+            }
+        }
+        if (auto) {
+            Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString(), "auto=yes");
+        } else {
+            Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
+        }
+        Map<String, Object> closed = period(id, name, from, to, true, total);
+        closed.put("personTotals", personTotals);
+        return closed;
+    }
+
+    /**
+     * Closes, inside the caller's transaction, every open period whose to-date plus the sheet's grace
+     * days is before {@code today}, in order of their to-dates. Nothing when the grace days are blank.
+     */
+    static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
+        Integer grace = SettingsController.graceDays(c, sheet);
+        if (grace == null) {
+            return;
+        }
+        List<Long> due = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, to_date FROM period WHERE sheet_id = ? AND closed = FALSE ORDER BY to_date, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getDate(2).toLocalDate().plusDays(grace).isBefore(today)) {
+                        due.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        for (long id : due) {
+            closePeriod(c, sheet, user, id, true);
         }
     }
 

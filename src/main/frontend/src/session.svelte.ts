@@ -1,5 +1,6 @@
 // The session: who is signed in and which sheet is active. Shared reactive state.
 import { postJson } from './api/http';
+import { loadPeriods } from './periods.svelte';
 
 export const session = $state({ user: '', sheet: '', today: '', loadCount: 0 });
 
@@ -21,5 +22,9 @@ export async function loadSheet(id: string): Promise<void> {
 export async function setToday(date: string): Promise<void> {
   const res = await postJson<{ id: string; today: string }>(
     `/api/sheets/${encodeURIComponent(session.sheet)}/today`, { today: date }, session.user);
-  if (res.id === session.sheet) session.today = res.today;
+  if (res.id === session.sheet) {
+    session.today = res.today;
+    // A new today may close periods past their grace days: re-read them.
+    await loadPeriods(res.id).catch(() => {});
+  }
 }
