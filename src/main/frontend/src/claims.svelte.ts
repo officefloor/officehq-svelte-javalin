@@ -19,9 +19,11 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** Whether the claim was added while its period was soft-closed. */
   lateEntry: boolean;
   /** The last sheet's today a reminder was written for the claim (yyyy-mm-dd); null when never reminded. */
-  reminded: string | null };
+  reminded: string | null;
+  /** The claim's external reference (null for none); unique on the sheet without regard to case. */
+  ref: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
-export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
 

@@ -85,6 +85,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let formError = $state('');
   // A submit still waiting for its answer: a second submit meanwhile is ignored.
   let submitting = false;
@@ -486,7 +487,7 @@
     }
     savingInline = true;
     try {
-      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects ?? '' });
+      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects ?? '', ref: c.ref ?? '' });
       // The save releases the claim's lock, so an editor this user had open on it closes.
       delete inlineAmounts[c.id];
     } catch (e) {
@@ -528,6 +529,7 @@
     date = c.date;
     note = c.note;
     corrects = c.corrects ?? '';
+    ref = c.ref ?? '';
     formError = '';
   }
 
@@ -537,6 +539,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     formError = '';
   }
 
@@ -554,6 +557,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     formError = '';
   }
 
@@ -600,13 +604,20 @@
     request.then(() => { if (locking === request) locking = null; });
   }
 
+  /** A refusal because the reference is already used on the sheet. */
+  function isRefUsed(e: unknown): boolean {
+    if (!(e instanceof HttpError) || e.status !== 400) return false;
+    const title = (e.body as { title?: unknown } | null)?.title;
+    return typeof title === 'string' && title.includes('already used');
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (submitting) return;
     formError = '';
     rowError = null;
     patronError = '';
-    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim() };
+    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim() };
     if (!input.amount) {
       formError = 'An amount is required.';
       return;
@@ -652,6 +663,8 @@
         ? `Could not ${what} the claim: the person is retired before that date.`
         : isPeriodClosed(e)
         ? `Could not ${what} the claim: it is dated inside a closed period.`
+        : isRefUsed(e)
+        ? `Could not ${what} the claim: the reference ${input.ref} is already used on this sheet.`
         : e instanceof HttpError && e.status === 400 && input.corrects
         ? `Could not ${what} the claim: a correction must name a settled claim of this person.`
         : e instanceof HttpError && e.status === 400
@@ -727,12 +740,13 @@
     <label>Date <input data-testid="claim-form-date" placeholder="yyyy-mm-dd" bind:value={date} /></label>
     <label>Note <input data-testid="claim-form-note" bind:value={note} /></label>
     <label>Corrects no. <input data-testid="claim-form-corrects" bind:value={corrects} /></label>
+    <label>Reference <input data-testid="claim-form-ref" bind:value={ref} /></label>
     <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
     {#if formError}<p data-testid="claim-form-error" role="alert">{formError}</p>{/if}
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Reference</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -748,6 +762,7 @@
           <td data-testid="claim-overdue">{isOverdue(c, person) ? 'yes' : 'no'}</td>
           <td data-testid="claim-status">{c.status}</td>
           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
+          <td data-testid="claim-ref">{c.ref ?? ''}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td><span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
