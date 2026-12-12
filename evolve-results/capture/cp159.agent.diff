@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f145811..d6d03cb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -66,7 +66,7 @@
+   import { pools, personCutCents } from '../state/pools.svelte';
+   import { session } from '../state/session.svelte';
+   import { GRADE_TERMS, settings } from '../state/settings.svelte';
+-  import { periods, personPeriodDue, periodOf } from '../state/periods.svelte';
++  import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../state/periods.svelte';
+   import PersonClaims from './PersonClaims.svelte';
+   import PersonPlans from './PersonPlans.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+@@ -881,7 +881,7 @@
+   </div>
+ 
+   <table data-testid="people-list">
+-    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
++    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+     <tbody>
+       {#each shown as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+@@ -965,6 +965,7 @@
+           <td data-testid="person-cut-total">{figure(money(cutCents.get(person.id) ?? 0))}</td>
+           {#each periods.list as p (p.name)}
+             <td data-testid="person-period-{p.name}-due-total">{figure(personPeriodDue(p, person))}</td>
++            <td data-testid="person-period-{p.name}-carried">{figure(personPeriodCarried(p, person))}</td>
+           {/each}
+           <td>
+             <select
+@@ -1081,7 +1082,7 @@
+         <td data-testid="rollup-settled-total">{figure(sheetSettledTotal(people.list))}</td>
+         <td data-testid="rollup-open-total">{figure(sheetOpenTotal(people.list))}</td>
+         <td data-testid="rollup-cut-total">{figure(money(sheetCutCents))}</td>
+-        <td colspan={3 + periods.list.length}></td>
++        <td colspan={3 + 2 * periods.list.length}></td>
+       </tr>
+     </tfoot>
+   </table>
+diff --git a/src/main/frontend/src/state/periods.svelte.ts b/src/main/frontend/src/state/periods.svelte.ts
+index 3cd0a0d..68cb7db 100644
+--- a/src/main/frontend/src/state/periods.svelte.ts
++++ b/src/main/frontend/src/state/periods.svelte.ts
+@@ -165,3 +165,24 @@ export function classicPeriodDue(period: Period, people: Person[]): string {
+   }
+   return money(Number(sum));
+ }
++
++/** A person's carried figure for a period: the figures (as shown now) of their claims that count,
++ *  which belong to a period ending before this one starts and were still OPEN or PENDING at the end
++ *  of this period's last day (by the status log, as the period figures count). */
++export function personPeriodCarriedCents(period: Period, person: Person): bigint {
++  let sum = 0n;
++  for (const c of claims.list) {
++    if (c.personId !== person.id) continue;
++    const home = periodOf(c.dueBy);
++    if (home === null || home.to >= period.from) continue;
++    const status = statusAsOf(c, period.to);
++    if (status !== 'OPEN' && status !== 'PENDING') continue;
++    if (!countsInPeriod(c, period)) continue;
++    sum += claimDueCents(c, person) ?? 0n;
++  }
++  return sum;
++}
++
++export function personPeriodCarried(period: Period, person: Person): string {
++  return money(Number(personPeriodCarriedCents(period, person)));
++}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 285c252..48ef595 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1243,7 +1243,7 @@ public final class PersonController {
+     static void requireUniqueName(Connection c, String sheet, String name, Long self, Long moving)
+             throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
++                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?)) AND transferred_to IS NULL"
+                         + (self == null ? "" : " AND id <> ?"))) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
+diff --git a/src/main/resources/db/migration/V90__person_name_unique_live.sql b/src/main/resources/db/migration/V90__person_name_unique_live.sql
+new file mode 100644
+index 0000000..e4cae6c
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__person_name_unique_live.sql
+@@ -0,0 +1,8 @@
++-- A person transferred to another sheet no longer holds their name on this sheet: the name may be
++-- given to someone new. live_name_key is name_key while the person has not been transferred away,
++-- NULL after; names stay unique among those (merged people keep theirs, as a merge can be undone).
++DROP INDEX person_sheet_name;
++ALTER TABLE person ADD COLUMN live_name_key VARCHAR(500)
++    GENERATED ALWAYS AS (CASE WHEN transferred_to IS NULL THEN LOWER(TRIM(name)) END);
++CREATE UNIQUE INDEX person_sheet_name ON person (sheet_id, live_name_key);
++CREATE INDEX person_sheet_name_key ON person (sheet_id, name_key);
