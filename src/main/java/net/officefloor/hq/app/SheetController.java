@@ -1,7 +1,9 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.Date;
@@ -67,5 +69,62 @@ public final class SheetController {
             return null;
         });
         ctx.json(Map.of("id", id, "today", date.toString()));
+    }
+
+    /** Whether the sheet is archived (false for a sheet that does not exist). */
+    public static boolean archived(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /** Whether the request's sheet is archived. */
+    static boolean archived(Context ctx) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return archived(c, ctx.pathParam("id").trim());
+        }
+    }
+
+    /**
+     * Before every change to a sheet: an archived sheet is refused (409) and nothing is written.
+     * Loading a sheet is not a change; a bulk change goes through with nothing done (each bulk
+     * handler counts every selected claim as refused).
+     */
+    public static void refuseArchived(Context ctx) throws SQLException {
+        if (!"POST".equals(ctx.method().name())) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.contains("/claims-bulk/")) {
+            return;
+        }
+        if (archived(ctx)) {
+            throw new ConflictResponse("The sheet is archived");
+        }
+    }
+
+    /** POST /api/sheets/{id}/archive — a steward archives the sheet; anyone else is refused (403). */
+    public static void archive(Context ctx) throws SQLException {
+        String id = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        Database.transaction(c -> {
+            SheetController.today(c, id); // 404 when the sheet does not exist
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, id, by))) {
+                throw new ForbiddenResponse("Only a steward can archive the sheet");
+            }
+            if (archived(c, id)) {
+                throw new ConflictResponse("The sheet is archived");
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET archived = TRUE WHERE id = ?")) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
+            Audit.change("SHEET_ARCHIVED", id, by);
+            return null;
+        });
+        ctx.json(Map.of("id", id, "archived", true));
     }
 }

@@ -49,7 +49,8 @@ public final class SessionController {
                 PreparedStatement ps = c.prepareStatement("MERGE INTO sheet (id) KEY (id) VALUES (?)")) {
             ps.setString(1, id);
             ps.executeUpdate();
-            ctx.json(Map.of("id", id, "today", SheetController.today(c, id).toString()));
+            ctx.json(Map.of("id", id, "today", SheetController.today(c, id).toString(),
+                    "archived", SheetController.archived(c, id)));
         }
     }
 }
