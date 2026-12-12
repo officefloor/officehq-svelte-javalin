@@ -210,7 +210,7 @@ function shown(c: bigint | null): string {
 }
 
 /** Whether a claim keeps a figure of its own, whatever the rates: a settled due, or the figure a
- *  statement bound it to (a PENDING claim is bound by none). */
+ *  statement bound it to. */
 function keepsFigure(claim: Claim): boolean {
   return claim.settledDue !== null || (isBound(claim) && claim.statedDue !== null);
 }

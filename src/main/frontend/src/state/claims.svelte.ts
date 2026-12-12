@@ -144,10 +144,9 @@ export function isDeferred(claim: Claim): boolean {
   return claim.deferredUntil !== null && claim.deferredUntil > sheetToday();
 }
 
-/** Whether the person's last statement binds the claim: stated, and not PENDING (a PENDING claim
- *  shows its live figure). */
+/** Whether the person's last statement binds the claim: stated (a PENDING claim included). */
 export function isBound(claim: Claim): boolean {
-  return claim.stated && claim.status !== 'PENDING';
+  return claim.stated;
 }
 
 export const claims = $state({

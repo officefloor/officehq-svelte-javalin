@@ -73,9 +73,9 @@ public final class ClaimController {
         return "OPEN".equals(status) || "PENDING".equals(status);
     }
 
-    /** Whether a claim is bound by its person's last statement: stated, and not PENDING. */
+    /** Whether a claim is bound by its person's last statement: stated (PENDING included). */
     static boolean bound(String status, boolean stated) {
-        return stated && !"PENDING".equals(status);
+        return stated;
     }
 
     /**
@@ -1072,8 +1072,8 @@ public final class ClaimController {
         // Settling fixes the due at the rate its person's grade has on the claim's date, with its
         // late charge, at least the sheet's floor; none when
         // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
-        // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim is
-        // bound by no statement, so approving it freezes its live figure.
+        // Settling freezes in the late charge the claim has on the sheet's today. A PENDING claim a
+        // statement binds is bound like any other, so approving it freezes its bound figure.
         BigDecimal settledDue = voidingSettled ? (was.settledDue() == null ? null : new BigDecimal(was.settledDue()))
                 : !"SETTLED".equals(t.to()) ? null
                 : late.withCharge(bound(was.status(), was.stated()) && was.statedDue() != null
