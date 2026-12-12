@@ -1,0 +1,64 @@
+{
+  "checkpoint": 38,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp38_terms-per-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Terms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTerms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c79343319c12c77e8e0735b01b6e4f559f6fc89a",
+  "reset_sha": "",
+  "preagent_sha": "c8e92628486d6fa51f38f4ec06b129afe827bbb7",
+  "prev_sha": "c8e92628486d6fa51f38f4ec06b129afe827bbb7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0496724,
+    "input_tokens": 44,
+    "output_tokens": 12752,
+    "cache_read_tokens": 1135362,
+    "cache_creation_tokens": 70923,
+    "num_turns": 23,
+    "duration_ms": 191025,
+    "duration_api_ms": 109472,
+    "model": "claude-opus-5-5",
+    "session_id": "dd2bb499-6213-481b-83aa-9e7609c31baa",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own terms, and a claim's due-by is fixed when the claim is created. All 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Settings:** the settings form has a \"Grade A/B/C terms (days)\" field for each grade, each with an \"In force\" value. Saving one writes `SETTING_CHANGED key=terms-<grade> value=<days>` to the audit file. Clearing a grade's field sends that grade back to the sheet's terms (an empty `value=` in the audit).\n- **Due-by:** when a claim is added (including through quick-add), the server works out its due-by. It takes the person's grade on the claim's date, uses that grade's terms or the sheet's terms if the grade has none, and adds them to the date. The result is saved on the claim. Changing the terms or the claim's date later doesn't move it, and moving the claim to another person doesn't either.\n- **Overdue and late charges:** these now work from the saved due-by everywhere: the screen, the rollup totals, statements, and the late charge frozen in at settle.\n\n**Data**\n- A new migration, `V29__grade_terms_claim_due_by.sql`, adds a `grade_terms` table and a required `due_by` column on claims.\n- Claims that already exist get their date plus the sheet's current terms, which is how their due-by was shown before.\n\n**Code**\n- **Server:** the grade-terms handling is in `SettingController` (including `termsOn`). `ClaimController`, `Rollup` and `StatementController` now carry the due-by.\n- **Front end:** the screen reads `claim.dueBy` from the server instead of calculating it. The old `termsDays()` helper is removed.\n\n\"Terms in force on the claim's date\" uses the person's dated grade on that date. The terms themselves have no from-date, so a claim takes the terms set at the moment it's created.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0496724,
+        "num_turns": 23,
+        "duration_ms": 191025,
+        "duration_api_ms": 109472,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp38.agent.jsonl",
+  "agent_diff_file": "cp38.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
