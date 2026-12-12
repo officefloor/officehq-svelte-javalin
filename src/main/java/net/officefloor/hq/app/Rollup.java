@@ -353,7 +353,10 @@ public final class Rollup {
                     boolean ended = rates.ended(gradeToday, today);
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
-                        claimed = claimed.add(cl.amount());
+                        // Claimed leaves out corrections (a negative amount); their due still counts.
+                        if (cl.amount().signum() >= 0) {
+                            claimed = claimed.add(cl.amount());
+                        }
                         BigDecimal figure = figure(cl, rates, personGrades, late, numbered);
                         // A figure of its own: settled, stated, or due at another grade (the one in
                         // force on the claim's date).

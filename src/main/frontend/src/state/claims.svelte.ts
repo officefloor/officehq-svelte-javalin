@@ -196,7 +196,7 @@ function heldClaim(claim: Claim): boolean {
 
 /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
  *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward claimed, due-total and every total;
- *  a deferred claim counts in none. */
+ *  a deferred claim counts in none. Claimed further leaves out corrections. */
 export function counts(claim: Claim): boolean {
   if (isDeferred(claim)) return false;
   return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !heldClaim(claim)));
@@ -215,9 +215,14 @@ export function isActive(personId: number): boolean {
   return claimsOf(personId).some((c) => isOpen(c) && counts(c) && c.date >= since && c.date <= today);
 }
 
-/** The whole cents of a person's counted claims. */
+/** Whether a claim adds to claimed: it counts and does not correct another. */
+function claimedClaim(claim: Claim): boolean {
+  return counts(claim) && !isCorrection(claim);
+}
+
+/** The whole cents of a person's claimed: their counted claims, corrections left out. */
 export function countedCents(personId: number): number {
-  return claimsOf(personId).reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0);
+  return claimsOf(personId).reduce((sum, c) => (claimedClaim(c) ? sum + cents(c.amount) : sum), 0);
 }
 
 export function claimedBy(personId: number): string {
@@ -225,7 +230,7 @@ export function claimedBy(personId: number): string {
 }
 
 export function claimedTotal(): string {
-  return money(claims.list.reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0));
+  return money(claims.list.reduce((sum, c) => (claimedClaim(c) ? sum + cents(c.amount) : sum), 0));
 }
 
 export interface ClaimInput {
