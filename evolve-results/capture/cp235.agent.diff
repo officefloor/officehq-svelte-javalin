@@ -1,0 +1,237 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 57883a8..7c5445e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -35,6 +35,7 @@
+     bulkGradePeople,
+     gradePerson,
+     bulkRetirePeople,
++    bulkHoldPeople,
+     StaleEdit,
+     GRADES,
+     type Grade,
+@@ -512,6 +513,7 @@
+     gradedCount = null;
+     bulkGradeError = '';
+     bulkRetireError = '';
++    bulkHoldError = '';
+     rowError = null;
+     patronError = null;
+     const ids = [...personSelection.ids];
+@@ -548,6 +550,7 @@
+     retiredCount = null;
+     bulkRetireError = '';
+     bulkGradeError = '';
++    bulkHoldError = '';
+     rowError = null;
+     patronError = null;
+     const ids = [...personSelection.ids];
+@@ -572,6 +575,46 @@
+     }
+   }
+ 
++  // The bulk hold's dates, and the last one's count (cleared while the next one runs).
++  let bulkHoldFrom = $state('');
++  let bulkHoldTo = $state('');
++  let heldCount = $state<number | null>(null);
++  let bulkHoldError = $state('');
++  let bulkHoldBusy = false;
++
++  /** Holds every ticked person from the from-date (blank: the sheet's today) to the to-date (blank: open-ended). */
++  async function bulkHold(): Promise<void> {
++    if (bulkHoldBusy) return;
++    heldCount = null;
++    bulkHoldError = '';
++    bulkGradeError = '';
++    bulkRetireError = '';
++    rowError = null;
++    patronError = null;
++    const ids = [...personSelection.ids];
++    if (ids.length === 0) {
++      bulkHoldError = 'Tick the people to hold.';
++      return;
++    }
++    const from = bulkHoldFrom.trim();
++    const to = bulkHoldTo.trim();
++    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
++      bulkHoldError = 'Type dates as yyyy-mm-dd, or leave them blank.';
++      return;
++    }
++    bulkHoldBusy = true;
++    try {
++      heldCount = await bulkHoldPeople(ids, from, to);
++      personSelection.ids = [];
++      bulkHoldFrom = '';
++      bulkHoldTo = '';
++    } catch {
++      bulkHoldError = 'Could not hold the people.';
++    } finally {
++      bulkHoldBusy = false;
++    }
++  }
++
+   // Retired people are listed only when "show retired" is on; every total still counts them.
+   // A restricted user sees only the people of the crews they lead or belong to (by a person with
+   // their name) and that person themselves, and anyone they quick-added since the sheet was
+@@ -1070,6 +1113,22 @@
+     {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
+   </div>
+ 
++  <div data-testid="bulk-hold-bar">
++    <label>
++      Hold selected from
++      <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
++    </label>
++    <label>
++      To
++      <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
++    </label>
++    <button type="button" data-testid="bulk-hold" onclick={bulkHold}>Hold selected people</button>
++    {#if heldCount !== null}
++      <span>Held <strong data-testid="bulk-held">{heldCount}</strong></span>
++    {/if}
++    {#if bulkHoldError}<p data-testid="person-error" role="alert">{bulkHoldError}</p>{/if}
++  </div>
++
+   <table data-testid="people-list">
+     <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th><th>Approver</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Score</th><th>Band</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index c6d55ba..c5a2895 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -405,6 +405,18 @@ export async function bulkRetirePeople(ids: number[], date: string): Promise<num
+   return done.retired;
+ }
+ 
++/** Adds the hold from `from` (blank: the sheet's today) to `to` (blank: open-ended) to every given
++ *  person, each as the row's hold would, in list order; resolves to how many were held. */
++export async function bulkHoldPeople(ids: number[], from: string, to: string): Promise<number> {
++  const sheet = people.sheet;
++  const done = await postJson<{ held: number; people: Person[] }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/people-bulk/hold`,
++    { ids, from, to },
++  );
++  if (people.sheet === sheet) done.people.forEach(replace);
++  return done.held;
++}
++
+ /** Records `grade` for the person from the sheet's today, as the person form's save would. */
+ export async function gradePerson(id: number, grade: Grade): Promise<void> {
+   const sheet = people.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f49f8de..d0f3a42 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -60,6 +60,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people-bulk/grade", PersonController::bulkGrade);
+             config.routes.post("/api/sheets/{id}/people-bulk/retire", PersonController::bulkRetire);
++            config.routes.post("/api/sheets/{id}/people-bulk/hold", PersonController::bulkHold);
+             config.routes.post("/api/sheets/{id}/people-import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::grade);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9a62718..08f79d3 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -798,26 +798,82 @@ public final class PersonController {
+         HoldInput body = ctx.bodyAsClass(HoldInput.class);
+         LocalDate givenFrom = holdDate(body == null ? null : body.from(), "from-date");
+         LocalDate to = holdDate(body == null ? null : body.to(), "to-date");
+-        Person saved = Database.transaction(c -> {
+-            Rollup.Snapshot before = Rollup.before(c, sheet);
+-            Person current = person(c, sheet, personId);
+-            LocalDate from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
+-            if (to != null && to.isBefore(from)) {
+-                throw new BadRequestResponse("The to-date must not be before the from-date");
++        Person saved = Database.transaction(c -> addHold(c, sheet, by, personId, givenFrom, to));
++        ctx.json(saved);
++    }
++
++    /**
++     * Adds a hold to the person, from {@code givenFrom} (null: the sheet's today) to {@code to}
++     * (null: open-ended), with its PERSON_HELD and rollup lines; answers the person as stored now.
++     */
++    private static Person addHold(Connection c, String sheet, String by, long personId, LocalDate givenFrom, LocalDate to)
++            throws SQLException {
++        Rollup.Snapshot before = Rollup.before(c, sheet);
++        Person current = person(c, sheet, personId);
++        LocalDate from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
++        if (to != null && to.isBefore(from)) {
++            throw new BadRequestResponse("The to-date must not be before the from-date");
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setDate(3, Date.valueOf(from));
++            ps.setDate(4, to == null ? null : Date.valueOf(to));
++            ps.executeUpdate();
++        }
++        Audit.change("PERSON_HELD", sheet, by, "name=" + current.name(), "from=" + from);
++        before.audit(c, by);
++        return person(c, sheet, personId);
++    }
++
++    /** The body of a bulk hold: the selected people, the from-date (blank: the sheet's today) and the to-date (blank: open-ended). */
++    public record BulkHoldInput(List<Long> ids, String from, String to) {
++    }
++
++    /** What a bulk hold did: how many people it held, and those people as stored now. */
++    public record BulkHoldResult(int held, List<Person> people) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people-bulk/hold — adds the hold to every selected person, each in list
++     * order exactly as the row's hold would, with its own PERSON_HELD and rollup lines. Refused (400)
++     * when no one is selected, a date is not yyyy-mm-dd or the to-date is before the from-date; 404
++     * when a selected person is not on the sheet. A refusal stores nothing.
++     */
++    public static void bulkHold(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        BulkHoldInput body = ctx.bodyAsClass(BulkHoldInput.class);
++        Set<Long> wanted = new java.util.LinkedHashSet<>(body == null || body.ids() == null ? List.of() : body.ids());
++        wanted.remove(null);
++        if (wanted.isEmpty()) {
++            throw new BadRequestResponse("Select the people to hold");
++        }
++        LocalDate givenFrom = holdDate(body.from(), "from-date");
++        LocalDate to = holdDate(body.to(), "to-date");
++        if (RoleController.viewer(ctx)) {
++            // a viewer's bulk change goes through with nothing done
++            ctx.json(new BulkHoldResult(0, List.of()));
++            return;
++        }
++        BulkHoldResult result = Database.transaction(c -> {
++            List<Long> ordered = new ArrayList<>();
++            for (Person p : people(c, sheet)) {
++                if (wanted.contains(p.id())) {
++                    ordered.add(p.id());
++                }
+             }
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+-                ps.setString(1, sheet);
+-                ps.setLong(2, personId);
+-                ps.setDate(3, Date.valueOf(from));
+-                ps.setDate(4, to == null ? null : Date.valueOf(to));
+-                ps.executeUpdate();
++            if (ordered.size() != wanted.size()) {
++                throw new NotFoundResponse("No such person");
+             }
+-            Audit.change("PERSON_HELD", sheet, by, "name=" + current.name(), "from=" + from);
+-            before.audit(c, by);
+-            return person(c, sheet, personId);
++            List<Person> changed = new ArrayList<>();
++            for (long personId : ordered) {
++                changed.add(addHold(c, sheet, by, personId, givenFrom, to));
++            }
++            return new BulkHoldResult(changed.size(), changed);
+         });
+-        ctx.json(saved);
++        ctx.json(result);
+     }
+ 
+     /** The body of a move: {@code up} or {@code down} the list. */
