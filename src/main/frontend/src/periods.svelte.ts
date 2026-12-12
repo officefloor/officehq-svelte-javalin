@@ -1,8 +1,8 @@
 // The periods of the active sheet, earliest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { people, liveClaims, type Person } from './people.svelte';
-import { claimsOf } from './claims.svelte';
+import { people, heldOn, type Person } from './people.svelte';
+import { claimsOf, isDeferred, type Claim, type ClaimStatus } from './claims.svelte';
 import { claimDueCents, hundredths } from './rates.svelte';
 
 /** A period: a name unique on the sheet, and a from and to date (yyyy-mm-dd), both inclusive.
@@ -62,18 +62,39 @@ export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A person's due-total for a period: the dues of their claims that count (SETTLED, OPEN bound by a
- *  statement, and OPEN not dated within a hold) whose date falls in it, added up; a due that is n/a
- *  adds nothing. A closed period keeps the figure the person had when it was closed (0.00 for a
- *  person added since). */
+/** A claim's status at the end of `day` (yyyy-mm-dd), from its status log (whose dates are the
+ *  sheet's today when each change was made): the last status logged on or before that day, or
+ *  undefined when the claim was added after it. */
+export function statusAsOf(c: Claim, day: string): ClaimStatus | undefined {
+  let found: ClaimStatus | undefined;
+  for (const line of c.log) {
+    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m && m[2] <= day) found = m[1] as ClaimStatus;
+  }
+  return found;
+}
+
+/** Whether a claim counts in a period's figures: by the status it had at the end of the period's
+ *  last day, under the live rules (SETTLED; OPEN bound by a statement; OPEN or PENDING not dated
+ *  within a hold), never while it is deferred. */
+function countsInPeriod(c: Claim, person: Person, period: Period): boolean {
+  if (isDeferred(c)) return false;
+  const status = statusAsOf(c, period.to);
+  return status === 'SETTLED' || (status === 'OPEN' && c.stated)
+    || ((status === 'OPEN' || status === 'PENDING') && !heldOn(person, c.date));
+}
+
+/** A person's due-total for a period: the dues (as shown now) of their claims dated in it that count
+ *  by their status at the period's end, added up; a due that is n/a adds nothing. A closed period
+ *  keeps the figure the person had when it was closed (0.00 for a person added since). */
 export function personPeriodDueCents(period: Period, person: Person): bigint {
   if (period.closed && period.personTotals) {
     const fixed = period.personTotals[String(person.id)];
     return fixed === undefined ? 0n : hundredths(fixed);
   }
   let cents = 0n;
-  for (const c of liveClaims(person, claimsOf(person.id))) {
-    if (period.from <= c.date && c.date <= period.to) {
+  for (const c of claimsOf(person.id)) {
+    if (period.from <= c.date && c.date <= period.to && countsInPeriod(c, person, period)) {
       cents += claimDueCents(c, person) ?? 0n;
     }
   }

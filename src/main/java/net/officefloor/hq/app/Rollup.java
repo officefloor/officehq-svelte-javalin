@@ -42,6 +42,18 @@ public final class Rollup {
             + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
             + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
 
+    /**
+     * The status claim {@code cl} had at the end of a day (the statement's first parameter), as its
+     * status log records it: the last status logged on or before that day; null when the claim was
+     * added after it.
+     */
+    private static final String STATUS_AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = cl.id "
+            + "AND l.sheet_id = cl.sheet_id AND l.on_date <= ? ORDER BY l.id DESC LIMIT 1)";
+
+    /** Whether claim {@code cl} is dated within one of its person's holds. */
+    private static final String HELD_SQL = "EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = cl.person_id "
+            + "AND h.from_date <= cl.claim_date AND (h.to_date IS NULL OR h.to_date >= cl.claim_date))";
+
     /** One person's figures: the due-total is null when it is n/a. */
     private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
     }
@@ -183,9 +195,11 @@ public final class Rollup {
     }
 
     /**
-     * A period's due-total as the screen shows it: the figures of the claims that count (SETTLED,
-     * OPEN bound by a statement, and OPEN or PENDING not within a hold) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
-     * adds nothing.
+     * A period's due-total as the screen shows it: the figures (as shown now) of the claims dated from
+     * {@code from} to {@code to}, both inclusive, that count by the status they had at the end of
+     * {@code to} as their status log records it (SETTLED, OPEN bound by a statement, and OPEN or
+     * PENDING not within a hold; never one still deferred, nor one added after {@code to}), added
+     * up; a figure that is n/a adds nothing.
      */
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         BigDecimal total = BigDecimal.ZERO;
@@ -215,14 +229,22 @@ public final class Rollup {
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", " + HELD_SQL + " FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.sheet_id = ? AND " + COUNTS + " AND cl.claim_date BETWEEN ? AND ?")) {
-            ps.setString(1, sheet);
-            ps.setDate(2, Date.valueOf(from));
-            ps.setDate(3, Date.valueOf(to));
+                        + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + " AND cl.claim_date BETWEEN ? AND ?")) {
+            ps.setDate(1, Date.valueOf(to));
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(from));
+            ps.setDate(4, Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    // Counted by its status at the end of the period's last day, under the live rules.
+                    String then = rs.getString(10);
+                    boolean counts = "SETTLED".equals(then) || ("OPEN".equals(then) && rs.getBoolean(5))
+                            || (("OPEN".equals(then) || "PENDING".equals(then)) && !rs.getBoolean(11));
+                    if (!counts) {
+                        continue;
+                    }
                     BigDecimal fixed = rs.getBigDecimal(4);
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
