@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../state/session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf } from '../state/session.svelte';
   import { view } from '../state/view.svelte';
   import { settings } from '../state/settings.svelte';
   import People from '../components/People.svelte';
@@ -38,6 +38,31 @@
     }
   }
   let signinBusy = false;
+
+  // The clone form: the id to clone to, and the id of the last clone made from this screen.
+  let cloneInput = $state('');
+  let clonedTo = $state('');
+  let cloneBusy = false;
+
+  async function submitClone(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (cloneBusy) return;
+    sheetError = '';
+    clonedTo = '';
+    const to = cloneInput.trim();
+    if (!to) {
+      sheetError = 'Type the id of the sheet to clone to.';
+      return;
+    }
+    cloneBusy = true;
+    try {
+      clonedTo = await cloneSheet(to);
+    } catch {
+      sheetError = 'Could not clone the sheet to that id.';
+    } finally {
+      cloneBusy = false;
+    }
+  }
 
   let asofInput = $state('');
   let asofError = $state('');
@@ -109,6 +134,7 @@
       sheetError = 'Type a sheet id to load.';
       return;
     }
+    clonedTo = '';
     try {
       await loadSheet(sheetInput.trim());
     } catch {
@@ -146,6 +172,14 @@
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>
     </p>
+    <form data-testid="sheet-clone-form" onsubmit={submitClone}>
+      <label>
+        Clone to sheet id
+        <input data-testid="sheet-clone-to" bind:value={cloneInput} oninput={() => (sheetError = '')} />
+      </label>
+      <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+      Last clone made: <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+    </form>
     <p>Parent sheet: <strong data-testid="sheet-parent">{settings.values['parent'] ?? ''}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>

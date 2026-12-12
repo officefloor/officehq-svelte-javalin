@@ -78,6 +78,16 @@ public final class Rollup {
             }
         }
 
+        /** Audits every person's figures (a ROLLUP line each, in list order) and the sheet's totals. */
+        public void auditAll(String by) {
+            for (Figures f : people.values()) {
+                Audit.change("ROLLUP", sheet, by, "person=" + f.name(), "claimed=" + f.claimed(),
+                        "due-total=" + f.dueTotal(), "overdue-total=" + f.overdueTotal());
+            }
+            Audit.change("TOTALS", sheet, by, "claimed-total=" + claimedTotal, "due-total=" + dueTotal,
+                    "overdue-total=" + overdueTotal);
+        }
+
         /** Audits the figures that moved between this snapshot and the sheet as it is now. */
         public void audit(Connection c, String by) throws SQLException {
             Snapshot after = take(c, sheet);
@@ -268,6 +278,11 @@ public final class Rollup {
             }
         }
         return new Preview(count, money(diff));
+    }
+
+    /** The sheet's figures as it stands now. */
+    static Snapshot current(Connection c, String sheet) throws SQLException {
+        return take(c, sheet);
     }
 
     private static Snapshot take(Connection c, String sheet) throws SQLException {
