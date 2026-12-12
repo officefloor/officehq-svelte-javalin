@@ -186,7 +186,7 @@ public final class ClaimController {
             // Settling fixes the due at the figure it has now; none when the grade has no rate.
             boolean settling = "SETTLED".equals(t.to());
             if (settling) {
-                BigDecimal pct = pct(c, sheet, grade);
+                BigDecimal pct = pct(c, sheet, grade, f.date);
                 due = pct == null ? null
                         : f.amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
             }
@@ -214,11 +214,17 @@ public final class ClaimController {
         }
     }
 
-    /** The rate of a grade on the sheet, or null when it has none. */
-    private static BigDecimal pct(Connection c, String sheet, String grade) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT pct FROM rate WHERE sheet_id = ? AND grade = ?")) {
+    /**
+     * The rate of a grade in force on a date: the one with the latest from-date on or before it (a
+     * rate with no from-date applies from the beginning of time), or null when none applies.
+     */
+    private static BigDecimal pct(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pct FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?) "
+                        + "ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
+            ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getBigDecimal(1) : null;
             }

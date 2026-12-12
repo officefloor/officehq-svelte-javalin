@@ -4,9 +4,14 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,33 +19,43 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** The rate for each grade on a sheet: a percent with two decimals. */
+/**
+ * The rates of each grade on a sheet: a percent with two decimals, from an optional from-date (none
+ * means from the beginning of time). One rate per grade and from-date.
+ */
 public final class RateController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,4}(\\.\\d{1,2})?");
 
+    private static final DateTimeFormatter ISO_DATE =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
+
     private RateController() {
     }
 
-    /** GET /api/sheets/{id}/rates — every grade's rate on the sheet, by grade. */
+    /** GET /api/sheets/{id}/rates — every rate on the sheet, by grade then from-date (none first). */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         List<Map<String, Object>> rates = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct FROM rate WHERE sheet_id = ? ORDER BY grade")) {
+                        "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    rates.add(rate(rs.getString(1), rs.getBigDecimal(2)));
+                    Date from = rs.getDate(3);
+                    rates.add(rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate()));
                 }
             }
         }
         ctx.json(rates);
     }
 
-    /** POST /api/sheets/{id}/rates {grade, pct} — sets a grade's rate. */
+    /**
+     * POST /api/sheets/{id}/rates {grade, pct, from} — sets a grade's rate from a date (blank: from the
+     * beginning of time), replacing the rate already set for that grade and from-date.
+     */
     public static void set(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = text(ctx.header("X-User"));
@@ -56,30 +71,63 @@ public final class RateController {
         if (!PCT.matcher(pctText).matches()) {
             throw new BadRequestResponse("The rate must be a percent, 0.00 or more, with up to two decimals");
         }
-        BigDecimal pct = new BigDecimal(pctText).setScale(2);
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "MERGE INTO rate (sheet_id, grade, pct) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
-            c.setAutoCommit(false);
-            ps.setString(1, sheet);
-            ps.setString(2, grade);
-            ps.setBigDecimal(3, pct);
+        String fromText = text(body.get("from"));
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
             try {
-                ps.executeUpdate();
-            } catch (SQLException e) {
-                throw new BadRequestResponse("Load the sheet first");
+                from = LocalDate.parse(fromText, ISO_DATE);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The from-date must be a date, yyyy-mm-dd");
+            }
+        }
+        BigDecimal pct = new BigDecimal(pctText).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            // Locks the sheet row so two settings of the same grade and from-date cannot both insert.
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new BadRequestResponse("Load the sheet first");
+                    }
+                }
+            }
+            int updated;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE rate SET pct = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                ps.setBigDecimal(1, pct);
+                ps.setString(2, sheet);
+                ps.setString(3, grade);
+                ps.setDate(4, from == null ? null : Date.valueOf(from));
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setBigDecimal(3, pct);
+                    ps.setDate(4, from == null ? null : Date.valueOf(from));
+                    ps.executeUpdate();
+                }
             }
             // Written only once the change has been accepted; committed after the record is kept.
-            Audit.change("RATE_SET", sheet, user, "grade=" + grade, "rate=" + pct.toPlainString());
+            if (from == null) {
+                Audit.change("RATE_SET", sheet, user, "grade=" + grade, "rate=" + pct.toPlainString());
+            } else {
+                Audit.change("RATE_SET", sheet, user, "grade=" + grade, "rate=" + pct.toPlainString(),
+                        "from=" + from);
+            }
             c.commit();
         }
-        ctx.json(rate(grade, pct));
+        ctx.json(rate(grade, pct, from));
     }
 
-    private static Map<String, Object> rate(String grade, BigDecimal pct) {
+    private static Map<String, Object> rate(String grade, BigDecimal pct, LocalDate from) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("grade", grade);
         m.put("pct", pct.setScale(2).toPlainString());
+        m.put("from", from == null ? null : from.toString());
         return m;
     }
 

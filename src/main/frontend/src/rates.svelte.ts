@@ -1,18 +1,19 @@
-// The rate for each grade on the active sheet, and the dues it gives. Shared reactive state.
+// The rates of each grade on the active sheet, and the dues they give. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
 import type { Claim } from './claims.svelte';
 
-/** A grade's rate: `pct` is a percent with two decimals. */
-export type Rate = { grade: Grade; pct: string };
+/** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
+ *  from the beginning of time when `from` is null. */
+export type Rate = { grade: Grade; pct: string; from: string | null };
 
 export const rates = $state({ sheet: '', list: [] as Rate[] });
 
 /** A rate as entered: a percent, 0.00 or more, with up to two decimals. */
 export const PCT = /^\d{1,4}(\.\d{1,2})?$/;
 
-/** Shown for a due or rate that cannot be worked out (a grade with no rate). */
+/** Shown for a due or rate that cannot be worked out (no rate of the grade applies). */
 export const NA = 'n/a';
 
 function base(sheet: string): string {
@@ -30,16 +31,37 @@ export async function loadRates(sheet: string): Promise<void> {
   if (session.sheet === sheet) rates.list = list;
 }
 
-export async function setRate(grade: Grade, pct: string): Promise<Rate> {
+/** Sets the rate of `grade` from `from` (blank: from the beginning of time), replacing the one
+ *  already set for that grade and from-date. */
+export async function setRate(grade: Grade, pct: string, from: string): Promise<Rate> {
   const sheet = session.sheet;
-  const r = await postJson<Rate>(base(sheet), { grade, pct }, session.user);
-  if (session.sheet === sheet) rates.list = [...rates.list.filter((x) => x.grade !== r.grade), r];
+  const r = await postJson<Rate>(base(sheet), { grade, pct, from }, session.user);
+  if (session.sheet === sheet) {
+    rates.list = [...rates.list.filter((x) => !(x.grade === r.grade && x.from === r.from)), r];
+  }
   return r;
 }
 
-/** The rate of `grade`, or undefined when it has none. */
+/** The rates of `grade`, earliest from-date first (one with none first of all). */
+export function ratesOf(grade: Grade): Rate[] {
+  return rates.list
+    .filter((r) => r.grade === grade)
+    .sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
+}
+
+/** The rate of `grade` in force on `date` (yyyy-mm-dd): the one with the latest from-date on or
+ *  before it, or undefined when none applies. */
+export function rateOn(grade: Grade, date: string): string | undefined {
+  let found: Rate | undefined;
+  for (const r of ratesOf(grade)) {
+    if (r.from === null || r.from <= date) found = r;
+  }
+  return found?.pct;
+}
+
+/** The rate of `grade` in force on the sheet's today, or undefined when none applies. */
 export function rateOf(grade: Grade): string | undefined {
-  return rates.list.find((r) => r.grade === grade)?.pct;
+  return rateOn(grade, session.today);
 }
 
 /** A two-decimal value as a whole number of hundredths. */
@@ -65,9 +87,10 @@ export function dueCents(amount: string, pct: string | undefined): bigint | null
   return neg ? -r : r;
 }
 
-/** A claim's due: the one fixed when it was settled, otherwise worked out from its grade's rate now. */
-export function claimDueCents(c: Claim, pct: string | undefined): bigint | null {
-  return c.due !== null ? hundredths(c.due) : dueCents(c.amount, pct);
+/** A claim's due: the one fixed when it was settled, otherwise worked out from the rate of `grade`
+ *  in force on the claim's date. */
+export function claimDueCents(c: Claim, grade: Grade): bigint | null {
+  return c.due !== null ? hundredths(c.due) : dueCents(c.amount, rateOn(grade, c.date));
 }
 
 export function showDue(cents: bigint | null): string {

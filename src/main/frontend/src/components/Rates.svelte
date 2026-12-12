@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { session } from '../session.svelte';
   import { GRADES, type Grade } from '../people.svelte';
-  import { rateOf, setRate, PCT, NA } from '../rates.svelte';
+  import { rateOf, ratesOf, setRate, PCT, NA } from '../rates.svelte';
 
   let grade = $state<Grade>('A');
   let pct = $state('');
+  let from = $state('');
   let formError = $state('');
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -14,9 +16,15 @@
       formError = 'The rate must be a percent, 0.00 or more, with up to two decimals.';
       return;
     }
+    const fromValue = from.trim();
+    if (fromValue && !/^\d{4}-\d{2}-\d{2}$/.test(fromValue)) {
+      formError = 'The from-date must be a date, yyyy-mm-dd.';
+      return;
+    }
     try {
-      await setRate(grade, value);
+      await setRate(grade, value, fromValue);
       pct = '';
+      from = '';
     } catch {
       formError = 'Could not set the rate.';
     }
@@ -32,26 +40,27 @@
       </select>
     </label>
     <label>Rate % <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} /></label>
+    <label>From <input data-testid="rate-form-from" type="date" bind:value={from} /></label>
     <button type="submit" data-testid="rate-form-submit">Set rate</button>
     {#if formError}<p data-testid="rate-form-error" role="alert">{formError}</p>{/if}
   </form>
 
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>Rate %</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>Rate %</th></tr></thead>
     <tbody>
       {#each GRADES as g (g)}
-        {@const current = rateOf(g)}
-        {#if current !== undefined}
-          <tr data-testid="rate-row-{g}-start">
+        {#each ratesOf(g) as r (r.from ?? 'start')}
+          <tr data-testid="rate-row-{g}-{r.from ?? 'start'}">
             <td data-testid="rate-grade">{g}</td>
-            <td data-testid="rate-pct">{current}</td>
+            <td data-testid="rate-from">{r.from ?? 'start'}</td>
+            <td data-testid="rate-pct">{r.pct}</td>
           </tr>
-        {/if}
+        {/each}
       {/each}
     </tbody>
   </table>
 
-  <p>
+  <p>In force on {session.today}:
     {#each GRADES as g (g)}
       <span>Grade {g}: <strong data-testid="rate-current-{g}">{rateOf(g) ?? NA}</strong></span>{' '}
     {/each}
