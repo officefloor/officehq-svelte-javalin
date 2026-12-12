@@ -83,7 +83,7 @@ public final class HolidayController {
 
     /**
      * Works out again the due-by of every claim on the sheet that is neither SETTLED nor VOID and
-     * whose due-by is on or after {@code holiday}: the terms-th business day after its date, for the
+     * whose due-by is on or after {@code holiday} and was not set directly by a steward: the terms-th business day after its date, for the
      * terms it was fixed with, over the holidays on the sheet now.
      */
     private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
@@ -93,7 +93,7 @@ public final class HolidayController {
         List<Due> dues = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ? AND due_by >= ? "
-                        + "AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND terms IS NOT NULL")) {
+                        + "AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND terms IS NOT NULL AND NOT due_by_set")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(holiday));
             try (ResultSet rs = ps.executeQuery()) {

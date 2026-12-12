@@ -343,6 +343,15 @@ export function redateClaim(sheetId: string, id: number, date: string): Promise<
   return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/redate`, { date });
 }
 
+/**
+ * Set a DRAFT, OPEN or PENDING claim's due-by directly to `dueBy` (YYYY-MM-DD); it then stays as set
+ * (a holiday added later does not move it). The store refuses (403) anyone but a steward, (409)
+ * another status or a closed period (old or new due-by), and (400) a missing or malformed date.
+ */
+export function setClaimDueBy(sheetId: string, id: number, dueBy: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheetId)}/claims/${id}/due-by`, { dueBy });
+}
+
 /** The kinds a proof can be. A proof added without a kind chosen is a receipt. */
 export const PROOF_KINDS = ['receipt', 'photo'] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];

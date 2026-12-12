@@ -1813,6 +1813,83 @@ public final class ClaimController {
         }
     }
 
+    /** Body of POST .../claims/{claimId}/due-by: the claim's new due-by (YYYY-MM-DD). */
+    public record DueByRequest(String dueBy) {
+    }
+
+    /** The statuses a claim's due-by may be set directly from. */
+    private static final List<String> DUE_BY_SETTABLE = List.of("DRAFT", "OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/due-by — a steward sets a DRAFT, OPEN or PENDING claim's
+     * due-by directly: CLAIM_DUE_BY_SET naming the claim, ending {@code old=<old due-by> new=<new>}.
+     * A due-by set this way stays as set (a holiday added later does not move it); overdue, the late
+     * charge, grace and the claim's period follow it. Anyone but a steward, any other status, or an
+     * old or new due-by in a closed period is refused and writes nothing.
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        DueByRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(DueByRequest.class);
+        if (body == null || body.dueBy() == null || body.dueBy().isBlank()) {
+            throw new BadRequestResponse("A due-by date for the claim is required");
+        }
+        LocalDate dueBy;
+        try {
+            dueBy = LocalDate.parse(body.dueBy().trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("A date is YYYY-MM-DD");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.lockSheet(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                c.rollback();
+                throw new ForbiddenResponse("Only a steward can set a claim's due-by");
+            }
+            Claim claim;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    claim = claimOf(rs);
+                }
+            }
+            if (!DUE_BY_SETTABLE.contains(claim.status())) {
+                c.rollback();
+                throw new ConflictResponse("A " + claim.status()
+                        + " claim's due-by cannot be set; only a DRAFT, OPEN or PENDING one's can");
+            }
+            LocalDate old = LocalDate.parse(claim.dueBy());
+            PeriodController.refuseIfClosed(c, sheet, old);
+            PeriodController.refuseIfClosed(c, sheet, dueBy);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setDate(1, Date.valueOf(dueBy));
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.setString(4, claim.status());
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("The claim's status changed meanwhile");
+                }
+            }
+            String entry = auditEntry("CLAIM_DUE_BY_SET", sheet, user, personName(c, sheet, claim.personId()),
+                    new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number())
+                    + " old=" + old + " new=" + dueBy;
+            Claim now = claimById(c, sheet, id);
+            Audit.commitAndRecord(c, entry, Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
+            ctx.json(now);
+        }
+    }
+
     /** Body of POST /api/sheets/{id}/claims-redate: the ids of the claims selected and their new date. */
     public record BulkRedateRequest(List<Long> ids, String date) {
     }

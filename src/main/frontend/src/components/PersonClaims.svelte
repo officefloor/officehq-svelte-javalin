@@ -20,6 +20,7 @@
     unlockClaim,
     reassignClaim,
     redateClaim,
+    setClaimDueBy,
     remindClaim,
     waiveClaim,
     assignReview,
@@ -461,6 +462,43 @@
           : e instanceof HttpError && e.status === 400
           ? "A claim is deferred to a date after the sheet's today."
           : 'Could not defer this claim.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  // The new due-by typed to set each claim's due-by to, by claim id.
+  let dueByDates = $state<Record<number, string>>({});
+
+  async function setDueBy(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete claimErrors[claim.id];
+    const to = (dueByDates[claim.id] ?? '').trim();
+    if (claim.status !== 'DRAFT' && claim.status !== 'OPEN' && claim.status !== 'PENDING') {
+      claimErrors[claim.id] = `A ${claim.status} claim's due-by cannot be set; only a draft, open or pending one's can.`;
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      claimErrors[claim.id] = 'Give the new due-by (YYYY-MM-DD) for this claim.';
+      return;
+    }
+    if (closedOn(claim.dueBy) || closedOn(to)) {
+      claimErrors[claim.id] = CLOSED;
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await setClaimDueBy(sheetId, claim.id, to));
+      delete dueByDates[claim.id];
+    } catch (e) {
+      claimErrors[claim.id] =
+        e instanceof HttpError && e.status === 403
+          ? "Only a steward can set a claim's due-by."
+          : e instanceof HttpError && e.status === 409
+          ? "This claim's due-by cannot be set (its status or a closed period forbids it); reload the sheet."
+          : e instanceof HttpError && e.status === 400
+          ? 'Give the new due-by (YYYY-MM-DD) for this claim.'
+          : "Could not set this claim's due-by.";
     } finally {
       changing = null;
     }
@@ -1180,6 +1218,14 @@
                 }} />
               <button type="button" data-testid="claim-redate" disabled={changing === claim.id}
                 onclick={() => redate(claim)}>Re-date</button>
+              <input type="date" data-testid="claim-due-by-new" aria-label="New due-by"
+                value={dueByDates[claim.id] ?? ''}
+                oninput={(e) => {
+                  dueByDates[claim.id] = e.currentTarget.value;
+                  delete claimErrors[claim.id];
+                }} />
+              <button type="button" data-testid="claim-set-due-by" disabled={changing === claim.id}
+                onclick={() => setDueBy(claim)}>Set due-by</button>
               <button type="button" data-testid="claim-void" disabled={changing === claim.id}
                 onclick={() => changeStatus(claim, 'void')}>Void</button>
               <button type="button" data-testid="claim-delete" disabled={changing === claim.id}

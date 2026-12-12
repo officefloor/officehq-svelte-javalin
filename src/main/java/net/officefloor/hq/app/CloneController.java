@@ -308,10 +308,10 @@ public final class CloneController {
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due, "
                             + "opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, "
-                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines, added_seq, waived, proof_photos, held) "
+                            + "locked_by, late_entry, reminded, escalated, ref, tags, void_reason, edited_by, batch, terms, lines, added_seq, waived, proof_photos, held, due_by_set) "
                             + "SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, FALSE, NULL, "
                             + "corrects, due_by, deferred_until, proofs, split_from, NULL, late_entry, reminded, escalated, "
-                            + "ref, tags, void_reason, edited_by, NULL, terms, lines, added_seq, waived, proof_photos, held FROM claim WHERE id = ?",
+                            + "ref, tags, void_reason, edited_by, NULL, terms, lines, added_seq, waived, proof_photos, held, due_by_set FROM claim WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, target);
                 ps.setLong(2, people.get(personId));
