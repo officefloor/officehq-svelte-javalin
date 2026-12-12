@@ -100,10 +100,10 @@ public final class CloneController {
                 + " SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?", to, sheet);
         exec(c, "INSERT INTO sheet_role (sheet_id, user_name, role)"
                 + " SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?", to, sheet);
-        exec(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version)"
-                + " SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, sheet);
-        exec(c, "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
-                + " SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ?", to, sheet);
+        exec(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_claim)"
+                + " SELECT ?, grade, pct, from_date, to_date, version, after_claim FROM rate WHERE sheet_id = ?", to, sheet);
+        exec(c, "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, after_claim)"
+                + " SELECT ?, grade, from_date, version, pct, to_date, after_claim FROM rate_version WHERE sheet_id = ?", to, sheet);
         exec(c, "INSERT INTO holiday (sheet_id, holiday_date)"
                 + " SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?", to, sheet);
         exec(c, "INSERT INTO void_reason (sheet_id, reason)"
@@ -116,7 +116,48 @@ public final class CloneController {
         copyPools(c, sheet, to, people);
         exec(c, "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap)"
                 + " SELECT ?, name, from_date, to_date, claim_cap FROM period WHERE sheet_id = ? ORDER BY id", to, sheet);
-        copyClaims(c, sheet, to, people);
+        Map<Long, Long> claims = copyClaims(c, sheet, to, people);
+        forwardOnly(c, to, claims);
+    }
+
+    /**
+     * Moves the copied forward-only rates' marks (the highest claim id when each was saved) onto the
+     * copies' ids, so the copied claims a rate did not apply to still are not reached by it: the mark
+     * becomes the highest copy id of a claim at or below it.
+     */
+    private static void forwardOnly(Connection c, String to, Map<Long, Long> claims) throws SQLException {
+        for (String table : List.of("rate", "rate_version")) {
+            List<Object[]> rows = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, version, after_claim FROM " + table
+                    + " WHERE sheet_id = ? AND after_claim IS NOT NULL")) {
+                ps.setString(1, to);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        rows.add(new Object[] {rs.getString(1), rs.getDate(2), rs.getInt(3), rs.getLong(4)});
+                    }
+                }
+            }
+            for (Object[] row : rows) {
+                long mark = (Long) row[3];
+                Long moved = null;
+                for (Map.Entry<Long, Long> e : claims.entrySet()) {
+                    if (e.getKey() <= mark && (moved == null || e.getValue() > moved)) {
+                        moved = e.getValue();
+                    }
+                }
+                if (moved != null) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE " + table + " SET after_claim = ?"
+                            + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? AND version = ?")) {
+                        ps.setLong(1, moved);
+                        ps.setString(2, to);
+                        ps.setString(3, (String) row[0]);
+                        ps.setDate(4, (java.sql.Date) row[1]);
+                        ps.setInt(5, (Integer) row[2]);
+                        ps.executeUpdate();
+                    }
+                }
+            }
+        }
     }
 
     /** The people on the sheet (merged and transferred ones are not), in list order: old id to new id. */
@@ -137,7 +178,8 @@ public final class CloneController {
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, retired_from, terms_days, contact, transferred_from, tags)"
-                            + " SELECT ?, name, retired_from, terms_days, contact, transferred_from, tags FROM person WHERE id = ?",
+                            + " SELECT ?, name, retired_from, terms_days, contact, transferred_from, tags"
+                            + " FROM person WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, to);
                 ps.setLong(2, id);
@@ -146,29 +188,32 @@ public final class CloneController {
             }
             ids.put(id, newId);
             exec(c, "INSERT INTO person_grade (sheet_id, person_id, grade, from_date)"
-                    + " SELECT ?, ?, grade, from_date FROM person_grade WHERE person_id = ?", to, newId, id);
+                    + " SELECT ?, ?, grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?",
+                    to, newId, sheet, id);
             exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias)"
-                    + " SELECT ?, ?, alias FROM person_alias WHERE person_id = ? ORDER BY id", to, newId, id);
+                    + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                    to, newId, sheet, id);
             exec(c, "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date)"
-                    + " SELECT ?, ?, from_date, to_date FROM person_hold WHERE person_id = ? ORDER BY id", to, newId, id);
+                    + " SELECT ?, ?, from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                    to, newId, sheet, id);
             exec(c, "INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date)"
-                    + " SELECT ?, ?, from_date, to_date FROM person_retirement WHERE person_id = ? ORDER BY id",
-                    to, newId, id);
+                    + " SELECT ?, ?, from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ?"
+                    + " ORDER BY id", to, newId, sheet, id);
         }
-        // Patrons, in the order they were named.
+        // Patrons, in the order they were named, between people both copied.
         List<long[]> patrons = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY named_seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    patrons.add(new long[] { rs.getLong(1), rs.getLong(2) });
+                    patrons.add(new long[] {rs.getLong(1), rs.getLong(2)});
                 }
             }
         }
-        for (long[] p : patrons) {
-            Long person = ids.get(p[0]);
-            Long patron = ids.get(p[1]);
+        for (long[] link : patrons) {
+            Long person = ids.get(link[0]);
+            Long patron = ids.get(link[1]);
             if (person != null && patron != null) {
                 exec(c, "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)", to, person, patron);
             }
@@ -176,9 +221,9 @@ public final class CloneController {
         return ids;
     }
 
-    /** The pools, in the order added, and their members (people or pools). */
+    /** The sheet's pools, in the order added, with their members (people copied, or other pools). */
     private static void copyPools(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
-        Map<Long, Long> pools = new HashMap<>();
+        Map<Long, Long> pools = new LinkedHashMap<>();
         List<Long> old = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM pool WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -198,30 +243,36 @@ public final class CloneController {
                 pools.put(id, generated(ps));
             }
         }
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, m.member_pool_id, m.share, m.from_date, m.to_date"
-                        + " FROM pool_member m JOIN pool p ON p.id = m.pool_id WHERE p.sheet_id = ? ORDER BY m.id")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Long pool = pools.get(rs.getLong(1));
-                    long person = rs.getLong(2);
-                    Long newPerson = rs.wasNull() ? null : people.get(person);
-                    long member = rs.getLong(3);
-                    Long newMember = rs.wasNull() ? null : pools.get(member);
-                    if (pool == null || (newPerson == null) == (newMember == null)) {
-                        continue;
+        for (Map.Entry<Long, Long> pool : pools.entrySet()) {
+            List<Object[]> members = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id, member_pool_id, share, from_date, to_date FROM pool_member WHERE pool_id = ? ORDER BY id")) {
+                ps.setLong(1, pool.getKey());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long person = rs.getLong(1);
+                        Long personId = rs.wasNull() ? null : person;
+                        long member = rs.getLong(2);
+                        Long memberPool = rs.wasNull() ? null : member;
+                        members.add(new Object[] {personId, memberPool, rs.getBigDecimal(3), rs.getDate(4), rs.getDate(5)});
                     }
-                    exec(c, "INSERT INTO pool_member (pool_id, person_id, member_pool_id, share, from_date, to_date)"
-                            + " VALUES (?, ?, ?, ?, ?, ?)", pool, newPerson, newMember, rs.getBigDecimal(4),
-                            rs.getDate(5), rs.getDate(6));
                 }
+            }
+            for (Object[] m : members) {
+                Long person = m[0] == null ? null : people.get((Long) m[0]);
+                Long memberPool = m[1] == null ? null : pools.get((Long) m[1]);
+                if (person == null && memberPool == null) {
+                    continue;
+                }
+                exec(c, "INSERT INTO pool_member (pool_id, person_id, member_pool_id, share, from_date, to_date)"
+                        + " VALUES (?, ?, ?, ?, ?, ?)", pool.getValue(), person, memberPool, m[2], m[3], m[4]);
             }
         }
     }
 
-    /** The claims of the people copied, with their logs and comments; numbered afresh. */
-    private static void copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
+    /** Copies the claims; old id to new id. */
+    private static Map<Long, Long> copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
+        Map<Long, Long> copied = new HashMap<>();
         List<Source> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.id, cl.person_id, cl.claim_label, cl.due_by, cl.tags, cl.corrects, cl.split_from,"
@@ -280,6 +331,7 @@ public final class CloneController {
                 ps.executeUpdate();
                 claimId = generated(ps);
             }
+            copied.put(s.id(), claimId);
             exec(c, "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due)"
                     + " SELECT ?, ?, status, by_user, log_date, due FROM claim_log WHERE claim_id = ? ORDER BY id",
                     to, claimId, s.id());
@@ -290,6 +342,7 @@ public final class CloneController {
                     + " SELECT ?, ?, label, qty, unit, line_date FROM claim_line WHERE claim_id = ? ORDER BY id",
                     to, claimId, s.id());
         }
+        return copied;
     }
 
     private static long generated(PreparedStatement ps) throws SQLException {

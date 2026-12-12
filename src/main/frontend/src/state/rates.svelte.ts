@@ -20,6 +20,39 @@ export interface Rate {
   /** How many versions the rate has: setting a rate for a grade and from-date that already has one
    *  adds a version; the newest (this one) is the one in force. */
   version: number;
+  /** Forward-only (saved with a from-date on or after the sheet's today): the highest claim id when
+   *  it was saved; it applies only to claims with a higher id. null: applies to every claim. */
+  after: number | null;
+  /** Its older versions, newest first: a claim this version does not apply to takes the newest one
+   *  that does. */
+  older: RateVersion[];
+}
+
+/** An older version of a rate. */
+export interface RateVersion {
+  pct: string;
+  to: string | null;
+  after: number | null;
+}
+
+/** Whether a rate version applies to the claim `claimId`. */
+function appliesTo(v: { after: number | null }, claimId: number): boolean {
+  return v.after === null || claimId > v.after;
+}
+
+/** One level's rates as they apply to the claim `claimId`: a forward-only version saved after the
+ *  claim was added gives way to its newest older version that applies; with none, it is left out. */
+function forClaim(list: Rate[], claimId: number): Rate[] {
+  const out: Rate[] = [];
+  for (const r of list) {
+    if (appliesTo(r, claimId)) {
+      out.push(r);
+      continue;
+    }
+    const v = r.older.find((o) => appliesTo(o, claimId));
+    if (v) out.push({ ...r, pct: v.pct, to: v.to, after: v.after });
+  }
+  return out;
 }
 
 /** `list` the sheet's own rates; `inherited` its ancestors' rates, one list per level, nearest first. */
@@ -113,9 +146,11 @@ function levels(): Rate[][] {
 
 /** The grade's rate in force on `date`: on the sheet, the one whose from-date is the latest on or
  *  before it, unless its to-date is before `date`; with none, the nearest ancestor's; null when no
- *  level has one. */
-export function rateOn(grade: Grade, date: string): string | null {
-  for (const list of levels()) {
+ *  level has one. With `claimId`, the rate for that claim: forward-only rates saved after it was
+ *  added are left out; without, the rate in force whatever the claim. */
+export function rateOn(grade: Grade, date: string, claimId?: number): string | null {
+  for (const all of levels()) {
+    const list = claimId === undefined ? all : forClaim(all, claimId);
     const best = latestRate(list, grade, date);
     if (best !== null && (best.to === null || best.to >= date)) return best.pct;
   }
@@ -228,7 +263,7 @@ export function claimDueCents(claim: Claim, person: Person): bigint | null {
   const rounding = roundingOn(roundingDate(claim));
   const base = isBound(claim)
     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
-    : dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding);
+    : dueCents(cents(claim.amount), rateOn(grade, claim.date, claim.id), rounding);
   const charged = withLateCharge(claim, base);
   return isCorrection(claim) ? charged : floored(charged, claim.date);
 }

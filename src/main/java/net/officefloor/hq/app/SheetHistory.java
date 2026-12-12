@@ -114,12 +114,32 @@ public final class SheetHistory {
             exec(c, "UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(date), sheet);
             return;
         }
+        // The today the sheet had at the end of {@code date} (null: before its first today).
+        LocalDate thenToday = null;
+        try (PreparedStatement ps = c.prepareStatement("SELECT was_today FROM sheet_snapshot"
+                + " WHERE sheet_id = ? AND was_today <= ? AND new_today > ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    thenToday = rs.getDate(1).toLocalDate();
+                }
+            }
+        }
         Past then = restore(c, sheet, date);
         if (then == null) {
             then = apply(c, sheet, date, empty(c, sheet));
+            thenToday = null;
         }
-        // A snapshot of a day is written as the sheet's today leaves it: after the end of that day.
-        exec(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND snap_day >= ?", sheet, Date.valueOf(date));
+        // A snapshot of a day is written as the sheet's today leaves it: after the end of that day,
+        // so a snapshot of the today the sheet had then (or a later one) was written after it.
+        if (thenToday == null) {
+            exec(c, "DELETE FROM person_snapshot WHERE sheet_id = ?", sheet);
+        } else {
+            exec(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND snap_day >= ?", sheet,
+                    Date.valueOf(thenToday));
+        }
         // People added since go, with what hangs off them (all put back as kept, above).
         exec(c, "DELETE FROM claim_lock WHERE sheet_id = ?", sheet);
         List<Long> gone = new ArrayList<>();

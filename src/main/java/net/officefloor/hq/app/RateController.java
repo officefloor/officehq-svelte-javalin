@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -42,8 +43,30 @@ public final class RateController {
     }
 
     /** One rate record of a sheet (its newest version): {@code from} null from the beginning of time,
-     *  {@code to} null no end; {@code version} its version number. */
-    record Entry(String grade, BigDecimal pct, LocalDate from, LocalDate to, int version) {
+     *  {@code to} null no end; {@code version} its version number; {@code after} for a forward-only
+     *  rate the highest claim id when it was saved (it applies only to claims with a higher id), null
+     *  when it applies to every claim; {@code older} its older versions, newest first. */
+    record Entry(String grade, BigDecimal pct, LocalDate from, LocalDate to, int version, Long after,
+            List<Entry> older) {
+
+        /** Whether this version applies to the claim {@code claimId}. */
+        boolean appliesTo(long claimId) {
+            return after == null || claimId > after;
+        }
+
+        /** The version of this rate that applies to the claim {@code claimId}: this one, else the
+         *  newest older one that does; null when none does. */
+        Entry forClaim(long claimId) {
+            if (appliesTo(claimId)) {
+                return this;
+            }
+            for (Entry e : older) {
+                if (e.appliesTo(claimId)) {
+                    return e;
+                }
+            }
+            return null;
+        }
     }
 
     /**
@@ -58,9 +81,17 @@ public final class RateController {
         }
 
         /** The grade's rate in force on {@code date}: the sheet's own, else the nearest ancestor's;
-         *  null when no level has one. */
+         *  null when no level has one. Forward-only rates count as any other. */
         BigDecimal on(String grade, LocalDate date) {
-            for (List<Entry> level : levels) {
+            return on(grade, date, null);
+        }
+
+        /** The grade's rate on {@code date} for the claim {@code claimId} (null: the rate in force,
+         *  whatever claim): on each level, a forward-only rate saved after the claim was added is
+         *  left out (its older version that applies to the claim, if any, taking its place). */
+        BigDecimal on(String grade, LocalDate date, Long claimId) {
+            for (List<Entry> all : levels) {
+                List<Entry> level = claimId == null ? all : forClaim(all, claimId);
                 Entry best = latest(level, grade, date);
                 if (best != null && (best.to() == null || !best.to().isBefore(date))) {
                     return best.pct();
@@ -91,10 +122,22 @@ public final class RateController {
                     own.add(e);
                 }
             }
-            own.add(new Entry(grade, pct, null, null, 1));
+            own.add(new Entry(grade, pct, null, null, 1, null, List.of()));
             List<List<Entry>> out = new ArrayList<>(levels);
             out.set(0, own);
             return new Chain(out);
+        }
+
+        /** One level's rates as they apply to the claim {@code claimId}. */
+        private static List<Entry> forClaim(List<Entry> level, long claimId) {
+            List<Entry> out = new ArrayList<>();
+            for (Entry e : level) {
+                Entry v = e.forClaim(claimId);
+                if (v != null) {
+                    out.add(v);
+                }
+            }
+            return out;
         }
 
         /** The grade's rate on one level with the latest from-date on or before {@code date}; null when none. */
@@ -138,23 +181,48 @@ public final class RateController {
         return out;
     }
 
-    /** One sheet's own rate records. */
+    /** One sheet's own rate records, each with its older versions (those numbered below it), newest first. */
     static List<Entry> entries(Connection c, String sheet) throws SQLException {
-        List<Entry> out = new ArrayList<>();
+        List<Entry> olderAll = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?")) {
+                "SELECT grade, pct, from_date, to_date, version, after_claim FROM rate_version WHERE sheet_id = ?"
+                        + " ORDER BY version DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
-                    out.add(new Entry(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
-                            rs.getInt(5)));
+                    olderAll.add(entry(rs, List.of()));
+                }
+            }
+        }
+        List<Entry> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date, to_date, version, after_claim FROM rate WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Entry head = entry(rs, List.of());
+                    List<Entry> older = new ArrayList<>();
+                    for (Entry o : olderAll) {
+                        if (o.grade().equals(head.grade()) && Objects.equals(o.from(), head.from())
+                                && o.version() < head.version()) {
+                            older.add(o);
+                        }
+                    }
+                    out.add(new Entry(head.grade(), head.pct(), head.from(), head.to(), head.version(), head.after(),
+                            older));
                 }
             }
         }
         return out;
+    }
+
+    private static Entry entry(ResultSet rs, List<Entry> older) throws SQLException {
+        Date from = rs.getDate(3);
+        Date to = rs.getDate(4);
+        long after = rs.getLong(6);
+        return new Entry(rs.getString(1), rs.getBigDecimal(2),
+                from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
+                rs.getInt(5), rs.wasNull() ? null : after, older);
     }
 
     /** The rates the sheet's figures take: its own, then its ancestors'. */
@@ -178,9 +246,7 @@ public final class RateController {
             for (String a : ancestors(c, sheet, LEVELS)) {
                 List<Rate> level = new ArrayList<>();
                 for (Entry e : entries(c, a)) {
-                    level.add(new Rate(e.grade(), e.pct().setScale(2).toPlainString(),
-                            e.from() == null ? null : e.from().toString(), e.to() == null ? null : e.to().toString(),
-                            e.version()));
+                    level.add(Rate.of(e));
                 }
                 out.add(level);
             }
@@ -197,26 +263,38 @@ public final class RateController {
      * to-date (the last day it applies), or null when it has no end; {@code version} how many
      * versions it has (the newest, shown, being the one in force).
      */
-    public record Rate(String grade, String pct, String from, String to, int version) {
+    public record Rate(String grade, String pct, String from, String to, int version, Long after,
+            List<Older> older) {
+
+        static Rate of(Entry e) {
+            List<Older> older = new ArrayList<>();
+            for (Entry o : e.older()) {
+                older.add(new Older(o.pct().setScale(2).toPlainString(), o.to() == null ? null : o.to().toString(),
+                        o.after()));
+            }
+            return new Rate(e.grade(), e.pct().setScale(2).toPlainString(),
+                    e.from() == null ? null : e.from().toString(), e.to() == null ? null : e.to().toString(),
+                    e.version(), e.after(), older);
+        }
+    }
+
+    /**
+     * An older version of a rate (newest first): what a claim a newer forward-only version does not
+     * apply to takes. {@code after}: as {@link Rate#after}.
+     */
+    public record Older(String pct, String to, Long after) {
     }
 
     /** GET /api/sheets/{id}/rates — the rates set on the sheet, by grade. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         List<Rate> out = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?"
-                                + " ORDER BY grade, from_date NULLS FIRST")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
-                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
-                            from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
-                }
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<Entry> all = entries(c, sheet);
+            all.sort(Comparator.comparing(Entry::grade)
+                    .thenComparing(Entry::from, Comparator.nullsFirst(Comparator.naturalOrder())));
+            for (Entry e : all) {
+                out.add(Rate.of(e));
             }
         }
         ctx.json(out);
@@ -265,11 +343,21 @@ public final class RateController {
         // cannot both insert.
         Rollup.Snapshot before = Rollup.before(c, sheet);
         Date from = v.from() == null ? null : Date.valueOf(v.from());
+        // A from-date on or after the sheet's today makes it forward-only: it applies only to claims
+        // added after now (with an id above the highest so far).
+        Long after = null;
+        if (v.from() != null && !v.from().isBefore(SheetController.today(c, sheet))) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(id), 0) FROM claim");
+                    ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                after = rs.getLong(1);
+            }
+        }
         // The version it replaces is kept as an older version; the new one takes the next number.
         int version;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
-                        + " SELECT sheet_id, grade, from_date, version, pct, to_date FROM rate"
+                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, after_claim)"
+                        + " SELECT sheet_id, grade, from_date, version, pct, to_date, after_claim FROM rate"
                         + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
             ps.setString(1, sheet);
             ps.setString(2, v.grade());
@@ -295,17 +383,27 @@ public final class RateController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_claim)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, sheet);
             ps.setString(2, v.grade());
             ps.setBigDecimal(3, v.pct());
             ps.setDate(4, from);
             ps.setDate(5, v.to() == null ? null : Date.valueOf(v.to()));
             ps.setInt(6, version);
+            if (after == null) {
+                ps.setNull(7, java.sql.Types.BIGINT);
+            } else {
+                ps.setLong(7, after);
+            }
             ps.executeUpdate();
         }
-        Rate r = new Rate(v.grade(), v.pct().toPlainString(), v.from() == null ? null : v.from().toString(),
-                v.to() == null ? null : v.to().toString(), version);
+        Rate r = null;
+        for (Entry e : entries(c, sheet)) {
+            if (e.grade().equals(v.grade()) && Objects.equals(e.from(), v.from())) {
+                r = Rate.of(e);
+            }
+        }
         List<String> fields = new ArrayList<>(List.of("grade=" + r.grade(), "rate=" + r.pct()));
         if (r.from() != null) {
             fields.add("from=" + r.from());

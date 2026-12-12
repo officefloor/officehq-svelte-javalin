@@ -1055,7 +1055,7 @@ public final class ClaimController {
             BigDecimal threshold = late.settings().reviewThreshold(date);
             if (threshold != null) {
                 BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
-                                rateOn(c, sheet, was.personId(), date),
+                                rateOn(c, sheet, was.id(), was.personId(), date),
                                 late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId());
                 toReview = due != null && due.compareTo(threshold) > 0;
@@ -1079,7 +1079,7 @@ public final class ClaimController {
                 : late.withCharge(bound(was.status(), was.stated()) && was.statedDue() != null
                         ? new BigDecimal(was.statedDue())
                         : liveDue(new BigDecimal(was.amount()),
-                                rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())),
+                                rateOn(c, sheet, was.id(), was.personId(), LocalDate.parse(was.date())),
                                 late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
                                         was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
@@ -1090,7 +1090,7 @@ public final class ClaimController {
             BigDecimal threshold = late.settings().noteThreshold(date);
             if (threshold != null) {
                 BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
-                                rateOn(c, sheet, was.personId(), date),
+                                rateOn(c, sheet, was.id(), was.personId(), date),
                                 late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId());
                 if (due != null && due.compareTo(threshold) > 0) {
@@ -1245,7 +1245,7 @@ public final class ClaimController {
             BigDecimal amount = new BigDecimal(was.amount());
             Late late = Late.of(c, sheet);
             BigDecimal settledDue = late.withCharge(
-                    liveDue(amount, rateOn(c, sheet, was.personId(), date),
+                    liveDue(amount, rateOn(c, sheet, was.id(), was.personId(), date),
                             late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
                     amount, "OPEN", date, LocalDate.parse(was.dueBy()), was.personId());
             try (PreparedStatement ps = c.prepareStatement(
@@ -2086,13 +2086,14 @@ public final class ClaimController {
      * The sheet's rate in force on {@code date} for the grade the person has on that date: the one
      * whose from-date is the latest on or before it (no from-date: from the beginning of time), unless
      * its to-date is before {@code date}; with none, the parent sheets' ({@link RateController.Chain});
-     * null when no level has one.
+     * null when no level has one. Forward-only rates apply only to claims added after them.
      */
-    private static BigDecimal rateOn(Connection c, String sheet, long personId, LocalDate date)
+    private static BigDecimal rateOn(Connection c, String sheet, long claimId, long personId, LocalDate date)
             throws SQLException {
         String grade = PersonController.gradeOn(
                 PersonController.grades(c, sheet).getOrDefault(personId, List.of()), date);
-        return RateController.chain(c, sheet).on(grade, date);
+        // A forward-only rate saved after the claim was added does not apply to it.
+        return RateController.chain(c, sheet).on(grade, date, claimId);
     }
 
     /** Checks a claim's values; a blank date is {@code today}: the sheet's default entry date. */
