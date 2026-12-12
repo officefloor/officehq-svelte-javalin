@@ -8,6 +8,8 @@
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
+  import Periods from './Periods.svelte';
+  import { loadPeriods } from '../periods.svelte';
 
   const claimedTotal = $derived(sumAmounts(claims.list));
 
@@ -34,7 +36,7 @@
     void session.loadCount;
     const sheet = session.sheet;
     reset();
-    Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet)])
+    Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet)])
       .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
 
@@ -90,6 +92,8 @@
 </script>
 
 <Rates />
+
+<Periods />
 
 <section data-testid="people">
   <h2>People</h2>
