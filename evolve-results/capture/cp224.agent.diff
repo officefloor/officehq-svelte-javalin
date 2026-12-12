@@ -1,0 +1,137 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 40113e1..0397ac5 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -66,7 +66,7 @@ export interface Settings {
+   gradeGrace: Partial<Record<Grade, number>>;
+   /** The rounding mode in force on the sheet's today (half-up or half-even); blank: none. */
+   rounding: string;
+-  /** The cap with two decimals: the most a person's due-total can be; blank: none. */
++  /** The cap with two decimals: the most a person's due-total plus their cut total can be; blank: none. */
+   cap: string;
+   /** The proof threshold with two decimals in force on the sheet's today; blank: none. */
+   proofThreshold: string;
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 9e4dcfb..2a6b8b1 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -13,7 +13,7 @@ export interface Sheet {
+   latePct: string;
+   /** The sheet's policy date (YYYY-MM-DD); blank for the sheet's today. */
+   policyDate: string;
+-  /** The sheet's cap (two decimals): the most a person's due-total can be; blank for none. */
++  /** The sheet's cap (two decimals): the most a person's due-total plus their cut total can be; blank for none. */
+   cap: string;
+   /** Every value recorded for the dated settings (floor, late percent, terms, clerk limit, cap), by key. */
+   dated: DatedValues;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 745a1a1..64988a1 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -408,19 +408,29 @@
+     return cap === null ? null : toCents(cap);
+   });
+ 
++  /**
++   * The most a person's due-total can be: the sheet's cap less their cut total, not below 0;
++   * null when there is no cap.
++   */
++  function roomCents(person: Person): number | null {
++    return capCents === null ? null : Math.max(0, capCents - (cutCentsById.get(person.id) ?? 0));
++  }
++
+   /**
+    * A person's due-total as it shows and adds up: the sum of their figures, held to the sheet's cap
+-   * when there is one; n/a is not capped.
++   * less their cut total when there is a cap; n/a is not capped.
+    */
+   function personDueCents(person: Person): number | null {
+     const sum = sumDueCents(person);
+-    return sum === null || capCents === null || sum <= capCents ? sum : capCents;
++    const room = roomCents(person);
++    return sum === null || room === null || sum <= room ? sum : room;
+   }
+ 
+-  /** What the person's figures add up to above the sheet's cap; 0 when within it, or n/a. */
++  /** What the person's figures add up to above the cap less their cut total; 0 when within it, or n/a. */
+   function excessCents(person: Person): number {
+     const sum = sumDueCents(person);
+-    return sum === null || capCents === null || sum <= capCents ? 0 : sum - capCents;
++    const room = roomCents(person);
++    return sum === null || room === null || sum <= room ? 0 : sum - room;
+   }
+ 
+   // The sheet's periods; a claim belongs to the one whose dates contain its due-by, or to none.
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f5d26ca..02bc4f9 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -625,7 +625,10 @@ public final class PersonController {
+         // n/a when the grade has no rate today and no claim keeps a figure (as the screen totals it)
+         BigDecimal dueTotal = anyFigure
+                 || ClaimController.dueNow(c, sheet, person.id(), null, BigDecimal.ZERO, today, java.math.RoundingMode.HALF_EVEN) != null ? sum : null;
+-        return new Stated(figures, counted, Rollup.capped(dueTotal, late.settings().capOn(today)));
++        BigDecimal cap = late.settings().capOn(today);
++        BigDecimal cut = cap == null ? null
++                : Rollup.cutTotals(c, sheet).getOrDefault(person.id(), BigDecimal.ZERO.setScale(2));
++        return new Stated(figures, counted, Rollup.capped(dueTotal, cap, cut));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 5c9157e..c121dbb 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -104,6 +104,7 @@ final class Rollup {
+         Late late = Late.of(c, sheet);
+         DatedSettings floor = late.settings();
+         BigDecimal cap = floor.capOn(today);
++        Map<Long, BigDecimal> cuts = cap == null ? Map.of() : cutTotals(c, sheet);
+         Map<Long, List<ClaimController.Claim>> claimsByPerson = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + ClaimController.CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ?")) {
+@@ -215,7 +216,7 @@ final class Rollup {
+             if (rateOn(rates, Grades.on(first, dated, today), today, null) == null && !keepsFigure) {
+                 due = null;
+             }
+-            due = capped(due, cap);
++            due = capped(due, cap, cuts.getOrDefault(id, zero()));
+             people.put(id, new Figures(row.name(), claimed, due, overdue,
+                     score(settled, overdueCount), overdueCount));
+             claimedTotal = claimedTotal.add(claimed);
+@@ -824,6 +825,35 @@ final class Rollup {
+         return new Preview(count, diff.setScale(2));
+     }
+ 
++    /**
++     * Each person's cut total: their cuts across every pool they are a member of, added up (a pool
++     * that shows no cuts adds nothing), by person id.
++     */
++    static Map<Long, BigDecimal> cutTotals(Connection c, String sheet) throws SQLException {
++        Map<Long, BigDecimal> by = new HashMap<>();
++        for (PoolController.Pool pool : PoolController.pools(c, sheet)) {
++            for (PoolController.Member m : pool.members()) {
++                if (m.personId() == null || m.cut() == null || m.cut().isEmpty()) {
++                    continue;
++                }
++                by.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
++            }
++        }
++        return by;
++    }
++
++    /**
++     * A due-total held to the sheet's cap less the person's cut total (not below 0.00; null cap: no
++     * cap); n/a (null) is not capped.
++     */
++    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, BigDecimal cutTotal) {
++        if (cap == null) {
++            return dueTotal;
++        }
++        BigDecimal room = cap.subtract(cutTotal).max(zero());
++        return capped(dueTotal, room);
++    }
++
+     /** A due-total held to the sheet's cap (null: no cap); n/a (null) is not capped. */
+     static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+         return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap;
