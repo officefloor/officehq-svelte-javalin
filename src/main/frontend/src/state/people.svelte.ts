@@ -305,3 +305,25 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
   if (added.personAdded) people.list.push(added.person);
   claims.list.unshift(added.claim);
 }
+
+/** Merges the person into `intoId`: their claims, aliases, patrons and pool memberships go to the
+ *  other and they leave the sheet. The people, claims, pools and watches are re-read once done. */
+export async function mergePerson(id: number, intoId: number): Promise<void> {
+  const sheet = people.sheet;
+  await postJson<Person>(`${base(sheet)}/${id}/merge`, { into: intoId });
+  if (people.sheet !== sheet) return;
+  const [list, claimList, poolList, watchIds] = await Promise.all([
+    getJson<Person[]>(base(sheet)),
+    fetchClaims(sheet),
+    fetchPools(sheet),
+    getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`),
+  ]);
+  if (people.sheet !== sheet) return;
+  claims.list = claimList;
+  pools.list = poolList;
+  watches.sheet = sheet;
+  watches.ids = watchIds;
+  claimSelection.ids = claimSelection.ids.filter((cid) => claimList.some((c) => c.id === cid));
+  personSelection.ids = personSelection.ids.filter((pid) => list.some((p) => p.id === pid));
+  people.list = list;
+}

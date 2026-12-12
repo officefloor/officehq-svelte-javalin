@@ -104,7 +104,7 @@ public final class PoolController {
                 throw new NotFoundResponse("No such pool");
             }
             String person;
-            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ? AND merged_into IS NULL")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {

@@ -13,6 +13,7 @@
     isWatched,
     addPatron,
     addAlias,
+    mergePerson,
     isRetired,
     personSelection,
     setPersonSelected,
@@ -145,6 +146,40 @@
       };
     } finally {
       aliasAdding.delete(person.id);
+    }
+  }
+
+  // People whose merge is waiting for its answer: another press meanwhile is ignored.
+  const merging = new Set<number>();
+  // The person chosen on each row to merge it into (a person id), not yet merged.
+  let mergeChoices = $state<Record<number, number | undefined>>({});
+
+  async function mergeInto(person: Person): Promise<void> {
+    if (merging.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    const intoId = mergeChoices[person.id];
+    if (intoId === undefined) {
+      rowError = { id: person.id, message: 'Choose the person to merge into.' };
+      return;
+    }
+    if (intoId === person.id) {
+      rowError = { id: person.id, message: 'A person cannot be merged into themself.' };
+      return;
+    }
+    merging.add(person.id);
+    try {
+      await mergePerson(person.id, intoId);
+      mergeChoices[person.id] = undefined;
+    } catch (e) {
+      rowError = {
+        id: person.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'Only a steward can merge, and neither person may be retired.'
+          : 'Could not merge the person.',
+      };
+    } finally {
+      merging.delete(person.id);
     }
   }
 
@@ -655,6 +690,20 @@
               }}
             />
             <button type="button" data-testid="person-alias-add" onclick={() => addAliasTo(person)}>Add alias</button>
+            <select
+              data-testid="person-merge-into"
+              aria-label="Merge into"
+              bind:value={mergeChoices[person.id]}
+              onchange={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            >
+              <option value={undefined}></option>
+              {#each people.list as other (other.id)}
+                <option value={other.id}>{other.name}</option>
+              {/each}
+            </select>
+            <button type="button" data-testid="person-merge" onclick={() => mergeInto(person)}>Merge</button>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <input
               type="date"
