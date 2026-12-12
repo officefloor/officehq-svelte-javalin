@@ -2,7 +2,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
+    people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT } from '../claims.svelte';
   import { loadRates, personDueCents, showDue, showHundredths, overdueOf } from '../rates.svelte';
@@ -23,7 +23,7 @@
   const dueTotal = $derived.by(() => {
     let cents = 0n;
     for (const p of people.list) {
-      cents += personDueCents(liveClaims(p, claimsOf(p.id)), p.grade) ?? 0n;
+      cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
     }
     return showDue(cents);
   });
@@ -33,7 +33,7 @@
     let count = 0;
     let cents = 0n;
     for (const p of people.list) {
-      const o = overdueOf(liveClaims(p, claimsOf(p.id)), p.grade);
+      const o = overdueOf(liveClaims(p, claimsOf(p.id)), p);
       count += o.count;
       cents += o.cents;
     }
@@ -47,6 +47,8 @@
   let submitting = false;
   let name = $state('');
   let grade = $state<Grade>('A');
+  // The date the edited grade applies from; blank is the sheet's today.
+  let gradeFrom = $state('');
   let formError = $state('');
 
   // Every load of a sheet (including re-loading the same one) re-reads its people.
@@ -102,6 +104,7 @@
     editingId = null;
     name = '';
     grade = 'A';
+    gradeFrom = '';
     formError = '';
   }
 
@@ -109,7 +112,8 @@
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
-    grade = p.grade;
+    grade = gradeOf(p) ?? 'A';
+    gradeFrom = '';
     formError = '';
   }
 
@@ -121,12 +125,17 @@
       formError = 'A name is required.';
       return;
     }
+    const from = gradeFrom.trim();
+    if (editingId !== null && from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      formError = 'Type the from-date as yyyy-mm-dd.';
+      return;
+    }
     submitting = true;
     try {
       if (editingId === null) {
         await addPerson(name, grade);
       } else {
-        await updatePerson(editingId, name, grade, editingVersion);
+        await updatePerson(editingId, name, grade, from, editingVersion);
       }
       reset();
     } catch (e) {
@@ -134,7 +143,7 @@
         // Show what is stored now; the editor stays on the version it loaded, so saving again
         // needs the editor opened again.
         name = e.current.name;
-        grade = e.current.grade;
+        grade = gradeOf(e.current) ?? 'A';
         formError = 'Someone else has saved this person since you opened it. Open it again to edit.';
         return;
       }
@@ -164,6 +173,11 @@
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
+    {#if editingId !== null}
+      <label>Grade from
+        <input data-testid="person-form-grade-from" placeholder="today" bind:value={gradeFrom} />
+      </label>
+    {/if}
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save'}</button>
     {#if editingId !== null}
       <button type="button" data-testid="person-form-cancel" onclick={reset}>Cancel</button>

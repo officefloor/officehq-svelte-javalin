@@ -211,7 +211,7 @@ public final class ClaimController {
             boolean stated;
             BigDecimal statedDue;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, p.grade, cl.opened_by, "
+                    "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, cl.person_id, cl.opened_by, "
                             + "cl.stated, cl.stated_due "
                             + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                             + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
@@ -227,7 +227,7 @@ public final class ClaimController {
                     status = rs.getString(6);
                     number = rs.getObject(7, Long.class);
                     due = rs.getBigDecimal(8);
-                    grade = rs.getString(9);
+                    grade = PersonController.gradeOn(c, rs.getLong(9), f.date);
                     openedBy = rs.getString(10);
                     stated = rs.getBoolean(11);
                     statedDue = rs.getBigDecimal(12);

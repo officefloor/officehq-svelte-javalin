@@ -8,8 +8,13 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
 /** A person; `version` is raised by the store on every saved edit. `statementCount` is how many
  *  statements were taken; `statedTotal` (null when it was n/a, or before the first) and
  *  `statementDate` (yyyy-mm-dd) are those of the last one. */
+/** A grade recorded for a person from `from` (yyyy-mm-dd) on; null is from the beginning of time. */
+export type DatedGrade = { grade: Grade; from: string | null };
+
+/** A person; `grades` are the grades recorded for them, earliest from-date first, and `grade` is the
+ *  one in force on the sheet's today when the store answered (use gradeOn / gradeOf instead). */
 export type Person = {
-  id: number; name: string; grade: Grade; version: number;
+  id: number; name: string; grade: Grade | null; grades: DatedGrade[]; version: number;
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from (yyyy-mm-dd); null while not retired. A person with a
    *  date set counts as retired at once, whatever the date. */
@@ -20,6 +25,23 @@ export type Person = {
   /** The ids of the other people on the sheet this person has named as their patrons. */
   patrons: number[];
 };
+
+/** The person's grade in force on `date` (yyyy-mm-dd): the one recorded with the latest from-date
+ *  on or before it, or undefined when none is. */
+export function gradeOn(person: Person, date: string): Grade | undefined {
+  let found: DatedGrade | undefined;
+  for (const g of person.grades) {
+    if (g.from === null || g.from <= date) {
+      if (!found || (g.from !== null && (found.from === null || g.from > found.from))) found = g;
+    }
+  }
+  return found?.grade;
+}
+
+/** The person's grade in force on the sheet's today. */
+export function gradeOf(person: Person): Grade | undefined {
+  return gradeOn(person, session.today);
+}
 
 /** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
 export const view = $state({ showRetired: false });
@@ -90,12 +112,14 @@ function replace(sheet: string, p: Person): void {
   if (session.sheet === sheet) people.list = people.list.map((x) => (x.id === p.id ? p : x));
 }
 
-/** Saves an edit made to `version` of the person; a stale version rejects with StalePersonError. */
-export async function updatePerson(id: number, name: string, grade: Grade, version: number): Promise<Person> {
+/** Saves an edit made to `version` of the person, recording `grade` from `gradeFrom` (blank: the
+ *  sheet's today; a blank from-date with the grade unchanged records nothing). A stale version
+ *  rejects with StalePersonError. */
+export async function updatePerson(id: number, name: string, grade: Grade, gradeFrom: string, version: number): Promise<Person> {
   const sheet = session.sheet;
   let p: Person;
   try {
-    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, version }, session.user);
+    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, version }, session.user);
   } catch (e) {
     const body = e instanceof HttpError ? (e.body as { error?: string; person?: Person } | null) : null;
     if (e instanceof HttpError && e.status === 409 && body?.error === 'stale' && body.person) {

@@ -58,7 +58,7 @@ export function periodDueCents(period: Period): bigint {
   for (const person of people.list) {
     for (const c of liveClaims(person, claimsOf(person.id))) {
       if (period.from <= c.date && c.date <= period.to) {
-        cents += claimDueCents(c, person.grade) ?? 0n;
+        cents += claimDueCents(c, person) ?? 0n;
       }
     }
   }

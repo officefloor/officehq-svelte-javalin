@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit } from '../api/http';
   import {
-    takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, type Person,
+    takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
@@ -14,15 +14,15 @@
   // While the person is held their OPEN claims count in neither figure.
   const live = $derived(liveClaims(person, claims));
   const claimed = $derived(sumAmounts(live));
-  const dueTotal = $derived(showDue(personDueCents(live, person.grade)));
+  const dueTotal = $derived(showDue(personDueCents(live, person)));
   // The counting claims that are OPEN past their due-by.
-  const overdue = $derived(overdueOf(live, person.grade));
+  const overdue = $derived(overdueOf(live, person));
 
   // The people this person names as patrons, by name; backing is their due-totals added up (n/a skipped).
   const patrons = $derived(people.list.filter((p) => person.patrons.includes(p.id)));
   const patronNames = $derived(patrons.map((p) => p.name).sort((a, b) => a.localeCompare(b)).join(', '));
   const backing = $derived(
-    showHundredths(patrons.reduce((sum, p) => sum + (personDueCents(liveClaims(p, claimsOf(p.id)), p.grade) ?? 0n), 0n)),
+    showHundredths(patrons.reduce((sum, p) => sum + (personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n), 0n)),
   );
   // Anyone else on the sheet may be chosen; one already named is refused by the store.
   const candidates = $derived(people.list.filter((p) => p.id !== person.id));
@@ -219,7 +219,7 @@
 <li data-testid="person-row-{person.id}" class="person">
   <div class="person-head">
     <span data-testid="person-name">{person.name}</span>
-    <span>Grade <span data-testid="person-grade">{person.grade}</span></span>
+    <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
     <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
@@ -264,7 +264,7 @@
           <td data-testid="claim-amount">{c.amount}</td>
           <td data-testid="claim-date">{c.date}</td>
           <td data-testid="claim-note">{c.note}</td>
-          <td data-testid="claim-due">{showDue(claimDueCents(c, person.grade))}</td>
+          <td data-testid="claim-due">{showDue(claimDueCents(c, person))}</td>
           <td data-testid="claim-due-by">{dueBy(c)}</td>
           <td data-testid="claim-overdue">{isOverdue(c) ? 'yes' : 'no'}</td>
           <td data-testid="claim-status">{c.status}</td>
