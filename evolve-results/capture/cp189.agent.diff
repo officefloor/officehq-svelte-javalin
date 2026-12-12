@@ -1,0 +1,263 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index fbcecf8..6b73dc7 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -18,6 +18,7 @@
+   let fiscalStart = $state('');
+   let pot = $state('');
+   let proofKinds = $state('');
++  let defaultGrade = $state('');
+   let alertThreshold = $state('');
+   let parent = $state('');
+   let cap = $state('');
+@@ -35,7 +36,7 @@
+   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
+   // The fields typed in since the last save: only those are saved.
+-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, proofKinds: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
++  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, proofKinds: false, defaultGrade: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
+   // The from-date typed for each dated key (blank: the sheet's today).
+   let froms = $state<Record<string, string>>({});
+   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
+@@ -73,6 +74,7 @@
+     const fs = fiscalStart.trim();
+     const pt0 = pot.trim();
+     const pk = proofKinds.trim();
++    const dg = defaultGrade.trim();
+     const at = alertThreshold.trim();
+     const par = parent.trim();
+     const cp = cap.trim();
+@@ -132,6 +134,10 @@
+       settingsError = 'Type the proof kinds as a comma separated list of receipt and photo, or leave it blank for none.';
+       return;
+     }
++    if (changed.defaultGrade && dg !== '' && !(GRADES as readonly string[]).includes(dg)) {
++      settingsError = `Type a default grade of ${GRADES.join(', ')}, or leave it blank for A.`;
++      return;
++    }
+     if (changed.alertThreshold && !ALERT_THRESHOLD.test(at)) {
+       settingsError = 'Type an alert threshold of 0.00 or more, with up to two decimals, or leave it blank for off.';
+       return;
+@@ -271,6 +277,10 @@
+         await saveSetting('proof-kinds', pk);
+         changed.proofKinds = false;
+       }
++      if (changed.defaultGrade) {
++        await saveSetting('default-grade', dg);
++        changed.defaultGrade = false;
++      }
+       if (changed.alertThreshold) {
+         await saveSetting('alert-threshold', at);
+         changed.alertThreshold = false;
+@@ -745,6 +755,26 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-proof-kinds-current">{settings.values['proof-kinds'] ?? ''}</strong></span>
++    <label>
++      Default grade
++      <input
++        data-testid="setting-default-grade"
++        placeholder="A"
++        bind:value={defaultGrade}
++        oninput={() => {
++          settingsError = '';
++          changed.defaultGrade = true;
++        }}
++        onkeydown={(e) => {
++          // Clearing the field, even one already blank, sets A: no input event fires then.
++          if (e.key === 'Delete' || e.key === 'Backspace') {
++            settingsError = '';
++            changed.defaultGrade = true;
++          }
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-default-grade-current">{settings.values['default-grade'] ?? ''}</strong></span>
+     <label>
+       Alert threshold
+       <input
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index a2cc55c..96d1060 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -89,9 +89,9 @@ public final class CloneController {
+     private static void copy(Connection c, String sheet, String to) throws SQLException {
+         // The sheet itself: its today and the settings it keeps in its own row.
+         exec(c, "INSERT INTO sheet (id, today, clerk_limit, floor_due, terms_days, late_pct, policy_date,"
+-                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds)"
++                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade)"
+                 + " SELECT ?, today, clerk_limit, floor_due, terms_days, late_pct, policy_date,"
+-                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds"
++                + " period_numbering_from, cap, grace_days, entry_date, pot, parent_id, settle_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade"
+                 + " FROM sheet WHERE id = ?", to, sheet);
+         exec(c, "INSERT INTO setting_dated (sheet_id, setting_key, from_date, setting_value)"
+                 + " SELECT ?, setting_key, from_date, setting_value FROM setting_dated WHERE sheet_id = ?", to, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d452c93..491a9a3 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -238,7 +238,7 @@ public final class PersonController {
+ 
+     /**
+      * POST /api/sheets/{id}/people-import — per pasted line of {@code name,grade,terms,contact} (terms
+-     * and contact may be absent or blank): a line whose name matches a person on the sheet (by name or
++     * and contact may be absent or blank; a blank grade is the sheet's default grade): a line whose name matches a person on the sheet (by name or
+      * alias, as names are compared) updates that person as the person form's save would — the grade
+      * from the sheet's today, the terms and contact only when the line gives them — writing
+      * PERSON_EDITED; any other line adds a person as the person form adds one. Every line is checked
+@@ -251,6 +251,7 @@ public final class PersonController {
+         ImportInput body = ctx.bodyAsClass(ImportInput.class);
+         String text = body == null || body.text() == null ? "" : body.text();
+         List<PersonInput> inputs = new ArrayList<>();
++        List<Boolean> blankGrades = new ArrayList<>();
+         for (String raw : text.split("\\r?\\n")) {
+             if (raw.isBlank()) {
+                 continue;
+@@ -259,7 +260,10 @@ public final class PersonController {
+             if (parts.length < 2) {
+                 throw new BadRequestResponse("Each line must be name,grade,terms,contact");
+             }
+-            inputs.add(valid(new PersonInput(parts[0], parts[1], "", parts.length > 2 ? parts[2] : "",
++            // A blank grade takes the sheet's default grade, read in the import's transaction.
++            boolean blankGrade = parts[1].isBlank();
++            blankGrades.add(blankGrade);
++            inputs.add(valid(new PersonInput(parts[0], blankGrade ? "A" : parts[1], "", parts.length > 2 ? parts[2] : "",
+                     parts.length > 3 ? parts[3] : "", null, null, "")));
+         }
+         if (inputs.isEmpty()) {
+@@ -295,8 +299,13 @@ public final class PersonController {
+             List<Person> people = new ArrayList<>();
+             int added = 0;
+             int updated = 0;
++            String defaultGrade = SettingController.defaultGrade(c, sheet);
+             for (int i = 0; i < inputs.size(); i++) {
+                 PersonInput in = inputs.get(i);
++                if (blankGrades.get(i)) {
++                    in = new PersonInput(in.name(), defaultGrade, in.gradeFrom(), in.terms(), in.contact(),
++                            in.version(), in.tags(), in.termsFrom());
++                }
+                 Integer terms = in.terms().isEmpty() ? null : Integer.valueOf(in.terms());
+                 String contact = in.contact().isEmpty() ? null : in.contact();
+                 Person match = matches.get(i);
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index f0b1e83..141b9bc 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -7,14 +7,12 @@ import java.sql.SQLException;
+ /**
+  * The quick-add bar: a name and an amount make a DRAFT claim, dated the sheet's entry date (its
+  * today when there is none) with an empty
+- * note, for the person of that name — who is first added with grade A when the sheet has no one of
++ * note, for the person of that name — who is first added with the sheet's default grade (A when blank) when the sheet has no one of
+  * that name. The whole quick-add is one transaction, and the claim is checked before the person is
+  * added, so a refusal leaves no new person behind and writes nothing to the audit file.
+  */
+ public final class QuickAddController {
+ 
+-    private static final String NEW_PERSON_GRADE = "A";
+-
+     private QuickAddController() {
+     }
+ 
+@@ -40,14 +38,15 @@ public final class QuickAddController {
+             ClaimController.Valid valid = ClaimController.check(c, sheet, claimInput);
+             PersonController.Person person = PersonController.byName(c, sheet, name);
+             boolean personAdded = person == null;
++            String newGrade = SettingController.defaultGrade(c, sheet);
+             // Refused before a new person is added when the claim's due-by would fall in a closed
+             // period: a new person has no terms of their own, so theirs are their grade's on the sheet's today.
+             PeriodController.requireOpen(c, sheet, personAdded
+                     ? HolidayController.dueBy(c, sheet, valid.date(),
+-                            SettingController.values(c, sheet).terms(NEW_PERSON_GRADE, SheetController.today(c, sheet)))
++                            SettingController.values(c, sheet).terms(newGrade, SheetController.today(c, sheet)))
+                     : ClaimController.dueByFor(c, sheet, person.id(), valid.date()));
+             if (personAdded) {
+-                person = PersonController.insert(c, sheet, by, name, NEW_PERSON_GRADE);
++                person = PersonController.insert(c, sheet, by, name, newGrade);
+             }
+             ClaimController.Claim claim = ClaimController.insert(c, sheet, by, person.id(), claimInput);
+             return new QuickAdded(person, personAdded, claim);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 98d06c4..7066080 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -108,6 +108,9 @@ public final class SettingController {
+     public static final String PROOF_PHOTO = "photo";
+     /** The kinds a proof may have. */
+     public static final List<String> PROOF_KINDS_ALLOWED = List.of(PROOF_RECEIPT, PROOF_PHOTO);
++    /** The default grade: one of the grades, given to a person added by the quick-add bar or by an
++     *  import line with a blank grade; blank (the start) means A. Not dated. */
++    public static final String DEFAULT_GRADE = "default-grade";
+     /** The fiscal year start month: 1 to 12 (1 to start). Not dated. */
+     public static final String FISCAL_START_MONTH = "fiscal-start-month";
+     private static final Pattern MONTH = Pattern.compile("0?[1-9]|1[0-2]");
+@@ -320,6 +323,8 @@ public final class SettingController {
+             out.put(PARENT, parent == null ? "" : parent);
+             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
+             out.put(PROOF_KINDS, String.join(",", proofKinds(c, sheet)));
++            String defaultGrade = defaultGradeSet(c, sheet);
++            out.put(DEFAULT_GRADE, defaultGrade == null ? "" : defaultGrade);
+             for (String action : RoleController.STANDING.keySet()) {
+                 out.put(PERM + action, RoleController.permission(c, sheet, action));
+             }
+@@ -431,6 +436,24 @@ public final class SettingController {
+             ctx.json(new Setting(key, shown, null));
+             return;
+         }
++        if (DEFAULT_GRADE.equals(key)) {
++            if (!raw.isEmpty() && !GRADES.contains(raw)) {
++                throw new BadRequestResponse("The default grade must be A, B or C, or blank");
++            }
++            Database.transaction(c -> {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
++                    ps.setString(1, raw.isEmpty() ? null : raw);
++                    ps.setString(2, sheet);
++                    if (ps.executeUpdate() == 0) {
++                        throw new NotFoundResponse("No such sheet");
++                    }
++                }
++                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + raw);
++                return null;
++            });
++            ctx.json(new Setting(key, raw, null));
++            return;
++        }
+         if (PROOF_KINDS.equals(key)) {
+             List<String> kinds = new ArrayList<>();
+             if (!raw.isEmpty()) {
+@@ -772,6 +795,26 @@ public final class SettingController {
+         }
+     }
+ 
++    /** The sheet's default grade as set; null when blank. */
++    private static String defaultGradeSet(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++                String v = rs.getString(1);
++                return v == null || v.isEmpty() ? null : v;
++            }
++        }
++    }
++
++    /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
++    static String defaultGrade(Connection c, String sheet) throws SQLException {
++        String v = defaultGradeSet(c, sheet);
++        return v == null ? "A" : v;
++    }
++
+     /** The sheet's proof kinds, in the order they were listed; empty when blank (none). */
+     static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V106__sheet_default_grade.sql b/src/main/resources/db/migration/V106__sheet_default_grade.sql
+new file mode 100644
+index 0000000..3350f40
+--- /dev/null
++++ b/src/main/resources/db/migration/V106__sheet_default_grade.sql
+@@ -0,0 +1,3 @@
++-- The sheet's default grade: the grade a person added by the quick-add bar, or by an import line
++-- with a blank grade, takes; null (blank) means A. Not dated.
++ALTER TABLE sheet ADD COLUMN default_grade VARCHAR(1);
