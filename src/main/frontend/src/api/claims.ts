@@ -196,12 +196,14 @@ export function boundByStatement(claim: Claim): boolean {
 }
 
 /**
- * Whether a claim is deferred on `today`: OPEN, with a deferred-until date `today` has not reached.
- * Until then it counts in no total, is not overdue, cannot be settled and is left unbound by a
- * statement; from that day on it is an OPEN claim like any other.
+ * Whether a claim is deferred on `today`: OPEN (or SETTLED while a statement bound it), not bound by
+ * a statement, with a deferred-until date `today` has not reached. Until then it counts in no total,
+ * is not overdue, cannot be settled and is left unbound by a statement; from that day on it is an
+ * OPEN claim like any other. A bound claim's deferral takes effect only once the binding ends.
  */
 export function isDeferred(claim: Claim, today: string): boolean {
-  return claim.status === 'OPEN' && claim.deferredUntil !== null && today < claim.deferredUntil;
+  return (claim.status === 'OPEN' || claim.status === 'SETTLED') && !boundByStatement(claim)
+    && claim.deferredUntil !== null && today < claim.deferredUntil;
 }
 
 export interface ClaimInput {

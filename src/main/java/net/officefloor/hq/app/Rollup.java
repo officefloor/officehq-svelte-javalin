@@ -591,13 +591,16 @@ final class Rollup {
     }
 
     /**
-     * Whether the claim is deferred now: OPEN, with a deferred-until date the sheet's today has not
-     * reached. Until then it counts in no total, is not overdue, cannot be settled and is left
-     * unbound by a statement; from that day on it is an OPEN claim like any other.
+     * Whether the claim is deferred now: OPEN (or SETTLED while a statement bound it), with a
+     * deferred-until date the sheet's today has not reached, and not bound by a statement. Until then
+     * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement;
+     * from that day on it is an OPEN claim like any other. A claim a statement binds is not deferred
+     * while bound: the deferral takes effect only once the binding ends (the statement is cancelled,
+     * or the next one leaves it unbound), and a claim settled while bound is then deferred too.
      */
     static boolean deferred(ClaimController.Claim claim, LocalDate today) {
-        return claim.status().equals("OPEN") && claim.deferredUntil() != null
-                && today.isBefore(LocalDate.parse(claim.deferredUntil()));
+        return (claim.status().equals("OPEN") || claim.status().equals("SETTLED")) && !boundByStatement(claim)
+                && claim.deferredUntil() != null && today.isBefore(LocalDate.parse(claim.deferredUntil()));
     }
 
     /**
