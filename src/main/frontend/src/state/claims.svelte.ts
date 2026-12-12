@@ -2,6 +2,7 @@
 import { getJson, postJson } from '../api/http';
 import { people, heldOn } from './people.svelte';
 import { session, sheetToday } from './session.svelte';
+import { settings } from './settings.svelte';
 
 export interface Claim {
   id: number;
@@ -110,6 +111,24 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
     status,
     count: claims.list.filter((c) => (c.status as string) === status).length,
   }));
+}
+
+/** Whether a REVIEW claim is review-late: the sheet has a review SLA and the claim's review day (the
+ *  sheet's today when it last went to REVIEW, from its status log) plus the SLA days is before the
+ *  sheet's today. Any other claim, or a sheet with no SLA, is never review-late. */
+export function isReviewLate(claim: Claim): boolean {
+  const sla = (settings.values['review-sla'] ?? '').trim();
+  if (claim.status !== 'REVIEW' || sla === '') return false;
+  let reviewDay: string | undefined;
+  for (const e of claim.log) if (e.status === 'REVIEW') reviewDay = e.date;
+  if (reviewDay === undefined) return false;
+  const limit = new Date(Date.parse(`${reviewDay}T00:00:00Z`) + Number(sla) * 86_400_000).toISOString().slice(0, 10);
+  return limit < sheetToday();
+}
+
+/** How many of the sheet's claims are review-late (see isReviewLate): the summary shows it. */
+export function reviewLateCount(): number {
+  return claims.list.filter(isReviewLate).length;
 }
 
 export type ClaimAction = 'open' | 'review' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';

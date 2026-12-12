@@ -54,7 +54,9 @@ import java.util.regex.Pattern;
  * {@code alert-threshold}, two decimals or blank (off), not dated: a change that moves a person's
  * due-total from at or below it (or none) to above it writes an {@code ALERT} line ({@link Rollup});
  * {@code escalate-after}, whole days or blank (off), not dated: reminding a claim whose previous reminder
- * was at least that many days before the sheet's today escalates it ({@code ESCALATE}), once per claim.
+ * was at least that many days before the sheet's today escalates it ({@code ESCALATE}), once per claim;
+ * {@code review-sla}, whole days or blank (none), not dated: a REVIEW claim whose review day (the sheet's
+ * today when it went to REVIEW) plus the SLA is before the sheet's today is review-late.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
@@ -88,6 +90,9 @@ public final class SettingController {
     /** The escalation gap: whole days; a claim reminded at least that many days after its previous
      *  reminder is escalated, once ever; blank (the start) means off. Not dated. */
     public static final String ESCALATE_AFTER = "escalate-after";
+    /** The review SLA: whole days; a REVIEW claim whose review day plus it is before the sheet's
+     *  today is review-late; blank (the start) means none. Not dated. */
+    public static final String REVIEW_SLA = "review-sla";
     /** The parent sheet: its id, whose rates a grade takes when it has none in force on this sheet;
      *  blank (the start) means none. Not dated. */
     public static final String PARENT = "parent";
@@ -297,6 +302,8 @@ public final class SettingController {
             out.put(ALERT_THRESHOLD, alert == null ? "" : alert.toPlainString());
             Integer escalate = escalateAfter(c, sheet);
             out.put(ESCALATE_AFTER, escalate == null ? "" : escalate.toString());
+            Integer sla = reviewSla(c, sheet);
+            out.put(REVIEW_SLA, sla == null ? "" : sla.toString());
             String parent = RateController.parent(c, sheet);
             out.put(PARENT, parent == null ? "" : parent);
             out.put(FISCAL_START_MONTH, Integer.toString(fiscalStartMonth(c, sheet)));
@@ -346,13 +353,15 @@ public final class SettingController {
             ctx.json(new Setting(key, roles, null));
             return;
         }
-        if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key)) {
+        if (GRACE_DAYS.equals(key) || ESCALATE_AFTER.equals(key) || REVIEW_SLA.equals(key)) {
             if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
                 throw new BadRequestResponse(GRACE_DAYS.equals(key)
                         ? "The grace days must be a whole number of days, 0 or more, or blank"
-                        : "The escalation gap must be a whole number of days, 0 or more, or blank");
+                        : ESCALATE_AFTER.equals(key)
+                        ? "The escalation gap must be a whole number of days, 0 or more, or blank"
+                        : "The review SLA must be a whole number of days, 0 or more, or blank");
             }
-            String column = GRACE_DAYS.equals(key) ? "grace_days" : "escalate_after";
+            String column = GRACE_DAYS.equals(key) ? "grace_days" : ESCALATE_AFTER.equals(key) ? "escalate_after" : "review_sla";
             Integer days = raw.isEmpty() ? null : Integer.parseInt(raw);
             String shown = days == null ? "" : days.toString();
             Database.transaction(c -> {
@@ -732,6 +741,20 @@ public final class SettingController {
                 }
                 BigDecimal pot = rs.getBigDecimal(1);
                 return pot == null ? null : pot.setScale(2);
+            }
+        }
+    }
+
+    /** The sheet's review SLA in days; null when blank (none). */
+    static Integer reviewSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                int d = rs.getInt(1);
+                return rs.wasNull() ? null : d;
             }
         }
     }

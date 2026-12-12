@@ -20,6 +20,7 @@
     addClaimProof,
     splitClaim,
     isDeferred,
+    isReviewLate,
     claimsOf,
     claimSelection,
     setClaimSelected,
@@ -580,6 +581,7 @@
         <td data-testid="claim-period">{periodOf(claim.dueBy)?.name ?? ''}</td>
         <td data-testid="claim-due-by">{dueBy(claim)}</td>
         <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
+        <td data-testid="claim-review-late">{isReviewLate(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</td>
         <td data-testid="claim-reminded">{claim.remindedOn ?? ''}</td>

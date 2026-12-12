@@ -3,7 +3,7 @@
   // The sheet's figures gathered by grade, period and status, worked out from the same state and
   // functions the lists use, so every figure agrees with them.
   import { people, isRetired, GRADES } from '../state/people.svelte';
-  import { statusCounts, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
+  import { statusCounts, reviewLateCount, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
   import { periods, periodDue, periodChange, classicPeriodDue } from '../state/periods.svelte';
   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
@@ -78,6 +78,10 @@
           <td data-testid="summary-status-{s.status}-count">{s.count}</td>
         </tr>
       {/each}
+      <tr>
+        <td>REVIEW late</td>
+        <td data-testid="summary-review-late-count">{reviewLateCount()}</td>
+      </tr>
     </tbody>
   </table>
   <section data-testid="classic-summary">

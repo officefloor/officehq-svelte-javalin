@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, ESCALATE_AFTER, FISCAL_START_MONTH, POT, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, ESCALATE_AFTER, REVIEW_SLA, FISCAL_START_MONTH, POT, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
   import { HttpError } from '../api/http';
@@ -14,6 +14,7 @@
   let entryDate = $state('');
   let graceDays = $state('');
   let escalateAfter = $state('');
+  let reviewSla = $state('');
   let fiscalStart = $state('');
   let pot = $state('');
   let alertThreshold = $state('');
@@ -33,7 +34,7 @@
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, fiscalStart: false, pot: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStart: false, pot: false, alertThreshold: false, parent: false, cap: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false };
   // The from-date typed for each dated key (blank: the sheet's today).
   let froms = $state<Record<string, string>>({});
   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
@@ -67,6 +68,7 @@
     const ed = entryDate.trim();
     const gd = graceDays.trim();
     const ea = escalateAfter.trim();
+    const rs = reviewSla.trim();
     const fs = fiscalStart.trim();
     const pt0 = pot.trim();
     const at = alertThreshold.trim();
@@ -110,6 +112,10 @@
     }
     if (changed.escalateAfter && !ESCALATE_AFTER.test(ea)) {
       settingsError = 'Type an escalation gap as 0 or more whole days, or leave it blank for off.';
+      return;
+    }
+    if (changed.reviewSla && !REVIEW_SLA.test(rs)) {
+      settingsError = 'Type a review SLA as 0 or more whole days, or leave it blank for none.';
       return;
     }
     if (changed.fiscalStart && !FISCAL_START_MONTH.test(fs)) {
@@ -242,6 +248,10 @@
       if (changed.escalateAfter) {
         await saveSetting('escalate-after', ea);
         changed.escalateAfter = false;
+      }
+      if (changed.reviewSla) {
+        await saveSetting('review-sla', rs);
+        changed.reviewSla = false;
       }
       if (changed.fiscalStart) {
         await saveSetting('fiscal-start-month', fs);
@@ -649,6 +659,27 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-escalate-after-current">{figure(settings.values['escalate-after'] ?? '')}</strong></span>
+    <label>
+      Review SLA (days)
+      <input
+        data-testid="setting-review-sla"
+        inputmode="numeric"
+        placeholder="none"
+        bind:value={reviewSla}
+        oninput={() => {
+          settingsError = '';
+          changed.reviewSla = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets none: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.reviewSla = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-review-sla-current">{figure(settings.values['review-sla'] ?? '')}</strong></span>
     <label>
       Fiscal year start month
       <input
