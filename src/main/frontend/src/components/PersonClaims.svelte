@@ -106,7 +106,7 @@
         <td data-testid="claim-amount">{claim.amount}</td>
         <td data-testid="claim-date">{claim.date}</td>
         <td data-testid="claim-note">{claim.note}</td>
-        <td data-testid="claim-due">{claimDue(claim.amount, grade)}</td>
+        <td data-testid="claim-due">{claimDue(claim, grade)}</td>
         <td data-testid="claim-status">{claim.status}</td>
         <td>
           {#each ACTIONS as { action, label } (action)}

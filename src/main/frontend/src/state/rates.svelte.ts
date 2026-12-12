@@ -1,7 +1,7 @@
 // The active sheet's rate for each grade (a percent, two decimals), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, countedCents } from './claims.svelte';
+import { cents, money, countedCents, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 
 export interface Rate {
@@ -51,10 +51,13 @@ function shown(c: bigint | null): string {
   return c === null ? NA : money(Number(c));
 }
 
-export function claimDue(amount: string, grade: Grade): string {
-  return shown(dueCents(cents(amount), grade));
+/** A settled claim's fixed due, or its due at the current rate. */
+export function claimDue(claim: Claim, grade: Grade): string {
+  if (claim.settledDue !== null) return claim.settledDue;
+  return shown(dueCents(cents(claim.amount), grade));
 }
 
+/** A person's due-total stays at the current rate over all their counted claims. */
 function personDueCents(person: Person): bigint | null {
   return dueCents(countedCents(person.id), person.grade);
 }
