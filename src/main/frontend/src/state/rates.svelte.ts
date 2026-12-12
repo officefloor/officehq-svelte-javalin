@@ -300,3 +300,22 @@ export function sheetDueTotal(people: Person[]): string {
 export function sheetOverdueTotal(people: Person[]): string {
   return shown(trimmedSum(people.map((p) => overdueOf(p).cents)));
 }
+
+/** The age buckets a person's due is split by: the days from a claim's date to the sheet's today. */
+export type AgeBucket = '0-30' | '31-60' | '61';
+
+/** A claim's age bucket on the sheet's today; a claim dated after today is 0 to 30 days old. */
+function ageBucket(claim: Claim): AgeBucket {
+  const days = (Date.parse(`${sheetToday()}T00:00:00Z`) - Date.parse(`${claim.date}T00:00:00Z`)) / 86_400_000;
+  return days <= 30 ? '0-30' : days <= 60 ? '31-60' : '61';
+}
+
+/** A person's due of their OPEN and PENDING claims that count, in one age bucket (a claim with no
+ *  figure adds nothing). */
+export function personAgedDue(person: Person, bucket: AgeBucket): string {
+  return shown(
+    claimsOf(person.id)
+      .filter((c) => counts(c) && isOpen(c) && ageBucket(c) === bucket)
+      .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n),
+  );
+}

@@ -29,6 +29,7 @@
     sheetDueTotal,
     personOverdueCount,
     personOverdueTotal,
+    personAgedDue,
     overdueCount,
     sheetOverdueTotal,
   } from '../state/rates.svelte';
@@ -464,7 +465,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -485,6 +486,9 @@
           <td data-testid="person-excess">{personExcess(person)}</td>
           <td data-testid="person-overdue-count">{personOverdueCount(person)}</td>
           <td data-testid="person-overdue-total">{personOverdueTotal(person)}</td>
+          <td data-testid="person-aged-0-30">{personAgedDue(person, '0-30')}</td>
+          <td data-testid="person-aged-31-60">{personAgedDue(person, '31-60')}</td>
+          <td data-testid="person-aged-61">{personAgedDue(person, '61')}</td>
           <td data-testid="person-statement-count">{person.statements}</td>
           <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
           <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
@@ -587,7 +591,7 @@
         <td></td>
         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
         <td data-testid="rollup-overdue-total">{sheetOverdueTotal(people.list)}</td>
-        <td colspan={11 + periods.list.length}></td>
+        <td colspan={14 + periods.list.length}></td>
       </tr>
     </tfoot>
   </table>
