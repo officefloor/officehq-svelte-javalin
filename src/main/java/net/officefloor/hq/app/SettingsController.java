@@ -485,7 +485,7 @@ public final class SettingsController {
             return v == null ? DEFAULT_LATE_PCT : new BigDecimal(v);
         }
 
-        /** The sheet's terms in force on a date: a claim is due by its date plus this many days. */
+        /** The sheet's terms in force on a date: a claim is due by this many business days after its date. */
         int terms(LocalDate date) {
             String v = on("terms", date);
             return v == null ? DEFAULT_TERMS : Integer.parseInt(v);

@@ -769,14 +769,13 @@ public final class ClaimController {
     }
 
     /**
-     * The due-by a claim of the person dated {@code date} is fixed with when it is created: the date
-     * plus the person's own terms, else their grade's, else the sheet's, in force on that date. The
-     * claim belongs to the period this falls in. When that falls on a holiday of the sheet (as the
-     * holidays stand now), it is the next day that is not a holiday.
+     * The due-by a claim of the person dated {@code date} is fixed with when it is created: 
+     * the terms-th business day after it, the terms being the person's own, else their grade's, else
+     * the sheet's, in force on that date. Business days skip every Saturday, Sunday and holiday of
+     * the sheet (as the holidays stand now). The claim belongs to the period this falls in.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return HolidayController.nextWorkingDay(c, sheet,
-                date.plusDays(PersonController.claimTerms(c, sheet, personId, date)));
+        return HolidayController.addBusinessDays(c, sheet, date, PersonController.claimTerms(c, sheet, personId, date));
     }
 
     /**

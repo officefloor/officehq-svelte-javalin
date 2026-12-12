@@ -38,7 +38,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
 /** Every value is the one in force on the sheet's today.
  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
  *  figure a claim's live due is at least (1.00 until it is set); `cap` is the two-decimal figure a person's
- *  due-total is at most, or null when there is none; `terms` is the number of days after
+ *  due-total is at most, or null when there is none; `terms` is the number of business days (skipping weekends and holidays) after
  *  its date a claim is due by (14 until it is set), for a grade without terms of its own in `gradeTerms`; a claim's due-by is fixed when it is created; `latePct` is the two-decimal percent of its figure an
  *  overdue claim gains for every full 30 days overdue (0.00 until it is set); `policyDate` is the
  *  yyyy-mm-dd date before which a claim's live figures round half up (half to even on or after it),

@@ -8,17 +8,21 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The holidays of a sheet: dates, each at most once. A claim's due-by, fixed when it is created, is
- * moved past the holidays on the sheet at that moment ({@link #nextWorkingDay}).
+ * counted in business days, skipping weekends and the holidays on the sheet at that moment
+ * ({@link #addBusinessDays}).
  */
 public final class HolidayController {
 
@@ -95,13 +99,45 @@ public final class HolidayController {
         }
     }
 
-    /** {@code date} itself when it is not a holiday of the sheet, else the next day that is not. */
-    static LocalDate nextWorkingDay(Connection c, String sheet, LocalDate date) throws SQLException {
+    /** The sheet's holidays, as they stand now. */
+    static Set<LocalDate> holidaysOf(Connection c, String sheet) throws SQLException {
+        Set<LocalDate> dates = new HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT holiday_date FROM holiday WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    dates.add(rs.getDate(1).toLocalDate());
+                }
+            }
+        }
+        return dates;
+    }
+
+    /**
+     * The {@code days}-th business day after {@code date} (the date itself for 0 days): counting
+     * forward from the day after it, skipping every Saturday, Sunday and holiday of the sheet.
+     */
+    static LocalDate addBusinessDays(Connection c, String sheet, LocalDate date, int days) throws SQLException {
+        return addBusinessDays(holidaysOf(c, sheet), date, days);
+    }
+
+    /** As {@link #addBusinessDays(Connection, String, LocalDate, int)}, against the given holidays. */
+    public static LocalDate addBusinessDays(Set<LocalDate> holidays, LocalDate date, int days) {
         LocalDate d = date;
-        while (isHoliday(c, sheet, d)) {
+        int counted = 0;
+        while (counted < days) {
             d = d.plusDays(1);
+            if (isBusinessDay(holidays, d)) {
+                counted++;
+            }
         }
         return d;
+    }
+
+    /** Whether the date is neither a Saturday, a Sunday nor one of the holidays. */
+    public static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate date) {
+        DayOfWeek day = date.getDayOfWeek();
+        return day != DayOfWeek.SATURDAY && day != DayOfWeek.SUNDAY && !holidays.contains(date);
     }
 
     private static String text(Object value) {
