@@ -259,7 +259,8 @@ public final class PeriodController {
      * figure at the end of the old year's last period (the figures of their claims that count, due by a
      * date in a period of the old year, OPEN or PENDING at that period's end) to their carried figure for
      * the new year's first period (only when this rollover made that period), writing OPENING_SET for each,
-     * records the rollover (so the last one can be undone) and writes ROLLOVER. A steward only
+     * records the rollover (so the last one can be undone) and writes ROLLOVER, then soft-closes every period
+     * of the old year still open, in start-date order, writing PERIOD_SOFT_CLOSED for each. A steward only
      * (403 for anyone else); a year that is not four digits is refused (400), as is one with no periods (409).
      */
     public static void rollover(Context ctx) throws SQLException {
@@ -364,6 +365,27 @@ public final class PeriodController {
                 }
             }
             Audit.change("ROLLOVER", sheet, by, "fy=FY" + year, "periods=" + made.made());
+            // Every period of the old year still open is soft-closed, in start-date order.
+            record Open(long id, String name, LocalDate from, LocalDate to) {
+            }
+            List<Open> stillOpen = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?"
+                            + " AND closed = FALSE AND soft = FALSE ORDER BY from_date, id")) {
+                ps.setString(1, sheet);
+                ps.setDate(2, Date.valueOf(oldFrom));
+                ps.setDate(3, Date.valueOf(oldTo));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        stillOpen.add(new Open(rs.getLong(1), rs.getString(2),
+                                rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
+                    }
+                }
+            }
+            for (Open p : stillOpen) {
+                String shown = fixFigures(c, sheet, p.from(), p.to(), p.id(), true);
+                Audit.change("PERIOD_SOFT_CLOSED", sheet, by, "period=" + p.name(), "total=" + shown);
+            }
             return new RolledOver(made.made(), all(c, sheet));
         }));
         ctx.json(out);

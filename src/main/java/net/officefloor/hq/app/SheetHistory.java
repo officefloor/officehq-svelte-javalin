@@ -70,6 +70,9 @@ public final class SheetHistory {
                 + " WHERE p.sheet_id = ?", sheet));
         data.put("pool_member", rows(c, "SELECT m.* FROM pool_member m JOIN pool o ON o.id = m.pool_id"
                 + " WHERE o.sheet_id = ?", sheet));
+        data.put("crew", rows(c, "SELECT * FROM crew WHERE sheet_id = ?", sheet));
+        data.put("crew_member", rows(c, "SELECT m.* FROM crew_member m JOIN crew w ON w.id = m.crew_id"
+                + " WHERE w.sheet_id = ?", sheet));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO sheet_snapshot (sheet_id, was_today, new_today, data) VALUES (?, ?, ?, ?)")) {
             ps.setString(1, sheet);
@@ -179,7 +182,8 @@ public final class SheetHistory {
             row.put("ID", sheet);
         }
         data.put("sheet", new ArrayList<>(fresh));
-        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due", "pool_member")) {
+        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due", "pool_member",
+                "crew", "crew_member")) {
             data.put(table, List.of());
         }
         for (String table : REPLACED) {
@@ -240,6 +244,20 @@ public final class SheetHistory {
             exec(c, "DELETE FROM pool_member WHERE pool_id IN (SELECT id FROM pool WHERE sheet_id = ?)", sheet);
             for (Map<String, Object> row : data.get("pool_member")) {
                 insert(c, "pool_member", row);
+            }
+        }
+        // The crews and their members as they were (kept since a merge could move them): a crew added
+        // since goes, a kept one has its lead and members back, in the order they were added.
+        if (data.containsKey("crew") && data.containsKey("crew_member")) {
+            exec(c, "DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE sheet_id = ?)", sheet);
+            deleteOthers(c, "crew", sheet, ids(data.get("crew")));
+            for (Map<String, Object> row : data.get("crew")) {
+                if (update(c, "crew", row, ROW_KEEP) == 0) {
+                    insert(c, "crew", row);
+                }
+            }
+            for (Map<String, Object> row : data.get("crew_member")) {
+                insert(c, "crew_member", row);
             }
         }
         return new Past(ids(data.get("person")), claimIds);
