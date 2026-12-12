@@ -1,0 +1,66 @@
+{
+  "checkpoint": 39,
+  "checkpoint_id": "cp39_claim-log",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202612111-sj/just-solve/chain1",
+  "commit_sha": "f5972cf857b0d726e86bf14fa649430f2eda5b7c",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-11T16:08:13",
+  "seconds": 40,
+  "build_log_file": "cp39.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp39_claim-log.spec.ts::claim log": true,
+      "cp39_claim-log.spec.ts::claim log scenario 1": true,
+      "cp39_claim-log.spec.ts::claim log scenario 2": true,
+      "cp39_claim-log.spec.ts::claim log scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp39_claim-log.spec.ts::claim log",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 2762,
+        "failure": ""
+      },
+      {
+        "test_id": "cp39_claim-log.spec.ts::claim log scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9308,
+        "failure": ""
+      },
+      {
+        "test_id": "cp39_claim-log.spec.ts::claim log scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5048,
+        "failure": ""
+      },
+      {
+        "test_id": "cp39_claim-log.spec.ts::claim log scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 8617,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

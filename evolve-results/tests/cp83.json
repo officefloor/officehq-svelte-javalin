@@ -1,0 +1,66 @@
+{
+  "checkpoint": 83,
+  "checkpoint_id": "cp83_holidays",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202612111-sj/just-solve/chain1",
+  "commit_sha": "ea8c356c025d416fdc1326bae382a27abf5a2e90",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-11T18:59:32",
+  "seconds": 100,
+  "build_log_file": "cp83.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp83_holidays.spec.ts::holidays": true,
+      "cp83_holidays.spec.ts::holidays scenario 1": true,
+      "cp83_holidays.spec.ts::holidays scenario 2": true,
+      "cp83_holidays.spec.ts::holidays scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp83_holidays.spec.ts::holidays",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5670,
+        "failure": ""
+      },
+      {
+        "test_id": "cp83_holidays.spec.ts::holidays scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20243,
+        "failure": ""
+      },
+      {
+        "test_id": "cp83_holidays.spec.ts::holidays scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 42041,
+        "failure": ""
+      },
+      {
+        "test_id": "cp83_holidays.spec.ts::holidays scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16090,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

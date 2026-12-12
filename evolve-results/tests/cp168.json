@@ -1,0 +1,70 @@
+{
+  "checkpoint": 168,
+  "checkpoint_id": "cp168_crews-are-pools",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202612111-sj/just-solve/chain1",
+  "commit_sha": "c47e90e96265756cf28227809eb9b9d8cf15c42c",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-12T04:20:31",
+  "seconds": 92,
+  "build_log_file": "cp168.test.log",
+  "replaced_tests": [
+    "cp166_crews.spec.ts::crews",
+    "cp166_crews.spec.ts::crews scenario 1",
+    "cp167_crew-lead-total.spec.ts::crew lead total scenario 1"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp168_crews-are-pools.spec.ts::crews are pools": true,
+      "cp168_crews-are-pools.spec.ts::crews are pools scenario 1": true,
+      "cp168_crews-are-pools.spec.ts::crews are pools scenario 2": true,
+      "cp168_crews-are-pools.spec.ts::crews are pools scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp168_crews-are-pools.spec.ts::crews are pools",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9632,
+        "failure": ""
+      },
+      {
+        "test_id": "cp168_crews-are-pools.spec.ts::crews are pools scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14749,
+        "failure": ""
+      },
+      {
+        "test_id": "cp168_crews-are-pools.spec.ts::crews are pools scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17231,
+        "failure": ""
+      },
+      {
+        "test_id": "cp168_crews-are-pools.spec.ts::crews are pools scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 30263,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

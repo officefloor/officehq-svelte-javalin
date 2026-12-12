@@ -1,0 +1,66 @@
+{
+  "checkpoint": 175,
+  "checkpoint_id": "cp175_transfer-undo",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202612111-sj/just-solve/chain1",
+  "commit_sha": "cf54a6f24e811bbce76d8607f0cf631a80a13a66",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-12T05:33:55",
+  "seconds": 109,
+  "build_log_file": "cp175.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp175_transfer-undo.spec.ts::transfer undo": true,
+      "cp175_transfer-undo.spec.ts::transfer undo scenario 1": true,
+      "cp175_transfer-undo.spec.ts::transfer undo scenario 2": true,
+      "cp175_transfer-undo.spec.ts::transfer undo scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11018,
+        "failure": ""
+      },
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23342,
+        "failure": ""
+      },
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17494,
+        "failure": ""
+      },
+      {
+        "test_id": "cp175_transfer-undo.spec.ts::transfer undo scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 37690,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp231-0pylnf69
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp231_period-export.spec.ts:6:7 › period export › period export (3.5s)
+  ✓  2 [chromium] › cp231_period-export.spec.ts:25:7 › period export › period export scenario 1 (24.8s)
+  ✓  3 [chromium] › cp231_period-export.spec.ts:802:7 › period export › period export scenario 2 (21.7s)
+  ✓  4 [chromium] › cp231_period-export.spec.ts:1404:7 › period export › period export scenario 3 (24.3s)
+
+  Slow test file: [chromium] › cp231_period-export.spec.ts (1.2m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.3m)

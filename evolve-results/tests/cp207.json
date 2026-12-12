@@ -1,0 +1,66 @@
+{
+  "checkpoint": 207,
+  "checkpoint_id": "cp207_year-end-rollover",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202612111-sj/just-solve/chain1",
+  "commit_sha": "6229e73c103b45f92446d01c8f6d3a6bd9122afa",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-12T10:16:07",
+  "seconds": 98,
+  "build_log_file": "cp207.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp207_year-end-rollover.spec.ts::year end rollover": true,
+      "cp207_year-end-rollover.spec.ts::year end rollover scenario 1": true,
+      "cp207_year-end-rollover.spec.ts::year end rollover scenario 2": true,
+      "cp207_year-end-rollover.spec.ts::year end rollover scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14106,
+        "failure": ""
+      },
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16891,
+        "failure": ""
+      },
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22264,
+        "failure": ""
+      },
+      {
+        "test_id": "cp207_year-end-rollover.spec.ts::year end rollover scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26240,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

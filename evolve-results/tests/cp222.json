@@ -1,0 +1,66 @@
+{
+  "checkpoint": 222,
+  "checkpoint_id": "cp222_dashboard-over-tree",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202612111-sj/just-solve/chain1",
+  "commit_sha": "9950b87ec41be0b574550ab97920d06e3f523194",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-12T13:43:53",
+  "seconds": 87,
+  "build_log_file": "cp222.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp222_dashboard-over-tree.spec.ts::dashboard over tree": true,
+      "cp222_dashboard-over-tree.spec.ts::dashboard over tree scenario 1": true,
+      "cp222_dashboard-over-tree.spec.ts::dashboard over tree scenario 2": true,
+      "cp222_dashboard-over-tree.spec.ts::dashboard over tree scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp222_dashboard-over-tree.spec.ts::dashboard over tree",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13041,
+        "failure": ""
+      },
+      {
+        "test_id": "cp222_dashboard-over-tree.spec.ts::dashboard over tree scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18282,
+        "failure": ""
+      },
+      {
+        "test_id": "cp222_dashboard-over-tree.spec.ts::dashboard over tree scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15773,
+        "failure": ""
+      },
+      {
+        "test_id": "cp222_dashboard-over-tree.spec.ts::dashboard over tree scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16146,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

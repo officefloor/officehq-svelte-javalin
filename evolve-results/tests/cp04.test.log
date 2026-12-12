@@ -1,0 +1,14 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp04-oxipl5hs
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 1 test using 1 worker
+
+  ✓  1 [chromium] › cp04_name-uniqueness.spec.ts:6:7 › name uniqueness › name uniqueness (9.7s)
+
+  1 passed (11.0s)

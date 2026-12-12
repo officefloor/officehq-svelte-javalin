@@ -1,0 +1,71 @@
+{
+  "checkpoint": 236,
+  "checkpoint_id": "cp236_deferred-bound-counts",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202612111-sj/just-solve/chain1",
+  "commit_sha": "ffea9dc2e6e50153e2a88e103ca7254e73fa291f",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-12T15:47:31",
+  "seconds": 100,
+  "build_log_file": "cp236.test.log",
+  "replaced_tests": [
+    "cp160_frozen-carried-and-as-of-tree.spec.ts::frozen carried and as of tree scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp54_viewer-role.spec.ts::viewer role scenario 2",
+    "cp89_claim-tags.spec.ts::claim tags scenario 3"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp236_deferred-bound-counts.spec.ts::deferred bound counts": true,
+      "cp236_deferred-bound-counts.spec.ts::deferred bound counts scenario 1": true,
+      "cp236_deferred-bound-counts.spec.ts::deferred bound counts scenario 2": true,
+      "cp236_deferred-bound-counts.spec.ts::deferred bound counts scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp236_deferred-bound-counts.spec.ts::deferred bound counts",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6303,
+        "failure": ""
+      },
+      {
+        "test_id": "cp236_deferred-bound-counts.spec.ts::deferred bound counts scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21651,
+        "failure": ""
+      },
+      {
+        "test_id": "cp236_deferred-bound-counts.spec.ts::deferred bound counts scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22028,
+        "failure": ""
+      },
+      {
+        "test_id": "cp236_deferred-bound-counts.spec.ts::deferred bound counts scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 33038,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
