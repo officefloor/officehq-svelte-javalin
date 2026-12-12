@@ -1,0 +1,138 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+index 5849978..3748c55 100644
+--- a/src/main/frontend/src/components/Dashboard.svelte
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   // The steward's dashboard: how many claims wait on a steward (PENDING, REVIEW) and how many
+-  // overdue claims count, over the sheet. Each figure is worked out by the same function as the
++  // overdue claims count, over the sheet and all its descendants (their figures loaded with the
++  // sheet's people, as the consolidated figures take them). Each figure is worked out by the same function as the
+   // summary's status counts and the rollup's overdue count. A user who is not a steward (on the
+   // date the figures are for: under an as-of date, the role they had then) sees the cells empty.
+   import { people } from '../state/people.svelte';
+@@ -8,17 +9,21 @@
+   import { overdueCount } from '../state/rates.svelte';
+   import { session } from '../state/session.svelte';
+   import { roleOf } from '../state/settings.svelte';
++  import { descendants } from '../state/descendants.svelte';
+ 
+   const steward = $derived(session.user !== '' && roleOf(session.user) === 'steward');
+   const byStatus = $derived(statusCounts());
+-  const countOf = (status: string) => byStatus.find((s) => s.status === status)?.count ?? 0;
++  const below = $derived(descendants.sheet === people.sheet ? descendants.totals : null);
++  const countOf = (status: string) =>
++    (byStatus.find((s) => s.status === status)?.count ?? 0) + (below?.statusCounts[status] ?? 0);
++  const overdue = $derived(overdueCount(people.list) + (below?.overdueCount ?? 0));
+ </script>
+ 
+ <section data-testid="dashboard">
+   <h2>Steward dashboard</h2>
+   <span>PENDING <strong data-testid="dash-pending-count">{steward ? countOf('PENDING') : ''}</strong></span>
+   <span>REVIEW <strong data-testid="dash-review-count">{steward ? countOf('REVIEW') : ''}</strong></span>
+-  <span>Overdue <strong data-testid="dash-overdue-count">{steward ? overdueCount(people.list) : ''}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{steward ? overdue : ''}</strong></span>
+ </section>
+ 
+ <style>
+diff --git a/src/main/frontend/src/state/descendants.svelte.ts b/src/main/frontend/src/state/descendants.svelte.ts
+index 00fa495..df4fe4f 100644
+--- a/src/main/frontend/src/state/descendants.svelte.ts
++++ b/src/main/frontend/src/state/descendants.svelte.ts
+@@ -14,6 +14,8 @@ export interface DescendantTotals {
+   gradeDueTotals: Record<string, string>;
+   /** Per claim status: how many claims are in it. */
+   statusCounts: Record<string, number>;
++  /** How many overdue claims count, over every descendant sheet. */
++  overdueCount: number;
+   /** Each descendant person's due-total (n/a left out), two decimals. */
+   dueFigures: string[];
+   /** Each descendant person's overdue-total, two decimals. */
+@@ -22,7 +24,7 @@ export interface DescendantTotals {
+   peopleKeys: string[][];
+ }
+ 
+-const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {},
++const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, overdueCount: 0,
+   dueFigures: [], overdueFigures: [], peopleKeys: [] };
+ 
+ export const descendants = $state<{ sheet: string; totals: DescendantTotals }>({
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 1763c39..fad07cb 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -88,7 +88,7 @@ public final class Rollup {
+ 
+     /** The sheet's figures at one moment. */
+     public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal,
+-            String overdueTotal) {
++            String overdueTotal, int overdueCount) {
+ 
+         /**
+          * Audits each person's due-total as this snapshot holds it, one SNAPSHOT line per person in list
+@@ -477,6 +477,7 @@ public final class Rollup {
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         List<BigDecimal> dueFigures = new ArrayList<>();
+         List<BigDecimal> overdueFigures = new ArrayList<>();
++        int sheetOverdueCount = 0;
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
+             ps.setString(1, sheet);
+@@ -531,6 +532,7 @@ public final class Rollup {
+                         kept = true;
+                     }
+                     overdueFigures.add(overdue);
++                    sheetOverdueCount += overdueCount;
+                     boolean na = rates.on(gradeToday, today) == null && !kept;
+                     due = SettingController.capped(due, cap);
+                     claimedTotal = claimedTotal.add(claimed);
+@@ -543,7 +545,7 @@ public final class Rollup {
+             }
+         }
+         return new Snapshot(sheet, people, money(claimedTotal), money(trimmedSum(dueFigures)),
+-                money(trimmedSum(overdueFigures)));
++                money(trimmedSum(overdueFigures)), sheetOverdueCount);
+     }
+ 
+     /** The grades and claim statuses the consolidated figures are given per. */
+@@ -553,13 +555,13 @@ public final class Rollup {
+     /**
+      * The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals;
+      * per grade, the due-totals of the people on it today (retired people left out); per status, how
+-     * many claims are in it; and each person's own due-total (n/a left out), overdue-total and name and
++     * many claims are in it; how many overdue claims count; and each person's own due-total (n/a left out), overdue-total and name and
+      * aliases (as names are compared), for the screen to trim once over the whole tree and count each
+      * person once.
+      */
+     public record Descendants(int people, String dueTotal, String overdueTotal, Map<String, String> gradeDueTotals,
+             Map<String, Integer> statusCounts, List<String> dueFigures, List<String> overdueFigures,
+-            List<List<String>> peopleKeys) {
++            List<List<String>> peopleKeys, int overdueCount) {
+     }
+ 
+     /**
+@@ -568,6 +570,7 @@ public final class Rollup {
+      */
+     static Descendants descendants(Connection c, String sheet) throws SQLException {
+         int count = 0;
++        int overdueCount = 0;
+         BigDecimal due = BigDecimal.ZERO.setScale(2);
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+@@ -584,6 +587,7 @@ public final class Rollup {
+         for (String d : SheetController.descendants(c, sheet)) {
+             Snapshot s = take(c, d);
+             count += s.people().size();
++            overdueCount += s.overdueCount();
+             // Each person's own figures, for the screen to trim once over the whole tree.
+             for (Figures f : s.people().values()) {
+                 if (!NA.equals(f.dueTotal())) {
+@@ -608,7 +612,7 @@ public final class Rollup {
+         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
+         return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts, dueFigures,
+-                overdueFigures, peopleKeys);
++                overdueFigures, peopleKeys, overdueCount);
+     }
+ 
+     /**
