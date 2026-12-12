@@ -4,7 +4,7 @@ import { getJson, postJson } from '../api/http';
 import { sheetToday } from './session.svelte';
 
 /** A viewer sees every screen and figure and may change nothing. */
-export type RoleName = 'clerk' | 'steward' | 'viewer';
+export type RoleName = 'clerk' | 'steward' | 'viewer' | 'restricted';
 
 export interface Role {
   user: string;
@@ -20,7 +20,7 @@ export interface Delegation {
   by: string;
 }
 
-export const ROLES: RoleName[] = ['clerk', 'steward', 'viewer'];
+export const ROLES: RoleName[] = ['clerk', 'steward', 'viewer', 'restricted'];
 
 /** The roles a permission entry may list: a viewer takes no action. */
 export const ACTING_ROLES: RoleName[] = ['clerk', 'steward'];

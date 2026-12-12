@@ -18,13 +18,15 @@ import java.util.List;
 import java.util.Set;
 
 /** The roles a sheet assigns to user names: {@code clerk} (the default for any name), {@code steward}
- *  or {@code viewer} (sees everything, changes nothing). */
+ *  {@code viewer} (sees everything, changes nothing) or {@code restricted} (acts as a clerk, but
+ *  lists only the people of the crews of the person with their name, and that person). */
 public final class RoleController {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
     public static final String VIEWER = "viewer";
-    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    public static final String RESTRICTED = "restricted";
+    private static final Set<String> ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     /** The roles a permission entry may list: a viewer takes no action. */
     private static final Set<String> ACTING_ROLES = Set.of(CLERK, STEWARD);
 
@@ -62,7 +64,7 @@ public final class RoleController {
             throw new BadRequestResponse("A user name is required");
         }
         if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("The role must be clerk, steward or viewer");
+            throw new BadRequestResponse("The role must be clerk, steward, viewer or restricted");
         }
         Role saved = Database.transaction(c -> {
             SheetController.today(c, sheet); // 404 when the sheet does not exist
@@ -135,7 +137,8 @@ public final class RoleController {
     static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
         String entry = permission(c, sheet, action);
         List<String> roles = entry.isEmpty() ? STANDING.get(action) : List.of(entry.split(","));
-        return roles.contains(roleOf(c, sheet, user));
+        String role = roleOf(c, sheet, user);
+        return roles.contains(RESTRICTED.equals(role) ? CLERK : role);
     }
 
     /** Whether the user is a viewer on the sheet. */

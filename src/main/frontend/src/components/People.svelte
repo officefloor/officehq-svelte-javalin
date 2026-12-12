@@ -71,7 +71,8 @@
   }
   import { pools, personCutCents } from '../state/pools.svelte';
   import { session } from '../state/session.svelte';
-  import { GRADE_TERMS, settings } from '../state/settings.svelte';
+  import { GRADE_TERMS, settings, roleOf } from '../state/settings.svelte';
+  import { crews } from '../state/crews.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../state/periods.svelte';
   import { voidReasons, refreshVoidReasons } from '../state/voidReasons.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -558,7 +559,21 @@
   }
 
   // Retired people are listed only when "show retired" is on; every total still counts them.
-  const listed = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
+  // A restricted user sees only the people of the crews they lead or belong to (by a person with
+  // their name) and that person themselves; every total still counts everyone.
+  const visibleIds = $derived.by((): Set<number> | null => {
+    if (roleOf(session.user) !== 'restricted') return null;
+    const own = new Set(people.list.filter((p) => p.name.trim() === session.user.trim()).map((p) => p.id));
+    const ids = new Set(own);
+    for (const crew of crews.list) {
+      const inCrew = [crew.lead.personId, ...crew.members.map((m) => m.personId)];
+      if (inCrew.some((id) => own.has(id))) for (const id of inCrew) ids.add(id);
+    }
+    return ids;
+  });
+  const listed = $derived(
+    people.list.filter((p) => (peopleView.showRetired || !isRetired(p)) && (visibleIds === null || visibleIds.has(p.id))),
+  );
 
   // The signed-in user's sort for this screen; only the order the rows are shown in follows it.
   const sortKey = $derived<PeopleSort>(peopleSort.byUser[session.user] ?? 'added');
