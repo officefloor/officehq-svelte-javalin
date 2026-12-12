@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { people, addPerson, updatePerson, StaleEdit, GRADES, type Grade, type Person } from '../state/people.svelte';
+  import { people, addPerson, updatePerson, takeStatement, StaleEdit, GRADES, type Grade, type Person } from '../state/people.svelte';
   import { claimedBy, claimedTotal } from '../state/claims.svelte';
   import { personDue, dueTotal } from '../state/rates.svelte';
   import PersonClaims from './PersonClaims.svelte';
@@ -13,6 +13,23 @@
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
   let busy = false;
+  // A refused row action, shown on the person it belongs to.
+  let rowError = $state<{ id: number; message: string } | null>(null);
+  // People whose statement is waiting for its answer: another press meanwhile is ignored.
+  const stating = new Set<number>();
+
+  async function statement(person: Person): Promise<void> {
+    if (stating.has(person.id)) return;
+    rowError = null;
+    stating.add(person.id);
+    try {
+      await takeStatement(person.id);
+    } catch {
+      rowError = { id: person.id, message: 'Could not take the statement.' };
+    } finally {
+      stating.delete(person.id);
+    }
+  }
 
   function reset(): void {
     name = '';
@@ -22,6 +39,7 @@
 
   function openEditor(person: Person): void {
     error = '';
+    if (rowError?.id === person.id) rowError = null;
     editingId = person.id;
     editingVersion = person.version;
     name = person.name;
@@ -92,7 +110,7 @@
   </form>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each people.list as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -100,8 +118,15 @@
           <td data-testid="person-grade">{person.grade}</td>
           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
           <td data-testid="person-due-total">{personDue(person)}</td>
+          <td data-testid="person-statement-count">{person.statements}</td>
+          <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+          <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+            <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
+            {#if rowError?.id === person.id}
+              <p data-testid="person-error" role="alert">{rowError.message}</p>
+            {/if}
           </td>
           <td><PersonClaims personId={person.id} grade={person.grade} /></td>
         </tr>
@@ -112,7 +137,7 @@
         <th colspan="2">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{dueTotal(people.list)}</td>
-        <td colspan="2"></td>
+        <td colspan="5"></td>
       </tr>
     </tfoot>
   </table>

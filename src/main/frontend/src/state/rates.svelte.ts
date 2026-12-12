@@ -71,24 +71,31 @@ function shown(c: bigint | null): string {
   return c === null ? NA : money(Number(c));
 }
 
-/** A claim's figure in whole cents: its settled due, or its live due at the rate in force on the
- *  claim's date; null when it has neither. */
+/** Whether a claim keeps a figure of its own, whatever the rates: a settled due, or the figure a
+ *  statement bound it to. */
+function keepsFigure(claim: Claim): boolean {
+  return claim.settledDue !== null || (claim.stated && claim.statedDue !== null);
+}
+
+/** A claim's figure in whole cents: its settled due, the figure its person's last statement bound it
+ *  to, or its live due at the rate in force on the claim's date; null when it has none. */
 function claimDueCents(claim: Claim, grade: Grade): bigint | null {
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
+  if (claim.stated) return claim.statedDue === null ? null : BigInt(cents(claim.statedDue));
   return dueCents(cents(claim.amount), rateOn(grade, claim.date));
 }
 
-/** A settled claim's fixed due, or its due at the rate in force on the claim's date. */
+/** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */
 export function claimDue(claim: Claim, grade: Grade): string {
   return shown(claimDueCents(claim, grade));
 }
 
 /** A person's due-total: the sum of their counted claims' figures (a claim with no figure adds
- *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted settled claim
- *  keeps a figure. */
+ *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted claim keeps a
+ *  figure (settled or stated). */
 function personDueCents(person: Person): bigint | null {
   const counted = claimsOf(person.id).filter(counts);
-  if (rateOf(person.grade) === null && !counted.some((c) => c.settledDue !== null)) return null;
+  if (rateOf(person.grade) === null && !counted.some(keepsFigure)) return null;
   return counted.reduce((sum, c) => sum + (claimDueCents(c, person.grade) ?? 0n), 0n);
 }
 

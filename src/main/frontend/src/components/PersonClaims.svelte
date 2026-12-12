@@ -121,6 +121,7 @@
         <td data-testid="claim-due">{claimDue(claim, grade)}</td>
         <td data-testid="claim-status">{claim.status}</td>
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
+        <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
         <td>
           {#each ACTIONS as { action, label } (action)}
             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>

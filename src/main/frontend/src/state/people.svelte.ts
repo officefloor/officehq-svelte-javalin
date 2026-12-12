@@ -1,6 +1,6 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson, HttpError } from '../api/http';
-import { claims, fetchClaims } from './claims.svelte';
+import { claims, fetchClaims, type Claim } from './claims.svelte';
 import { rates, fetchRates } from './rates.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -12,6 +12,12 @@ export interface Person {
   grade: Grade;
   /** The version of the stored values; a save sends back the version its editor loaded. */
   version: number;
+  /** How many statements the person has had. */
+  statements: number;
+  /** The last statement's due-total ("n/a" when it had none); null before the first statement. */
+  statedTotal: string | null;
+  /** The sheet's today when the last statement was taken; null before the first statement. */
+  statedOn: string | null;
 }
 
 /** A save refused because someone else saved the person since the editor loaded it; `current` is
@@ -75,4 +81,16 @@ export async function updatePerson(id: number, name: string, grade: Grade, versi
     throw e;
   }
   if (people.sheet === sheet) replace(saved);
+}
+
+/** Takes the person's statement: their counting claims are bound to their figures as of now. */
+export async function takeStatement(id: number): Promise<void> {
+  const sheet = people.sheet;
+  const taken = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, {});
+  if (people.sheet !== sheet) return;
+  for (const claim of taken.claims) {
+    const i = claims.list.findIndex((c) => c.id === claim.id);
+    if (i >= 0) claims.list[i] = claim;
+  }
+  replace(taken.person);
 }

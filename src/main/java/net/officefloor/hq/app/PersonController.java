@@ -4,13 +4,16 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** The people kept on a sheet: each has a name and a grade (A, B or C). */
@@ -25,7 +28,25 @@ public final class PersonController {
     public record PersonInput(String name, String grade, Integer version) {
     }
 
-    public record Person(long id, String name, String grade, int version) {
+    /**
+     * A person as sent to the screen, with their statements: how many were taken, and the last one's
+     * due-total ("n/a" when it had none) and date; both null before the first statement.
+     */
+    public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
+            String statedOn) {
+
+        Person(long id, String name, String grade, int version) {
+            this(id, name, grade, version, 0, null, null);
+        }
+
+        Person withStatements(Statements s) {
+            return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn());
+        }
+    }
+
+    /** A person's statements: how many, and the last one's due-total and date. */
+    record Statements(int count, String lastTotal, String lastOn) {
+        static final Statements NONE = new Statements(0, null, null);
     }
 
     /** The reply to a save refused because someone else saved the person since the editor loaded it. */
@@ -97,7 +118,8 @@ public final class PersonController {
                     return new StaleEdit("stale", person(c, sheet, personId));
                 }
             }
-            Person p = new Person(personId, in.name(), in.grade(), in.version() + 1);
+            Person p = new Person(personId, in.name(), in.grade(), in.version() + 1)
+                    .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE));
             audit("PERSON_EDITED", sheet, by, p);
             return p;
         });
@@ -108,7 +130,12 @@ public final class PersonController {
     }
 
     /** The person as stored now, locked for this transaction; 404 when there is no such person. */
-    private static Person person(Connection c, String sheet, long personId) throws SQLException {
+    static Person person(Connection c, String sheet, long personId) throws SQLException {
+        return lockedPerson(c, sheet, personId)
+                .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE));
+    }
+
+    private static Person lockedPerson(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, version FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, personId);
@@ -180,6 +207,27 @@ public final class PersonController {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
+                }
+            }
+        }
+        Map<Long, Statements> statements = statements(c, sheet);
+        out.replaceAll(p -> p.withStatements(statements.getOrDefault(p.id(), Statements.NONE)));
+        return out;
+    }
+
+    /** The statements of every person on the sheet who has any, by person id. */
+    private static Map<Long, Statements> statements(Connection c, String sheet) throws SQLException {
+        Map<Long, Statements> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, due_total, taken_on FROM statement WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal total = rs.getBigDecimal(2);
+                    int count = out.getOrDefault(rs.getLong(1), Statements.NONE).count() + 1;
+                    out.put(rs.getLong(1), new Statements(count,
+                            total == null ? "n/a" : total.setScale(2).toPlainString(),
+                            rs.getDate(3).toLocalDate().toString()));
                 }
             }
         }
