@@ -1,0 +1,41 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f7b26b6..9902e23 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1442,6 +1442,27 @@
+     );
+   }
+ 
++  /** Download the person's row as CSV: one line per cell, with the value as the row shows it. */
++  function exportPerson(person: Person): void {
++    delete personErrors[person.id];
++    delete patronErrors[person.id];
++    const split = splitCents(person);
++    const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? []);
++    const cells: [string, string][] = [
++      ['person-name', nameWithGrade(person, session.today)],
++      ['person-grade', gradeOn(person, session.today)],
++      ['person-claimed', fig(formatCents(claimedCents(person.id)))],
++      ['person-due-total', fig(formatDue(personDueCents(person)))],
++      ['person-statement-count', String(person.statementCount)],
++      ['person-overdue-total', fig(formatCents(personOverdue.cents))],
++      ['person-hold', person.held ? 'yes' : 'no'],
++      ['person-retired', person.retiredFrom !== null ? 'yes' : 'no'],
++      ['person-aliases', (person.aliases ?? []).join(', ')],
++      ['person-score', String(scoreOf(split.scored, personOverdue.count) || 0)],
++    ];
++    downloadCsv(`person-${sheetId}-${person.id}.csv`, toCsv([['cell', 'value'], ...cells]));
++  }
++
+   let moving = $state<number | null>(null);
+ 
+   /** Swap the person with the one above or below them in the list. */
+@@ -2634,6 +2655,8 @@
+                 onclick={() => unstate(person)}>Cancel statement</button>
+               <button type="button" data-testid="person-export-statement"
+                 onclick={() => exportStatement(person)}>Export statement</button>
++              <button type="button" data-testid="person-export"
++                onclick={() => exportPerson(person)}>Export row</button>
+               {#if personErrors[person.id]}
+                 <p role="alert" data-testid="person-error">{personErrors[person.id]}</p>
+               {/if}
