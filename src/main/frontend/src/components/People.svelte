@@ -371,6 +371,24 @@
     downloadCsv(lines, `statement-${person.name}.csv`);
   }
 
+  /** Downloads the person's row as a CSV file: one line per cell, with the value as the row
+   *  shows it. */
+  function exportPerson(person: Person): void {
+    downloadCsv([
+      ['cell', 'value'],
+      ['person-name', nameWithGrade(person)],
+      ['person-grade', gradeNow(person)],
+      ['person-claimed', figure(claimedBy(person.id))],
+      ['person-due-total', figure(personDue(person))],
+      ['person-statement-count', String(person.statements)],
+      ['person-overdue-total', figure(personOverdueTotal(person))],
+      ['person-hold', person.held ? 'yes' : 'no'],
+      ['person-retired', isRetired(person) ? 'yes' : 'no'],
+      ['person-aliases', person.aliases.join(', ')],
+      ['person-score', String(personScore(person))],
+    ], `person-${person.name}.csv`);
+  }
+
   // The last bulk open's counts; cleared while the next one runs.
   let bulkResult = $state<{ opened: number; refused: number } | null>(null);
   let bulkError = $state('');
@@ -1349,6 +1367,7 @@
             <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
             <button type="button" data-testid="person-unstate" onclick={() => unstate(person)}>Cancel statement</button>
             <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(person)}>Export statement</button>
+            <button type="button" data-testid="person-export" onclick={() => exportPerson(person)}>Export row</button>
             <input
               type="date"
               data-testid="person-retire-date"
