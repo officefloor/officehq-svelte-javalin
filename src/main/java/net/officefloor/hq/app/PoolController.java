@@ -333,6 +333,16 @@ public final class PoolController {
         return out;
     }
 
+    /** Whether a person is still on their sheet (not transferred off it). */
+    private static boolean onSheet(Connection c, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT transferred_to IS NULL FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
     /** Whether a person is retired now. */
     private static boolean retired(Connection c, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT retired_from IS NOT NULL FROM person WHERE id = ?")) {
@@ -350,8 +360,13 @@ public final class PoolController {
      */
     private static Pool crewPool(Connection c, CrewController.Crew crew) throws SQLException {
         List<CrewController.Member> people = new ArrayList<>();
-        people.add(crew.lead());
+        if (onSheet(c, crew.lead().personId())) {
+            people.add(crew.lead());
+        }
         people.addAll(crew.members());
+        if (people.isEmpty()) {
+            return new Pool(crew.name(), List.of(), BigDecimal.ZERO.setScale(2).toPlainString(), false, true);
+        }
         BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(people.size()), 2, java.math.RoundingMode.HALF_EVEN);
         BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(people.size() - 1)));
         List<Member> members = new ArrayList<>();

@@ -146,6 +146,14 @@ public final class CrewController {
         exec(c, "UPDATE crew_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
     }
 
+    /**
+     * Takes a person transferred off the sheet out of its crews: their memberships go; a crew they
+     * lead stays, with no lead on the sheet (its lead is shown blank and is no part of its pool).
+     */
+    static void transferOut(Connection c, long personId) throws SQLException {
+        exec(c, "DELETE FROM crew_member WHERE person_id = ?", personId);
+    }
+
     /** Takes a person leaving the sheet out of its crews: their memberships, and the crews they lead. */
     static void leave(Connection c, long personId) throws SQLException {
         exec(c, "DELETE FROM crew_member WHERE person_id = ?"
@@ -234,7 +242,9 @@ public final class CrewController {
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, Member> leads = new LinkedHashMap<>();
         Map<Long, List<Member>> members = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT k.id, k.name, p.id, p.name FROM crew k"
+        // A lead transferred off the sheet is no longer on it: their name is blank.
+        try (PreparedStatement ps = c.prepareStatement("SELECT k.id, k.name, p.id,"
+                + " CASE WHEN p.transferred_to IS NULL THEN p.name ELSE '' END FROM crew k"
                 + " JOIN person p ON p.id = k.lead_person_id WHERE k.sheet_id = ? ORDER BY k.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
