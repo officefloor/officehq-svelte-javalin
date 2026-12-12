@@ -12,7 +12,7 @@
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
-  // While the person is held their OPEN claims count in neither figure.
+  // OPEN claims dated within a hold (and not bound by a statement) count in neither figure.
   const live = $derived(liveClaims(person, claims));
   const claimed = $derived(sumAmounts(live));
   const dueTotal = $derived(showDue(personDueCents(live, person)));
@@ -83,18 +83,28 @@
     }
   }
 
+  let holdFrom = $state('');
+  let holdTo = $state('');
   let holding = false;
 
-  async function toggleHold(): Promise<void> {
+  async function addHold(): Promise<void> {
     if (holding) return;
-    holding = true;
     personError = '';
     patronError = '';
     rowError = null;
+    const from = holdFrom.trim();
+    const to = holdTo.trim();
+    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      personError = 'Type the hold dates as yyyy-mm-dd.';
+      return;
+    }
+    holding = true;
     try {
-      await holdPerson(person.id, !person.held);
+      await holdPerson(person.id, from, to);
+      holdFrom = '';
+      holdTo = '';
     } catch {
-      personError = person.held ? 'Could not take the person off hold.' : 'Could not put the person on hold.';
+      personError = 'Could not put the person on hold.';
     } finally {
       holding = false;
     }
@@ -293,8 +303,17 @@
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
     <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
       from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
-    <span>Held <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span></span>
-    <button type="button" data-testid="person-hold-toggle" onclick={toggleHold}>{person.held ? 'Release' : 'Hold'}</button>
+    <span>Held <span data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</span></span>
+    <ul class="holds">
+      {#each person.holds as h, i (i)}
+        <li data-testid="person-hold-line">from {h.from}{h.to === null ? ' on' : ` to ${h.to}`}</li>
+      {/each}
+    </ul>
+    <label>Hold from <input data-testid="person-hold-from" placeholder="today" bind:value={holdFrom}
+      oninput={() => (personError = '')} /></label>
+    <label>to <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo}
+      oninput={() => (personError = '')} /></label>
+    <button type="button" data-testid="person-hold-toggle" onclick={addHold}>Hold</button>
     <label>Retire from <input data-testid="person-retire-date" placeholder="yyyy-mm-dd" bind:value={retireDate}
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>

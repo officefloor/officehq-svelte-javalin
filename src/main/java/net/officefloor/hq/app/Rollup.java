@@ -27,9 +27,13 @@ public final class Rollup {
 
     /**
      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
-     * SETTLED ones, and OPEN or PENDING ones of a person not on hold.
+     * SETTLED ones, OPEN ones bound by a statement (whatever their date), and other OPEN or PENDING
+     * ones not dated within one of their person's holds.
      */
-    static final String COUNTS = "(cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND NOT p.held))";
+    static final String COUNTS = "(cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND cl.stated) "
+            + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT EXISTS (SELECT 1 FROM person_hold h "
+            + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
+            + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date))))";
 
     /** One person's figures: the due-total is null when it is n/a. */
     private record Figures(String name, BigDecimal claimed, BigDecimal due) {
@@ -156,7 +160,7 @@ public final class Rollup {
 
     /**
      * A period's due-total as the screen shows it: the figures of the claims that count (SETTLED,
-     * and OPEN or PENDING of a person not on hold) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
+     * OPEN bound by a statement, and OPEN or PENDING not within a hold) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
      * adds nothing.
      */
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {

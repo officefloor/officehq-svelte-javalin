@@ -19,12 +19,20 @@ export type Person = {
   /** The date the person is retired from (yyyy-mm-dd); null while not retired. A person with a
    *  date set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: while held, their OPEN claims count in no live total (their
-   *  SETTLED claims still do). */
-  held: boolean;
+  /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
+   *  bound by a statement) count in no live total. */
+  holds: Hold[];
   /** The ids of the other people on the sheet this person has named as their patrons. */
   patrons: number[];
 };
+
+/** A hold from `from` to `to` (yyyy-mm-dd, both inclusive); a null `to` runs on without end. */
+export type Hold = { from: string; to: string | null };
+
+/** Whether `date` (yyyy-mm-dd) falls within one of the person's holds. */
+export function heldOn(person: Person, date: string): boolean {
+  return person.holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
+}
 
 /** The person's grade in force on `date` (yyyy-mm-dd): the one recorded with the latest from-date
  *  on or before it, or undefined when none is. */
@@ -54,10 +62,10 @@ export async function retirePerson(id: number, date: string): Promise<Person> {
   return p;
 }
 
-/** Puts the person on hold (true) or takes them off it (false). */
-export async function holdPerson(id: number, held: boolean): Promise<Person> {
+/** Adds a hold to the person from `from` (blank: the sheet's today) to `to` (blank: no end). */
+export async function holdPerson(id: number, from: string, to: string): Promise<Person> {
   const sheet = session.sheet;
-  const p = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held }, session.user);
+  const p = await postJson<Person>(`${base(sheet)}/${id}/hold`, { from, to }, session.user);
   replace(sheet, p);
   return p;
 }
@@ -70,10 +78,11 @@ export async function addPatron(id: number, patronId: number): Promise<Person> {
   return p;
 }
 
-/** The claims of a person that count in the live totals: SETTLED ones, and OPEN or PENDING ones unless the
- *  person is on hold. */
+/** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a
+ *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold. */
 export function liveClaims(person: Person, list: Claim[]): Claim[] {
-  return list.filter((c) => c.status === 'SETTLED' || ((c.status === 'OPEN' || c.status === 'PENDING') && !person.held));
+  return list.filter((c) => c.status === 'SETTLED' || (c.status === 'OPEN' && c.stated)
+    || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date)));
 }
 
 export const people = $state({ sheet: '', list: [] as Person[] });

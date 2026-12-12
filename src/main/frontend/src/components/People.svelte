@@ -17,7 +17,7 @@
   // Retired people have no row unless "show retired" is on; their claims count in every total.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
-  // A held person's OPEN claims count in no total.
+  // OPEN claims dated within a hold (unless bound by a statement) count in no total.
   const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id)))));
 
   // Everyone's due-total added up; a person whose due-total is n/a is skipped.

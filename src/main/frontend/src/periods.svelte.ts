@@ -58,8 +58,8 @@ export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A period's due-total: the dues of the claims that count (SETTLED, and OPEN of a person not
- *  on hold) whose date falls in
+/** A period's due-total: the dues of the claims that count (SETTLED, OPEN bound by a statement, and
+ *  OPEN not dated within a hold) whose date falls in
  *  it, added up; a due that is n/a adds nothing. A closed period keeps the total it had when closed. */
 export function periodDueCents(period: Period): bigint {
   if (period.closed && period.closedTotal !== null) return hundredths(period.closedTotal);
