@@ -49,6 +49,8 @@ export interface Person {
   aliases: string[];
   /** Whether the person's name or an alias is used on another sheet of the sheet's tree. */
   clashing: boolean;
+  /** The id of the sheet the person was transferred from; null: they did not arrive by a transfer. */
+  origin: string | null;
 }
 
 export interface Hold {

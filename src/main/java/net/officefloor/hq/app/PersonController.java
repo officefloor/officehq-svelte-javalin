@@ -77,26 +77,33 @@ public final class PersonController {
      */
     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
             String statedOn, String retiredFrom, boolean held, List<Long> patrons, List<GradeFrom> grades,
-            List<Hold> holds, Integer terms, String contact, List<String> aliases, boolean clashing) {
+            List<Hold> holds, Integer terms, String contact, List<String> aliases, boolean clashing,
+            String origin) {
 
         Person(long id, String name, int version, String retiredFrom, Integer terms, String contact) {
             this(id, name, null, version, 0, null, null, retiredFrom, false, List.of(), List.of(), List.of(), terms,
-                    contact, List.of(), false);
+                    contact, List.of(), false, null);
         }
 
         Person withAliases(List<String> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, List.copyOf(all), clashing);
+                    patrons, grades, holds, terms, contact, List.copyOf(all), clashing, origin);
         }
 
         Person withClashing(boolean c) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, c);
+                    patrons, grades, holds, terms, contact, aliases, c, origin);
+        }
+
+        /** The person as having come, by a transfer, from the sheet {@code from} ({@code null}: not). */
+        Person withOrigin(String from) {
+            return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
+                    patrons, grades, holds, terms, contact, aliases, clashing, from);
         }
 
         Person withHolds(List<Hold> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, !all.isEmpty(),
-                    patrons, grades, List.copyOf(all), terms, contact, aliases, clashing);
+                    patrons, grades, List.copyOf(all), terms, contact, aliases, clashing, origin);
         }
 
         /** Whether {@code date} is within one of the person's holds. */
@@ -106,17 +113,17 @@ public final class PersonController {
 
         Person withStatements(Statements s) {
             return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, clashing);
+                    patrons, grades, holds, terms, contact, aliases, clashing, origin);
         }
 
         Person withPatrons(List<Long> ids) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    List.copyOf(ids), grades, holds, terms, contact, aliases, clashing);
+                    List.copyOf(ids), grades, holds, terms, contact, aliases, clashing, origin);
         }
 
         Person withGrades(List<GradeFrom> all, LocalDate today) {
             return new Person(id, name, PersonController.gradeOn(all, today), version, statements, statedTotal, statedOn,
-                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases, clashing);
+                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases, clashing, origin);
         }
 
         /** The person's grade in force on {@code date}. */
@@ -939,7 +946,7 @@ public final class PersonController {
 
     private static Person lockedPerson(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE id = ? AND sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL FOR UPDATE")) {
+                "SELECT id, name, version, retired_from, terms_days, contact, transferred_from FROM person WHERE id = ? AND sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL FOR UPDATE")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -948,6 +955,7 @@ public final class PersonController {
                 }
                 return new Person(rs.getLong(1), rs.getString(2), rs.getInt(3), date(rs.getDate(4)),
                         rs.getObject(5, Integer.class), rs.getString(6))
+                        .withOrigin(rs.getString(7))
                         .withGrades(grades(c, sheet).getOrDefault(personId, List.of()),
                                 SheetController.today(c, sheet));
             }
@@ -1198,12 +1206,12 @@ public final class PersonController {
     static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
+                "SELECT id, name, version, retired_from, terms_days, contact, transferred_from FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Person(rs.getLong(1), rs.getString(2), rs.getInt(3), date(rs.getDate(4)),
-                            rs.getObject(5, Integer.class), rs.getString(6)));
+                            rs.getObject(5, Integer.class), rs.getString(6)).withOrigin(rs.getString(7)));
                 }
             }
         }

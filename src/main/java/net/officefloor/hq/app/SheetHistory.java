@@ -131,6 +131,10 @@ public final class SheetHistory {
                 }
             }
         }
+        // A person going may have been merged into another going: the link goes first.
+        for (Long id : gone) {
+            exec(c, "UPDATE person SET merged_into = NULL WHERE id = ?", id);
+        }
         for (Long id : gone) {
             exec(c, "DELETE FROM person_alias WHERE person_id = ?", id);
             exec(c, "DELETE FROM pool_member WHERE person_id = ?", id);

@@ -110,12 +110,13 @@ public final class TransferController {
             throws SQLException {
         long newId;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, terms_days, contact) VALUES (?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, terms_days, contact, transferred_from) VALUES (?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, to);
             ps.setString(2, person.name());
             ps.setObject(3, person.terms(), java.sql.Types.INTEGER);
             ps.setString(4, person.contact());
+            ps.setString(5, sheet);
             ps.executeUpdate();
             newId = generated(ps);
         }

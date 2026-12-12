@@ -3,7 +3,8 @@
   import { session } from '../state/session.svelte';
 
   // The sheet's audit lines as the audit file holds them, newest first; with a name in the filter,
-  // only the lines about that person. Read from the file on each show: nothing is kept here.
+  // only the lines about that person, followed (for a person transferred in) by the lines about them
+  // from the sheet they came from, as that sheet's file holds them. Read from the file on each show: nothing is kept here.
   let filter = $state('');
   let lines = $state<string[]>([]);
   let error = $state('');

@@ -1,16 +1,24 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * The audit viewer: a sheet's audit lines as the audit file holds them, newest first, optionally
  * only those about one person (carrying {@code name=<name>} or {@code person=<name>}, the name
- * compared as names are compared: case and surrounding spaces ignored).
+ * compared as names are compared: case and surrounding spaces ignored). When that person arrived on
+ * the sheet by a transfer, the lines about them from the sheet they came from follow, newest first,
+ * up to their transfer to this sheet, and so on back through each sheet they came from.
  */
 public final class AuditController {
 
@@ -18,24 +26,78 @@ public final class AuditController {
     }
 
     /** GET /api/sheets/{id}/audit?name= — the sheet's audit lines, newest first. */
-    public static void list(Context ctx) {
+    public static void list(Context ctx) throws SQLException {
         SessionController.user(ctx);
         String sheet = ctx.pathParam("id").trim();
         String name = ctx.queryParam("name");
         String key = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
-        List<String> lines = Audit.linesOf(sheet);
         List<String> out = new ArrayList<>();
         if (key.isEmpty()) {
-            out.addAll(lines);
+            out.addAll(Audit.linesOf(sheet));
+            Collections.reverse(out);
         } else {
-            Pattern about = Pattern.compile("(?:^| )(?:name|person)=" + Pattern.quote(key) + "(?: |$)");
-            for (String line : lines) {
-                if (about.matcher(line.toLowerCase(Locale.ROOT)).find()) {
-                    out.add(line);
+            out.addAll(about(Audit.linesOf(sheet), key, null));
+            out.addAll(Database.transaction(c -> {
+                List<String> earlier = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                seen.add(sheet);
+                String here = sheet;
+                String from = origin(c, sheet, key, null);
+                while (from != null && seen.add(from)) {
+                    earlier.addAll(about(Audit.linesOf(from), key, here));
+                    String next = origin(c, from, key, here);
+                    here = from;
+                    from = next;
+                }
+                return earlier;
+            }));
+        }
+        ctx.json(out);
+    }
+
+    /**
+     * The lines about the person named {@code key}, newest first; with {@code to}, only those up to
+     * (and including) the last line of their transfer to the sheet {@code to}.
+     */
+    private static List<String> about(List<String> lines, String key, String to) {
+        Pattern about = Pattern.compile("(?:^| )(?:name|person)=" + Pattern.quote(key) + "(?: |$)");
+        List<String> out = new ArrayList<>();
+        for (String line : lines) {
+            if (about.matcher(line.toLowerCase(Locale.ROOT)).find()) {
+                out.add(line);
+            }
+        }
+        if (to != null) {
+            String moved = " to=" + to + " ";
+            for (int i = out.size() - 1; i >= 0; i--) {
+                String line = out.get(i);
+                if (line.startsWith("PERSON_TRANSFERRED ") && (line + " ").contains(moved)) {
+                    out = new ArrayList<>(out.subList(0, i + 1));
+                    break;
                 }
             }
         }
         Collections.reverse(out);
-        ctx.json(out);
+        return out;
+    }
+
+    /**
+     * The sheet the person named {@code key} came from by a transfer: the person on the sheet now
+     * ({@code to} null), or the one who was transferred from it to the sheet {@code to}; null when
+     * there is no such person or they did not arrive by a transfer.
+     */
+    private static String origin(Connection c, String sheet, String key, String to) throws SQLException {
+        String sql = "SELECT transferred_from FROM person WHERE sheet_id = ? AND name_key = ? AND merged_into IS NULL"
+                + (to == null ? " AND transferred_to IS NULL" : " AND transferred_to = ?") + " ORDER BY id DESC";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            if (to != null) {
+                ps.setString(3, to);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
     }
 }
