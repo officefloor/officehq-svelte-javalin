@@ -1,0 +1,222 @@
+diff --git a/src/main/frontend/src/state/holidays.svelte.ts b/src/main/frontend/src/state/holidays.svelte.ts
+index 4b3640b..f7c84bb 100644
+--- a/src/main/frontend/src/state/holidays.svelte.ts
++++ b/src/main/frontend/src/state/holidays.svelte.ts
+@@ -1,7 +1,9 @@
+ // The active sheet's holidays (yyyy-mm-dd), each on the list once. A claim's due-by, fixed by the
+-// server when the claim is created, is moved past the holidays on the sheet then.
++// server when the claim is created, is moved past the holidays on the sheet then; adding a holiday
++// re-fixes the due-by of every claim not SETTLED or VOID whose due-by is on or after it.
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
++import { claims, fetchClaims } from './claims.svelte';
+ 
+ export const holidays = $state({ sheet: '', list: [] as string[] });
+ 
+@@ -13,9 +15,12 @@ export function fetchHolidays(sheet: string): Promise<string[]> {
+   return getJson<string[]>(base(sheet));
+ }
+ 
+-/** Add a holiday; rejects when refused (the date is already on the list). */
++/** Add a holiday, then re-read the claims (their due-by may have moved); rejects when refused
++ *  (the date is already on the list). */
+ export async function addHoliday(date: string): Promise<void> {
+   const sheet = holidays.sheet;
+   const added = (await postJson<{ date: string }>(base(sheet), { date })).date;
+   if (holidays.sheet === sheet && !holidays.list.includes(added)) holidays.list.push(added);
++  const claimList = await fetchClaims(sheet);
++  if (claims.sheet === sheet) claims.list = claimList;
+ }
+diff --git a/src/main/java/db/migration/V58__claim_terms.java b/src/main/java/db/migration/V58__claim_terms.java
+new file mode 100644
+index 0000000..a9ff7d7
+--- /dev/null
++++ b/src/main/java/db/migration/V58__claim_terms.java
+@@ -0,0 +1,66 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.SettingController;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Each claim keeps the terms (business days) its due-by was fixed with, so a holiday added later can
++ * work its due-by out again. For a stored claim they are recovered from its due-by: at least the
++ * business days from its date to its due-by over the sheet's holidays now, at most the weekdays (a
++ * holiday added after it was fixed did not move it); the terms its person takes on its date decide
++ * when they fall in that range, else the least.
++ */
++public class V58__claim_terms extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        try (Statement s = c.createStatement()) {
++            s.execute("ALTER TABLE claim ADD COLUMN terms_days INT");
++        }
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id, holiday_date FROM holiday");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) {
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, sheet_id, claim_date, due_by, person_id FROM claim");
++                ResultSet rs = ps.executeQuery();
++                PreparedStatement up = c.prepareStatement("UPDATE claim SET terms_days = ? WHERE id = ?")) {
++            while (rs.next()) {
++                Set<LocalDate> sheetHolidays = holidays.getOrDefault(rs.getString(2), Set.of());
++                LocalDate date = rs.getDate(3).toLocalDate();
++                LocalDate dueBy = rs.getDate(4).toLocalDate();
++                int low = 0;
++                int high = 0;
++                for (LocalDate d = date.plusDays(1); !d.isAfter(dueBy); d = d.plusDays(1)) {
++                    java.time.DayOfWeek w = d.getDayOfWeek();
++                    if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY) {
++                        high++;
++                        if (!sheetHolidays.contains(d)) {
++                            low++;
++                        }
++                    }
++                }
++                int expected = SettingController.termsOn(c, rs.getString(2), rs.getLong(5), date);
++                up.setInt(1, expected >= low && expected <= high ? expected : low);
++                up.setLong(2, rs.getLong(1));
++                up.executeUpdate();
++            }
++        }
++        try (Statement s = c.createStatement()) {
++            s.execute("ALTER TABLE claim ALTER COLUMN terms_days SET NOT NULL");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 5eef3f7..3a168a7 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -354,11 +354,12 @@ public final class ClaimController {
+         PersonController.requireNotRetiredOn(c, sheet, personId, in.date());
+         requireCorrectable(c, sheet, personId, in);
+         // The claim belongs to the period holding the due-by it is fixed with now.
+-        LocalDate dueBy = dueByFor(c, sheet, personId, in.date());
++        int terms = SettingController.termsOn(c, sheet, personId, in.date());
++        LocalDate dueBy = HolidayController.dueBy(c, sheet, in.date(), terms);
+         PeriodController.requireOpen(c, sheet, dueBy);
+         boolean late = PeriodController.softClosed(c, sheet, dueBy);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by, late_entry, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by, late_entry, ref, tags, terms_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+@@ -371,6 +372,7 @@ public final class ClaimController {
+             ps.setBoolean(9, late);
+             ps.setString(10, ref);
+             ps.setString(11, tags);
++            ps.setInt(12, terms);
+             ps.executeUpdate();
+             useTags(c, sheet, tags);
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+@@ -1342,7 +1344,8 @@ public final class ClaimController {
+                     throw new ConflictResponse("The claim was changed by someone else");
+                 }
+             }
+-            LocalDate dueBy = dueByFor(c, sheet, was.personId(), date);
++            int terms = SettingController.termsOn(c, sheet, was.personId(), date);
++            LocalDate dueBy = HolidayController.dueBy(c, sheet, date, terms);
+             // The new claim is a late entry when its own due-by falls in a soft-closed period.
+             boolean late = PeriodController.softClosed(c, sheet, dueBy);
+             Integer sheetNumber = null;
+@@ -1356,8 +1359,8 @@ public final class ClaimController {
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, listed, due_by, status,"
+-                            + " claim_label, claim_number, opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?,"
+-                            + " (SELECT tags FROM claim WHERE id = ? AND sheet_id = ?))",
++                            + " claim_label, claim_number, opened_by, split_from, late_entry, tags, terms_days) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?,"
++                            + " (SELECT tags FROM claim WHERE id = ? AND sheet_id = ?), ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, was.personId());
+@@ -1373,6 +1376,7 @@ public final class ClaimController {
+                 ps.setBoolean(12, late);
+                 ps.setLong(13, was.id());
+                 ps.setString(14, sheet);
++                ps.setInt(15, terms);
+                 ps.executeUpdate();
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+diff --git a/src/main/java/net/officefloor/hq/app/HolidayController.java b/src/main/java/net/officefloor/hq/app/HolidayController.java
+index c132d3f..a7223c8 100644
+--- a/src/main/java/net/officefloor/hq/app/HolidayController.java
++++ b/src/main/java/net/officefloor/hq/app/HolidayController.java
+@@ -16,8 +16,8 @@ import java.util.Set;
+ 
+ /**
+  * The sheet's holidays: dates, each on the list once. A claim's due-by, when it is fixed at
+- * creation, counts business days past them ({@link #dueBy}); a holiday added later leaves existing
+- * due-by dates as they are.
++ * creation, counts business days past them ({@link #dueBy}); a holiday added later re-fixes the
++ * due-by of every claim not SETTLED or VOID whose due-by is on or after it ({@link #redate}).
+  */
+ public final class HolidayController {
+ 
+@@ -52,7 +52,7 @@ public final class HolidayController {
+         }
+         Database.transaction(c -> {
+             // Locks the sheet's row (404 when there is none), so holidays are added one at a time.
+-            Rollup.before(c, sheet);
++            Rollup.Snapshot before = Rollup.before(c, sheet);
+             if (dates(c, sheet).contains(date)) {
+                 throw new ConflictResponse("That date is already a holiday");
+             }
+@@ -62,12 +62,40 @@ public final class HolidayController {
+                 ps.setDate(2, Date.valueOf(date));
+                 ps.executeUpdate();
+             }
++            redate(c, sheet, date);
+             Audit.change("HOLIDAY_ADDED", sheet, by, "date=" + date);
++            before.audit(c, by);
+             return null;
+         });
+         ctx.status(201).json(new HolidayInput(date.toString()));
+     }
+ 
++    /**
++     * Works out again, over the sheet's holidays now, the due-by of every claim on the sheet that is not
++     * SETTLED or VOID and whose due-by is on or after {@code from}: from the claim's date, with the
++     * terms it was fixed with.
++     */
++    static void redate(Connection c, String sheet, LocalDate from) throws SQLException {
++        Set<LocalDate> holidays = dates(c, sheet);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, claim_date, terms_days, due_by FROM claim WHERE sheet_id = ?"
++                        + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?");
++                PreparedStatement up = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(from));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    LocalDate dueBy = businessDaysAfter(holidays, rs.getDate(2).toLocalDate(), rs.getInt(3));
++                    if (!dueBy.equals(rs.getDate(4).toLocalDate())) {
++                        up.setDate(1, Date.valueOf(dueBy));
++                        up.setLong(2, rs.getLong(1));
++                        up.executeUpdate();
++                    }
++                }
++            }
++        }
++    }
++
+     /** The sheet's holidays, in date order. */
+     static Set<LocalDate> dates(Connection c, String sheet) throws SQLException {
+         Set<LocalDate> out = new java.util.TreeSet<>();
