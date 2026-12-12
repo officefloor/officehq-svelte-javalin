@@ -247,9 +247,9 @@ final class Rollup {
             List<RateRow> rates, DatedSettings floor, Late late, Map<Long, Long> seqs, LocalDate today) {
         Map<Long, BigDecimal> in = new HashMap<>();
         Map<Long, BigDecimal> out = new HashMap<>();
-        java.util.Set<Long> onSheet = new java.util.HashSet<>();
+        Map<Long, PersonRow> onSheet = new HashMap<>();
         for (PersonRow row : rows) {
-            onSheet.add(row.id());
+            onSheet.put(row.id(), row);
         }
         for (PersonRow row : rows) {
             for (ClaimController.Claim claim : claimsByPerson.getOrDefault(row.id(), List.of())) {
@@ -261,11 +261,28 @@ final class Rollup {
                 if (figure == null) {
                     continue;
                 }
+                // a settled claim keeps its parts as frozen with its due; otherwise each holder's
+                // part is worked at the rate of their own grade in force on the claim's date
+                boolean frozen = claim.status().equals("SETTLED") && claim.settledDue() != null;
+                LocalDate date = LocalDate.parse(claim.date());
                 for (ClaimController.Share share : claim.shares()) {
-                    if (!onSheet.contains(share.personId())) {
+                    PersonRow holder = onSheet.get(share.personId());
+                    if (holder == null) {
                         continue;
                     }
-                    BigDecimal part = sharePart(figure, share.share());
+                    BigDecimal part;
+                    if (frozen) {
+                        part = sharePart(figure, share.share());
+                    } else {
+                        String holderGrade = Grades.on(holder.grade(), grades.get(holder.id()), date);
+                        RateRow rate = rateOn(rates, holderGrade, date, seqs.get(claim.id()));
+                        part = holderPart(claim, share.share(), rate == null ? null : rate.pct(),
+                                late.rounding().modeOf(claim));
+                    }
+                    if (part == null) {
+                        // their grade has no rate: a part of 0.00, which keeps no figure for them
+                        continue;
+                    }
                     in.merge(share.personId(), part, BigDecimal::add);
                     out.merge(claim.id(), part, BigDecimal::add);
                 }
@@ -279,7 +296,21 @@ final class Rollup {
     }
 
     /**
-     * A holder's part of a claim's due: the due times their share (a percent) divided by 100,
+     * A holder's part of an unsettled shared claim: the claim's amount times their share divided by
+     * 100, times the rate of the holder's own grade ({@code pct}, null for none: 0.00) divided by 100,
+     * rounded like the claim; null when their grade has no rate (a part of 0.00).
+     */
+    static BigDecimal holderPart(ClaimController.Claim claim, String share, BigDecimal pct,
+            java.math.RoundingMode mode) {
+        if (pct == null) {
+            return null;
+        }
+        return new BigDecimal(claim.amount()).multiply(new BigDecimal(share)).multiply(pct).movePointLeft(4)
+                .setScale(2, mode);
+    }
+
+    /**
+     * A holder's part of a settled claim's frozen due: the due times their share (a percent) divided by 100,
      * rounded to the cent half to even.
      */
     static BigDecimal sharePart(BigDecimal due, String share) {

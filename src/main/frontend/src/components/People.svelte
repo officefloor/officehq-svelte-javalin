@@ -291,7 +291,25 @@
   }
 
   /**
-   * The parts of the shared claims that count: each holder's part of a claim is its due times their
+   * A holder's part of an unsettled shared claim, in cents: the claim's amount times their share
+   * divided by 100, times the rate of the holder's own grade in force on the claim's date divided by
+   * 100, rounded like the claim; null when their grade has no rate (a part of 0.00).
+   */
+  function holderPartCents(claim: Claim, holder: Person, share: string): number | null {
+    const rate = rateIn(rateLevels, gradeOn(holder, claim.date), claim.date, claim.id);
+    if (rate === undefined) return null;
+    // the rounding is symmetric about zero: round the magnitude, then restore the sign
+    const cents = toCents(claim.amount);
+    const product = BigInt(Math.abs(cents)) * BigInt(toCents(share)) * BigInt(toCents(rate.pct));
+    let part = product / 100000000n;
+    const remainder = product % 100000000n;
+    if (remainder > 50000000n || (remainder === 50000000n && (roundsHalfUp(claim) || part % 2n === 1n))) part += 1n;
+    return cents < 0 ? -Number(part) : Number(part);
+  }
+
+  /**
+   * The parts of the shared claims that count: each holder's part of an unsettled claim is worked
+   * at their own grade's rate (see holderPartCents); of a settled one, its frozen due times their
    * share divided by 100, rounded half to even. `given` is, by claim id, what the claim's own person
    * gives up of its due; `taken` is, by holder id, what they take of SETTLED claims and of OPEN and
    * PENDING ones, in cents.
@@ -305,9 +323,15 @@
       if (person === undefined) continue;
       const due = claimDueCents(claim, person);
       if (due === null) continue;
+      // a settled claim keeps its parts as frozen with its due; otherwise each holder's part is
+      // worked at the rate of their own grade in force on the claim's date
+      const frozen = claim.status === 'SETTLED' && claim.settledDue !== null;
       for (const s of claim.shares) {
-        if (!personById.has(s.personId)) continue;
-        const part = applyRate(due, toCents(s.share));
+        const holder = personById.get(s.personId);
+        if (holder === undefined) continue;
+        const part = frozen ? applyRate(due, toCents(s.share)) : holderPartCents(claim, holder, s.share);
+        // their grade has no rate: a part of 0.00, which keeps no figure for them
+        if (part === null) continue;
         given.set(claim.id, (given.get(claim.id) ?? 0) + part);
         const into = taken.get(s.personId) ?? { settled: 0, open: 0 };
         if (claim.status === 'SETTLED') into.settled += part;
