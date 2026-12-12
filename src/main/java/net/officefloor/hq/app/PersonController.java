@@ -408,7 +408,8 @@ public final class PersonController {
             if (termsFrom != null) {
                 termsChanged = recordTerms(c, sheet, personId, terms, termsFrom);
             } else if (!Objects.equals(terms, current.terms())) {
-                termsChanged = !Objects.equals(terms, base);
+                // Terms differing from those the row showed are a change, audited with those in force.
+                termsChanged = true;
                 base = terms;
             }
             try (PreparedStatement ps = c.prepareStatement(
