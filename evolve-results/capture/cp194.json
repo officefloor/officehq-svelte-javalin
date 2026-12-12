@@ -1,0 +1,64 @@
+{
+  "checkpoint": 194,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp194_settle-as-of-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim can be settled as of a date: a date entry beside the settle button. With a date on or\nbefore the sheet's today, the frozen figure is the claim's due as it stood at the end of that day\n(every change made while the sheet's today was on or before that date, with that date as today, as\nthe as-of view works it out), and CLAIM_SETTLED gains on=<date> at its end; a date after today, or\na claim that did not exist then, is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim can be settled as of a date: a date entry beside the settle button. With a date on or\nbefore the sheet's today, the frozen figure is the claim's due as it stood at the end of that day\n(every change made while the sheet's today was on or before that date, with that date as today, as\nthe as-of view works it out), and CLAIM_SETTLED gains on=<date> at its end; a date after today, or\na claim that did not exist then, is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8bf9d98a95c7eeb41cd0637475cd02ec573adafb",
+  "reset_sha": "",
+  "preagent_sha": "7206b563ed50979ea0d402ef19cfea5505d76e97",
+  "prev_sha": "7206b563ed50979ea0d402ef19cfea5505d76e97",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0501604000000002,
+    "input_tokens": 42,
+    "output_tokens": 12305,
+    "cache_read_tokens": 1112142,
+    "cache_creation_tokens": 72683,
+    "num_turns": 23,
+    "duration_ms": 233181,
+    "duration_api_ms": 115160,
+    "model": "claude-opus-5-5",
+    "session_id": "e498f8aa-cf45-4d28-aa4a-cca67f9250bd",
+    "stop_reason": "success",
+    "result_text": "You can now settle a claim as of a date, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- A date box (`claim-settle-date`) sits beside each claim's Settle button. If it's blank, settle works exactly as before.\n- With a date on or before the sheet's today, the frozen figure is the claim's due as it stood at the end of that day. That covers its rate, late charge, floor and any statement it was bound to. The `CLAIM_SETTLED` audit line gets `on=<date>` at its end.\n- A date after today, or a claim the sheet didn't have yet on that date, is refused. The claim shows its error, and nothing is written to the store or the audit file.\n- The other settle rules still apply when a date is given: four-eyes, role permissions, deferral, proofs, and the clerk limit (judged on the as-of figure).\n\n**How it works**\n- **Server:** the settle endpoint now takes an optional `on` date (`ClaimController.java`). To get the figure it uses a new helper, `AsOfController.at`. The helper rebuilds the sheet as it stood on that date on a separate connection, along with the rates it takes from parent sheets. This is the same rebuild the as-of view does. It works the figure out there with the same calculation a normal settle uses, then rolls the connection back.\n- **Front end:** the date box is in `PersonClaims.svelte`, and `changeClaimStatus` in `claims.svelte.ts` sends the date.\n\n**Choices you might want to change**\n- The typed date is cleared after every settle attempt, including a refused one. Otherwise, a later plain settle on the same claim would quietly reuse an old date. The error message still shows after a refusal.\n- If someone is also acting on another user's behalf, `on=` is written before the `for=` field on the audit line, not after it.\n- If a clerk's as-of settle goes above the clerk limit, the claim goes PENDING the same way a normal settle does. That line doesn't get `on=`, and the as-of date isn't kept: a later approval freezes the claim at the approval day's figure.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0501604000000002,
+        "num_turns": 23,
+        "duration_ms": 233181,
+        "duration_api_ms": 115160,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp194.agent.jsonl",
+  "agent_diff_file": "cp194.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
