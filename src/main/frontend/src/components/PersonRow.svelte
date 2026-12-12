@@ -414,6 +414,7 @@
   <div class="person-head">
     <span data-testid="person-name">{person.name}</span>
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
+    <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
     {#each periods.list as period (period.id)}

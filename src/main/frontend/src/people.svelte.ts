@@ -19,6 +19,8 @@ export type Person = {
   /** The date the person is retired from (yyyy-mm-dd); null while not retired. A person with a
    *  date set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** The person's own terms in days; null when they have none (their grade's or the sheet's apply). */
+  terms: number | null;
   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
    *  bound by a statement) count in no live total. */
   holds: Hold[];
@@ -113,9 +115,9 @@ export async function loadPeople(sheet: string): Promise<void> {
   if (session.sheet === sheet) people.list = list;
 }
 
-export async function addPerson(name: string, grade: Grade): Promise<Person> {
+export async function addPerson(name: string, grade: Grade, terms = ''): Promise<Person> {
   const sheet = session.sheet;
-  const p = await postJson<Person>(base(sheet), { name, grade }, session.user);
+  const p = await postJson<Person>(base(sheet), { name, grade, terms }, session.user);
   if (session.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push({ ...p, watched: false });
   return p;
 }
@@ -139,11 +141,12 @@ function replace(sheet: string, p: Person): void {
 /** Saves an edit made to `version` of the person, recording `grade` from `gradeFrom` (blank: the
  *  sheet's today; a blank from-date with the grade unchanged records nothing). A stale version
  *  rejects with StalePersonError. */
-export async function updatePerson(id: number, name: string, grade: Grade, gradeFrom: string, version: number): Promise<Person> {
+export async function updatePerson(id: number, name: string, grade: Grade, gradeFrom: string, terms: string,
+  version: number): Promise<Person> {
   const sheet = session.sheet;
   let p: Person;
   try {
-    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, version }, session.user);
+    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, version }, session.user);
   } catch (e) {
     const body = e instanceof HttpError ? (e.body as { error?: string; person?: Person } | null) : null;
     if (e instanceof HttpError && e.status === 409 && body?.error === 'stale' && body.person) {

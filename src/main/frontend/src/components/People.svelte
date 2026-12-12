@@ -56,6 +56,8 @@
   let grade = $state<Grade>('A');
   // The date the edited grade applies from; blank is the sheet's today.
   let gradeFrom = $state('');
+  // The person's own terms in days; blank is none.
+  let terms = $state('');
   let formError = $state('');
 
   // Every load of a sheet (including re-loading the same one) re-reads its people.
@@ -183,6 +185,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    terms = '';
     formError = '';
   }
 
@@ -192,7 +195,15 @@
     name = p.name;
     grade = gradeOf(p) ?? 'A';
     gradeFrom = '';
+    terms = p.terms === null || p.terms === undefined ? '' : String(p.terms);
     formError = '';
+  }
+
+  // A refused save of the editor closes it (nothing was written; the person is opened again to
+  // edit), so the form is back to adding; a refused add keeps what was typed. Either shows why.
+  function refuse(message: string): void {
+    if (editingId !== null) reset();
+    formError = message;
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -200,20 +211,25 @@
     if (submitting) return;
     formError = '';
     if (!name.trim()) {
-      formError = 'A name is required.';
+      refuse('A name is required.');
       return;
     }
     const from = gradeFrom.trim();
     if (editingId !== null && from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
-      formError = 'Type the from-date as yyyy-mm-dd.';
+      refuse('Type the from-date as yyyy-mm-dd.');
+      return;
+    }
+    const days = terms.trim();
+    if (days && !/^\d+$/.test(days)) {
+      refuse('The terms must be a whole number of days, 0 or more.');
       return;
     }
     submitting = true;
     try {
       if (editingId === null) {
-        await addPerson(name, grade);
+        await addPerson(name, grade, days);
       } else {
-        await updatePerson(editingId, name, grade, from, editingVersion);
+        await updatePerson(editingId, name, grade, from, days, editingVersion);
       }
       reset();
     } catch (e) {
@@ -222,14 +238,15 @@
         // needs the editor opened again.
         name = e.current.name;
         grade = gradeOf(e.current) ?? 'A';
+        terms = e.current.terms === null ? '' : String(e.current.terms);
         formError = 'Someone else has saved this person since you opened it. Open it again to edit.';
         return;
       }
       if (e instanceof HttpError && e.status === 409) {
-        formError = 'That name is already in use on this sheet.';
+        refuse('That name is already in use on this sheet.');
         return;
       }
-      formError = editingId === null ? 'Could not add the person.' : 'Could not save the person.';
+      refuse(editingId === null ? 'Could not add the person.' : 'Could not save the person.');
     } finally {
       submitting = false;
     }
@@ -252,6 +269,9 @@
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (formError = '')}>
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
+    </label>
+    <label>Terms
+      <input data-testid="person-form-terms" inputmode="numeric" placeholder="none" bind:value={terms} />
     </label>
     {#if editingId !== null}
       <label>Grade from

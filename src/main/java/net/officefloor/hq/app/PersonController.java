@@ -66,7 +66,7 @@ public final class PersonController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            Map<String, Object> person = insert(c, sheet, user, f.name, f.grade);
+            Map<String, Object> person = insert(c, sheet, user, f.name, f.grade, f.terms);
             Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(person);
@@ -79,12 +79,19 @@ public final class PersonController {
      */
     static Map<String, Object> insert(Connection c, String sheet, String user, String name, String grade)
             throws SQLException {
+        return insert(c, sheet, user, name, grade, null);
+    }
+
+    /** As {@link #insert(Connection, String, String, String, String)}, with the person's own terms (null: none). */
+    static Map<String, Object> insert(Connection c, String sheet, String user, String name, String grade,
+            Integer terms) throws SQLException {
         requireUniqueName(c, sheet, name, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name) VALUES (?, ?)",
+                "INSERT INTO person (sheet_id, name, terms) VALUES (?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
+            ps.setObject(3, terms, java.sql.Types.INTEGER);
             try {
                 ps.executeUpdate();
             } catch (SQLException e) {
@@ -97,8 +104,13 @@ public final class PersonController {
             }
             recordGrade(c, sheet, id, null, grade);
             // Written only once the change has been accepted; committed after the record is kept.
-            Audit.change("PERSON_ADDED", sheet, user, "name=" + name, "grade=" + grade);
+            if (terms == null) {
+                Audit.change("PERSON_ADDED", sheet, user, "name=" + name, "grade=" + grade);
+            } else {
+                Audit.change("PERSON_ADDED", sheet, user, "name=" + name, "grade=" + grade, "terms=" + terms);
+            }
             Map<String, Object> p = person(id, name, 1, 0, null, null);
+            p.put("terms", terms);
             putGrades(p, List.of(new Dated(null, grade)), SheetController.today(c, sheet));
             return p;
         }
@@ -145,12 +157,13 @@ public final class PersonController {
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, f.name);
-            ps.setLong(2, personId);
-            ps.setString(3, sheet);
-            ps.setInt(4, version);
+            ps.setObject(2, f.terms, java.sql.Types.INTEGER);
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            ps.setInt(5, version);
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Map<String, Object> current = find(c, sheet, personId);
@@ -180,7 +193,12 @@ public final class PersonController {
                 recordGrade(c, sheet, personId, gradeFrom == null ? today : gradeFrom, f.grade);
             }
             Map<String, Object> saved = find(c, sheet, personId);
-            Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + saved.get("grade"));
+            if (java.util.Objects.equals(f.terms, current.get("terms"))) {
+                Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + saved.get("grade"));
+            } else {
+                Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name, "grade=" + saved.get("grade"),
+                        "terms=" + (f.terms == null ? "" : f.terms));
+            }
             Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(saved);
@@ -702,7 +720,7 @@ public final class PersonController {
         return new BadRequestResponse(otherwise);
     }
 
-    private record Fields(String name, String grade) {
+    private record Fields(String name, String grade, Integer terms) {
     }
 
     private static Fields fields(Context ctx) {
@@ -715,7 +733,19 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
-        return new Fields(name, grade);
+        String termsText = text(body.get("terms"));
+        Integer terms = null;
+        if (!termsText.isEmpty()) {
+            try {
+                terms = Integer.parseInt(termsText);
+            } catch (NumberFormatException e) {
+                terms = -1;
+            }
+            if (terms < 0) {
+                throw new BadRequestResponse("The terms must be a whole number of days, 0 or more");
+            }
+        }
+        return new Fields(name, grade, terms);
     }
 
     private static String sheet(Context ctx) {
@@ -727,7 +757,7 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "id, name, version, statement_count, stated_total, statement_date, retired_from";
+            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms";
 
     /** A person read from a row of {@link #COLUMNS}; their grades are put in by the caller. */
     private static Map<String, Object> person(ResultSet rs) throws SQLException {
@@ -736,6 +766,7 @@ public final class PersonController {
         Map<String, Object> p = person(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4),
                 rs.getBigDecimal(5), date == null ? null : date.toLocalDate());
         p.put("retiredFrom", retired == null ? null : retired.toLocalDate().toString());
+        p.put("terms", (Integer) rs.getObject(8));
         return p;
     }
 
@@ -812,6 +843,25 @@ public final class PersonController {
         return found;
     }
 
+    /** The person's own terms in days, or null when they have none. */
+    static Integer termsOf(Connection c, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? (Integer) rs.getObject(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The terms a claim of the person dated on the date is due by: the person's own, else those of
+     * their grade in force on the date, else the sheet's.
+     */
+    static int claimTerms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        Integer own = termsOf(c, personId);
+        return own != null ? own : SettingsController.termsOf(c, sheet, gradeOn(c, personId, date), date);
+    }
+
     /** The person's grade in force on the date. */
     static String gradeOn(Connection c, long personId, LocalDate date) throws SQLException {
         return gradeOn(gradesOf(c, personId), date);
@@ -850,6 +900,7 @@ public final class PersonController {
         p.put("statedTotal", statedTotal == null ? null : statedTotal.setScale(2).toPlainString());
         p.put("statementDate", statementDate == null ? null : statementDate.toString());
         p.put("retiredFrom", null);
+        p.put("terms", null);
         p.put("holds", List.of());
         p.put("patrons", List.of());
         return p;

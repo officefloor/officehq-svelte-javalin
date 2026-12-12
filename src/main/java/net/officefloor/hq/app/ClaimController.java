@@ -98,9 +98,8 @@ public final class ClaimController {
      */
     static Map<String, Object> insert(Connection c, String sheet, String user, long personId, String personName,
             Fields f) throws SQLException {
-        // The due-by is fixed now: the claim's date plus the terms of its person's grade in force on that date.
-        LocalDate dueBy = f.date.plusDays(SettingsController.termsOf(c, sheet,
-                PersonController.gradeOn(c, personId, f.date), f.date));
+        // The due-by is fixed now: the claim's date plus the person's own terms, else their grade's, else the sheet's, in force on that date.
+        LocalDate dueBy = f.date.plusDays(PersonController.claimTerms(c, sheet, personId, f.date));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
@@ -945,8 +944,7 @@ public final class ClaimController {
                 }
             }
             String newNumber = nextNumber(c, sheet, f.date);
-            LocalDate dueBy = f.date.plusDays(SettingsController.termsOf(c, sheet,
-                    PersonController.gradeOn(c, personId, f.date), f.date));
+            LocalDate dueBy = f.date.plusDays(PersonController.claimTerms(c, sheet, personId, f.date));
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, status, number, "
