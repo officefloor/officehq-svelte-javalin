@@ -1,0 +1,64 @@
+{
+  "checkpoint": 143,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp143_fiscal-year",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0eb1950dd0a6f877bf6746d4e5fa352dfe4e1c8d",
+  "reset_sha": "",
+  "preagent_sha": "14e74f9a7519709622dfd4d3b77418beaef08311",
+  "prev_sha": "14e74f9a7519709622dfd4d3b77418beaef08311",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0181016,
+    "input_tokens": 36,
+    "output_tokens": 10373,
+    "cache_read_tokens": 990368,
+    "cache_creation_tokens": 76553,
+    "num_turns": 21,
+    "duration_ms": 202458,
+    "duration_api_ms": 89332,
+    "model": "claude-opus-5-5",
+    "session_id": "0361e9cd-8266-4d7f-a591-c6dce3434c88",
+    "stop_reason": "success",
+    "result_text": "The fiscal year change is in, and `bin/e2e` passes all 4 tests in the spec (the main fiscal-year test and its three scenarios).\n\n**Stored data**\n- A new migration, `V80__sheet_fiscal_start_month.sql`, adds a `fiscal_start_month` column to the sheet. It is a whole number that defaults to 1.\n- Cloning a sheet copies the new setting along with the sheet's other settings.\n\n**Server**\n- **Setting:** `fiscal-start-month` is an undated setting in `SettingController`. It accepts a month number from 1 to 12 and refuses anything else with an error. Each save writes `SETTING_CHANGED key=fiscal-start-month value=<month>`, and loading the settings includes its current value.\n- **Generating a fiscal year:** a new endpoint, `POST /api/sheets/{id}/periods/generate-fy`, takes a year like `2026`. It makes the 12 months starting on the first day of the start month in that year. The existing period generator and the new endpoint now share one helper, so they behave the same way: a month whose name is taken or whose dates overlap an existing period is skipped. That's why FY2026 with an April start makes 11 periods in the test, since a period already covers April 2026. A year that isn't four digits is refused.\n\n**Front end**\n- **Settings panel:** a fiscal year start month field (`setting-fiscal-start-month`) with its current value shown beside it (`setting-fiscal-start-month-current`).\n- **Periods table:** a new FY column (`period-fy`) shows the fiscal year each period's from-date falls in. A date in or after the start month belongs to that calendar year's FY; an earlier date belongs to the previous year's.\n- **Generate form:** a year field and button (`period-generate-fy-year`, `period-generate-fy`). It reuses the existing generator's made-count (`period-generated`) and error message (`period-generate-error`).\n\nThe FY label is worked out in the browser from the saved start month, not sent by the server. A start month typed as `04` is accepted and saved as `4`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0181016,
+        "num_turns": 21,
+        "duration_ms": 202458,
+        "duration_api_ms": 89332,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp143.agent.jsonl",
+  "agent_diff_file": "cp143.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
