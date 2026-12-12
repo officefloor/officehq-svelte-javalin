@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -35,12 +37,13 @@ public final class PeriodController {
         List<Map<String, Object>> periods = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
+                        "SELECT id, name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? "
+                                + "ORDER BY from_date, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
-                            rs.getDate(4).toLocalDate()));
+                            rs.getDate(4).toLocalDate(), rs.getBoolean(5), rs.getBigDecimal(6)));
                 }
             }
         }
@@ -126,7 +129,89 @@ public final class PeriodController {
                 throw e;
             }
         }
-        ctx.json(period(id, name, from, to));
+        ctx.json(period(id, name, from, to, false, null));
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/close — closes a period, fixing its due-total at this
+     * moment. Refused (409) when it is already closed.
+     */
+    public static void close(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = text(ctx.header("X-User"));
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        long id;
+        try {
+            id = Long.parseLong(ctx.pathParam("periodId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such period");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                // Locks the sheet row so no claim changes while the total is fixed.
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.executeQuery().close();
+                }
+                String name;
+                LocalDate from;
+                LocalDate to;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such period");
+                        }
+                        if (rs.getBoolean(4)) {
+                            throw new ConflictResponse("The period is already closed");
+                        }
+                        name = rs.getString(1);
+                        from = rs.getDate(2).toLocalDate();
+                        to = rs.getDate(3).toLocalDate();
+                    }
+                }
+                BigDecimal total = Rollup.periodDue(c, sheet, from, to);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
+                    ps.setBigDecimal(1, total);
+                    ps.setLong(2, id);
+                    ps.setString(3, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("The period is already closed");
+                    }
+                }
+                Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
+                c.commit();
+                ctx.json(period(id, name, from, to, true, total));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * Refuses (409) a change to a claim dated {@code date} when a closed period of the sheet contains
+     * that date.
+     */
+    static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("The period " + rs.getString(1) + " is closed",
+                            Map.of("reason", "PERIOD_CLOSED"));
+                }
+            }
+        }
     }
 
     private static LocalDate date(String value, String which) {
@@ -137,12 +222,15 @@ public final class PeriodController {
         }
     }
 
-    private static Map<String, Object> period(long id, String name, LocalDate from, LocalDate to) {
+    private static Map<String, Object> period(long id, String name, LocalDate from, LocalDate to, boolean closed,
+            BigDecimal closedTotal) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("name", name);
         m.put("from", from.toString());
         m.put("to", to.toString());
+        m.put("closed", closed);
+        m.put("closedTotal", closedTotal == null ? null : closedTotal.setScale(2).toPlainString());
         return m;
     }
 

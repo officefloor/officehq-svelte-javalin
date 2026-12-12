@@ -24,7 +24,14 @@ export function getJson<T>(path: string): Promise<T> {
 export function postJson<T>(path: string, body: unknown, user?: string): Promise<T> {
   return send<T>(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(user ? { 'X-User': user } : {}) },
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(user ? { 'X-User': user } : {}) },
     body: JSON.stringify(body),
   });
+}
+
+/** Whether a failure is the store refusing a change to a claim dated inside a closed period. */
+export function isPeriodClosed(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 409) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'PERIOD_CLOSED';
 }

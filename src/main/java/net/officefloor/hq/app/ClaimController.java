@@ -80,6 +80,7 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             String personName = personName(c, sheet, personId);
             Fields f = fields(ctx, c, sheet);
+            PeriodController.refuseIfClosed(c, sheet, f.date);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -120,7 +121,8 @@ public final class ClaimController {
             boolean stated;
             BigDecimal statedDue;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT cl.person_id, p.name, cl.status, cl.number, cl.due, cl.opened_by, cl.stated, cl.stated_due "
+                    "SELECT cl.person_id, p.name, cl.status, cl.number, cl.due, cl.opened_by, cl.stated, cl.stated_due, "
+                            + "cl.claim_date "
                             + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                             + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, claimId);
@@ -137,9 +139,11 @@ public final class ClaimController {
                     openedBy = rs.getString(6);
                     stated = rs.getBoolean(7);
                     statedDue = rs.getBigDecimal(8);
+                    PeriodController.refuseIfClosed(c, sheet, rs.getDate(9).toLocalDate());
                 }
             }
             Fields f = fields(ctx, c, sheet);
+            PeriodController.refuseIfClosed(c, sheet, f.date);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, f.amount);
@@ -213,6 +217,7 @@ public final class ClaimController {
                     statedDue = rs.getBigDecimal(12);
                 }
             }
+            PeriodController.refuseIfClosed(c, sheet, f.date);
             if (!t.from().contains(status)) {
                 throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
             }

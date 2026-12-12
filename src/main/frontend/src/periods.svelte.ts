@@ -3,10 +3,11 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { people } from './people.svelte';
 import { claimsOf, counts, type Claim } from './claims.svelte';
-import { claimDueCents } from './rates.svelte';
+import { claimDueCents, hundredths } from './rates.svelte';
 
-/** A period: a name unique on the sheet, and a from and to date (yyyy-mm-dd), both inclusive. */
-export type Period = { id: number; name: string; from: string; to: string };
+/** A period: a name unique on the sheet, and a from and to date (yyyy-mm-dd), both inclusive.
+ *  Once `closed`, its due-total is fixed at `closedTotal`, the figure it had when it was closed. */
+export type Period = { id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
 
@@ -35,14 +36,23 @@ export async function addPeriod(name: string, from: string, to: string): Promise
   return p;
 }
 
+/** Closes a period, fixing its due-total; the store refuses one already closed. */
+export async function closePeriod(id: number): Promise<Period> {
+  const sheet = session.sheet;
+  const p = await postJson<Period>(`${base(sheet)}/${id}/close`, {}, session.user);
+  if (session.sheet === sheet) periods.list = periods.list.map((x) => (x.id === p.id ? p : x));
+  return p;
+}
+
 /** The period whose dates contain `date`, or undefined when none does. */
 export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
 /** A period's due-total: the dues of the claims that count (OPEN and SETTLED) whose date falls in
- *  it, added up; a due that is n/a adds nothing. */
+ *  it, added up; a due that is n/a adds nothing. A closed period keeps the total it had when closed. */
 export function periodDueCents(period: Period): bigint {
+  if (period.closed && period.closedTotal !== null) return hundredths(period.closedTotal);
   let cents = 0n;
   for (const person of people.list) {
     for (const c of claimsOf(person.id) as Claim[]) {

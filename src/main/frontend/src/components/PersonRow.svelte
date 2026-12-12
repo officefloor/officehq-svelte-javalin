@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HttpError } from '../api/http';
+  import { HttpError, isPeriodClosed } from '../api/http';
   import { takeStatement, type Person } from '../people.svelte';
   import {
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
@@ -53,7 +53,9 @@
     } catch (e) {
       rowError = {
         id: c.id,
-        message: e instanceof HttpError && e.status === 409
+        message: isPeriodClosed(e)
+          ? 'The claim is dated inside a closed period.'
+          : e instanceof HttpError && e.status === 409
           ? `A ${c.status} claim cannot be changed that way.`
           : e instanceof HttpError && e.status === 403
           ? 'The user who opened a claim cannot settle it.'
@@ -106,7 +108,9 @@
       reset();
     } catch (e) {
       const what = editingId === null ? 'add' : 'save';
-      formError = e instanceof HttpError && e.status === 400
+      formError = isPeriodClosed(e)
+        ? `Could not ${what} the claim: it is dated inside a closed period.`
+        : e instanceof HttpError && e.status === 400
         ? `Could not ${what} the claim: check the amount and date.`
         : `Could not ${what} the claim.`;
     } finally {

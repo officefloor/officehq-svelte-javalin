@@ -86,16 +86,7 @@ public final class Rollup {
 
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
-        List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate()));
-                }
-            }
-        }
+        List<Rate> rates = rates(c, sheet);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, String> grades = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -145,6 +136,50 @@ public final class Rollup {
             }
         }
         return new Snapshot(people, claimedTotal, dueTotal);
+    }
+
+    /**
+     * A period's due-total as the screen shows it: the figures of the claims that count (OPEN and
+     * SETTLED) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
+     * adds nothing.
+     */
+    public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        List<Rate> rates = rates(c, sheet);
+        BigDecimal total = BigDecimal.ZERO;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.grade, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due FROM claim cl "
+                        + "JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.sheet_id = ? AND cl.status IN ('OPEN', 'SETTLED') AND cl.claim_date BETWEEN ? AND ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(from));
+            ps.setDate(3, Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal fixed = rs.getBigDecimal(4);
+                    BigDecimal figure = fixed != null ? fixed
+                            : rs.getBoolean(5) ? rs.getBigDecimal(6)
+                            : liveDue(rates, rs.getString(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate());
+                    if (figure != null) {
+                        total = total.add(figure);
+                    }
+                }
+            }
+        }
+        return total.setScale(2);
+    }
+
+    private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+        List<Rate> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2), from == null ? null : from.toLocalDate()));
+                }
+            }
+        }
+        return rates;
     }
 
     /** As {@link ClaimController#liveDue}, from rates already read. */

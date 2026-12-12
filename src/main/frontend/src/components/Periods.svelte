@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, periodDueCents } from '../periods.svelte';
+  import { periods, addPeriod, closePeriod, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -11,6 +11,23 @@
   let formError = $state('');
   // A submit still waiting for its answer: a second submit meanwhile is ignored.
   let submitting = false;
+
+  // The last refused action on a period row: cleared when the next action on any row is taken.
+  let rowError = $state<{ id: number; message: string } | null>(null);
+
+  async function close(p: Period): Promise<void> {
+    rowError = null;
+    try {
+      await closePeriod(p.id);
+    } catch (e) {
+      rowError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'The period is already closed.'
+          : 'Could not close the period.',
+      };
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -60,7 +77,7 @@
   </form>
 
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each periods.list as p (p.id)}
         <tr data-testid="period-row-{p.name}">
@@ -68,6 +85,13 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{showDue(periodDueCents(p))}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td>
+            {#if !p.closed}
+              <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+            {/if}
+            {#if rowError?.id === p.id}<p data-testid="period-error" role="alert">{rowError.message}</p>{/if}
+          </td>
         </tr>
       {/each}
     </tbody>
