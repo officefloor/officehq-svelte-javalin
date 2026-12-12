@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf } from '../state/session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, setPreview } from '../state/session.svelte';
   import { view } from '../state/view.svelte';
   import { settings } from '../state/settings.svelte';
   import People from '../components/People.svelte';
@@ -101,6 +101,33 @@
       await setAsOf('');
     } catch {
       asofError = 'Could not show the sheet as it stands.';
+    }
+  }
+
+  let previewInput = $state('');
+  let previewError = $state('');
+
+  async function submitPreview(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    previewError = '';
+    const date = previewInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      previewError = 'Type a date (yyyy-mm-dd) to preview the sheet on.';
+      return;
+    }
+    try {
+      await setPreview(date);
+    } catch {
+      previewError = 'Could not preview the sheet on that date.';
+    }
+  }
+
+  async function clearPreview(): Promise<void> {
+    previewError = '';
+    try {
+      await setPreview('');
+    } catch {
+      previewError = 'Could not show the sheet for its own today.';
     }
   }
 
@@ -219,6 +246,16 @@
       <button type="submit" data-testid="asof-set">Set as-of</button>
       <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
       {#if asofError}<p data-testid="asof-error" role="alert">{asofError}</p>{/if}
+    </form>
+    <form data-testid="preview-form" onsubmit={submitPreview}>
+      <p>Preview: <strong data-testid="sheet-preview">{view.previewShown}</strong></p>
+      <label>
+        Preview as if today were
+        <input type="date" data-testid="preview-date" bind:value={previewInput} oninput={() => (previewError = '')} />
+      </label>
+      <button type="submit" data-testid="preview-set">Set preview</button>
+      <button type="button" data-testid="preview-clear" onclick={clearPreview}>Clear preview</button>
+      {#if previewError}<p data-testid="preview-error" role="alert">{previewError}</p>{/if}
     </form>
 
     <Settings />

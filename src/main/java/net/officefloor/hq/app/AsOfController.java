@@ -21,6 +21,14 @@ public final class AsOfController {
 
     public static final String HEADER = "X-As-Of";
 
+    /**
+     * The preview date (yyyy-mm-dd) a screen sends on every request while one is set: its reads are
+     * worked out as if the sheet's today were that date, over the sheet's current records (served on
+     * a connection where only the sheet's today is moved, rolled back once the reply is made — so
+     * none of what a change of today does happens). Changes are unaffected: they use the real today.
+     */
+    public static final String PREVIEW_HEADER = "X-Preview";
+
     private static final String LOCK = "asof-lock";
 
     /** One view of a sheet restored at a time, so views never wait on each other's rows. */
@@ -47,16 +55,30 @@ public final class AsOfController {
         }
     }
 
+    /** The request's preview date, or null when its screen shows the sheet for its real today. */
+    static LocalDate preview(Context ctx) {
+        String raw = ctx.header(PREVIEW_HEADER);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The preview date must be yyyy-mm-dd");
+        }
+    }
+
     /**
      * Before every sheet request: with an as-of date, a change is refused (loading the sheet is not a
      * change), and a read is served from the sheet as it stood then.
      */
     public static void before(Context ctx) throws SQLException {
         LocalDate asOf = asOf(ctx);
-        if (asOf == null) {
+        LocalDate preview = preview(ctx);
+        if (asOf == null && preview == null) {
             return;
         }
-        if ("POST".equals(ctx.method().name())) {
+        if (asOf != null && "POST".equals(ctx.method().name())) {
             if (ctx.path().endsWith("/load")) {
                 return;
             }
@@ -72,15 +94,28 @@ public final class AsOfController {
         try {
             c = Database.pooled();
             c.setAutoCommit(false);
-            SheetHistory.view(c, sheet, asOf);
-            // The rates the sheet takes from its parent (and source) sheets are theirs as of the same date.
-            for (String ancestor : RateController.rateSheets(c, sheet)) {
-                SheetHistory.view(c, ancestor, asOf);
+            boolean consolidated = ctx.path().endsWith("/descendants/totals");
+            if (asOf != null) {
+                SheetHistory.view(c, sheet, asOf);
+                // The rates the sheet takes from its parent (and source) sheets are theirs as of the same date.
+                for (String ancestor : RateController.rateSheets(c, sheet)) {
+                    SheetHistory.view(c, ancestor, asOf);
+                }
+                // The consolidated figures take the sheet's descendants as of the same date too.
+                if (consolidated) {
+                    for (String descendant : SheetController.descendants(c, sheet)) {
+                        SheetHistory.view(c, descendant, asOf);
+                    }
+                }
             }
-            // The consolidated figures take the sheet's descendants as of the same date too.
-            if (ctx.path().endsWith("/descendants/totals")) {
-                for (String descendant : SheetController.descendants(c, sheet)) {
-                    SheetHistory.view(c, descendant, asOf);
+            if (preview != null) {
+                // Only the today moves: nothing a change of today does (snapshots, scores,
+                // auto-closing) is run, and the move is rolled back after the reply.
+                previewToday(c, sheet, preview);
+                if (consolidated) {
+                    for (String descendant : SheetController.descendants(c, sheet)) {
+                        previewToday(c, descendant, preview);
+                    }
                 }
             }
             Database.beginView(c);
@@ -92,6 +127,14 @@ public final class AsOfController {
             }
             lock.unlock();
             throw e;
+        }
+    }
+
+    private static void previewToday(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (java.sql.PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, java.sql.Date.valueOf(date));
+            ps.setString(2, sheet);
+            ps.executeUpdate();
         }
     }
 

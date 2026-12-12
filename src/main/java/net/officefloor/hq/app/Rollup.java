@@ -429,31 +429,22 @@ public final class Rollup {
         return take(c, sheet);
     }
 
-    private static Snapshot take(Connection c, String sheet) throws SQLException {
-        LocalDate today = SheetController.today(c, sheet);
-        RateController.Chain rates = RateController.chain(c, sheet);
-        ClaimController.Late late = ClaimController.Late.of(c, sheet);
-        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
-        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
-        BigDecimal cap = SettingController.cap(c, sheet);
-        // The cap covers a person's due-total plus their cut total.
-        Map<Long, BigDecimal> cuts = PoolController.cutsByPerson(c, sheet);
-        Map<Long, List<Counted>> claims = new HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
-                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
-                        + " WHERE cl.sheet_id = ? AND " + CLAIMED_CL)) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Counted read = counted(rs);
-                    boolean dueCounts = rs.getBoolean(11);
-                    Counted cl = new Counted(read.personId(), read.status(), read.amount(), read.date(), read.settledDue(),
-                            read.stated(), read.statedDue(), read.corrects(), read.dueBy(), read.id(), dueCounts);
-                    claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
-                }
-            }
-        }
+    /**
+     * The parts of shared claims: per claim, what its holders take of its figure ({@code given}); per
+     * person, what they hold of other people's claims ({@code received}).
+     */
+    record SharedParts(Map<Long, BigDecimal> given, Map<Long, BigDecimal> received) {
+    }
+
+    /** The sheet's shared-claim parts as the rollup counts them now. */
+    static SharedParts sharedParts(Connection c, String sheet) throws SQLException {
+        return sharedParts(c, sheet, countedClaims(c, sheet), RateController.chain(c, sheet),
+                PersonController.grades(c, sheet), ClaimController.Late.of(c, sheet), numberedDates(c, sheet));
+    }
+
+    private static SharedParts sharedParts(Connection c, String sheet, Map<Long, List<Counted>> claims,
+            RateController.Chain rates, Map<Long, List<PersonController.GradeFrom>> grades, ClaimController.Late late,
+            Map<Long, Map<String, LocalDate>> numbered) throws SQLException {
         // A shared claim's holders each take their part of its figure; its own person keeps the rest.
         Map<Long, List<ShareController.Share>> shares = ShareController.sharesOf(c, sheet);
         Map<Long, BigDecimal> given = new HashMap<>();
@@ -475,6 +466,43 @@ public final class Rollup {
                 }
             }
         }
+        return new SharedParts(given, received);
+    }
+
+    /** The sheet's claimed claims per person, each marked with whether its due counts. */
+    private static Map<Long, List<Counted>> countedClaims(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Counted>> claims = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
+                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                        + " WHERE cl.sheet_id = ? AND " + CLAIMED_CL)) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Counted read = counted(rs);
+                    boolean dueCounts = rs.getBoolean(11);
+                    Counted cl = new Counted(read.personId(), read.status(), read.amount(), read.date(), read.settledDue(),
+                            read.stated(), read.statedDue(), read.corrects(), read.dueBy(), read.id(), dueCounts);
+                    claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
+                }
+            }
+        }
+        return claims;
+    }
+
+    private static Snapshot take(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        RateController.Chain rates = RateController.chain(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+        BigDecimal cap = SettingController.cap(c, sheet);
+        // The cap covers a person's due-total plus their cut total.
+        Map<Long, BigDecimal> cuts = PoolController.cutsByPerson(c, sheet);
+        Map<Long, List<Counted>> claims = countedClaims(c, sheet);
+        SharedParts parts = sharedParts(c, sheet, claims, rates, grades, late, numbered);
+        Map<Long, BigDecimal> given = parts.given();
+        Map<Long, BigDecimal> received = parts.received();
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dueFigures = new ArrayList<>();

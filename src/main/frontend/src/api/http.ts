@@ -13,6 +13,8 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   // The screen's as-of date goes with every request: the server shows the sheet as of then.
   const headers = new Headers(init?.headers);
   if (view.asOf) headers.set('X-As-Of', view.asOf);
+  // The screen's preview date too: the server works its figures out as if today were then.
+  if (view.preview) headers.set('X-Preview', view.preview);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body = (res.headers.get('Content-Type') ?? '').includes('json') ? await res.json().catch(() => null) : null;

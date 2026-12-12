@@ -10,10 +10,20 @@ import { useColumns } from './columns.svelte';
 // `loaded` is the active sheet once its people and claims are on screen (blank while loading).
 export const session = $state({ user: '', sheet: '', loaded: '', today: '', archived: false });
 
-/** The date every figure on screen is worked out for: the as-of date while one is set, else the
- *  sheet's today. */
+/** The date every figure on screen is worked out for: the preview date while one is set, else the
+ *  as-of date while one is set, else the sheet's today. Changes use the sheet's real today
+ *  (`session.today`) and the server's, never this. */
 export function sheetToday(): string {
-  return view.asOf || session.today;
+  return view.preview || view.asOf || session.today;
+}
+
+/** Show the sheet's figures as if its today were `date` (blank: the sheet's real today), over its
+ *  current records, re-read from the store. This screen's only. */
+export async function setPreview(date: string): Promise<void> {
+  view.preview = date;
+  if (session.sheet) await loadPeople(session.sheet);
+  // Only the latest preview date asked for is shown, once its figures are on screen.
+  if (view.preview === date) view.previewShown = date;
 }
 
 /** Show the sheet as of the end of `date` (blank: as it stands), re-read from the store. */

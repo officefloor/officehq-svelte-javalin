@@ -152,6 +152,9 @@ public final class StatementController {
         boolean kept = false; // a counted claim keeps a figure of its own
         int counted = 0;
         Map<Long, BigDecimal> bind = new HashMap<>();
+        // Shared claims count as the rollup counts them: the parts its holders take of a claim of
+        // the person's are not theirs, and the parts they hold of other people's claims are.
+        Rollup.SharedParts shared = Rollup.sharedParts(c, sheet);
         for (ClaimController.Claim claim : claims(c, sheet, personId)) {
             // OPEN and PENDING claims of a person whose retirement date is
             // reached (and not already bound), count in no total, so a statement leaves them unbound.
@@ -186,9 +189,14 @@ public final class StatementController {
                     : late.withCharge(figure, new BigDecimal(claim.amount()), claim.status(),
                             LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()), personId, claim.id());
             if (shown != null) {
-                total = total.add(shown);
+                total = total.add(shown.subtract(shared.given().getOrDefault(claim.id(), BigDecimal.ZERO)));
             }
             bind.put(claim.id(), shown);
+        }
+        BigDecimal received = shared.received().get(personId);
+        if (received != null) {
+            total = total.add(received);
+            kept = true;
         }
         // n/a when the grade has no rate today, unless a counted claim keeps a figure.
         // Held to the sheet's cap less the person's cut total (an n/a is not capped).
