@@ -27,7 +27,7 @@
   import { shows } from '../columns.svelte';
   import { loadMyRole, settingOn, type RoleName } from '../api/settings';
   import { downloadCsv, toCsv } from '../csv';
-  import { listTreePeople } from '../api/sheets';
+  import { listPolicyVersions, listTreePeople } from '../api/sheets';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
   import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkHoldPeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, undoMerge, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
@@ -1433,6 +1433,27 @@
     downloadCsv(`tree-${sheetId}.csv`, toCsv([['sheet', 'name', 'grade', 'due-total'], ...rows]));
   }
 
+  /** Download the policy versions as CSV, oldest first: each version with how many claims it is
+   *  the policy version of (a claim's version is how many versions take effect on or before its
+   *  date; DELETED claims left out) and those claims' dues added up, as the claim list shows them. */
+  async function exportPolicy(): Promise<void> {
+    await loaded;
+    const versions = await listPolicyVersions(sheetId);
+    const byId = new Map(people.map((person) => [person.id, person]));
+    const counts = versions.map(() => 0);
+    const dues = versions.map(() => 0);
+    for (const claim of claims) {
+      if (claim.status === 'DELETED') continue;
+      const n = versions.filter((v) => !v.from || v.from <= claim.date).length;
+      if (n === 0) continue;
+      counts[n - 1]++;
+      const person = byId.get(claim.personId);
+      dues[n - 1] += (person ? claimDueCents(claim, person) : null) ?? 0;
+    }
+    const rows = versions.map((v, i) => [String(v.version), v.from, v.key, v.value, String(counts[i]), formatCents(dues[i])]);
+    downloadCsv(`policy-${sheetId}.csv`, toCsv([['version', 'from', 'key', 'value', 'claims', 'due-total'], ...rows]));
+  }
+
   /** Download the person's statement as CSV: the claims their last statement bound, oldest first,
    *  with the bound figure as the claim shows it. */
   async function exportStatement(person: Person): Promise<void> {
@@ -2578,6 +2599,7 @@
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
   <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods (CSV)</button>
   <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree people (CSV)</button>
+  <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy versions (CSV)</button>
 
   {#if listError}
     <p role="alert" data-testid="people-error">{listError}</p>
