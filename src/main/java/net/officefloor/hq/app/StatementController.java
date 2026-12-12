@@ -1,6 +1,8 @@
 package net.officefloor.hq.app;
 
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
@@ -128,6 +130,57 @@ public final class StatementController {
                     ClaimController.withLogs(c, sheet, claims(c, sheet, personId)));
         });
         ctx.json(taken);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/statement/cancel — a steward cancels the person's last
+     * statement: the claims it bound become live again (a figure an earlier statement bound is not
+     * restored), and the person shows the statement before it, if any. Refused (403) for anyone not a
+     * steward, (409) when the person has no statement.
+     */
+    public static void cancel(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Taken cancelled = Database.transaction(c -> {
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ForbiddenResponse("Only a steward can cancel a statement");
+            }
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            // Locks the person (404 when there is none), so their statements change one at a time.
+            PersonController.Person person = PersonController.person(c, sheet, personId);
+            long statementId;
+            BigDecimal dueTotal;
+            try (PreparedStatement ps = c.prepareStatement("SELECT id, due_total FROM statement"
+                    + " WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new ConflictResponse("The person has no statement to cancel");
+                    }
+                    statementId = rs.getLong(1);
+                    dueTotal = rs.getBigDecimal(2);
+                }
+            }
+            // Every claim still bound was bound by the last statement: it becomes live again.
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET stated = FALSE, stated_due = NULL"
+                    + " WHERE sheet_id = ? AND person_id = ? AND stated = TRUE")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
+                ps.setLong(1, statementId);
+                ps.executeUpdate();
+            }
+            Audit.change("STATEMENT_CANCELLED", sheet, by, "name=" + person.name(),
+                    "due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()));
+            before.audit(c, by);
+            return new Taken(PersonController.person(c, sheet, personId),
+                    ClaimController.withLogs(c, sheet, claims(c, sheet, personId)));
+        });
+        ctx.json(cancelled);
     }
 
     /** The person's claims, newest first. */

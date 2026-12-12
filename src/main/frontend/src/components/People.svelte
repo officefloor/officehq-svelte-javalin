@@ -6,6 +6,7 @@
     addPerson,
     updatePerson,
     takeStatement,
+    cancelStatement,
     retirePerson,
     holdPerson,
     watchPerson,
@@ -251,6 +252,20 @@
     }
   }
 
+  async function unstate(person: Person): Promise<void> {
+    if (stating.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    stating.add(person.id);
+    try {
+      await cancelStatement(person.id);
+    } catch {
+      rowError = { id: person.id, message: 'Could not cancel the statement.' };
+    } finally {
+      stating.delete(person.id);
+    }
+  }
+
   function reset(): void {
     name = '';
     grade = 'A';
@@ -446,6 +461,7 @@
             {/if}
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => statement(person)}>Statement</button>
+            <button type="button" data-testid="person-unstate" onclick={() => unstate(person)}>Cancel statement</button>
             <input
               type="date"
               data-testid="person-retire-date"

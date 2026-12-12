@@ -216,6 +216,18 @@ export async function takeStatement(id: number): Promise<void> {
   replace(taken.person);
 }
 
+/** Cancels the person's last statement: the claims it bound are live again. */
+export async function cancelStatement(id: number): Promise<void> {
+  const sheet = people.sheet;
+  const done = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement/cancel`, {});
+  if (people.sheet !== sheet) return;
+  for (const claim of done.claims) {
+    const i = claims.list.findIndex((c) => c.id === claim.id);
+    if (i >= 0) claims.list[i] = claim;
+  }
+  replace(done.person);
+}
+
 /** Quick-adds a DRAFT claim of `amount`, dated the sheet's today, for the person named `name` —
  *  added first with grade A when the sheet has no one of that name. One change: a refusal rejects
  *  and stores nothing. */
