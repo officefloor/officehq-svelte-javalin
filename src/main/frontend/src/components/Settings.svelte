@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, FISCAL_START_MONTH, POT, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
@@ -390,7 +391,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-clerk-limit-current">{settingNow('clerk-limit')}</strong></span>
+    <span>In force: <strong data-testid="setting-clerk-limit-current">{figure(settingNow('clerk-limit'))}</strong></span>
     <label>
       Floor
       <input
@@ -415,7 +416,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-floor-current">{settingNow('floor')}</strong></span>
+    <span>In force: <strong data-testid="setting-floor-current">{figure(settingNow('floor'))}</strong></span>
     <label>
       Terms (days)
       <input
@@ -440,7 +441,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-terms-current">{settingNow('terms')}</strong></span>
+    <span>In force: <strong data-testid="setting-terms-current">{figure(settingNow('terms'))}</strong></span>
     {#each GRADES as g (g)}
       <label>
         Grade {g} terms (days)
@@ -535,7 +536,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-late-pct-current">{settingNow('late-pct')}</strong></span>
+    <span>In force: <strong data-testid="setting-late-pct-current">{figure(settingNow('late-pct'))}</strong></span>
     <label>
       Policy date
       <input
@@ -555,7 +556,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-policy-date-current">{settings.values['policy-date'] ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-policy-date-current">{figure(settings.values['policy-date'] ?? '')}</strong></span>
     <label>
       Period numbering from
       <input
@@ -575,7 +576,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-period-numbering-from-current">{settings.values['period-numbering-from'] ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-period-numbering-from-current">{figure(settings.values['period-numbering-from'] ?? '')}</strong></span>
     <label>
       Entry date
       <input
@@ -595,7 +596,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-entry-date-current">{settings.values['entry-date'] ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-entry-date-current">{figure(settings.values['entry-date'] ?? '')}</strong></span>
     <label>
       Grace days
       <input
@@ -616,7 +617,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-grace-days-current">{settings.values['grace-days'] ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-grace-days-current">{figure(settings.values['grace-days'] ?? '')}</strong></span>
     <label>
       Fiscal year start month
       <input
@@ -630,7 +631,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-fiscal-start-month-current">{settings.values['fiscal-start-month'] ?? '1'}</strong></span>
+    <span>In force: <strong data-testid="setting-fiscal-start-month-current">{figure(settings.values['fiscal-start-month'] ?? '1')}</strong></span>
     <label>
       Pot
       <input
@@ -651,7 +652,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-pot-current">{settings.values['pot'] ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-pot-current">{figure(settings.values['pot'] ?? '')}</strong></span>
     <label>
       Alert threshold
       <input
@@ -672,7 +673,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-alert-threshold-current">{settings.values['alert-threshold'] ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-alert-threshold-current">{figure(settings.values['alert-threshold'] ?? '')}</strong></span>
     <label>
       Parent sheet
       <input
@@ -692,7 +693,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-parent-current">{settings.values['parent'] ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-parent-current">{figure(settings.values['parent'] ?? '')}</strong></span>
     <label>
       Cap
       <input
@@ -725,7 +726,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-cap-current">{settingNow('cap')}</strong></span>
+    <span>In force: <strong data-testid="setting-cap-current">{figure(settingNow('cap'))}</strong></span>
     <label>
       Proof threshold
       <input
@@ -758,7 +759,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-proof-threshold-current">{settingNow('proof-threshold')}</strong></span>
+    <span>In force: <strong data-testid="setting-proof-threshold-current">{figure(settingNow('proof-threshold'))}</strong></span>
     {#each GRADES as g (g)}
       <label>
         Grade {g} proof threshold
@@ -826,7 +827,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-note-threshold-current">{settingNow('note-threshold')}</strong></span>
+    <span>In force: <strong data-testid="setting-note-threshold-current">{figure(settingNow('note-threshold'))}</strong></span>
     <label>
       Review threshold
       <input
@@ -859,7 +860,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-review-threshold-current">{settingNow('review-threshold')}</strong></span>
+    <span>In force: <strong data-testid="setting-review-threshold-current">{figure(settingNow('review-threshold'))}</strong></span>
     <label>
       Rounding mode
       <input
@@ -891,7 +892,7 @@
         }}
       />
     </label>
-    <span>In force: <strong data-testid="setting-rounding-current">{settingNow('rounding')}</strong></span>
+    <span>In force: <strong data-testid="setting-rounding-current">{figure(settingNow('rounding'))}</strong></span>
     {#each PERM_ACTIONS as a (a)}
       <label>
         Who may {a}

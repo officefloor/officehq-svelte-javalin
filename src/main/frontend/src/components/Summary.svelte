@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   // The sheet's figures gathered by grade, period and status, worked out from the same state and
   // functions the lists use, so every figure agrees with them.
   import { people, isRetired, GRADES } from '../state/people.svelte';
@@ -28,7 +29,7 @@
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
-          <td data-testid="summary-grade-{g.grade}-due-total">{g.due}</td>
+          <td data-testid="summary-grade-{g.grade}-due-total">{figure(g.due)}</td>
           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
@@ -40,8 +41,8 @@
       {#each periods.list as p (p.name)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{periodDue(p, people.list)}</td>
-          <td data-testid="summary-period-{p.name}-change">{periodChange(p, people.list)}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{figure(periodDue(p, people.list))}</td>
+          <td data-testid="summary-period-{p.name}-change">{figure(periodChange(p, people.list))}</td>
         </tr>
       {/each}
     </tbody>
@@ -52,7 +53,7 @@
       {#each sheetTags() as tag (tag)}
         <tr>
           <td>{tag}</td>
-          <td data-testid="tag-{tag}-due-total">{tagDueTotal(tag, people.list)}</td>
+          <td data-testid="tag-{tag}-due-total">{figure(tagDueTotal(tag, people.list))}</td>
         </tr>
       {/each}
     </tbody>
@@ -63,7 +64,7 @@
       {#each sheetMonths() as month (month)}
         <tr>
           <td>{month}</td>
-          <td data-testid="month-{month}-due-total">{monthDueTotal(month, people.list)}</td>
+          <td data-testid="month-{month}-due-total">{figure(monthDueTotal(month, people.list))}</td>
         </tr>
       {/each}
     </tbody>
@@ -87,12 +88,12 @@
         {#each periods.list as p (p.name)}
           <tr>
             <td>{p.name}</td>
-            <td data-testid="classic-period-{p.name}-due-total">{classicPeriodDue(p, people.list)}</td>
+            <td data-testid="classic-period-{p.name}-due-total">{figure(classicPeriodDue(p, people.list))}</td>
           </tr>
         {/each}
       </tbody>
     </table>
-    <p>Sheet due-total <strong data-testid="classic-due-total">{dueTotal(people.list)}</strong></p>
+    <p>Sheet due-total <strong data-testid="classic-due-total">{figure(dueTotal(people.list))}</strong></p>
   </section>
   {#if voidReasons.list.length > 0}
     <table>

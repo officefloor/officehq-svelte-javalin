@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   import { templates, saveTemplate } from '../state/templates.svelte';
   import { AMOUNT } from '../state/claims.svelte';
   import { HttpError } from '../api/http';
@@ -64,7 +65,7 @@
       {#each templates.list as t (t.name)}
         <tr data-testid="template-row-{t.name}">
           <td data-testid="template-name">{t.name}</td>
-          <td data-testid="template-amount">{t.amount}</td>
+          <td data-testid="template-amount">{figure(t.amount)}</td>
           <td data-testid="template-note">{t.note}</td>
         </tr>
       {/each}

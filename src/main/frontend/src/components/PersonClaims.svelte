@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   import {
     addClaim,
     updateClaim,
@@ -545,13 +546,13 @@
           />
         </td>
         <td data-testid="claim-number">{claim.number ?? ''}</td>
-        <td data-testid="claim-amount">{claim.amount}</td>
+        <td data-testid="claim-amount">{figure(claim.amount)}</td>
         <td data-testid="claim-date">{claim.date}</td>
         <td data-testid="claim-note">{claim.note}</td>
         <td data-testid="claim-corrects">{claim.corrects ?? ''}</td>
         <td data-testid="claim-ref">{claim.ref ?? ''}</td>
         <td data-testid="claim-tags">{tagsShown(claim)}</td>
-        <td data-testid="claim-due">{claimDue(claim, person)}</td>
+        <td data-testid="claim-due">{figure(claimDue(claim, person))}</td>
         <td data-testid="claim-status">{claim.status}</td>
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
         <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>

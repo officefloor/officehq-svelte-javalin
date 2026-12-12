@@ -20,14 +20,14 @@ public final class SessionController {
     }
 
     /** POST /api/signin — accepts any non-blank name. */
-    public static void signIn(Context ctx) {
+    public static void signIn(Context ctx) throws SQLException {
         SignIn body = ctx.bodyAsClass(SignIn.class);
         String name = body == null || body.name() == null ? "" : body.name().trim();
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
         ctx.sessionAttribute(USER, name);
-        ctx.json(Map.of("name", name));
+        ctx.json(Map.of("name", name, "locale", LocaleController.of(name)));
     }
 
     /** The signed-in user of this request's session; refuses (401) when nobody is signed in. */

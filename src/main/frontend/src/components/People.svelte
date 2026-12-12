@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   import { HttpError } from '../api/http';
   import { downloadCsv } from '../csv';
   import {
@@ -907,16 +908,16 @@
           <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-contact">{person.contact ?? ''}</td>
           <td data-testid="person-tags">{personTagsOf(person).join(', ')}</td>
-          <td data-testid="person-claimed">{claimedBy(person.id)}</td>
-          <td data-testid="person-due-total">{personDue(person)}</td>
-          <td data-testid="person-excess">{personExcess(person)}</td>
+          <td data-testid="person-claimed">{figure(claimedBy(person.id))}</td>
+          <td data-testid="person-due-total">{figure(personDue(person))}</td>
+          <td data-testid="person-excess">{figure(personExcess(person))}</td>
           <td data-testid="person-overdue-count">{personOverdueCount(person)}</td>
-          <td data-testid="person-overdue-total">{personOverdueTotal(person)}</td>
-          <td data-testid="person-aged-0-30">{personAgedDue(person, '0-30')}</td>
-          <td data-testid="person-aged-31-60">{personAgedDue(person, '31-60')}</td>
-          <td data-testid="person-aged-61">{personAgedDue(person, '61')}</td>
+          <td data-testid="person-overdue-total">{figure(personOverdueTotal(person))}</td>
+          <td data-testid="person-aged-0-30">{figure(personAgedDue(person, '0-30'))}</td>
+          <td data-testid="person-aged-31-60">{figure(personAgedDue(person, '31-60'))}</td>
+          <td data-testid="person-aged-61">{figure(personAgedDue(person, '61'))}</td>
           <td data-testid="person-statement-count">{person.statements}</td>
-          <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+          <td data-testid="person-stated-total">{figure(person.statedTotal ?? '')}</td>
           <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
           <td data-testid="person-retired">{isRetired(person) ? 'yes' : 'no'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
@@ -948,12 +949,12 @@
             </button>
           </td>
           <td data-testid="person-patrons">{patronNames(person)}</td>
-          <td data-testid="person-backing">{personBacking(person, people.list)}</td>
-          <td data-testid="person-settled-total">{personSettledTotal(person)}</td>
-          <td data-testid="person-open-total">{personOpenTotal(person)}</td>
-          <td data-testid="person-cut-total">{money(cutCents.get(person.id) ?? 0)}</td>
+          <td data-testid="person-backing">{figure(personBacking(person, people.list))}</td>
+          <td data-testid="person-settled-total">{figure(personSettledTotal(person))}</td>
+          <td data-testid="person-open-total">{figure(personOpenTotal(person))}</td>
+          <td data-testid="person-cut-total">{figure(money(cutCents.get(person.id) ?? 0))}</td>
           {#each periods.list as p (p.name)}
-            <td data-testid="person-period-{p.name}-due-total">{personPeriodDue(p, person)}</td>
+            <td data-testid="person-period-{p.name}-due-total">{figure(personPeriodDue(p, person))}</td>
           {/each}
           <td>
             <select
@@ -1061,15 +1062,15 @@
     <tfoot>
       <tr>
         <th colspan="9">Claimed total</th>
-        <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
-        <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
+        <td data-testid="rollup-claimed-total">{figure(claimedTotal())}</td>
+        <td data-testid="rollup-due-total">{figure(sheetDueTotal(people.list))}</td>
         <td></td>
         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
-        <td data-testid="rollup-overdue-total">{sheetOverdueTotal(people.list)}</td>
+        <td data-testid="rollup-overdue-total">{figure(sheetOverdueTotal(people.list))}</td>
         <td colspan="14"></td>
-        <td data-testid="rollup-settled-total">{sheetSettledTotal(people.list)}</td>
-        <td data-testid="rollup-open-total">{sheetOpenTotal(people.list)}</td>
-        <td data-testid="rollup-cut-total">{money(sheetCutCents)}</td>
+        <td data-testid="rollup-settled-total">{figure(sheetSettledTotal(people.list))}</td>
+        <td data-testid="rollup-open-total">{figure(sheetOpenTotal(people.list))}</td>
+        <td data-testid="rollup-cut-total">{figure(money(sheetCutCents))}</td>
         <td colspan={3 + periods.list.length}></td>
       </tr>
     </tfoot>

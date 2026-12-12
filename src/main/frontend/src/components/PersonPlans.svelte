@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   import { HttpError } from '../api/http';
   import { plansOf, addPlan } from '../state/plans.svelte';
   import type { Person } from '../state/people.svelte';
@@ -75,7 +76,7 @@
     <tbody>
       {#each list as plan (plan.id)}
         <tr data-testid="plan-row-{plan.id}">
-          <td data-testid="plan-amount-shown">{plan.amount}</td>
+          <td data-testid="plan-amount-shown">{figure(plan.amount)}</td>
           <td>from <span data-testid="plan-start">{plan.start}</span></td>
           {#if plan.day !== null}
             <td>monthly on day <span data-testid="plan-day">{plan.day}</span></td>

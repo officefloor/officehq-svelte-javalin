@@ -16,6 +16,7 @@
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
+  import UserLocale from '../components/UserLocale.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -156,6 +157,7 @@
   </form>
 {:else}
   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
+  <UserLocale />
 
   <form data-testid="sheet-form" onsubmit={submitSheet}>
     <label>

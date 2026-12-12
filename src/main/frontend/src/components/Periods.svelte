@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
   import { fiscalYear } from '../state/settings.svelte';
@@ -202,8 +203,8 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYear(p.from)}</td>
-          <td data-testid="period-cap">{p.cap ?? ''}</td>
-          <td data-testid="period-due-total">{periodDue(p, people.list)}</td>
+          <td data-testid="period-cap">{figure(p.cap ?? '')}</td>
+          <td data-testid="period-due-total">{figure(periodDue(p, people.list))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td>
             {#if !p.closed}

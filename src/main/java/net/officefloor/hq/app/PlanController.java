@@ -180,6 +180,13 @@ public final class PlanController {
     public static void generate(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String by = SessionController.user(ctx);
+        if (RoleController.viewer(ctx)) {
+            // a viewer's generate, like a viewer's bulk change, goes through with nothing made
+            try (Connection c = Database.dataSource().getConnection()) {
+                ctx.status(201).json(new Generated(0, List.of(), plans(c, sheet)));
+            }
+            return;
+        }
         // Records are written only once the whole generate has been stored.
         Generated generated = Audit.held(() -> Database.transaction(c -> {
             Rollup.before(c, sheet); // 404 when there is no sheet; locks it for the whole generate

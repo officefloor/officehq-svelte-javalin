@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   import { rates, setRate, importRates, rateOf, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
@@ -162,7 +163,7 @@
     {#if preview}
       <p>
         Claims whose due would change: <strong data-testid="rate-preview-count">{preview.count}</strong>;
-        difference: <strong data-testid="rate-preview-diff">{preview.diff}</strong>
+        difference: <strong data-testid="rate-preview-diff">{figure(preview.diff)}</strong>
       </p>
     {/if}
     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
@@ -171,7 +172,7 @@
   <p data-testid="rate-current">
     In force today:
     {#each GRADES as g (g)}
-      <span>{g} <strong data-testid="rate-current-{g}">{rateOf(g) ?? NA}</strong></span>{' '}
+      <span>{g} <strong data-testid="rate-current-{g}">{figure(rateOf(g) ?? NA)}</strong></span>{' '}
     {/each}
   </p>
 
@@ -183,7 +184,7 @@
           <td data-testid="rate-grade">{r.grade}</td>
           <td data-testid="rate-from">{r.from ?? 'start'}</td>
           <td data-testid="rate-to">{r.to ?? ''}</td>
-          <td data-testid="rate-pct">{r.pct}</td>
+          <td data-testid="rate-pct">{figure(r.pct)}</td>
           <td data-testid="rate-version">{r.version}</td>
         </tr>
       {/each}

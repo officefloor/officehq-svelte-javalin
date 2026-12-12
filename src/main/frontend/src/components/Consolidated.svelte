@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { figure } from '../state/locale.svelte';
   // The consolidated figures over the loaded sheet and all its descendants: its own figures as the
   // screen shows them (as it stands now while shown as of a date), plus its descendants' as each of those sheets shows them.
   import { people } from '../state/people.svelte';
@@ -18,8 +19,8 @@
 
 <section data-testid="consolidated">
   <span>Consolidated people <strong data-testid="consolidated-people-count">{count}</strong></span>
-  <span>Consolidated due-total <strong data-testid="consolidated-due-total">{due}</strong></span>
-  <span>Consolidated overdue-total <strong data-testid="consolidated-overdue-total">{overdue}</strong></span>
+  <span>Consolidated due-total <strong data-testid="consolidated-due-total">{figure(due)}</strong></span>
+  <span>Consolidated overdue-total <strong data-testid="consolidated-overdue-total">{figure(overdue)}</strong></span>
 </section>
 
 <style>

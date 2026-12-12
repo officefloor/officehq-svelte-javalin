@@ -4,6 +4,7 @@ import { loadPeople, loadWatches } from './people.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { claims } from './claims.svelte';
 import { view } from './view.svelte';
+import { useLocale } from './locale.svelte';
 
 // `loaded` is the active sheet once its people and claims are on screen (blank while loading).
 export const session = $state({ user: '', sheet: '', loaded: '', today: '', archived: false });
@@ -21,7 +22,8 @@ export async function setAsOf(date: string): Promise<void> {
 }
 
 export async function signIn(name: string): Promise<void> {
-  const res = await postJson<{ name: string }>('/api/signin', { name });
+  const res = await postJson<{ name: string; locale: string }>('/api/signin', { name });
+  useLocale(res.locale);
   session.user = res.name;
   // What the signed-in user watches is theirs: re-read it for the sheet already shown.
   if (session.sheet) await loadWatches(session.sheet);
