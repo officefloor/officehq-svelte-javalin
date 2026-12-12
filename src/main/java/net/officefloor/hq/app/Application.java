@@ -132,6 +132,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/delegations", RoleController::delegate);
             config.routes.get("/api/sheets/{id}/settings", SettingController::list);
             config.routes.post("/api/sheets/{id}/settings", SettingController::set);
+            config.routes.get("/api/sheets/{id}/grades/retired", GradeController::retiredList);
+            config.routes.post("/api/sheets/{id}/grades/retired", GradeController::retire);
             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);

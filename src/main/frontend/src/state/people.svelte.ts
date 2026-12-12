@@ -4,6 +4,7 @@ import { claims, claimSelection, fetchClaims, fetchClaimLocks, usedTags, fetchUs
 import { rates, fetchRates, fetchInherited } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { holidays, fetchHolidays } from './holidays.svelte';
+import { retiredGrades, fetchRetiredGrades } from './retiredGrades.svelte';
 import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
 import { notes, fetchNotes } from './notes.svelte';
 import { templates, fetchTemplates } from './templates.svelte';
@@ -235,6 +236,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   periods.list = [];
   holidays.sheet = sheet;
   holidays.list = [];
+  retiredGrades.sheet = sheet;
+  retiredGrades.list = [];
   voidReasons.sheet = sheet;
   voidReasons.list = [];
   notes.sheet = sheet;
@@ -260,7 +263,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   approvers.sheet = '';
   approvers.list = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList, approverList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList, approverList, retiredGradeList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -282,6 +285,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     getJson<Flag[]>(`/api/sheets/${encodeURIComponent(sheet)}/flags`),
     fetchNotes(sheet),
     getJson<Approver[]>(`/api/sheets/${encodeURIComponent(sheet)}/approvers`),
+    fetchRetiredGrades(sheet),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
@@ -291,6 +295,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   rates.inherited = inheritedList;
   periods.list = periodList;
   holidays.list = holidayList;
+  retiredGrades.list = retiredGradeList;
   voidReasons.list = voidReasonList;
   notes.list = noteList;
   templates.list = templateList;

@@ -903,10 +903,11 @@ public final class SettingController {
         }
     }
 
-    /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
+    /** The grade a new person takes when none is given: the sheet's default grade, A when blank or retired. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String v = defaultGradeSet(c, sheet);
-        return v == null ? "A" : v;
+        // A retired default grade falls back to A.
+        return v == null || GradeController.retired(c, sheet).contains(v) ? "A" : v;
     }
 
     /** The sheet's proof kinds, in the order they were listed; empty when blank (none). */

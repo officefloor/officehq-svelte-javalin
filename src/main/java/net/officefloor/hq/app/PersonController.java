@@ -1180,6 +1180,7 @@ public final class PersonController {
      */
     private static void recordGrade(Connection c, String sheet, long personId, String grade, LocalDate from)
             throws SQLException {
+        GradeController.requireNotRetired(c, sheet, grade);
         Date d = from == null ? null : Date.valueOf(from);
         try (PreparedStatement ps = c.prepareStatement(
                 "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date IS NOT DISTINCT FROM ?")) {

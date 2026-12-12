@@ -7,6 +7,7 @@
   import Periods from '../components/Periods.svelte';
   import ImportOpenings from '../components/ImportOpenings.svelte';
   import Holidays from '../components/Holidays.svelte';
+  import Grades from '../components/Grades.svelte';
   import Notes from '../components/Notes.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
@@ -222,6 +223,7 @@
 
     <Settings />
     <Rates />
+    <Grades />
     <Periods />
     <ImportOpenings />
     <Holidays />
