@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a8cfe2a272ea8c432e1da50d2a7809782b34e366",
+  "reset_sha": "",
+  "preagent_sha": "9534a848129807e000bb6a92d0d6782acbd72812",
+  "prev_sha": "9534a848129807e000bb6a92d0d6782acbd72812",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9200252,
+    "input_tokens": 44,
+    "output_tokens": 11109,
+    "cache_read_tokens": 1021146,
+    "cache_creation_tokens": 61680,
+    "num_turns": 22,
+    "duration_ms": 197307,
+    "duration_api_ms": 102442,
+    "model": "claude-opus-5-5",
+    "session_id": "8c9cbcfd-1c03-4dbb-aced-5a2235da4914",
+    "stop_reason": "success",
+    "result_text": "The cap now covers a person's due-total plus their cut total, and all 4 tests in `bin/e2e` pass.\n\n**How it works now:** a person's due-total is held to the cap less their cut total, never below 0.00. Excess is how far their figures go over that. For example, with a cap of 6.00 and a cut of 5.00, a person whose figures add up to 4.00 shows a due-total of 1.00 and an excess of 3.00. People with no cap or no rate (n/a) behave as before.\n\n**What changed:**\n- **Server:** cut totals were only worked out in the browser, so I ported that calculation into `PoolController.cutsByPerson`. `Rollup` (the per-person and sheet figures, and the ROLLUP/TOTALS audit lines) now uses the cap less the cut. So does the due-total frozen when a statement is taken (`StatementController`).\n- **New audit lines:** cuts now affect due-totals, so changing the pot or adding a pool member now writes ROLLUP/TOTALS lines for any figures that moved. The test expects these after a pot change.\n- **Front end:** `rates.svelte.ts` caps each person's due-total at the cap less their cut total, using the same cut figures as the Cut total column. Excess, the sheet's due-total and the header's \"My due-total\" follow from that.\n\n**Gap to decide on:** changing a crew can also change cuts (crews count as pools), but crew changes still write no ROLLUP lines for the due-totals they move. The request didn't call for it and the test doesn't check it. It's easy to add the same way if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9200252,
+        "num_turns": 22,
+        "duration_ms": 197307,
+        "duration_api_ms": 102442,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

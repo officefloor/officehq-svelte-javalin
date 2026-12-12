@@ -1,0 +1,276 @@
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index ce67559..44f6b28 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -6,7 +6,8 @@
+ // Loaded with the sheet's people (people.svelte.ts).
+ import { getJson, postJson } from '../api/http';
+ import { cents, money, claims, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, tagsOf, personTagsOf, type Claim } from './claims.svelte';
+-import { people, type Grade, type Person } from './people.svelte';
++import { people, poolMemberRetired, poolMemberHeld, type Grade, type Person } from './people.svelte';
++import { pools, personCutCents } from './pools.svelte';
+ import { gradeOn, gradeNow } from './grades';
+ import { crews, type Crew } from './crews.svelte';
+ import { sheetToday } from './session.svelte';
+@@ -332,11 +333,21 @@ function capCents(): bigint | null {
+   return cap ? BigInt(cents(cap)) : null;
+ }
+ 
+-/** A person's due-total held to the sheet's cap: the cap when their figures add up to more (an
+- *  n/a is not capped). Everything that adds up due-totals adds these. */
++/** The cap a person's due-total is held to, in whole cents: the sheet's cap less their cut total
++ *  (the cap covers the due-total plus the cut total), not below 0.00; null when there is no cap. */
++function personCapCents(person: Person): bigint | null {
++  const cap = capCents();
++  if (cap === null) return null;
++  const cuts = personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired, poolMemberHeld);
++  const left = cap - BigInt(cuts.get(person.id) ?? 0);
++  return left < 0n ? 0n : left;
++}
++
++/** A person's due-total held to the sheet's cap less their cut total: that when their figures add up
++ *  to more (an n/a is not capped). Everything that adds up due-totals adds these. */
+ export function personDueCents(person: Person): bigint | null {
+   const sum = figuresCents(person);
+-  const cap = capCents();
++  const cap = personCapCents(person);
+   return sum === null || cap === null || sum <= cap ? sum : cap;
+ }
+ 
+@@ -344,7 +355,7 @@ export function personDue(person: Person): string {
+   return shown(personDueCents(person));
+ }
+ 
+-/** What a person's figures add up to above the sheet's cap; 0.00 when not above it (or n/a). */
++/** What a person's figures add up to above the sheet's cap less their cut total; 0.00 when not above it (or n/a). */
+ export function personExcess(person: Person): string {
+   const sum = figuresCents(person);
+   const capped = personDueCents(person);
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 9939c61..edc7da3 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -155,6 +155,113 @@ public final class PoolController {
+         }
+     }
+ 
++    /**
++     * Each person's cut total as the screen shows it, by person id: their cuts of the sheet's pot across
++     * every pool they are a member of, added up, as of the sheet's today (see the screen's pools state:
++     * a pool that is a member of none shares out the pot, a member pool its cut in the pool above; a
++     * balanced pool only; a retired or held person cuts 0.00, their share spread over the others; the
++     * remainder to the smallest non-zero cut, the latest added on a tie). People with no cut are absent.
++     */
++    static Map<Long, BigDecimal> cutsByPerson(Connection c, String sheet) throws SQLException {
++        Map<Long, BigDecimal> out = new HashMap<>();
++        BigDecimal pot = SettingController.pot(c, sheet);
++        if (pot == null) {
++            return out;
++        }
++        List<Pool> list = pools(c, sheet);
++        Set<Long> held = new HashSet<>(held(c, sheet, SheetController.today(c, sheet)));
++        Map<String, Map<String, Long>> all = new HashMap<>();
++        for (Pool p : list) {
++            cutsOf(list, p, pot.movePointRight(2).longValueExact(), held, all, new HashSet<>());
++        }
++        Map<Long, Long> cents = new LinkedHashMap<>();
++        for (Pool p : list) {
++            Map<String, Long> cuts = all.get(p.name());
++            if (cuts == null) {
++                continue;
++            }
++            for (Member m : p.members()) {
++                if (m.personId() == null) {
++                    continue;
++                }
++                Long cut = cuts.get(memberKey(m));
++                if (cut != null) {
++                    cents.merge(m.personId(), cut, Long::sum);
++                }
++            }
++        }
++        cents.forEach((id, v) -> out.put(id, BigDecimal.valueOf(v, 2)));
++        return out;
++    }
++
++    private static String memberKey(Member m) {
++        return m.pool() != null ? "pool:" + m.pool() : String.valueOf(m.personId());
++    }
++
++    /** A pool's cuts in cents by member key (memoised in {@code all}); null when it has none. */
++    private static Map<String, Long> cutsOf(List<Pool> list, Pool pool, long pot, Set<Long> held,
++            Map<String, Map<String, Long>> all, Set<String> seen) {
++        if (all.containsKey(pool.name())) {
++            return all.get(pool.name());
++        }
++        if (!seen.add(pool.name())) {
++            return null;
++        }
++        Pool above = list.stream().filter(p -> p.members().stream().anyMatch(m -> pool.name().equals(m.pool())))
++                .findFirst().orElse(null);
++        Long own = pot;
++        if (above != null) {
++            Map<String, Long> up = cutsOf(list, above, pot, held, all, seen);
++            own = up == null ? null : up.get("pool:" + pool.name());
++        }
++        Map<String, Long> cuts = own == null ? null : poolCuts(pool, own, held);
++        all.put(pool.name(), cuts);
++        return cuts;
++    }
++
++    private static long shareCents(Member m) {
++        return new BigDecimal(m.share()).movePointRight(2).longValue();
++    }
++
++    /** Each current member's cut of {@code pot} cents in a balanced pool; null when unbalanced or none cut. */
++    private static Map<String, Long> poolCuts(Pool pool, long pot, Set<Long> held) {
++        List<Member> members = pool.members().stream().filter(Member::current).toList();
++        if (members.stream().mapToLong(PoolController::shareCents).sum() != 10000) {
++            return null;
++        }
++        List<Member> cutting = members.stream()
++                .filter(m -> m.pool() != null || (!m.retired() && !held.contains(m.personId()))).toList();
++        if (cutting.isEmpty() && members.stream().allMatch(m -> m.pool() == null && m.retired())) {
++            return null;
++        }
++        long denom = cutting.stream().mapToLong(PoolController::shareCents).sum();
++        Map<String, Long> cents = new LinkedHashMap<>();
++        for (Member m : members) {
++            cents.put(memberKey(m), 0L);
++        }
++        long sum = 0;
++        Member target = null;
++        long targetSize = 0;
++        for (Member m : cutting) {
++            long cut = BigDecimal.valueOf(pot * shareCents(m))
++                    .divide(BigDecimal.valueOf(denom), 0, java.math.RoundingMode.HALF_EVEN).longValueExact();
++            cents.put(memberKey(m), cut);
++            sum += cut;
++            long size = Math.abs(cut);
++            if (size != 0 && (targetSize == 0 || size <= targetSize)) {
++                target = m;
++                targetSize = size;
++            }
++        }
++        if (target == null && !cutting.isEmpty()) {
++            target = cutting.get(cutting.size() - 1);
++        }
++        if (target != null) {
++            cents.merge(memberKey(target), pot - sum, Long::sum);
++        }
++        return cents;
++    }
++
+     /** The people of the sheet with a hold in force on {@code day}. */
+     private static List<Long> held(Connection c, String sheet, LocalDate day) throws SQLException {
+         List<Long> out = new ArrayList<>();
+@@ -237,7 +344,8 @@ public final class PoolController {
+         String memberPool = body.pool() == null ? "" : body.pool().trim();
+         if (!memberPool.isEmpty()) {
+             Pool pool = Database.transaction(c -> {
+-                lockSheet(c, sheet);
++                // Cuts count against the cap, so a new member can move dues.
++                Rollup.Snapshot before = Rollup.before(c, sheet);
+                 Long id = poolId(c, sheet, poolName);
+                 if (id == null) {
+                     throw new NotFoundResponse("No such pool");
+@@ -258,6 +366,7 @@ public final class PoolController {
+                 }
+                 Audit.change("POOL_MEMBER_ADDED", sheet, by, "pool=" + poolName, "name=" + memberPool,
+                         "share=" + share.toPlainString() + dates);
++                before.audit(c, by);
+                 return pools(c, sheet).stream().filter(p -> p.name().equals(poolName)).findFirst().orElseThrow();
+             });
+             ctx.status(201).json(pool);
+@@ -268,7 +377,8 @@ public final class PoolController {
+         }
+         long personId = body.personId();
+         Pool pool = Database.transaction(c -> {
+-            lockSheet(c, sheet);
++            // Cuts count against the cap, so a new member can move dues.
++            Rollup.Snapshot before = Rollup.before(c, sheet);
+             Long id = poolId(c, sheet, poolName);
+             if (id == null) {
+                 throw new NotFoundResponse("No such pool");
+@@ -305,6 +415,7 @@ public final class PoolController {
+             }
+             Audit.change("POOL_MEMBER_ADDED", sheet, by, "pool=" + poolName, "name=" + person,
+                     "share=" + share.toPlainString() + dates);
++            before.audit(c, by);
+             return pools(c, sheet).stream().filter(p -> p.name().equals(poolName)).findFirst().orElseThrow();
+         });
+         ctx.status(201).json(pool);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index fad07cb..3b0647a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -436,6 +436,8 @@ public final class Rollup {
+         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
+         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
+         BigDecimal cap = SettingController.cap(c, sheet);
++        // The cap covers a person's due-total plus their cut total.
++        Map<Long, BigDecimal> cuts = PoolController.cutsByPerson(c, sheet);
+         Map<Long, List<Counted>> claims = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + COUNTED_COLUMNS + ", CASE WHEN " + COUNTED_CL + " THEN TRUE ELSE FALSE END"
+@@ -534,7 +536,7 @@ public final class Rollup {
+                     overdueFigures.add(overdue);
+                     sheetOverdueCount += overdueCount;
+                     boolean na = rates.on(gradeToday, today) == null && !kept;
+-                    due = SettingController.capped(due, cap);
++                    due = SettingController.capped(due, SettingController.capLessCut(cap, cuts.get(id)));
+                     claimedTotal = claimedTotal.add(claimed);
+                     if (!na) {
+                         dueFigures.add(due);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 1c5ec1a..1484482 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -495,6 +495,8 @@ public final class SettingController {
+             BigDecimal pot = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
+             String shown = pot == null ? "" : pot.toPlainString();
+             Database.transaction(c -> {
++                // The cuts count against the cap, so the pot moves dues: the change audits the figures it moved.
++                Rollup.Snapshot before = Rollup.before(c, sheet);
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                     ps.setBigDecimal(1, pot);
+                     ps.setString(2, sheet);
+@@ -503,6 +505,7 @@ public final class SettingController {
+                     }
+                 }
+                 Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
++                before.audit(c, by);
+                 return null;
+             });
+             ctx.json(new Setting(key, shown, null));
+@@ -1032,4 +1035,14 @@ public final class SettingController {
+     static BigDecimal capped(BigDecimal sum, BigDecimal cap) {
+         return sum == null || cap == null || sum.compareTo(cap) <= 0 ? sum : cap;
+     }
++
++    /** The cap a person's due-total is held to: the sheet's cap less their cut total, not below 0.00
++     *  (the cap covers the due-total plus the cut total); null when there is no cap. */
++    static BigDecimal capLessCut(BigDecimal cap, BigDecimal cut) {
++        if (cap == null) {
++            return null;
++        }
++        BigDecimal left = cut == null ? cap : cap.subtract(cut);
++        return left.signum() < 0 ? BigDecimal.ZERO.setScale(2) : left.setScale(2);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 9610912..82e4d12 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -191,8 +191,9 @@ public final class StatementController {
+             bind.put(claim.id(), shown);
+         }
+         // n/a when the grade has no rate today, unless a counted claim keeps a figure.
+-        // Held to the sheet's cap (an n/a is not capped).
+-        BigDecimal dueTotal = todayRate == null && !kept ? null : SettingController.capped(total, SettingController.cap(c, sheet));
++        // Held to the sheet's cap less the person's cut total (an n/a is not capped).
++        BigDecimal dueTotal = todayRate == null && !kept ? null : SettingController.capped(total,
++                SettingController.capLessCut(SettingController.cap(c, sheet), PoolController.cutsByPerson(c, sheet).get(personId)));
+         return new Figures(bind, counted, dueTotal);
+     }
+ 
