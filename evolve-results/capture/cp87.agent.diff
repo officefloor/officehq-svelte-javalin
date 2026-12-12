@@ -1,0 +1,368 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 15c52dd..64a7358 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -38,6 +38,7 @@
+   let date = $state('');
+   let note = $state('');
+   let corrects = $state('');
++  let ref = $state('');
+   let editingId = $state<number | null>(null);
+   let error = $state('');
+   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
+@@ -227,7 +228,7 @@
+       return;
+     }
+     try {
+-      await updateClaim(claim.id, { amount: a, date: claim.date, note: claim.note, corrects: k });
++      await updateClaim(claim.id, { amount: a, date: claim.date, note: claim.note, corrects: k, ref: claim.ref ?? '' });
+       delete inlineAmount[claim.id];
+     } catch (e) {
+       const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+@@ -270,6 +271,7 @@
+     date = '';
+     note = '';
+     corrects = '';
++    ref = '';
+     editingId = null;
+   }
+ 
+@@ -279,6 +281,7 @@
+     date = claim.date;
+     note = claim.note;
+     corrects = claim.corrects ?? '';
++    ref = claim.ref ?? '';
+   }
+ 
+   // An editor this user held open (the claim locked by them) is open again when the sheet is loaded.
+@@ -342,14 +345,15 @@
+       error = 'Type a date (yyyy-mm-dd), or leave it blank for today.';
+       return;
+     }
+-    const input = { amount: a, date: date.trim(), note: note.trim(), corrects: k };
++    const input = { amount: a, date: date.trim(), note: note.trim(), corrects: k, ref: ref.trim() };
+     busy = true;
+     try {
+       if (editingId === null) await addClaim(personId, input);
+       else await updateClaim(editingId, input);
+       reset();
+-    } catch {
+-      error = editingId === null ? 'Could not add the claim.' : 'Could not save the claim.';
++    } catch (e) {
++      const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
++      error = `${editingId === null ? 'Could not add the claim' : 'Could not save the claim'}${title ? `: ${title}` : '.'}`;
+     } finally {
+       busy = false;
+     }
+@@ -373,6 +377,10 @@
+     Corrects claim no.
+     <input data-testid="claim-form-corrects" bind:value={corrects} oninput={() => (error = '')} />
+   </label>
++  <label>
++    Reference
++    <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} />
++  </label>
+   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
+   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
+ </form>
+@@ -395,6 +403,7 @@
+         <td data-testid="claim-date">{claim.date}</td>
+         <td data-testid="claim-note">{claim.note}</td>
+         <td data-testid="claim-corrects">{claim.corrects ?? ''}</td>
++        <td data-testid="claim-ref">{claim.ref ?? ''}</td>
+         <td data-testid="claim-due">{claimDue(claim, person)}</td>
+         <td data-testid="claim-status">{claim.status}</td>
+         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index b90a20f..1c8af9b 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -25,6 +25,8 @@ export interface Claim {
+   statedDue: string | null;
+   /** A correction's (negative amount's) number of the SETTLED claim it corrects; null otherwise. */
+   corrects: string | null;
++  /** The claim's external reference, unique on the sheet without regard to case; null when none. */
++  ref: string | null;
+   /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the person's own
+    *  terms, else the terms of their grade in force on that date, else the sheet's then. */
+   dueBy: string;
+@@ -195,6 +197,8 @@ export interface ClaimInput {
+   note: string;
+   /** The number of the settled claim a correction corrects; blank for any other claim. */
+   corrects: string;
++  /** The claim's external reference; blank for none. */
++  ref: string;
+ }
+ 
+ export async function addClaim(personId: number, input: ClaimInput): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d9c6f10..8b9e7b4 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -87,8 +87,11 @@ public final class ClaimController {
+     private ClaimController() {
+     }
+ 
+-    /** {@code corrects}: the number of the settled claim a correction corrects; blank for any other claim. */
+-    public record ClaimInput(String amount, String date, String note, String corrects) {
++    /**
++     * {@code corrects}: the number of the settled claim a correction corrects; blank for any other claim.
++     * {@code ref}: the claim's external reference, unique on the sheet without regard to case; blank: none.
++     */
++    public record ClaimInput(String amount, String date, String note, String corrects, String ref) {
+     }
+ 
+     /**
+@@ -101,25 +104,27 @@ public final class ClaimController {
+      * {@code deferredUntil} is the date the claim was last deferred to (null when never); it is
+      * deferred while that date is after the sheet's today. {@code proofs} is the claim's proofs count.
+      * {@code remindedOn} is the sheet's today the claim was last reminded on (null when never).
++     * {@code ref} is the claim's external reference (null when none).
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue,
+             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+-            boolean lateEntry, String remindedOn) {
++            boolean lateEntry, String remindedOn, String ref) {
+ 
+-        /** A claim whose reminded date is not known here; {@link ClaimController#withLog} reads it from the store. */
++        /** A claim whose reminded date and reference are not known here; {@link ClaimController#withLog} reads them from the store. */
+         Claim(long id, long personId, String amount, String date, String note, String status,
+                 String number, String settledDue, String openedBy, boolean stated, String statedDue,
+                 String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+                 boolean lateEntry) {
+             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null);
++                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null);
+         }
+ 
+-        /** The claim with its status log and reminded date. */
+-        Claim withLog(List<LogEntry> entries, String reminded) {
++        /** The claim with its status log, reminded date and reference. */
++        Claim withLog(List<LogEntry> entries, String reminded, String reference) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded);
++                    statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded,
++                    reference);
+         }
+     }
+ 
+@@ -196,20 +201,22 @@ public final class ClaimController {
+         return out;
+     }
+ 
+-    /** The claim with its status log and reminded date read from the store. */
++    /** The claim with its status log, reminded date and reference read from the store. */
+     static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
+         String reminded = null;
++        String reference = null;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT reminded_on FROM claim WHERE id = ? AND sheet_id = ?")) {
++                "SELECT reminded_on, ref FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claim.id());
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (rs.next()) {
+                     reminded = date(rs.getDate(1));
++                    reference = rs.getString(2);
+                 }
+             }
+         }
+-        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded);
++        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference);
+     }
+ 
+     /** The claims, each with its status log read from the store. */
+@@ -217,14 +224,14 @@ public final class ClaimController {
+         Map<Long, List<LogEntry>> all = logs(c, sheet, null);
+         List<Claim> out = new ArrayList<>();
+         for (Claim claim : claims) {
+-            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn()));
++            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref()));
+         }
+         return out;
+     }
+ 
+     /** The columns {@link #row} reads, in order. */
+     static final String COLUMNS =
+-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on";
++            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref";
+ 
+     /** A claim from a row selected with {@link #COLUMNS}. */
+     static Claim row(ResultSet rs) throws SQLException {
+@@ -232,7 +239,7 @@ public final class ClaimController {
+                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
+-                rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)));
++                rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19));
+     }
+ 
+     /** A date as yyyy-mm-dd, or null. */
+@@ -258,6 +265,7 @@ public final class ClaimController {
+     static Claim insert(Connection c, String sheet, String by, long personId, ClaimInput body) throws SQLException {
+         Rollup.Snapshot before = Rollup.before(c, sheet);
+         Valid in = check(c, sheet, body);
++        String ref = requireUniqueRef(c, sheet, body == null ? null : body.ref(), null);
+         String person = personName(c, sheet, personId);
+         PersonController.requireNotRetiredOn(c, sheet, personId, in.date());
+         requireCorrectable(c, sheet, personId, in);
+@@ -266,7 +274,7 @@ public final class ClaimController {
+         PeriodController.requireOpen(c, sheet, dueBy);
+         boolean late = PeriodController.softClosed(c, sheet, dueBy);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by, late_entry, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+@@ -277,13 +285,19 @@ public final class ClaimController {
+             ps.setLong(7, nextListed(c, sheet));
+             ps.setDate(8, Date.valueOf(dueBy));
+             ps.setBoolean(9, late);
++            ps.setString(10, ref);
+             ps.executeUpdate();
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+                 Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null,
+                         dueBy.toString(), null, 0, late);
+                 log(c, sheet, claim.id(), "DRAFT", by);
+-                audit("CLAIM_ADDED", sheet, by, person, claim);
++                if (ref == null) {
++                    audit("CLAIM_ADDED", sheet, by, person, claim);
++                } else {
++                    Audit.change("CLAIM_ADDED", sheet, by, "person=" + person, "amount=" + claim.amount(),
++                            "date=" + claim.date(), "ref=" + ref);
++                }
+                 if (late) {
+                     audit("LATE_ENTRY", sheet, by, person, claim);
+                 }
+@@ -330,7 +344,39 @@ public final class ClaimController {
+         PeriodController.requireOpen(c, sheet, LocalDate.parse(claim.dueBy()));
+     }
+ 
+-    /** POST /api/sheets/{id}/claims/{claimId} — saves a claim's amount, date and note. */
++    /** A reference as given: its surrounding spaces removed; null when blank. */
++    static String ref(String raw) {
++        String ref = raw == null ? "" : raw.trim();
++        return ref.isEmpty() ? null : ref;
++    }
++
++    /**
++     * The reference given, normalised ({@link #ref(String)}); refused (400) when another claim on the
++     * sheet (any but {@code except}) already carries it, compared without regard to case.
++     */
++    static String requireUniqueRef(Connection c, String sheet, String raw, Long except) throws SQLException {
++        String ref = ref(raw);
++        if (ref == null) {
++            return null;
++        }
++        if (ref.length() > 200) {
++            throw new BadRequestResponse("A reference is at most 200 characters");
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM claim WHERE sheet_id = ? AND LOWER(ref) = LOWER(?) AND id <> ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, ref);
++            ps.setLong(3, except == null ? -1L : except);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    throw new BadRequestResponse("The reference " + ref + " is already used on the sheet");
++                }
++            }
++        }
++        return ref;
++    }
++
++    /** POST /api/sheets/{id}/claims/{claimId} — saves a claim's amount, date, note and reference. */
+     public static void update(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+@@ -349,14 +395,16 @@ public final class ClaimController {
+             ClaimLockController.requireNotLockedByOther(c, sheet, claimId, by);
+             PersonController.requireNotRetiredOn(c, sheet, stored.claim().personId(), in.date());
+             requireCorrectable(c, sheet, stored.claim().personId(), in);
++            String ref = requireUniqueRef(c, sheet, body == null ? null : body.ref(), claimId);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                 ps.setBigDecimal(1, in.amount());
+                 ps.setDate(2, Date.valueOf(in.date()));
+                 ps.setString(3, in.note());
+                 ps.setObject(4, in.corrects());
+-                ps.setLong(5, claimId);
+-                ps.setString(6, sheet);
++                ps.setString(5, ref);
++                ps.setLong(6, claimId);
++                ps.setString(7, sheet);
+                 if (ps.executeUpdate() == 0) {
+                     throw new ConflictResponse("The claim was changed by someone else");
+                 }
+diff --git a/src/main/java/net/officefloor/hq/app/PasteController.java b/src/main/java/net/officefloor/hq/app/PasteController.java
+index 85c8e05..acb866a 100644
+--- a/src/main/java/net/officefloor/hq/app/PasteController.java
++++ b/src/main/java/net/officefloor/hq/app/PasteController.java
+@@ -4,13 +4,18 @@ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.Context;
+ import java.sql.SQLException;
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Locale;
++import java.util.Set;
+ 
+ /**
+  * The paste box: lines of {@code name,amount,date,note} each make a DRAFT claim, in order, for the
+  * person of that name (matched as names are compared). The date may be blank (the sheet's entry date, or its
+  * today when there is none);
+- * the note may be absent and may hold commas. Every line is checked first with the claim form's
++ * the note may be absent and may hold commas. A note ending in {@code " #<reference>"} gives the claim
++ * that reference (not part of the note), checked as the claim form checks it and refused when it
++ * repeats one on the sheet or another line of the paste. Every line is checked first with the claim form's
+  * rules; when any line fails, nothing is added and nothing is written to the audit file.
+  */
+ public final class PasteController {
+@@ -52,10 +57,21 @@ public final class PasteController {
+             Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole paste
+             // Check every line before anything is written: a refusal leaves no claim and no audit line.
+             List<Line> lines = new ArrayList<>();
++            Set<String> refs = new HashSet<>();
+             for (String[] parts : rows) {
+                 String name = parts[0].trim();
++                String note = parts.length > 3 ? parts[3].trim() : "";
++                String ref = null;
++                int hash = note.lastIndexOf(" #");
++                if (hash >= 0 && ClaimController.ref(note.substring(hash + 2)) != null) {
++                    ref = ClaimController.requireUniqueRef(c, sheet, note.substring(hash + 2), null);
++                    if (!refs.add(ref.toLowerCase(Locale.ROOT))) {
++                        throw new BadRequestResponse("The reference " + ref + " is given twice in the paste");
++                    }
++                    note = note.substring(0, hash).trim();
++                }
+                 ClaimController.ClaimInput input = new ClaimController.ClaimInput(parts[1],
+-                        parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", "");
++                        parts.length > 2 ? parts[2] : "", note, "", ref);
+                 PersonController.Person person = name.isEmpty() ? null : PersonController.byName(c, sheet, name);
+                 if (person == null) {
+                     throw new BadRequestResponse("No person named " + name + " on the sheet");
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index c1e2b41..774275f 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -34,7 +34,7 @@ public final class QuickAddController {
+         if (name.isEmpty()) {
+             throw new BadRequestResponse("A name is required");
+         }
+-        ClaimController.ClaimInput claimInput = new ClaimController.ClaimInput(body.amount(), "", "", "");
++        ClaimController.ClaimInput claimInput = new ClaimController.ClaimInput(body.amount(), "", "", "", null);
+         QuickAdded added = Database.transaction(c -> {
+             Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole quick-add
+             ClaimController.Valid valid = ClaimController.check(c, sheet, claimInput);
+diff --git a/src/main/resources/db/migration/V53__claim_ref.sql b/src/main/resources/db/migration/V53__claim_ref.sql
+new file mode 100644
+index 0000000..97472ad
+--- /dev/null
++++ b/src/main/resources/db/migration/V53__claim_ref.sql
+@@ -0,0 +1,2 @@
++-- A claim's external reference: a text unique on its sheet without regard to case. NULL: none.
++ALTER TABLE claim ADD COLUMN ref VARCHAR(200);
