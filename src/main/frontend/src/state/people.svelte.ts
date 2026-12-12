@@ -519,6 +519,15 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
   await reloadAfterLeaving(sheet);
 }
 
+/** Undoes the last merge into the person: the merged person comes back at the end of the list with
+ *  the claims and aliases that came from them. The people, claims, pools and watches are re-read once
+ *  done. */
+export async function undoMerge(id: number): Promise<void> {
+  const sheet = people.sheet;
+  await postJson<unknown>(`${base(sheet)}/${id}/merge/undo`, {});
+  await reloadAfterLeaving(sheet);
+}
+
 /** Transfers the person to the sheet `toSheet`: they arrive there with their grades, terms, contact,
  *  aliases and claims, and leave this sheet entirely. The people, claims, pools and watches are
  *  re-read once done. */

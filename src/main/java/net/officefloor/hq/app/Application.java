@@ -76,6 +76,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
+            config.routes.post("/api/sheets/{id}/people/{personId}/merge/undo", PersonController::undoMerge);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", TransferController::transfer);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", TransferController::undo);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);

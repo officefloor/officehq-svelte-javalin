@@ -25,6 +25,7 @@
     addPatron,
     addAlias,
     mergePerson,
+    undoMerge,
     transferPerson,
     undoTransfer,
     isRetired,
@@ -230,6 +231,25 @@
         message: e instanceof HttpError && e.status === 409
           ? 'Only a steward can merge, and neither person may be retired.'
           : 'Could not merge the person.',
+      };
+    } finally {
+      merging.delete(person.id);
+    }
+  }
+
+  async function undoMergeInto(person: Person): Promise<void> {
+    if (merging.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    merging.add(person.id);
+    try {
+      await undoMerge(person.id);
+    } catch (e) {
+      rowError = {
+        id: person.id,
+        message: e instanceof HttpError && (e.status === 409 || e.status === 403)
+          ? 'Only the steward who made the last merge into this person can undo it, on the day it was made.'
+          : 'Could not undo the merge.',
       };
     } finally {
       merging.delete(person.id);
@@ -1297,6 +1317,7 @@
               {/each}
             </select>
             <button type="button" data-testid="person-merge" onclick={() => mergeInto(person)}>Merge</button>
+            <button type="button" data-testid="person-merge-undo" onclick={() => undoMergeInto(person)}>Undo merge</button>
             <input
               data-testid="person-transfer-to"
               aria-label="Transfer to sheet"
