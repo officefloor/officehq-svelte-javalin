@@ -276,6 +276,33 @@ export function overdueTotal(people: Person[]): string {
   return shown(people.reduce((sum, p) => sum + overdueOf(p).cents, 0n));
 }
 
+/** A person's figures of their counted claims of one kind: SETTLED ones (at their frozen figures,
+ *  corrections included) or OPEN and PENDING ones (a claim with no figure adds nothing). The two
+ *  add up to the person's due-total before the cap. */
+function splitCents(person: Person, settled: boolean): bigint {
+  return claimsOf(person.id)
+    .filter((c) => counts(c) && (settled ? c.status === 'SETTLED' : isOpen(c)))
+    .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
+}
+
+export function personSettledTotal(person: Person): string {
+  return shown(splitCents(person, true));
+}
+
+export function personOpenTotal(person: Person): string {
+  return shown(splitCents(person, false));
+}
+
+/** The sheet's settled-total: everyone's settled-total added up (not trimmed). */
+export function sheetSettledTotal(people: Person[]): string {
+  return shown(people.reduce((sum, p) => sum + splitCents(p, true), 0n));
+}
+
+/** The sheet's open-total: everyone's open-total added up (not trimmed). */
+export function sheetOpenTotal(people: Person[]): string {
+  return shown(people.reduce((sum, p) => sum + splitCents(p, false), 0n));
+}
+
 /** Adds up figures, leaving out the single highest and single lowest when there are three or more. */
 function trimmedSum(figures: bigint[]): bigint {
   const sum = figures.reduce((a, b) => a + b, 0n);

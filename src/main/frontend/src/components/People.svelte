@@ -24,6 +24,10 @@
   import { claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims } from '../state/claims.svelte';
   import {
     personDue,
+    personSettledTotal,
+    personOpenTotal,
+    sheetSettledTotal,
+    sheetOpenTotal,
     personBacking,
     personExcess,
     sheetDueTotal,
@@ -465,7 +469,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -513,6 +517,8 @@
           </td>
           <td data-testid="person-patrons">{patronNames(person)}</td>
           <td data-testid="person-backing">{personBacking(person, people.list)}</td>
+          <td data-testid="person-settled-total">{personSettledTotal(person)}</td>
+          <td data-testid="person-open-total">{personOpenTotal(person)}</td>
           {#each periods.list as p (p.name)}
             <td data-testid="person-period-{p.name}-due-total">{personPeriodDue(p, person)}</td>
           {/each}
@@ -591,7 +597,10 @@
         <td></td>
         <td data-testid="rollup-overdue-count">{overdueCount(people.list)}</td>
         <td data-testid="rollup-overdue-total">{sheetOverdueTotal(people.list)}</td>
-        <td colspan={14 + periods.list.length}></td>
+        <td colspan="14"></td>
+        <td data-testid="rollup-settled-total">{sheetSettledTotal(people.list)}</td>
+        <td data-testid="rollup-open-total">{sheetOpenTotal(people.list)}</td>
+        <td colspan={2 + periods.list.length}></td>
       </tr>
     </tfoot>
   </table>
