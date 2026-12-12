@@ -118,6 +118,8 @@ public final class SheetHistory {
         if (then == null) {
             then = apply(c, sheet, date, empty(c, sheet));
         }
+        // A snapshot of a day is written as the sheet's today leaves it: after the end of that day.
+        exec(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND snap_day >= ?", sheet, Date.valueOf(date));
         // People added since go, with what hangs off them (all put back as kept, above).
         exec(c, "DELETE FROM claim_lock WHERE sheet_id = ?", sheet);
         List<Long> gone = new ArrayList<>();

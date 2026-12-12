@@ -1945,8 +1945,13 @@ public final class ClaimController {
             return settings.floor(date);
         }
 
-        /** How a claim rounding by {@code date} rounds: half up before the policy date, half to even on or after it. */
+        /** How a claim rounding by {@code date} rounds: by the rounding mode in force on that date when
+         *  there is one; else half up before the policy date, half to even on or after it. */
         RoundingMode mode(LocalDate date) {
+            RoundingMode set = settings.rounding(date);
+            if (set != null) {
+                return set;
+            }
             return date.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
         }
 

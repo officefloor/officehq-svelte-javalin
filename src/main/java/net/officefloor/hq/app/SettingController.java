@@ -34,6 +34,8 @@ import java.util.regex.Pattern;
  * the claim's date cannot be settled or approved while it has no proof;
  * {@code proof-threshold-<grade>}, two decimals or blank (none: the sheet's proof threshold), the proof
  * threshold of a claim whose person's grade on its date is that grade, in force on the claim's date;
+ * {@code rounding}, half-up or half-even or blank (none), dated: a claim whose date has one in force rounds
+ * its live figures by it in place of the policy date's rule;
  * {@code note-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
  * the claim's date cannot be opened with an empty note;
  * {@code entry-date}, yyyy-mm-dd or blank (off): while set, the default date of a new claim in place of
@@ -94,6 +96,11 @@ public final class SettingController {
     /** The note threshold: a claim whose due is above the one in force on its date cannot be opened
      *  with an empty note; blank (the start) means none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
+    /** The rounding mode: {@code half-up} or {@code half-even}; a claim whose date has one in force
+     *  rounds every live figure by it, else by the policy date. Blank (the start) means none. Dated. */
+    public static final String ROUNDING = "rounding";
+    public static final String HALF_UP = "half-up";
+    public static final String HALF_EVEN = "half-even";
     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
     public static final String GRADE_TERMS = "terms-";
     /** The key prefix of a grade's grace days: {@code grace-A}, {@code grace-B}, {@code grace-C}. */
@@ -125,7 +132,7 @@ public final class SettingController {
     /** Whether a key's value is dated: every setting that carries a figure. */
     static boolean isDated(String key) {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || ROUNDING.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
                 || (key.startsWith(GRADE_GRACE) && GRADES.contains(key.substring(GRADE_GRACE.length())))
                 || (key.startsWith(GRADE_PROOF_THRESHOLD) && GRADES.contains(key.substring(GRADE_PROOF_THRESHOLD.length())));
     }
@@ -172,6 +179,12 @@ public final class SettingController {
         /** The note threshold in force on {@code date}; null when there is none. */
         BigDecimal noteThreshold(LocalDate date) {
             return money(NOTE_THRESHOLD, date);
+        }
+
+        /** The rounding mode in force on {@code date}; null when there is none. */
+        java.math.RoundingMode rounding(LocalDate date) {
+            String v = on(ROUNDING, date);
+            return v == null ? null : HALF_UP.equals(v) ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN;
         }
 
         /** The late percent in force on {@code date}. */
@@ -283,7 +296,7 @@ public final class SettingController {
     }
 
     private static List<String> datedKeys() {
-        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD));
+        List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, ROUNDING));
         for (String g : GRADES) {
             keys.add(GRADE_TERMS + g);
             keys.add(GRADE_GRACE + g);
@@ -508,6 +521,11 @@ public final class SettingController {
                         + " must be 0.00 or more, with up to two decimals, or blank");
             }
             value = raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString();
+        } else if (ROUNDING.equals(key)) {
+            if (!raw.isEmpty() && !HALF_UP.equals(raw) && !HALF_EVEN.equals(raw)) {
+                throw new BadRequestResponse("The rounding mode must be half-up or half-even, or blank");
+            }
+            value = raw;
         } else if (FLOOR.equals(key)) {
             if (!MONEY.matcher(raw).matches()) {
                 throw new BadRequestResponse("The floor must be 0.00 or more, with up to two decimals");

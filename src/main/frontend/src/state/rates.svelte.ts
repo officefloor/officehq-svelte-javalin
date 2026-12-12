@@ -8,7 +8,7 @@ import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferr
 import { people, type Grade, type Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { sheetToday } from './session.svelte';
-import { latePctOn, floorOn, policyDate, settingNow, graceOn } from './settings.svelte';
+import { latePctOn, floorOn, policyDate, settingNow, graceOn, roundingModeOn } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -132,9 +132,11 @@ export function rateOf(grade: Grade): string | null {
 /** How a claim's figures round: half up, or half to even. */
 type Rounding = 'half-up' | 'half-even';
 
-/** How a claim rounding by `date` rounds: half up before the sheet's policy date, half to even on
- *  or after it. */
+/** How a claim rounding by `date` rounds: by the rounding mode in force on that date when there is
+ *  one; else half up before the sheet's policy date, half to even on or after it. */
 function roundingOn(date: string): Rounding {
+  const set = roundingModeOn(date);
+  if (set === 'half-up' || set === 'half-even') return set;
   return date < policyDate() ? 'half-up' : 'half-even';
 }
 
