@@ -2,6 +2,7 @@
 import { postJson } from '../api/http';
 import { loadPeople, loadWatches } from './people.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
+import { claims } from './claims.svelte';
 
 export const session = $state({ user: '', sheet: '', today: '', archived: false });
 
@@ -30,6 +31,8 @@ export async function setToday(date: string): Promise<void> {
     { date },
   );
   if (res.id !== session.sheet) return;
+  // A new today releases every claim lock, closing any open claim editor.
+  if (res.today !== session.today) claims.locks = {};
   session.today = res.today;
   // A new today may have closed periods past their grace days.
   const list = await fetchPeriods(res.id);

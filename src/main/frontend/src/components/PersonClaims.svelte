@@ -2,6 +2,9 @@
   import {
     addClaim,
     updateClaim,
+    lockClaim,
+    unlockClaim,
+    claims,
     changeClaimStatus,
     reassignClaim,
     resettleClaim,
@@ -22,6 +25,8 @@
   import { claimDue, dueBy, isOverdue } from '../state/rates.svelte';
   import { periodOf } from '../state/periods.svelte';
   import { people, type Person } from '../state/people.svelte';
+  import { session } from '../state/session.svelte';
+  import { HttpError } from '../api/http';
 
   let { person }: { person: Person } = $props();
   const personId = $derived(person.id);
@@ -214,14 +219,7 @@
     editingId = null;
   }
 
-  function openEditor(claim: Claim): void {
-    error = '';
-    actionError = null;
-    // Only a DRAFT can be edited: to change an open claim, void it and add a new one.
-    if (claim.status !== 'DRAFT') {
-      actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
-      return;
-    }
+  function fillEditor(claim: Claim): void {
     editingId = claim.id;
     amount = claim.amount;
     date = claim.date;
@@ -229,8 +227,46 @@
     corrects = claim.corrects ?? '';
   }
 
+  // An editor this user held open (the claim locked by them) is open again when the sheet is loaded.
+  {
+    const held = list.find((c) => c.status === 'DRAFT' && claims.locks[c.id] === session.user);
+    if (held) fillEditor(held);
+  }
+
+  // The editor closes once its lock is gone (the sheet's today changed).
+  $effect(() => {
+    if (editingId !== null && claims.locks[editingId] !== session.user) reset();
+  });
+
+  async function openEditor(claim: Claim): Promise<void> {
+    error = '';
+    actionError = null;
+    // Only a DRAFT can be edited: to change an open claim, void it and add a new one.
+    if (claim.status !== 'DRAFT') {
+      actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
+      return;
+    }
+    try {
+      await lockClaim(claim.id);
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      actionError = {
+        id: claim.id,
+        message:
+          e instanceof HttpError && e.status === 403
+            ? 'A viewer cannot edit a claim.'
+            : `This claim cannot be edited${title ? `: ${title}` : ' now'}.`,
+      };
+      return;
+    }
+    const previous = editingId;
+    if (previous !== null && previous !== claim.id) void unlockClaim(previous).catch(() => undefined);
+    fillEditor(claim);
+  }
+
   function cancel(): void {
     error = '';
+    if (editingId !== null) void unlockClaim(editingId).catch(() => undefined);
     reset();
   }
 

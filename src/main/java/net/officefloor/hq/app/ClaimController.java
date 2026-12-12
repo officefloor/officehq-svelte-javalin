@@ -275,6 +275,18 @@ public final class ClaimController {
         return in;
     }
 
+    /**
+     * Refused (404/409) when the claim cannot be edited: it is not a DRAFT, or its date is in a
+     * closed period.
+     */
+    static void requireEditable(Connection c, String sheet, long claimId) throws SQLException {
+        Claim claim = stored(c, sheet, claimId).claim();
+        if (!"DRAFT".equals(claim.status())) {
+            throw new ConflictResponse("A " + claim.status() + " claim cannot be edited");
+        }
+        PeriodController.requireOpen(c, sheet, LocalDate.parse(claim.date()));
+    }
+
     /** POST /api/sheets/{id}/claims/{claimId} — saves a claim's amount, date and note. */
     public static void update(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -291,6 +303,7 @@ public final class ClaimController {
             }
             PeriodController.requireOpen(c, sheet, LocalDate.parse(stored.claim().date()));
             PeriodController.requireOpen(c, sheet, in.date());
+            ClaimLockController.requireNotLockedByOther(c, sheet, claimId, by);
             PersonController.requireNotRetiredOn(c, sheet, stored.claim().personId(), in.date());
             requireCorrectable(c, sheet, stored.claim().personId(), in);
             try (PreparedStatement ps = c.prepareStatement(
@@ -309,6 +322,7 @@ public final class ClaimController {
                     stored.claim().settledDue(), stored.claim().openedBy(), stored.claim().stated(),
                     stored.claim().statedDue(), stored.claim().dueBy(), stored.claim().deferredUntil(),
                     stored.claim().proofs());
+            ClaimLockController.release(c, sheet, claimId, by);
             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
             before.audit(c, by);
             return withLog(c, sheet, claim);

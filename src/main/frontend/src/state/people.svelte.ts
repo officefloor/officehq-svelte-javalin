@@ -1,6 +1,6 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson, HttpError } from '../api/http';
-import { claims, claimSelection, fetchClaims, type Claim } from './claims.svelte';
+import { claims, claimSelection, fetchClaims, fetchClaimLocks, type Claim } from './claims.svelte';
 import { rates, fetchRates } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
@@ -104,6 +104,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   people.list = [];
   claims.sheet = sheet;
   claims.list = [];
+  claims.locks = {};
   claimSelection.ids = [];
   rates.sheet = sheet;
   rates.list = [];
@@ -117,7 +118,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.delegations = [];
   watches.sheet = '';
   watches.ids = [];
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -126,9 +127,11 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchRoles(sheet),
     getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`),
     fetchDelegations(sheet),
+    fetchClaimLocks(sheet),
   ]);
   if (people.sheet !== sheet) return;
   claims.list = claimList;
+  claims.locks = lockList;
   rates.list = rateList;
   periods.list = periodList;
   settings.values = settingValues.values;

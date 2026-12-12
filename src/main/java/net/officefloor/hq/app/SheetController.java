@@ -56,10 +56,15 @@ public final class SheetController {
             // passing its due-by, or leaving overdue); it has no audit line of
             // its own, only the rollup of the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
+            LocalDate was = today(c, id);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(date));
                 ps.setString(2, id);
                 ps.executeUpdate();
+            }
+            // A new today releases every claim lock: open editors no longer hold their claims.
+            if (!date.equals(was)) {
+                ClaimLockController.releaseAll(c, id);
             }
             // A delegation of the steward role is judged by the new today.
             RoleController.act(c, id, by);

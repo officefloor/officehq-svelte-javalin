@@ -88,7 +88,12 @@ export function isBound(claim: Claim): boolean {
   return claim.stated && claim.status !== 'PENDING';
 }
 
-export const claims = $state({ sheet: '', list: [] as Claim[] });
+export const claims = $state({
+  sheet: '',
+  list: [] as Claim[],
+  /** The claims whose editor a user holds open, by claim id: the user holding each lock. */
+  locks: {} as Record<number, string>,
+});
 
 /** An amount the server accepts: up to two decimals; a negative amount is a correction. */
 export const AMOUNT = /^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/;
@@ -100,6 +105,25 @@ export function isCorrection(claim: Claim): boolean {
 
 export function fetchClaims(sheet: string): Promise<Claim[]> {
   return getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`);
+}
+
+export function fetchClaimLocks(sheet: string): Promise<Record<number, string>> {
+  return getJson<Record<number, string>>(`/api/sheets/${encodeURIComponent(sheet)}/claim-locks`);
+}
+
+/** Opens a claim's editor: locks the claim for every other user. Rejects when the server refuses
+ *  (the claim cannot be edited, or another user holds its lock). */
+export async function lockClaim(id: number): Promise<void> {
+  const sheet = claims.sheet;
+  await postJson(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/lock`, {});
+  if (claims.sheet === sheet) claims.locks[id] = session.user;
+}
+
+/** Closes a claim's editor: releases the user's lock on it. */
+export async function unlockClaim(id: number): Promise<void> {
+  const sheet = claims.sheet;
+  if (claims.sheet === sheet && claims.locks[id] === session.user) delete claims.locks[id];
+  await postJson(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/unlock`, {});
 }
 
 /** Amounts in whole cents, so sums carry no floating-point drift. */
@@ -180,6 +204,8 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<void> 
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}`, input);
   if (claims.sheet !== sheet) return;
+  // A save closes the editor: the server released the lock.
+  delete claims.locks[id];
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;
 }
