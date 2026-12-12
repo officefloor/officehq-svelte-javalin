@@ -513,11 +513,21 @@ export interface PasteResult {
   claims: Claim[];
 }
 
-/** Adds a DRAFT claim per pasted line (name,amount,date,note), in order; rejects, adding none,
- *  when any line is refused. Puts the added claims on the list, newest first. */
+/** Adds and opens a claim per pasted line (name,amount,date,note), in order — a line matching one of
+ *  its person's DRAFTs updates and opens that DRAFT instead; rejects, changing nothing, when any
+ *  line is refused. Puts the opened claims on the list (new ones newest first) and returns how many
+ *  lines went through. */
 export async function pasteClaims(text: string): Promise<number> {
   const sheet = claims.sheet;
   const result = await postJson<PasteResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-paste`, { text });
-  if (claims.sheet === sheet) claims.list.unshift(...[...result.claims].reverse());
+  if (claims.sheet === sheet) {
+    const added: Claim[] = [];
+    for (const saved of result.claims) {
+      const i = claims.list.findIndex((c) => c.id === saved.id);
+      if (i >= 0) claims.list[i] = saved;
+      else added.push(saved);
+    }
+    claims.list.unshift(...added.reverse());
+  }
   return result.added;
 }

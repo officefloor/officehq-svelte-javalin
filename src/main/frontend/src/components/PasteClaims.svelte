@@ -22,7 +22,7 @@
       added = await pasteClaims(text);
       text = '';
     } catch {
-      error = 'Could not add the pasted claims: check every line.';
+      error = 'Could not open the pasted claims: check every line.';
     } finally {
       busy = false;
     }
@@ -34,7 +34,7 @@
     Paste claims (name,amount,date,note — one per line)
     <textarea data-testid="paste-claims" rows="4" bind:value={text} oninput={() => (error = '')}></textarea>
   </label>
-  <button type="submit" data-testid="paste-submit">Add pasted claims</button>
-  {#if added !== null}<span>Added <strong data-testid="paste-added">{added}</strong></span>{/if}
+  <button type="submit" data-testid="paste-submit">Open pasted claims</button>
+  {#if added !== null}<span>Lines through <strong data-testid="paste-added">{added}</strong></span>{/if}
   {#if error}<p data-testid="paste-error" role="alert">{error}</p>{/if}
 </form>

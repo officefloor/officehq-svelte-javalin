@@ -721,6 +721,53 @@ public final class ClaimController {
     }
 
     /**
+     * Sets a DRAFT claim's amount inside the caller's transaction, by the rules of the claim editor's
+     * save (its date, note and correction kept); writes {@code CLAIM_EDITED} only when the amount
+     * changes. Refused (400/404/409) before anything is written.
+     */
+    static Claim editAmount(Connection c, String sheet, String by, long claimId, String amount) throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        Stored stored = stored(c, sheet, claimId);
+        Claim was = stored.claim();
+        if (!"DRAFT".equals(was.status())) {
+            throw new ConflictResponse("A " + was.status() + " claim cannot be edited");
+        }
+        Valid in = valid(new ClaimInput(amount, was.date(), was.note(), was.corrects(), null),
+                SettingController.entryDefault(c, sheet));
+        if (in.amount().compareTo(new BigDecimal(was.amount())) == 0) {
+            return was;
+        }
+        PeriodController.requireOpen(c, sheet, LocalDate.parse(was.dueBy()));
+        ClaimLockController.requireNotLockedByOther(c, sheet, claimId, by);
+        BigDecimal lined = linesTotal(c, sheet, claimId);
+        if (lined != null && lined.compareTo(in.amount()) != 0) {
+            throw new ConflictResponse("The claim's amount is the total of its lines (" + lined.toPlainString() + ")");
+        }
+        requireCorrectable(c, sheet, was.personId(), in);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+            ps.setBigDecimal(1, in.amount());
+            ps.setString(2, by);
+            ps.setLong(3, claimId);
+            ps.setString(4, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        Claim claim = claim(claimId, was.personId(), in, was.status(), was.number(), was.settledDue(),
+                was.openedBy(), was.stated(), was.statedDue(), was.dueBy(), was.deferredUntil(), was.proofs(),
+                was.lateEntry());
+        audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
+        before.audit(c, by);
+        return claim;
+    }
+
+    /** Opens the claim inside the caller's transaction exactly as the open button does; refused (404/409). */
+    static Claim open(Connection c, String sheet, String by, long claimId) throws SQLException {
+        return transition(c, sheet, by, claimId, TRANSITIONS.get("open"), null, null);
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/{action} — changes a claim's status: {@code open},
      * {@code settle}, {@code approve}, {@code reject} (with a {@code reason}) or {@code void}. A change
      * its current status does not allow is refused (409).
