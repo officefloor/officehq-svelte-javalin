@@ -1,7 +1,7 @@
 <script lang="ts">
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow } from '../api/http';
   import {
-    takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, people, gradeOf, type Person,
+    takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -466,6 +466,7 @@
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
     <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
       from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
+    <span>Active <span data-testid="person-active">{isActive(person, claims) ? 'yes' : 'no'}</span></span>
     <span>Watched <span data-testid="person-watched">{person.watched ? 'yes' : 'no'}</span></span>
     <button type="button" data-testid="person-watch" onclick={watch}>{person.watched ? 'Unwatch' : 'Watch'}</button>
     <span>Held <span data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</span></span>

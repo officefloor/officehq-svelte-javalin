@@ -98,6 +98,19 @@ export function liveClaims(person: Person, list: Claim[]): Claim[] {
     || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date))));
 }
 
+/** How many days, up to and including the sheet's today, a claim keeps its person active. */
+const ACTIVE_DAYS = 30;
+
+/** Whether the person is active: they have an OPEN or PENDING claim that counts (see liveClaims)
+ *  dated within the ACTIVE_DAYS days up to and including the sheet's today. */
+export function isActive(person: Person, list: Claim[]): boolean {
+  const today = session.today;
+  if (!today) return false;
+  const from = new Date(Date.parse(`${today}T00:00:00Z`) - (ACTIVE_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+  return liveClaims(person, list).some((c) => (c.status === 'OPEN' || c.status === 'PENDING')
+    && c.date >= from && c.date <= today);
+}
+
 export const people = $state({ sheet: '', list: [] as Person[] });
 
 function base(sheet: string): string {

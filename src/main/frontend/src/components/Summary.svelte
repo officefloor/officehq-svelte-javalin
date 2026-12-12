@@ -1,23 +1,25 @@
 <script lang="ts">
-  import { people, liveClaims, gradeOf, GRADES } from '../people.svelte';
+  import { people, liveClaims, isActive, gradeOf, GRADES } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
   import { statusCounts } from '../totals.svelte';
   import { periods, periodDueCents } from '../periods.svelte';
   import { personDueCents, showDue } from '../rates.svelte';
 
 
-  // Per grade: the people on it today (retired people left out) and their due-totals added up,
-  // the same figures as their rows (a due-total that is n/a adds nothing).
+  // Per grade: the people on it today (retired people left out), their due-totals added up,
+  // the same figures as their rows (a due-total that is n/a adds nothing), and how many are active.
   const byGrade = $derived(
     GRADES.map((grade) => {
       let count = 0;
       let cents = 0n;
+      let active = 0;
       for (const p of people.list) {
         if (p.retiredFrom !== null || gradeOf(p) !== grade) continue;
         count += 1;
+        if (isActive(p, claimsOf(p.id))) active += 1;
         cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
       }
-      return { grade, count, total: showDue(cents) };
+      return { grade, count, total: showDue(cents), active };
     }),
   );
 
@@ -28,13 +30,14 @@
 <section data-testid="summary">
   <h2>Summary</h2>
   <table data-testid="summary-grades">
-    <thead><tr><th>Grade</th><th>People</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Grade</th><th>People</th><th>Due total</th><th>Active</th></tr></thead>
     <tbody>
       {#each byGrade as g (g.grade)}
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
           <td data-testid="summary-grade-{g.grade}-due-total">{g.total}</td>
+          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
     </tbody>
