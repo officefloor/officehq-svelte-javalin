@@ -168,7 +168,7 @@ public final class Rollup {
     /**
      * Each person's due-total of the dates {@code from} to {@code to} (inclusive), by person id, every
      * person on the sheet included (0.00 when they have none): the figures (as they are now) of their
-     * claims dated in them that counted with the status they had at the end of {@code to} (a claim with
+     * claims due by a date in them that counted with the status they had at the end of {@code to} (a claim with
      * no figure adds nothing), as the screen works a person's figure for a period.
      */
     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
@@ -189,7 +189,7 @@ public final class Rollup {
                 "SELECT " + COUNTED_COLUMNS
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.sheet_id = ? AND " + countedWith(statusAsOf(to))
-                        + " AND cl.claim_date >= ? AND cl.claim_date <= ?")) {
+                        + " AND cl.due_by >= ? AND cl.due_by <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, Date.valueOf(to));

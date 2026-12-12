@@ -1,5 +1,5 @@
 // The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive;
-// no two overlap. A claim belongs to the period whose dates contain its date, or to none.
+// no two overlap. A claim belongs to the period whose dates contain its due-by (fixed when it was created), or to none.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { cents, claims, counts, isDeferred, isOpen, money, type Claim, type ClaimStatus } from './claims.svelte';
@@ -100,7 +100,7 @@ function countsInPeriod(claim: Claim, period: Period): boolean {
 }
 
 /** A person's due-total for a period: the one fixed when it was closed or soft-closed (0.00 for a person added after); while open,
- *  the figures (as shown now) of their claims whose date falls in it and that counted at the end of
+ *  the figures (as shown now) of their claims whose due-by falls in it and that counted at the end of
  *  its last day (a claim with no figure adds nothing). */
 export function personPeriodDueCents(period: Period, person: Person): bigint {
   if ((period.closed || period.soft) && period.closedDue !== null) {
@@ -109,7 +109,7 @@ export function personPeriodDueCents(period: Period, person: Person): bigint {
   }
   let sum = 0n;
   for (const c of claims.list) {
-    if (c.personId !== person.id || c.date < period.from || c.date > period.to || !countsInPeriod(c, period)) continue;
+    if (c.personId !== person.id || c.dueBy < period.from || c.dueBy > period.to || !countsInPeriod(c, period)) continue;
     sum += claimDueCents(c, person) ?? 0n;
   }
   return sum;

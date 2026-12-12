@@ -245,9 +245,8 @@ export async function deferClaim(id: number, until: string): Promise<void> {
   if (i >= 0) claims.list[i] = saved;
 }
 
-/** Re-dates an OPEN or PENDING claim (a steward's) to `date`: its due-by and any bound figure stay;
- *  its number changes when period numbering is in force and its period changes. Rejects when the
- *  server refuses. */
+/** Re-dates an OPEN or PENDING claim (a steward's) to `date`: its due-by and any bound figure stay,
+ *  so it keeps its period and its number. Rejects when the server refuses. */
 export async function redateClaim(id: number, date: string): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/redate`, { date });

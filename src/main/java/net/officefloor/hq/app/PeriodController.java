@@ -21,7 +21,7 @@ import java.util.Map;
 
 /**
  * The sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive. No two
- * periods on a sheet overlap. A claim belongs to the period whose dates contain its date, or to none.
+ * periods on a sheet overlap. A claim belongs to the period whose dates contain its due-by (as fixed when it was created), or to none.
  */
 public final class PeriodController {
 
@@ -401,7 +401,7 @@ public final class PeriodController {
         }
     }
 
-    /** Refuses (409) a change to a claim dated {@code date} when a closed period on the sheet contains it. */
+    /** Refuses (409) a change to a claim due by {@code date} when a closed period on the sheet contains it. */
     static void requireOpen(Connection c, String sheet, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {
@@ -410,7 +410,7 @@ public final class PeriodController {
             ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    throw new ConflictResponse("The claim's date is in the closed period " + rs.getString(1));
+                    throw new ConflictResponse("The claim's due-by is in the closed period " + rs.getString(1));
                 }
             }
         }

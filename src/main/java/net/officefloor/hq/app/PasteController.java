@@ -62,6 +62,7 @@ public final class PasteController {
                 }
                 ClaimController.Valid valid = ClaimController.check(c, sheet, input);
                 PersonController.requireNotRetiredOn(c, sheet, person.id(), valid.date());
+                ClaimController.requireOpenFor(c, sheet, person.id(), valid.date());
                 lines.add(new Line(person.id(), input));
             }
             List<ClaimController.Claim> claims = new ArrayList<>();

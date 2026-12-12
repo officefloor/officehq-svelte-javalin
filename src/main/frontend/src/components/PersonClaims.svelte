@@ -158,7 +158,7 @@
         message:
           claim.status !== 'OPEN' && claim.status !== 'PENDING'
             ? `A ${claim.status} claim cannot be re-dated.`
-            : "Could not re-date the claim: only a steward can, not in or into a closed period, nor after the person's retirement.",
+            : "Could not re-date the claim: only a steward can, not a claim due by a date in a closed period, nor after the person's retirement.",
       };
     }
   }
@@ -345,7 +345,7 @@
         <td data-testid="claim-status">{claim.status}</td>
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
         <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>
-        <td data-testid="claim-period">{periodOf(claim.date)?.name ?? ''}</td>
+        <td data-testid="claim-period">{periodOf(claim.dueBy)?.name ?? ''}</td>
         <td data-testid="claim-due-by">{dueBy(claim)}</td>
         <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
