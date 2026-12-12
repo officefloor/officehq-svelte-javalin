@@ -12,10 +12,10 @@ export function getJson<T>(path: string): Promise<T> {
   return send<T>(path);
 }
 
-export function postJson<T>(path: string, body: unknown): Promise<T> {
+export function postJson<T>(path: string, body: unknown, user?: string): Promise<T> {
   return send<T>(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(user ? { 'X-User': user } : {}) },
     body: JSON.stringify(body),
   });
 }
