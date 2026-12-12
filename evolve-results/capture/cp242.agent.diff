@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9eaabf3..f7b26b6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -110,6 +110,34 @@
+     return by;
+   });
+ 
++  /**
++   * A person's timeline: one line per dated thing about them, by date; on one date their grade
++   * changes, then their claims (by amount), then holds, then retirements, then unretirements.
++   */
++  function timelineOf(person: Person): string[] {
++    const items: { date: string; kind: number; amount: number; id: number; text: string }[] = [];
++    for (const g of person.grades) {
++      if (g.from !== null) items.push({ date: g.from, kind: 0, amount: 0, id: 0, text: `grade ${g.grade}` });
++    }
++    for (const c of claimsByPerson.get(person.id) ?? []) {
++      items.push({ date: c.date, kind: 1, amount: toCents(c.amount), id: c.id, text: `claim ${c.amount} ${c.status}` });
++    }
++    for (const h of person.holds) {
++      items.push({ date: h.from, kind: 2, amount: 0, id: 0, text: h.to === null ? 'hold' : `hold to ${h.to}` });
++    }
++    for (const r of person.retirements) {
++      items.push({ date: r.from, kind: 3, amount: 0, id: 0, text: 'retired' });
++      items.push({ date: r.to, kind: 4, amount: 0, id: 0, text: 'unretired' });
++    }
++    if (person.retiredFrom !== null) {
++      items.push({ date: person.retiredFrom, kind: 3, amount: 0, id: 0, text: 'retired' });
++    }
++    return items
++      .map((item, i) => ({ ...item, i }))
++      .sort((a, b) => a.date.localeCompare(b.date) || a.kind - b.kind || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0) || a.i - b.i)
++      .map((item) => `${item.date} ${item.text}`);
++  }
++
+   // The retirement date of each person who has one, by id.
+   const retiredFromById = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
+ 
+@@ -2634,6 +2662,9 @@
+               {#each person.retirements as past, i (i)}
+                 <div data-testid="person-retirement-line">{past.from} to {past.to}</div>
+               {/each}
++              {#each timelineOf(person) as line, i (i)}
++                <div data-testid="person-timeline-line">{line}</div>
++              {/each}
+               {#each person.snapshots as line, i (i)}
+                 <div data-testid="person-snapshot-line">{line}</div>
+               {/each}
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index e416bb1..5eb0e8f 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -997,6 +997,9 @@
+       return;
+     }
+     if (edited && hasLines(edited) && otherAmount(edited, input.amount)) {
++      // Nothing about a claim with lines can be saved with another amount: the editor closes
++      // (releasing its lock) and the form is back to adding, with the refusal showing.
++      cancelEditor();
+       formError = LINED;
+       return;
+     }
