@@ -385,6 +385,8 @@ public final class ClaimController {
                 dueBy = rs.getDate(14).toLocalDate();
             }
         }
+        // A viewer changes nothing (each claim of a bulk action by a viewer is refused).
+        SettingsController.refuseViewer(c, sheet, user);
         PeriodController.refuseIfClosed(c, sheet, f.date);
         // The permission matrix decides which roles may open, settle or void.
         if (SettingsController.ACTIONS.contains(action) && !SettingsController.allowed(c, sheet, user, action)) {

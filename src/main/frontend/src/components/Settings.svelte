@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, setRole, saveSettings, loadSettings, ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
+  import { settings, setRole, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
   import { GRADES, type Grade } from '../people.svelte';
@@ -97,8 +97,8 @@
       roleError = 'A user name is required.';
       return;
     }
-    if (!(ROLES as string[]).includes(role)) {
-      roleError = 'The role must be clerk or steward.';
+    if (!(ASSIGNABLE_ROLES as string[]).includes(role)) {
+      roleError = 'The role must be clerk, steward or viewer.';
       return;
     }
     pending.role = true;
@@ -325,9 +325,9 @@
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole} oninput={() => (roleError = '')}>
     <label>User <input data-testid="role-form-user" bind:value={roleUser} /></label>
-    <label>Role <input data-testid="role-form-role" list="role-options" placeholder="clerk or steward" bind:value={roleValue} /></label>
+    <label>Role <input data-testid="role-form-role" list="role-options" placeholder="clerk, steward or viewer" bind:value={roleValue} /></label>
     <datalist id="role-options">
-      {#each ROLES as r (r)}<option value={r}></option>{/each}
+      {#each ASSIGNABLE_ROLES as r (r)}<option value={r}></option>{/each}
     </datalist>
     <button type="submit" data-testid="role-form-submit">Set role</button>
     {#if roleError}<p data-testid="role-form-error" role="alert">{roleError}</p>{/if}

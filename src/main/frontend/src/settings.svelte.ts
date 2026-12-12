@@ -3,8 +3,11 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
 
-export type Role = 'clerk' | 'steward';
+export type Role = 'clerk' | 'steward' | 'viewer';
+/** The roles the permission matrix may name. */
 export const ROLES: Role[] = ['clerk', 'steward'];
+/** The roles a user name may be assigned: a viewer sees everything and may change nothing. */
+export const ASSIGNABLE_ROLES: Role[] = ['clerk', 'steward', 'viewer'];
 export type RoleEntry = { user: string; role: Role };
 
 export const DEFAULT_FLOOR = '1.00';

@@ -33,6 +33,10 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
+            // A viewer may change nothing: every POST to a sheet by a viewer is refused, except
+            // loading it and the bulk actions, which refuse each selected item themselves.
+            config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
+
             // REST endpoints.
             config.routes.post("/api/signin", SheetController::signIn);
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
@@ -63,6 +67,25 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", PeriodController::reopen);
         }).start(port);
+    }
+
+    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle");
+
+    private static void refuseViewer(Context ctx) throws java.sql.SQLException {
+        if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+            return;
+        }
+        String sheet = ctx.pathParam("id").trim();
+        String user = ctx.header("X-User") == null ? "" : ctx.header("X-User").trim();
+        String prefix = "/api/sheets/";
+        String rest = ctx.path().substring(prefix.length());
+        rest = rest.indexOf('/') < 0 ? "" : rest.substring(rest.indexOf('/') + 1);
+        if (sheet.isEmpty() || user.isEmpty() || VIEWER_PASSES.contains(rest)) {
+            return;
+        }
+        try (java.sql.Connection c = Database.dataSource().getConnection()) {
+            SettingsController.refuseViewer(c, sheet, user);
+        }
     }
 
     private static void health(Context ctx) {
