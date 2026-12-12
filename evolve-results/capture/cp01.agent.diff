@@ -1,0 +1,179 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 2db5d7a..8d651aa 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -12,10 +12,10 @@ export function getJson<T>(path: string): Promise<T> {
+   return send<T>(path);
+ }
+ 
+-export function postJson<T>(path: string, body: unknown): Promise<T> {
++export function postJson<T>(path: string, body: unknown, user?: string): Promise<T> {
+   return send<T>(path, {
+     method: 'POST',
+-    headers: { 'Content-Type': 'application/json' },
++    headers: { 'Content-Type': 'application/json', ...(user ? { 'X-User': user } : {}) },
+     body: JSON.stringify(body),
+   });
+ }
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index c17bc8a..f3a46ae 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1 +1,56 @@
+-<p data-testid="home-empty">Nothing here yet.</p>
++<script lang="ts">
++  import { session, signIn, loadSheet } from '../session.svelte';
++
++  let name = $state('');
++  let sheetInput = $state('');
++  let signinError = $state('');
++  let sheetError = $state('');
++
++  async function submitSignIn(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    signinError = '';
++    if (!name.trim()) {
++      signinError = 'Type a name to sign in.';
++      return;
++    }
++    try {
++      await signIn(name);
++    } catch {
++      signinError = 'Could not sign in.';
++    }
++  }
++
++  async function submitSheet(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    sheetError = '';
++    if (!sheetInput.trim()) {
++      sheetError = 'Type a sheet id to load.';
++      return;
++    }
++    try {
++      await loadSheet(sheetInput.trim());
++    } catch {
++      sheetError = 'Could not load that sheet.';
++    }
++  }
++</script>
++
++{#if !session.user}
++  <form data-testid="signin-form" onsubmit={submitSignIn}>
++    <label>Name <input data-testid="signin-name" bind:value={name} oninput={() => (signinError = '')} /></label>
++    <button type="submit" data-testid="signin-submit">Sign in</button>
++    {#if signinError}<p data-testid="signin-error" role="alert">{signinError}</p>{/if}
++  </form>
++{:else}
++  <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
++  <form data-testid="sheet-form" onsubmit={submitSheet}>
++    <label>Sheet id <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
++    <button type="submit" data-testid="sheet-load">Load</button>
++    {#if sheetError}<p data-testid="sheet-error" role="alert">{sheetError}</p>{/if}
++  </form>
++  {#if session.sheet}
++    <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
++  {:else}
++    <p data-testid="home-empty">No sheet loaded.</p>
++  {/if}
++{/if}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+new file mode 100644
+index 0000000..ffd4c14
+--- /dev/null
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -0,0 +1,15 @@
++// The session: who is signed in and which sheet is active. Shared reactive state.
++import { postJson } from './api/http';
++
++export const session = $state({ user: '', sheet: '' });
++
++export async function signIn(name: string): Promise<void> {
++  const res = await postJson<{ user: string }>('/api/signin', { name });
++  session.user = res.user;
++  session.sheet = '';
++}
++
++export async function loadSheet(id: string): Promise<void> {
++  const res = await postJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {}, session.user);
++  session.sheet = res.id;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 42cae43..2d9ca51 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -34,6 +34,8 @@ public class Application {
+             config.routes.get("/actuator/health", Application::health);
+ 
+             // REST endpoints.
++            config.routes.post("/api/signin", SheetController::signIn);
++            config.routes.post("/api/sheets/{id}/load", SheetController::load);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+new file mode 100644
+index 0000000..97d2a33
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -0,0 +1,47 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.SQLException;
++import java.util.Map;
++
++/** Sign-in and sheet loading. The signed-in user is sent by the client in the X-User header. */
++public final class SheetController {
++
++    private SheetController() {
++    }
++
++    /** POST /api/signin {name} — there is no password; the trimmed name is the user. */
++    public static void signIn(Context ctx) {
++        String name = text(ctx.bodyAsClass(Map.class).get("name"));
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("A name is required");
++        }
++        ctx.json(Map.of("user", name));
++    }
++
++    /** POST /api/sheets/{id}/load — loads a sheet, starting an empty one if never used. */
++    public static void load(Context ctx) throws SQLException {
++        String id = ctx.pathParam("id").trim();
++        String user = text(ctx.header("X-User"));
++        if (id.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "MERGE INTO sheet (id, created_by) KEY (id) "
++                                + "SELECT ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
++            ps.setString(1, id);
++            ps.setString(2, user);
++            ps.setString(3, id);
++            ps.executeUpdate();
++        }
++        ctx.json(Map.of("id", id));
++    }
++
++    private static String text(Object value) {
++        return value == null ? "" : value.toString().trim();
++    }
++}
+diff --git a/src/main/resources/db/migration/V1__sheet.sql b/src/main/resources/db/migration/V1__sheet.sql
+new file mode 100644
+index 0000000..4e06b50
+--- /dev/null
++++ b/src/main/resources/db/migration/V1__sheet.sql
+@@ -0,0 +1,7 @@
++-- A sheet: everything else in the app is kept per sheet. A sheet row is created the first time
++-- its id is loaded.
++CREATE TABLE sheet (
++    id         VARCHAR(200) PRIMARY KEY,
++    created_by VARCHAR(200) NOT NULL,
++    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
