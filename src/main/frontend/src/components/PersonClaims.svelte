@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { addClaim, updateClaim, claimsOf, AMOUNT, type Claim } from '../state/claims.svelte';
+  import {
+    addClaim,
+    updateClaim,
+    changeClaimStatus,
+    claimsOf,
+    AMOUNT,
+    type Claim,
+    type ClaimAction,
+  } from '../state/claims.svelte';
   import { claimDue } from '../state/rates.svelte';
   import type { Grade } from '../state/people.svelte';
 
@@ -12,6 +20,23 @@
   let note = $state('');
   let editingId = $state<number | null>(null);
   let error = $state('');
+  // A refused status change, shown on the claim it belongs to.
+  let actionError = $state<{ id: number; message: string } | null>(null);
+
+  const ACTIONS: { action: ClaimAction; label: string }[] = [
+    { action: 'open', label: 'Open' },
+    { action: 'settle', label: 'Settle' },
+    { action: 'void', label: 'Void' },
+  ];
+
+  async function act(claim: Claim, action: ClaimAction): Promise<void> {
+    actionError = null;
+    try {
+      await changeClaimStatus(claim.id, action);
+    } catch {
+      actionError = { id: claim.id, message: `A ${claim.status} claim cannot be changed that way.` };
+    }
+  }
 
   function reset(): void {
     amount = '';
@@ -81,6 +106,15 @@
         <td data-testid="claim-date">{claim.date}</td>
         <td data-testid="claim-note">{claim.note}</td>
         <td data-testid="claim-due">{claimDue(claim.amount, grade)}</td>
+        <td data-testid="claim-status">{claim.status}</td>
+        <td>
+          {#each ACTIONS as { action, label } (action)}
+            <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
+          {/each}
+          {#if actionError?.id === claim.id}
+            <p data-testid="claim-error" role="alert">{actionError.message}</p>
+          {/if}
+        </td>
         <td>
           {#if editingId === claim.id}
             <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>

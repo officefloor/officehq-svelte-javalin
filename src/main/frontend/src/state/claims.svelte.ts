@@ -7,7 +7,13 @@ export interface Claim {
   amount: string; // two decimals, e.g. "10.50"
   date: string; // yyyy-mm-dd
   note: string;
+  status: ClaimStatus;
 }
+
+/** DRAFT → OPEN → SETTLED; a DRAFT or OPEN claim can be voided. SETTLED and VOID are final. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+export type ClaimAction = 'open' | 'settle' | 'void';
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
 
@@ -32,12 +38,22 @@ export function claimsOf(personId: number): Claim[] {
   return claims.list.filter((c) => c.personId === personId);
 }
 
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+export function counts(claim: Claim): boolean {
+  return claim.status === 'OPEN' || claim.status === 'SETTLED';
+}
+
+/** The whole cents of a person's counted claims. */
+export function countedCents(personId: number): number {
+  return claimsOf(personId).reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0);
+}
+
 export function claimedBy(personId: number): string {
-  return money(claimsOf(personId).reduce((sum, c) => sum + cents(c.amount), 0));
+  return money(countedCents(personId));
 }
 
 export function claimedTotal(): string {
-  return money(claims.list.reduce((sum, c) => sum + cents(c.amount), 0));
+  return money(claims.list.reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0));
 }
 
 export interface ClaimInput {
@@ -58,6 +74,15 @@ export async function addClaim(personId: number, input: ClaimInput): Promise<voi
 export async function updateClaim(id: number, input: ClaimInput): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}`, input);
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Changes a claim's status; rejects when the server refuses the change. */
+export async function changeClaimStatus(id: number, action: ClaimAction): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/${action}`, {});
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

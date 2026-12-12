@@ -1,7 +1,7 @@
 // The active sheet's rate for each grade (a percent, two decimals), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, claimsOf } from './claims.svelte';
+import { cents, money, countedCents } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 
 export interface Rate {
@@ -56,7 +56,7 @@ export function claimDue(amount: string, grade: Grade): string {
 }
 
 function personDueCents(person: Person): bigint | null {
-  return dueCents(claimsOf(person.id).reduce((sum, c) => sum + cents(c.amount), 0), person.grade);
+  return dueCents(countedCents(person.id), person.grade);
 }
 
 export function personDue(person: Person): string {
