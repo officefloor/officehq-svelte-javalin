@@ -1,0 +1,200 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * The sheet's pools: each a name with members, people of the sheet each with a share percent. A
+ * pool is balanced when its members' shares total exactly 100.00; a retired member's share counts
+ * as 0.00 toward the total.
+ */
+public final class PoolController {
+
+    private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+    private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+
+    private PoolController() {
+    }
+
+    public record PoolInput(String name) {
+    }
+
+    public record MemberInput(Long personId, String share) {
+    }
+
+    /** A member of a pool: the person, their name now, their share and whether they are retired. */
+    public record Member(long personId, String name, String share, boolean retired) {
+    }
+
+    /** A pool with its members in the order added, its total share and whether it is balanced. */
+    public record Pool(String name, List<Member> members, String total, boolean balanced) {
+    }
+
+    /** GET /api/sheets/{id}/pools — the sheet's pools, in the order added. */
+    public static void list(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(pools(c, sheet));
+        }
+    }
+
+    /** POST /api/sheets/{id}/pools — adds a pool; refused when blank (400) or the name is taken (409). */
+    public static void add(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        PoolInput body = ctx.bodyAsClass(PoolInput.class);
+        String name = body == null || body.name() == null ? "" : body.name().trim();
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("A pool needs a name");
+        }
+        Database.transaction(c -> {
+            lockSheet(c, sheet);
+            if (poolId(c, sheet, name) != null) {
+                throw new ConflictResponse("That pool is already on the sheet");
+            }
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.executeUpdate();
+            }
+            Audit.change("POOL_ADDED", sheet, by, "name=" + name);
+            return null;
+        });
+        ctx.status(201).json(new Pool(name, List.of(), "0.00", false));
+    }
+
+    /**
+     * POST /api/sheets/{id}/pools/{name}/members — adds a person to the pool with a share; refused
+     * when the share is not 0.01..100.00 with at most two decimals (400), the person is not on the
+     * sheet (404) or already in the pool (409). Answers the pool as it stands.
+     */
+    public static void addMember(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String poolName = ctx.pathParam("name");
+        String by = SessionController.user(ctx);
+        MemberInput body = ctx.bodyAsClass(MemberInput.class);
+        String text = body == null || body.share() == null ? "" : body.share().trim();
+        if (!SHARE.matcher(text).matches()) {
+            throw new BadRequestResponse("A share is a percent with at most two decimals");
+        }
+        BigDecimal share = new BigDecimal(text).setScale(2);
+        if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
+            throw new BadRequestResponse("A share is more than 0.00 and at most 100.00");
+        }
+        if (body.personId() == null) {
+            throw new BadRequestResponse("Choose a person");
+        }
+        long personId = body.personId();
+        Pool pool = Database.transaction(c -> {
+            lockSheet(c, sheet);
+            Long id = poolId(c, sheet, poolName);
+            if (id == null) {
+                throw new NotFoundResponse("No such pool");
+            }
+            String person;
+            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                    person = rs.getString(1);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT 1 FROM pool_member WHERE pool_id = ? AND person_id = ?")) {
+                ps.setLong(1, id);
+                ps.setLong(2, personId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        throw new ConflictResponse("That person is already in the pool");
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO pool_member (pool_id, person_id, share) VALUES (?, ?, ?)")) {
+                ps.setLong(1, id);
+                ps.setLong(2, personId);
+                ps.setBigDecimal(3, share);
+                ps.executeUpdate();
+            }
+            Audit.change("POOL_MEMBER_ADDED", sheet, by, "pool=" + poolName, "name=" + person,
+                    "share=" + share.toPlainString());
+            return pools(c, sheet).stream().filter(p -> p.name().equals(poolName)).findFirst().orElseThrow();
+        });
+        ctx.status(201).json(pool);
+    }
+
+    private static void lockSheet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+        }
+    }
+
+    private static Long poolId(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM pool WHERE sheet_id = ? AND name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    /** The sheet's pools, in the order added, each with its members in the order added. */
+    static List<Pool> pools(Connection c, String sheet) throws SQLException {
+        Map<Long, String> names = new LinkedHashMap<>();
+        Map<Long, List<Member>> members = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    names.put(rs.getLong(1), rs.getString(2));
+                    members.put(rs.getLong(1), new ArrayList<>());
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from IS NOT NULL"
+                        + " FROM pool_member m JOIN pool o ON o.id = m.pool_id JOIN person p ON p.id = m.person_id"
+                        + " WHERE o.sheet_id = ? ORDER BY m.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    members.get(rs.getLong(1)).add(new Member(rs.getLong(2), rs.getString(3),
+                            rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getBoolean(5)));
+                }
+            }
+        }
+        List<Pool> out = new ArrayList<>();
+        for (Map.Entry<Long, String> e : names.entrySet()) {
+            List<Member> list = members.get(e.getKey());
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (Member m : list) {
+                if (!m.retired()) {
+                    total = total.add(new BigDecimal(m.share()));
+                }
+            }
+            out.add(new Pool(e.getValue(), list, total.toPlainString(), total.compareTo(HUNDRED) == 0));
+        }
+        return out;
+    }
+}
