@@ -17,7 +17,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { claimedBy, claimedTotal, claimSelection, bulkOpenClaims, bulkSettleClaims } from '../state/claims.svelte';
+  import { claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims } from '../state/claims.svelte';
   import {
     personDue,
     personBacking,
@@ -387,7 +387,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -414,6 +414,7 @@
               </ul>
             {/if}
           </td>
+          <td data-testid="person-active">{isActive(person.id) ? 'yes' : 'no'}</td>
           <td>
             <span data-testid="person-watched">{isWatched(person) ? 'yes' : 'no'}</span>
             <button type="button" data-testid="person-watch" onclick={() => toggleWatch(person)}>

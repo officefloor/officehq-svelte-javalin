@@ -133,6 +133,19 @@ export function counts(claim: Claim): boolean {
   return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !heldClaim(claim)));
 }
 
+/** How many days back from the sheet's today (today included) a claim keeps its person active. */
+const ACTIVE_DAYS = 30;
+
+/** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
+ *  ACTIVE_DAYS days up to and including the sheet's today. */
+export function isActive(personId: number): boolean {
+  const today = session.today;
+  const since = new Date(Date.parse(`${today}T00:00:00Z`) - (ACTIVE_DAYS - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  return claimsOf(personId).some((c) => isOpen(c) && counts(c) && c.date >= since && c.date <= today);
+}
+
 /** The whole cents of a person's counted claims. */
 export function countedCents(personId: number): number {
   return claimsOf(personId).reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0);

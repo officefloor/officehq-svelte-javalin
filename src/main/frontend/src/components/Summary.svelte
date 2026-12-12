@@ -2,16 +2,16 @@
   // The sheet's figures gathered by grade, period and status, worked out from the same state and
   // functions the lists use, so every figure agrees with them.
   import { people, isRetired, GRADES } from '../state/people.svelte';
-  import { statusCounts } from '../state/claims.svelte';
+  import { statusCounts, isActive } from '../state/claims.svelte';
   import { periods, periodDue } from '../state/periods.svelte';
   import { dueTotal } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
 
-  // Per grade: the people on it today, retired people left out.
+  // Per grade: the people on it today, retired people left out, and how many of them are active.
   const byGrade = $derived(
     GRADES.map((grade) => {
       const onGrade = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
-      return { grade, count: onGrade.length, due: dueTotal(onGrade) };
+      return { grade, count: onGrade.length, due: dueTotal(onGrade), active: onGrade.filter((p) => isActive(p.id)).length };
     }),
   );
 
@@ -21,13 +21,14 @@
 <section data-testid="summary">
   <h2>Summary</h2>
   <table>
-    <thead><tr><th>Grade</th><th>People</th><th>Due-total</th></tr></thead>
+    <thead><tr><th>Grade</th><th>People</th><th>Due-total</th><th>Active</th></tr></thead>
     <tbody>
       {#each byGrade as g (g.grade)}
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
           <td data-testid="summary-grade-{g.grade}-due-total">{g.due}</td>
+          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
     </tbody>
