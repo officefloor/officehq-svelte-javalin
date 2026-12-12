@@ -1,0 +1,34 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 98b5779..f83cddd 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -3,9 +3,19 @@
+   // worked out by the same function: the status counts are the summary's, the totals the rollup's.
+   import { people } from '../state/people.svelte';
+   import { statusCounts } from '../state/claims.svelte';
+-  import { sheetDueTotal, sheetOverdueTotal } from '../state/rates.svelte';
++  import { sheetDueTotal, sheetOverdueTotal, personDue, personOverdueTotal } from '../state/rates.svelte';
++  import { session } from '../state/session.svelte';
+ 
+   const byStatus = $derived(statusCounts());
++
++  // The signed-in user's own person: the one whose name or an alias is the user's name, as names
++  // are compared (ignoring case and surrounding spaces); none shows blank figures.
++  const me = $derived.by(() => {
++    const key = session.user.trim().toLowerCase();
++    if (key === '') return undefined;
++    const same = (name: string) => name.trim().toLowerCase() === key;
++    return people.list.find((p) => same(p.name) || p.aliases.some(same));
++  });
+ </script>
+ 
+ <header data-testid="header">
+@@ -15,6 +25,8 @@
+   {/each}
+   <span>Due-total <strong data-testid="header-due-total">{sheetDueTotal(people.list)}</strong></span>
+   <span>Overdue-total <strong data-testid="header-overdue-total">{sheetOverdueTotal(people.list)}</strong></span>
++  <span>My due-total <strong data-testid="my-due-total">{me ? personDue(me) : ''}</strong></span>
++  <span>My overdue-total <strong data-testid="my-overdue-total">{me ? personOverdueTotal(me) : ''}</strong></span>
+ </header>
+ 
+ <style>
