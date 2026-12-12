@@ -3,7 +3,7 @@
   // functions the lists use, so every figure agrees with them.
   import { people, isRetired, GRADES } from '../state/people.svelte';
   import { statusCounts, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
-  import { periods, periodDue, periodChange } from '../state/periods.svelte';
+  import { periods, periodDue, periodChange, classicPeriodDue } from '../state/periods.svelte';
   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
   import { gradeNow } from '../state/grades';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -79,6 +79,21 @@
       {/each}
     </tbody>
   </table>
+  <section data-testid="classic-summary">
+    <h3>Classic summary</h3>
+    <table>
+      <thead><tr><th>Period</th><th>Due-total</th></tr></thead>
+      <tbody>
+        {#each periods.list as p (p.name)}
+          <tr>
+            <td>{p.name}</td>
+            <td data-testid="classic-period-{p.name}-due-total">{classicPeriodDue(p, people.list)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+    <p>Sheet due-total <strong data-testid="classic-due-total">{dueTotal(people.list)}</strong></p>
+  </section>
   {#if voidReasons.list.length > 0}
     <table>
       <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
