@@ -1,0 +1,64 @@
+{
+  "checkpoint": 31,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp31_summary",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3f9614347c8f5b1248f4a5c6afcce9185e21c0a1",
+  "reset_sha": "",
+  "preagent_sha": "b9029dc12448921d2742cf9e04e4e7d9ef53a5f4",
+  "prev_sha": "b9029dc12448921d2742cf9e04e4e7d9ef53a5f4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.45872920000000006,
+    "input_tokens": 16,
+    "output_tokens": 3375,
+    "cache_read_tokens": 258386,
+    "cache_creation_tokens": 42436,
+    "num_turns": 9,
+    "duration_ms": 101489,
+    "duration_api_ms": 30617,
+    "model": "claude-opus-5-5",
+    "session_id": "efb24ad8-eaff-479a-96ae-e46e56349ae4",
+    "stop_reason": "success",
+    "result_text": "I added the summary panel. All 4 tests in `bin/e2e` pass.\n\nThe panel is a new component, `src/main/frontend/src/components/Summary.svelte`, shown on the main screen after Settings. It needed no server or database changes: it works from the people, claims and periods the screen already loads, so it uses the same calculations as the list.\n\n- **Per grade:** it counts the people whose grade today (taking grade change dates into account) is that grade, leaving out retired people. It adds up the due-totals shown on their rows; a due-total of `n/a` adds nothing, as in the existing overall due total.\n- **Per period:** it shows the figure the periods table already shows, so a closed period keeps the total it had when it was closed.\n- **Per status:** it counts every claim on the sheet with that status, including claims of retired people (the tests expect this). There are rows for DRAFT, OPEN, PENDING, SETTLED and VOID. The app has no PENDING status, so that row always shows 0.\n\nThe only other edit is two lines in `components/People.svelte` that import the panel and place it on the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.45872920000000006,
+        "num_turns": 9,
+        "duration_ms": 101489,
+        "duration_api_ms": 30617,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp31.agent.jsonl",
+  "agent_diff_file": "cp31.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
