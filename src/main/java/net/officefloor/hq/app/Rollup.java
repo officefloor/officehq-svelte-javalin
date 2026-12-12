@@ -453,8 +453,17 @@ public final class Rollup {
                 money(trimmedSum(overdueFigures)));
     }
 
-    /** The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals. */
-    public record Descendants(int people, String dueTotal, String overdueTotal) {
+    /** The grades and claim statuses the consolidated figures are given per. */
+    private static final List<String> GRADES = List.of("A", "B", "C");
+    private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+
+    /**
+     * The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals;
+     * per grade, the due-totals of the people on it today (retired people left out); per status, how
+     * many claims are in it.
+     */
+    public record Descendants(int people, String dueTotal, String overdueTotal, Map<String, String> gradeDueTotals,
+            Map<String, Integer> statusCounts) {
     }
 
     /**
@@ -465,13 +474,51 @@ public final class Rollup {
         int count = 0;
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+        }
+        Map<String, Integer> statusCounts = new LinkedHashMap<>();
+        for (String st : STATUSES) {
+            statusCounts.put(st, 0);
+        }
         for (String d : SheetController.descendants(c, sheet)) {
             Snapshot s = take(c, d);
             count += s.people().size();
             due = due.add(new BigDecimal(s.dueTotal()));
             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+            LocalDate today = SheetController.today(c, d);
+            Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, d);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NULL")) {
+                ps.setString(1, d);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long id = rs.getLong(1);
+                        Figures f = s.people().get(id);
+                        if (f == null || NA.equals(f.dueTotal())) {
+                            continue;
+                        }
+                        String grade = PersonController.gradeOn(grades.getOrDefault(id, List.of()), today);
+                        if (grade != null && gradeDue.containsKey(grade)) {
+                            gradeDue.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
+                        }
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
+                ps.setString(1, d);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        statusCounts.merge(rs.getString(1), rs.getInt(2), Integer::sum);
+                    }
+                }
+            }
         }
-        return new Descendants(count, money(due), money(overdue));
+        Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+        gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
+        return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts);
     }
 
     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */

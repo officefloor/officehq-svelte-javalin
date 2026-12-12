@@ -10,9 +10,13 @@ export interface DescendantTotals {
   dueTotal: string;
   /** Two decimals. */
   overdueTotal: string;
+  /** Per grade: the due-totals of the people on it today, retired people left out (two decimals). */
+  gradeDueTotals: Record<string, string>;
+  /** Per claim status: how many claims are in it. */
+  statusCounts: Record<string, number>;
 }
 
-const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
+const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {} };
 
 export const descendants = $state<{ sheet: string; totals: DescendantTotals }>({
   sheet: '',
