@@ -82,8 +82,9 @@ export function logLine(entry: ClaimLogEntry): string {
 
 /** DRAFT → OPEN → SETTLED; a clerk's settle above the clerk limit makes it PENDING, which a steward
  *  approves (SETTLED) or rejects (back to OPEN). A DRAFT, OPEN or PENDING claim can be voided.
- *  SETTLED and VOID are final. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ *  SETTLED and VOID are final. A DRAFT can be deleted (DELETED, counted nowhere) and restored to a
+ *  DRAFT on the sheet-today it was deleted. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
 export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
@@ -95,7 +96,7 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
   }));
 }
 
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
 
 /** Whether a claim counts as open: OPEN, or PENDING a steward's approval. */
 export function isOpen(claim: Claim): boolean {

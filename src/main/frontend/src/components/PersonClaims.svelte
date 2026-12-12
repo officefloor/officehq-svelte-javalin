@@ -57,6 +57,8 @@
     { action: 'settle', label: 'Settle' },
     { action: 'approve', label: 'Approve' },
     { action: 'void', label: 'Void' },
+    { action: 'delete', label: 'Delete' },
+    { action: 'restore', label: 'Restore' },
   ];
 
   // The reason typed for rejecting each pending claim, by claim id.
@@ -75,6 +77,10 @@
       return action === 'approve'
         ? 'Only a steward who did not open this claim can approve it.' + proof
         : 'Only a steward can reject this claim.';
+    if (action === 'delete' && claim.status === 'DRAFT')
+      return 'This claim cannot be deleted: it is in a closed period.';
+    if (action === 'restore' && claim.status === 'DELETED')
+      return 'A deleted claim can be restored only on the day it was deleted, and not in a closed period.';
     if (action === 'void' && claim.status === 'SETTLED')
       return 'Only a steward can void a settled claim, within 7 days of its settlement and not in a closed period.';
     return `A ${claim.status} claim cannot be changed that way, or your role may not ${action} a claim.`;
@@ -127,7 +133,7 @@
       actionError = {
         id: claim.id,
         message:
-          claim.status === 'SETTLED' || claim.status === 'VOID'
+          claim.status === 'SETTLED' || claim.status === 'VOID' || claim.status === 'DELETED'
             ? `A ${claim.status} claim cannot be given a proof.`
             : 'Could not add a proof: the claim is in a closed period.',
       };

@@ -34,7 +34,9 @@ import java.util.regex.Pattern;
  * period) within 7 days of its settlement: it keeps its frozen figure, which then counts in no total. A steward can move a DRAFT, OPEN or PENDING claim
  * to another person: it keeps its date, takes the next number in its sequence (a draft gets none), loses any figure a statement bound it to and is
  * listed as its new person's newest claim. Only a DRAFT can be edited; a voided claim keeps
- * its number.
+ * its number. A DRAFT (not in a closed period) can be deleted (DELETED): it counts nowhere and
+ * cannot be edited, opened or voided; on the same sheet-today it was deleted it can be restored
+ * to a DRAFT, on a later day not.
  */
 public final class ClaimController {
 
@@ -53,7 +55,9 @@ public final class ClaimController {
             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
             "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
-            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"));
+            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"),
+            "delete", new Transition(Set.of("DRAFT"), "DELETED", "CLAIM_DELETED"),
+            "restore", new Transition(Set.of("DELETED"), "DRAFT", "CLAIM_RESTORED"));
 
     /** How many days after its settlement (the status log's SETTLED date) a steward may void a settled claim. */
     private static final int VOID_SETTLED_DAYS = 7;
@@ -786,6 +790,13 @@ public final class ClaimController {
         if (!t.from().contains(was.status())) {
             throw new ConflictResponse("A " + was.status() + " claim cannot be changed to " + t.to());
         }
+        // A deleted claim is restored only on the sheet's today it was deleted.
+        if ("CLAIM_RESTORED".equals(t.event())) {
+            LocalDate deletedOn = lastLogged(c, sheet, claimId, "DELETED");
+            if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
+                throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
+            }
+        }
         // While the sheet has void reasons, a void needs one chosen from the list; with none, a void
         // carries no reason.
         String voidedWith = null;
@@ -972,6 +983,20 @@ public final class ClaimController {
         return withLog(c, sheet, claim);
     }
 
+    /** The date of the claim's last status-log line of {@code status}; null when it has none. */
+    private static LocalDate lastLogged(Connection c, String sheet, long claimId, String status) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ?"
+                        + " ORDER BY id DESC LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, status);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
+
     /** The date the claim was last settled, as its status log records it; null when it has no SETTLED line. */
     private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -1055,7 +1080,7 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Stored stored = stored(c, sheet, claimId);
             Claim was = stored.claim();
-            if ("SETTLED".equals(was.status()) || "VOID".equals(was.status())) {
+            if ("SETTLED".equals(was.status()) || "VOID".equals(was.status()) || "DELETED".equals(was.status())) {
                 throw new ConflictResponse("A " + was.status() + " claim cannot be given a proof");
             }
             PeriodController.requireOpen(c, sheet, LocalDate.parse(was.dueBy()));
