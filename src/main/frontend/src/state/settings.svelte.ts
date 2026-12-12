@@ -1,4 +1,4 @@
-// The active sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering date) and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { session } from './session.svelte';
@@ -46,6 +46,9 @@ export const POLICY_DATE = /^(\d{4}-\d{2}-\d{2})?$/;
 export function policyDate(): string {
   return settings.values['policy-date'] || session.today;
 }
+
+/** A period numbering date the server accepts: yyyy-mm-dd, or blank for off. */
+export const PERIOD_NUMBERING_FROM = /^(\d{4}-\d{2}-\d{2})?$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;

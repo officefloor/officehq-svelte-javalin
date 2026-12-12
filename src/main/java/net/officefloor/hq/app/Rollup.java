@@ -80,7 +80,7 @@ public final class Rollup {
     }
 
     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
-            BigDecimal statedDue, Integer corrects) {
+            BigDecimal statedDue, String corrects) {
     }
 
     /** The columns {@link #counted} reads, in order. */
@@ -89,18 +89,18 @@ public final class Rollup {
 
     private static Counted counted(ResultSet rs) throws SQLException {
         return new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
-                rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getObject(8, Integer.class));
+                rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getString(8));
     }
 
     /** Each numbered claim's date, by person and number: what a correction rounds by. */
-    private static Map<Long, Map<Integer, LocalDate>> numberedDates(Connection c, String sheet) throws SQLException {
-        Map<Long, Map<Integer, LocalDate>> out = new HashMap<>();
+    private static Map<Long, Map<String, LocalDate>> numberedDates(Connection c, String sheet) throws SQLException {
+        Map<Long, Map<String, LocalDate>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, claim_number, claim_date FROM claim WHERE sheet_id = ? AND claim_number IS NOT NULL")) {
+                "SELECT person_id, claim_label, claim_date FROM claim WHERE sheet_id = ? AND claim_label IS NOT NULL")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getInt(2), rs.getDate(3).toLocalDate());
+                    out.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getString(2), rs.getDate(3).toLocalDate());
                 }
             }
         }
@@ -108,7 +108,7 @@ public final class Rollup {
     }
 
     /** The date a counted claim rounds by: its own, or for a correction the corrected claim's. */
-    private static LocalDate roundingDate(Counted cl, Map<Long, Map<Integer, LocalDate>> numbered) {
+    private static LocalDate roundingDate(Counted cl, Map<Long, Map<String, LocalDate>> numbered) {
         if (cl.corrects() == null) {
             return cl.date();
         }
@@ -120,7 +120,7 @@ public final class Rollup {
      * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
      */
     private static BigDecimal figure(Counted cl, List<Rate> rates, List<PersonController.GradeFrom> grades,
-            BigDecimal floor, ClaimController.Late late, Map<Long, Map<Integer, LocalDate>> numbered) {
+            BigDecimal floor, ClaimController.Late late, Map<Long, Map<String, LocalDate>> numbered) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
@@ -139,7 +139,7 @@ public final class Rollup {
         BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
-        Map<Long, Map<Integer, LocalDate>> numbered = numberedDates(c, sheet);
+        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + COUNTED_COLUMNS
@@ -183,7 +183,7 @@ public final class Rollup {
         BigDecimal floor = SettingController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
-        Map<Long, Map<Integer, LocalDate>> numbered = numberedDates(c, sheet);
+        Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + COUNTED_COLUMNS

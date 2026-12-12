@@ -71,7 +71,7 @@
     amount = claim.amount;
     date = claim.date;
     note = claim.note;
-    corrects = claim.corrects === null ? '' : String(claim.corrects);
+    corrects = claim.corrects ?? '';
   }
 
   function cancel(): void {
@@ -89,7 +89,7 @@
       return;
     }
     const k = corrects.trim();
-    if (a.startsWith('-') && Number(a) < 0 && !/^\d+$/.test(k)) {
+    if (a.startsWith('-') && Number(a) < 0 && !/^(\d+|\S.*-\d+)$/.test(k)) {
       error = 'A negative amount is a correction: type the number of the settled claim it corrects.';
       return;
     }
@@ -126,7 +126,7 @@
   </label>
   <label>
     Corrects claim no.
-    <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} oninput={() => (error = '')} />
+    <input data-testid="claim-form-corrects" bind:value={corrects} oninput={() => (error = '')} />
   </label>
   <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}

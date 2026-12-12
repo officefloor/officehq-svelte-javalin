@@ -21,7 +21,9 @@ import java.util.regex.Pattern;
  * start), added to a claim's date to give its due-by; {@code late-pct}, two decimals (0.00 to start),
  * the percent of an overdue claim's figure added for every full 30 days it is overdue;
  * {@code policy-date}, yyyy-mm-dd or blank (the sheet's today): a claim dated before it rounds its live
- * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date).
+ * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date);
+ * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a
+ * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period).
  */
 public final class SettingController {
 
@@ -30,6 +32,7 @@ public final class SettingController {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -52,6 +55,8 @@ public final class SettingController {
             out.put(LATE_PCT, latePct(c, sheet).toPlainString());
             LocalDate policy = policyDate(c, sheet);
             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
+            LocalDate numbering = periodNumberingFrom(c, sheet);
+            out.put(PERIOD_NUMBERING_FROM, numbering == null ? "" : numbering.toString());
         }
         ctx.json(out);
     }
@@ -99,6 +104,17 @@ public final class SettingController {
                 }
             }
             column = "policy_date";
+            stored = d;
+        } else if (PERIOD_NUMBERING_FROM.equals(key)) {
+            LocalDate d = null;
+            if (!raw.isEmpty()) {
+                try {
+                    d = LocalDate.parse(raw);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("The period numbering date must be yyyy-mm-dd, or blank");
+                }
+            }
+            column = "period_numbering_from";
             stored = d;
         } else {
             throw new BadRequestResponse("No such setting");
@@ -164,6 +180,20 @@ public final class SettingController {
     /** The sheet's policy date; null when blank (the sheet's today). */
     static LocalDate policyDate(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                Date d = rs.getDate(1);
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The date period numbering starts from; null when blank (off). */
+    static LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {

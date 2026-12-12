@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ROLES } from '../state/settings.svelte';
 
   let clerkLimit = $state('');
   let floor = $state('');
   let terms = $state('');
   let latePct = $state('');
   let policyDate = $state('');
+  let periodNumberingFrom = $state('');
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -27,6 +28,7 @@
     const t = terms.trim();
     const lp = latePct.trim();
     const pd = policyDate.trim();
+    const pn = periodNumberingFrom.trim();
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
       return;
@@ -45,6 +47,10 @@
     }
     if (changed.policyDate && !POLICY_DATE.test(pd)) {
       settingsError = 'Type a policy date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
+      return;
+    }
+    if (changed.periodNumberingFrom && !PERIOD_NUMBERING_FROM.test(pn)) {
+      settingsError = 'Type a period numbering date as yyyy-mm-dd, or leave it blank to number claims across the sheet.';
       return;
     }
     settingsBusy = true;
@@ -68,6 +74,10 @@
       if (changed.policyDate) {
         await saveSetting('policy-date', pd);
         changed.policyDate = false;
+      }
+      if (changed.periodNumberingFrom) {
+        await saveSetting('period-numbering-from', pn);
+        changed.periodNumberingFrom = false;
       }
     } catch {
       settingsError = 'Could not save the settings.';
@@ -187,6 +197,26 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-policy-date-current">{settings.values['policy-date'] ?? ''}</strong></span>
+    <label>
+      Period numbering from
+      <input
+        data-testid="setting-period-numbering-from"
+        placeholder="off"
+        bind:value={periodNumberingFrom}
+        oninput={() => {
+          settingsError = '';
+          changed.periodNumberingFrom = true;
+        }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, turns it off: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.periodNumberingFrom = true;
+          }
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-period-numbering-from-current">{settings.values['period-numbering-from'] ?? ''}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
