@@ -59,6 +59,8 @@
       return action === 'approve'
         ? 'Only a steward who did not open this claim can approve it.' + proof
         : 'Only a steward can reject this claim.';
+    if (action === 'void' && claim.status === 'SETTLED')
+      return 'Only a steward can void a settled claim, within 7 days of its settlement and not in a closed period.';
     return `A ${claim.status} claim cannot be changed that way, or your role may not ${action} a claim.`;
   }
 
