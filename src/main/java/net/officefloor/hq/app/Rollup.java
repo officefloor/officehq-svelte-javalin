@@ -445,7 +445,8 @@ public final class Rollup {
     private static SharedParts sharedParts(Connection c, String sheet, Map<Long, List<Counted>> claims,
             RateController.Chain rates, Map<Long, List<PersonController.GradeFrom>> grades, ClaimController.Late late,
             Map<Long, Map<String, LocalDate>> numbered) throws SQLException {
-        // A shared claim's holders each take their part of its figure; its own person keeps the rest.
+        // A shared claim's holders each take their part (at their own grade's rate); its own person
+        // keeps the claim's figure less those parts.
         Map<Long, List<ShareController.Share>> shares = ShareController.sharesOf(c, sheet);
         Map<Long, BigDecimal> given = new HashMap<>();
         Map<Long, BigDecimal> received = new HashMap<>();
@@ -460,7 +461,21 @@ public final class Rollup {
                     continue;
                 }
                 for (ShareController.Share sh : held) {
-                    BigDecimal part = ShareController.part(figure, new BigDecimal(sh.share()));
+                    BigDecimal share = new BigDecimal(sh.share());
+                    BigDecimal part;
+                    if (cl.settledDue() != null) {
+                        // A settled claim keeps its parts frozen: of its settled due.
+                        part = ShareController.part(figure, share);
+                    } else {
+                        // Each holder's part at the rate of their own grade on the claim's date.
+                        String grade = PersonController.gradeOn(grades.getOrDefault(sh.personId(), List.of()), cl.date());
+                        part = ShareController.holderPart(cl.amount(), share,
+                                rates.on(grade, cl.date(), cl.id()), late.mode(roundingDate(cl, numbered)));
+                    }
+                    if (part == null) {
+                        // Their grade has no rate: a part of 0.00, and no figure of theirs.
+                        continue;
+                    }
                     given.merge(cl.id(), part, BigDecimal::add);
                     received.merge(sh.personId(), part, BigDecimal::add);
                 }

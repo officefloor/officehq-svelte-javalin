@@ -72,7 +72,9 @@ export interface Claim {
 }
 
 /** A share of a claim: the person holding it and their percent (two decimals). Their part is the
- *  claim's due times the share divided by 100, rounded half to even. */
+ *  claim's amount times the share / 100, times the rate of their own grade on the claim's date /
+ *  100, rounded like the claim (0.00 with no rate); a settled claim keeps its parts frozen (its
+ *  settled due times the share / 100, rounded half to even). */
 export interface ClaimShare {
   personId: number;
   share: string;

@@ -278,10 +278,33 @@ export function claimDue(claim: Claim, person: Person): string {
   return shown(claimDueCents(claim, person));
 }
 
-/** A share's part of a claim's figure in whole cents: the figure times the share / 100, rounded
- *  half to even. */
-function partCents(figure: bigint, share: string): bigint {
+/** A share's frozen part of a settled claim's figure in whole cents: the settled due times the
+ *  share / 100, rounded half to even. */
+function frozenPartCents(figure: bigint, share: string): bigint {
   return halfEven(figure * BigInt(cents(share)), 10000n);
+}
+
+/** `product` / `divisor`, rounded half up or half to even (a negative product rounds like its positive). */
+function roundedBy(product: bigint, divisor: bigint, rounding: Rounding): bigint {
+  if (product < 0n) return -roundedBy(-product, divisor, rounding);
+  const whole = product / divisor;
+  const rest = (product % divisor) * 2n;
+  if (rest > divisor || (rest === divisor && (rounding === 'half-up' || whole % 2n === 1n))) return whole + 1n;
+  return whole;
+}
+
+/** A holder's part of a claim in whole cents. A settled claim keeps its parts frozen (its settled
+ *  due times the share / 100, rounded half to even). Otherwise the claim's amount times the share /
+ *  100, times the rate of the holder's own grade in force on the claim's date / 100, rounded like
+ *  the claim; null (a part of 0.00) when that grade has no rate. `figure` is the claim's figure. */
+function partCents(claim: Claim, figure: bigint, s: { personId: number; share: string }): bigint | null {
+  if (claim.settledDue !== null) return frozenPartCents(figure, s.share);
+  const holder = people.list.find((p) => p.id === s.personId);
+  if (!holder) return null;
+  const pct = rateOn(gradeOn(holder, claim.date), claim.date, claim.id);
+  if (pct === null) return null;
+  const product = BigInt(cents(claim.amount)) * BigInt(cents(s.share)) * BigInt(cents(pct));
+  return roundedBy(product, 100_000_000n, roundingOn(roundingDate(claim)));
 }
 
 /** What a counted claim's figure leaves its own person once each holder has taken their part;
@@ -289,11 +312,12 @@ function partCents(figure: bigint, share: string): bigint {
 function ownCents(claim: Claim, person: Person): bigint | null {
   const figure = claimDueCents(claim, person);
   if (figure === null) return null;
-  return claim.shares.reduce((rest, s) => rest - partCents(figure, s.share), figure);
+  return (claim.shares ?? []).reduce((rest, s) => rest - (partCents(claim, figure, s) ?? 0n), figure);
 }
 
 /** The parts a person holds of other people's claims that count (of one kind: all, SETTLED, or
- *  OPEN and PENDING), in whole cents; null when they hold no part of a claim with a figure. */
+ *  OPEN and PENDING), in whole cents; null when they hold no part of a claim with a figure (a part
+ *  their grade has no rate for is none). */
 function heldPartsCents(person: Person, kind: 'all' | 'settled' | 'open' = 'all'): bigint | null {
   let total: bigint | null = null;
   for (const c of claims.list) {
@@ -304,7 +328,9 @@ function heldPartsCents(person: Person, kind: 'all' | 'settled' | 'open' = 'all'
     const owner = people.list.find((p) => p.id === c.personId);
     const figure = owner ? claimDueCents(c, owner) : null;
     if (figure === null) continue;
-    total = (total ?? 0n) + partCents(figure, share.share);
+    const part = partCents(c, figure, share);
+    if (part === null) continue;
+    total = (total ?? 0n) + part;
   }
   return total;
 }

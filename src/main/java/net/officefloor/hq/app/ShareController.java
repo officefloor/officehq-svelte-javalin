@@ -18,8 +18,10 @@ import java.util.regex.Pattern;
 
 /**
  * A claim shared with other people on its sheet. Each holder holds a share (a percent, two decimals,
- * more than 0.00) of the claim: their part is the claim's due times their share divided by 100,
- * rounded half to even, and counts in their due-, settled- and open-totals; the claim's own person
+ * more than 0.00) of the claim: their part is the claim's amount times their share divided by 100,
+ * times the rate of their own grade in force on the claim's date divided by 100, rounded like the
+ * claim (0.00 when their grade has no rate); a SETTLED claim keeps its parts frozen (its settled due
+ * times the share divided by 100, rounded half to even). A part counts in their due-, settled- and open-totals; the claim's own person
  * counts the claim's due less the holders' parts. The shares of a claim add up to at most 100.00.
  */
 public final class ShareController {
@@ -58,6 +60,18 @@ public final class ShareController {
     /** A holder's part of a claim's figure: the figure times the share divided by 100, rounded half to even. */
     static BigDecimal part(BigDecimal figure, BigDecimal share) {
         return figure.multiply(share).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * A holder's part of a live claim: the claim's amount times the share divided by 100, times the
+     * rate of the holder's grade on the claim's date divided by 100, rounded like the claim; null when
+     * their grade has no rate (a part of 0.00).
+     */
+    static BigDecimal holderPart(BigDecimal amount, BigDecimal share, BigDecimal rate, RoundingMode mode) {
+        if (rate == null) {
+            return null;
+        }
+        return amount.multiply(share).multiply(rate).movePointLeft(4).setScale(2, mode);
     }
 
     /**
