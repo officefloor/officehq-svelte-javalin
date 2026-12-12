@@ -69,11 +69,12 @@ public final class SettingsController {
     /** The roles a permission entry may list: a viewer may take no action. */
     private static final Set<String> PERM_ROLES = Set.of(CLERK, STEWARD);
     /** The actions of the permission matrix, in its order. */
-    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
     /** The standing rule: who may take an action whose permission entry is blank. */
     private static final Map<String, List<String>> STANDING = Map.of(
             "open", List.of(CLERK, STEWARD), "settle", List.of(CLERK, STEWARD), "void", List.of(CLERK, STEWARD),
-            "close", List.of(CLERK, STEWARD), "reassign", List.of(STEWARD), "reopen", List.of(STEWARD));
+            "close", List.of(CLERK, STEWARD), "reassign", List.of(STEWARD), "reopen", List.of(STEWARD),
+            "today", List.of(CLERK, STEWARD));
     private static final Pattern LIMIT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
@@ -307,7 +308,7 @@ public final class SettingsController {
         if (body != null && body.permissions() != null) {
             for (String action : body.permissions().keySet()) {
                 if (!PERM_ACTIONS.contains(action)) {
-                    throw new BadRequestResponse("A permission is for open, settle, void, reassign, close or reopen");
+                    throw new BadRequestResponse("A permission is for open, settle, void, reassign, close, reopen or today");
                 }
             }
             for (String action : PERM_ACTIONS) {

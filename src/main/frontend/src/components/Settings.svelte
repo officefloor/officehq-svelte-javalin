@@ -147,14 +147,14 @@
   let roundingInput = $state('');
   let roundingTyped = $state(false);
   // The permission matrix: the entries in force (blank: the standing rule) and as typed, by action.
-  const emptyPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
-  const noneTyped = (): Record<PermAction, boolean> => ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  const emptyPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' });
+  const noneTyped = (): Record<PermAction, boolean> => ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false });
   let permsNow = $state<Record<PermAction, string>>(emptyPerms());
   let permInput = $state<Record<PermAction, string>>(emptyPerms());
   let permTyped = $state<Record<PermAction, boolean>>(noneTyped());
   const STANDING: Record<PermAction, string> = {
     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
-    reassign: 'steward', reopen: 'steward',
+    reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
   };
   function showPerms(set: Partial<Record<PermAction, string>>): void {
     for (const a of PERM_ACTIONS) permsNow[a] = set[a] ?? '';

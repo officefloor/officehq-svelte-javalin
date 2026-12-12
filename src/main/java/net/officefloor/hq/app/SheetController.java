@@ -144,6 +144,9 @@ public final class SheetController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, id);
+            if (!SettingsController.allowed(c, id, user, "today")) {
+                throw new io.javalin.http.ForbiddenResponse("Your role may not change the sheet's today");
+            }
             Rollup.Snapshot before = Rollup.take(c, id);
             LocalDate was = today(c, id);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {

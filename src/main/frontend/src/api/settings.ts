@@ -115,7 +115,7 @@ export interface Settings {
 }
 
 /** The actions of the permission matrix, in its order. */
-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
 
 /** A permission entry: a comma separated list of roles (clerk, steward), or blank for the standing rule. */
