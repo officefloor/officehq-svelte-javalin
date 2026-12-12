@@ -1,0 +1,64 @@
+{
+  "checkpoint": 190,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp190_bulk-void",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5dfebc63d951bccd010655bbb30d3bca47365d21",
+  "reset_sha": "",
+  "preagent_sha": "0fbc4097eac80d834e63b3a60649459f8a0657a3",
+  "prev_sha": "0fbc4097eac80d834e63b3a60649459f8a0657a3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6425966,
+    "input_tokens": 28,
+    "output_tokens": 6782,
+    "cache_read_tokens": 531383,
+    "cache_creation_tokens": 50071,
+    "num_turns": 15,
+    "duration_ms": 165203,
+    "duration_api_ms": 59826,
+    "model": "claude-opus-5-5",
+    "session_id": "4709240a-2bc8-4818-85fe-a7738d7214a6",
+    "stop_reason": "success",
+    "result_text": "Bulk void is in place, and all 4 Playwright tests in `bin/e2e` pass.\n\n**Server**\n- **New endpoint:** `POST /api/sheets/{id}/claims-bulk/void` (`ClaimController.bulkVoid`, registered in `Application`) takes the selected claim ids and an optional reason.\n- **List order:** claims are voided in list order (people in the order they were added, newest claim first). Each one goes through the same code as the row's void, in its own transaction. So the `CLAIM_VOIDED` line comes out exactly as it does for a single void, and so do the `ROLLUP`/`TOTALS` lines.\n- **Refusals:** a claim the single void would refuse is left alone and counted as refused. Examples are a settled claim voided by someone who isn't a steward, or no reason chosen while the sheet has void reasons. A refused claim writes nothing to the store or the audit file.\n- **Viewers and archived sheets:** a viewer's request, or any request on an archived sheet, voids nothing and counts every selected claim as refused. This matches the other bulk actions.\n\n**Front end** (`People.svelte`, plus `bulkVoidClaims` in `claims.svelte.ts`)\n- **New bar:** a `bulk-void-bar` sits beside the other bulk bars. It has a `bulk-void-reason` select, shown only when the sheet has void reasons, and a `bulk-void` button.\n- **Results:** the counts appear in `bulk-voided` and `bulk-void-refused`. They are cleared while a press is running, so two presses with the same result can still be told apart.\n- **Errors:** `bulk-void-error` appears only when nothing is ticked or the request itself fails.\n- **After a void:** the selection is cleared, and the void-reason list is refreshed the same way the row's void refreshes it.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6425966,
+        "num_turns": 15,
+        "duration_ms": 165203,
+        "duration_api_ms": 59826,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp190.agent.jsonl",
+  "agent_diff_file": "cp190.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
