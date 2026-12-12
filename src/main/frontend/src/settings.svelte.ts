@@ -1,4 +1,4 @@
-// The settings of the active sheet: the role of each user name, the clerk limit, the floor, the terms and the late percent. Shared reactive state.
+// The settings of the active sheet: the role of each user name, the clerk limit, the floor, the terms, the late percent and the policy date. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
@@ -10,19 +10,24 @@ export const DEFAULT_FLOOR = '1.00';
 export const DEFAULT_TERMS = 14;
 export const DEFAULT_LATE_PCT = '0.00';
 
-type Saved = { clerkLimit: string | null; floor: string; terms: number; latePct: string };
+type Saved = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string };
 
 /** `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
  *  figure a claim's live due is at least (1.00 until it is set); `terms` is the number of days after
  *  its date a claim is due by (14 until it is set); `latePct` is the two-decimal percent of its figure an
- *  overdue claim gains for every full 30 days overdue (0.00 until it is set). */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [] as RoleEntry[] });
+ *  overdue claim gains for every full 30 days overdue (0.00 until it is set); `policyDate` is the
+ *  yyyy-mm-dd date before which a claim's live figures round half up (half to even on or after it),
+ *  or '' when blank: then it is the sheet's today. */
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: '', roles: [] as RoleEntry[] });
 
 /** A clerk limit as entered: 0.00 or more, with up to two decimals. */
 export const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
 
 /** Terms as entered: a whole number of days, 0 or more. */
 export const DAYS = /^\d{1,4}$/;
+
+/** A date as entered: yyyy-mm-dd. */
+export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
@@ -36,6 +41,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.floor = DEFAULT_FLOOR;
     settings.terms = DEFAULT_TERMS;
     settings.latePct = DEFAULT_LATE_PCT;
+    settings.policyDate = '';
     settings.roles = [];
   }
   if (!sheet) return;
@@ -45,6 +51,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.floor = s.floor;
     settings.terms = s.terms;
     settings.latePct = s.latePct;
+    settings.policyDate = s.policyDate;
     settings.roles = s.roles;
   }
 }
@@ -57,8 +64,9 @@ export async function setRole(user: string, role: Role): Promise<void> {
   }
 }
 
-/** Saves the settings given: a blank clerk limit means no limit, a blank floor, terms or late percent the default. */
-export async function saveSettings(values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string }): Promise<void> {
+/** Saves the settings given: a blank clerk limit means no limit, a blank floor, terms or late percent the
+ *  default, a blank policy date the sheet's today. */
+export async function saveSettings(values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<Saved>(`${base(sheet)}/settings`, values, session.user);
   if (session.sheet === sheet) {
@@ -66,5 +74,6 @@ export async function saveSettings(values: { clerkLimit?: string; floor?: string
     settings.floor = r.floor;
     settings.terms = r.terms;
     settings.latePct = r.latePct;
+    settings.policyDate = r.policyDate;
   }
 }

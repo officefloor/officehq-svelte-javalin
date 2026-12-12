@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, setRole, saveSettings, ROLES, LIMIT, DAYS, type Role } from '../settings.svelte';
+  import { settings, setRole, saveSettings, ROLES, LIMIT, DAYS, DATE, type Role } from '../settings.svelte';
   import { PCT } from '../rates.svelte';
 
   let roleUser = $state('');
@@ -12,7 +12,8 @@
   let floor = $state('');
   let terms = $state('');
   let latePct = $state('');
-  let touched = $state({ limit: false, floor: false, terms: false, latePct: false });
+  let policyDate = $state('');
+  let touched = $state({ limit: false, floor: false, terms: false, latePct: false, policyDate: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -28,6 +29,10 @@
   $effect(() => {
     const inForce = settings.latePct;
     if (!touched.latePct) latePct = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.policyDate;
+    if (!touched.policyDate) policyDate = inForce;
   });
   let settingsError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
@@ -63,7 +68,7 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string } = {};
+    const values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
     if (touched.limit) {
       const value = limit.trim();
       if (value && !LIMIT.test(value)) {
@@ -96,10 +101,18 @@
       }
       values.latePct = value;
     }
+    if (touched.policyDate) {
+      const value = policyDate.trim();
+      if (value && !DATE.test(value)) {
+        settingsError = 'The policy date must be a date (yyyy-mm-dd).';
+        return;
+      }
+      values.policyDate = value;
+    }
     pending.settings = true;
     try {
       await saveSettings(values);
-      touched = { limit: false, floor: false, terms: false, latePct: false };
+      touched = { limit: false, floor: false, terms: false, latePct: false, policyDate: false };
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -131,6 +144,11 @@
         onfocus={() => (touched.latePct = true)} oninput={() => (touched.latePct = true)} />
     </label>
     <span>In force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></span>
+    <label>Policy date
+      <input data-testid="setting-policy-date" placeholder="the sheet's today" bind:value={policyDate}
+        onfocus={() => (touched.policyDate = true)} oninput={() => (touched.policyDate = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

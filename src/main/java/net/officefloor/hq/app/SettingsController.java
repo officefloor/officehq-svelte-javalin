@@ -14,10 +14,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 
 /**
  * A sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit,
- * the floor, the terms and the late percent.
+ * the floor, the terms, the late percent and the policy date.
  */
 public final class SettingsController {
 
@@ -51,6 +55,8 @@ public final class SettingsController {
             m.put("floor", floor(c, sheet).setScale(2).toPlainString());
             m.put("terms", terms(c, sheet));
             m.put("latePct", latePct(c, sheet).setScale(2).toPlainString());
+            LocalDate policy = policyDateSet(c, sheet);
+            m.put("policyDate", policy == null ? "" : policy.toString());
             m.put("roles", roles);
             ctx.json(m);
         }
@@ -86,10 +92,10 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, terms?, latePct?} — sets the settings the body
+     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, terms?, latePct?, policyDate?} — sets the settings the body
      * carries: the clerk limit (blank: no limit), the floor (blank: the default, 1.00), the terms in
-     * days (blank: the default, 14) and the late percent (blank: the default, 0.00). Answers
-     * {clerkLimit, floor, terms, latePct}.
+     * days (blank: the default, 14), the late percent (blank: the default, 0.00) and the policy date
+     * (blank: the sheet's today). Answers {clerkLimit, floor, terms, latePct, policyDate}.
      */
     public static void save(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
@@ -99,6 +105,7 @@ public final class SettingsController {
         boolean setFloor = body.containsKey("floor");
         boolean setTerms = body.containsKey("terms");
         boolean setLate = body.containsKey("latePct");
+        boolean setPolicy = body.containsKey("policyDate");
         BigDecimal limit = null;
         if (setLimit) {
             String text = text(body.get("clerkLimit"));
@@ -137,6 +144,17 @@ public final class SettingsController {
                     throw new BadRequestResponse("The late percent must be 0.00 or more, with up to two decimals");
                 }
                 late = new BigDecimal(text).setScale(2);
+            }
+        }
+        LocalDate policy = null;
+        if (setPolicy) {
+            String text = text(body.get("policyDate"));
+            if (!text.isEmpty()) {
+                try {
+                    policy = LocalDate.parse(text, ISO_DATE);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("The policy date must be a date (yyyy-mm-dd)");
+                }
             }
         }
         try (Connection c = Database.dataSource().getConnection()) {
@@ -184,7 +202,20 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, by, "key=late-pct", "value=" + late.toPlainString());
                 Rollup.audit(c, sheet, by, before);
             }
+            if (setPolicy) {
+                // The policy date decides how live figures round, so the figures it moves are told after it.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET policy_date = ? WHERE id = ?")) {
+                    ps.setDate(1, policy == null ? null : java.sql.Date.valueOf(policy));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=policy-date",
+                        "value=" + (policy == null ? "" : policy.toString()));
+                Rollup.audit(c, sheet, by, before);
+            }
             BigDecimal nowLimit = clerkLimit(c, sheet);
+            LocalDate nowPolicy = policyDateSet(c, sheet);
             BigDecimal nowFloor = floor(c, sheet);
             int nowTerms = terms(c, sheet);
             BigDecimal nowLate = latePct(c, sheet);
@@ -194,8 +225,32 @@ public final class SettingsController {
             m.put("floor", nowFloor.setScale(2).toPlainString());
             m.put("terms", nowTerms);
             m.put("latePct", nowLate.setScale(2).toPlainString());
+            m.put("policyDate", nowPolicy == null ? "" : nowPolicy.toString());
             ctx.json(m);
         }
+    }
+
+    private static final DateTimeFormatter ISO_DATE =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
+
+    /** The policy date set on a sheet, or null when it is blank. */
+    static LocalDate policyDateSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /**
+     * The sheet's policy date in force: the one set, or the sheet's today when it is blank. A claim
+     * dated before it rounds half up; one dated on or after it, half to even.
+     */
+    static LocalDate policyDate(Connection c, String sheet) throws SQLException {
+        LocalDate set = policyDateSet(c, sheet);
+        return set != null ? set : SheetController.today(c, sheet);
     }
 
     /** The late percent of a sheet before it is ever set. */

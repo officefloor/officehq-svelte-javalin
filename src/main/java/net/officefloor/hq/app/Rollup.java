@@ -108,7 +108,8 @@ public final class Rollup {
         Map<Long, BigDecimal> due = new LinkedHashMap<>();
         Map<Long, Boolean> anyFixed = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status FROM claim cl "
+                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
+                        + ClaimController.ROUND_DATE + " FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
@@ -119,12 +120,14 @@ public final class Rollup {
                     BigDecimal fixed = rs.getBigDecimal(4);
                     boolean stated = rs.getBoolean(5);
                     String grade = gradeOn(grades, person, rs.getDate(3).toLocalDate());
+                    LocalDate roundDate = rs.getDate(8).toLocalDate();
                     BigDecimal figure = fixed != null ? fixed
                             : stated ? rs.getBigDecimal(6)
-                            : liveDue(rates, floor, grade, amount, rs.getDate(3).toLocalDate());
+                            : liveDue(rates, floor, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
-                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), late);
+                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(),
+                            rs.getDate(8).toLocalDate(), late);
                     claimed.merge(person, amount, BigDecimal::add);
                     due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
                     anyFixed.merge(person, figure != null && (fixed != null || stated || otherGrade), Boolean::logicalOr);
@@ -162,7 +165,8 @@ public final class Rollup {
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         BigDecimal total = BigDecimal.ZERO;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status FROM claim cl "
+                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
+                        + ClaimController.ROUND_DATE + " FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS + " AND cl.claim_date BETWEEN ? AND ?")) {
             ps.setString(1, sheet);
@@ -174,8 +178,9 @@ public final class Rollup {
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) ? rs.getBigDecimal(6)
                             : liveDue(rates, floor, gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
-                                    rs.getBigDecimal(2), rs.getDate(3).toLocalDate());
-                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), late);
+                                    rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
+                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(),
+                            rs.getDate(8).toLocalDate(), late);
                     if (figure != null) {
                         total = total.add(figure);
                     }
@@ -206,8 +211,8 @@ public final class Rollup {
 
     /** As {@link ClaimController#liveDue}, from rates already read. */
     private static BigDecimal liveDue(List<Rate> rates, BigDecimal floor, String grade, BigDecimal amount,
-            LocalDate date) {
-        return ClaimController.liveDue(pct(rates, grade, date), floor, amount);
+            LocalDate date, java.math.RoundingMode mode) {
+        return ClaimController.liveDue(pct(rates, grade, date), floor, amount, mode);
     }
 
     /** As {@link ClaimController#pct}, from rates already read. */

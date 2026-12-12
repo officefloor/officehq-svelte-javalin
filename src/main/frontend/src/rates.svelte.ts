@@ -2,7 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
-import { isCorrection, type Claim } from './claims.svelte';
+import { claims, isCorrection, type Claim } from './claims.svelte';
 import { settings } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
@@ -81,26 +81,41 @@ export function showHundredths(n: bigint): string {
   return `${sign}${a / 100n}.${(a % 100n).toString().padStart(2, '0')}`;
 }
 
-/** amount × pct / 100 in cents, rounded half to even; null when there is no rate. */
-export function dueCents(amount: string, pct: string | undefined): bigint | null {
+/** amount × pct / 100 in cents, rounded half to even (or half up, away from zero, when `halfUp`);
+ *  null when there is no rate. */
+export function dueCents(amount: string, pct: string | undefined, halfUp = false): bigint | null {
   if (pct === undefined) return null;
   const x = hundredths(amount) * hundredths(pct); // cents × 10000
   const neg = x < 0n;
   const a = neg ? -x : x;
   let r = a / 10000n;
   const rest = a % 10000n;
-  if (rest > 5000n || (rest === 5000n && r % 2n === 1n)) r += 1n;
+  if (rest > 5000n || (rest === 5000n && (halfUp || r % 2n === 1n))) r += 1n;
   return neg ? -r : r;
+}
+
+/** The date a claim rounds by: for a correction, the date of the claim (of the same person) it
+ *  corrects; otherwise its own. */
+function roundDate(c: Claim): string {
+  if (c.corrects === null) return c.date;
+  const corrected = claims.list.find((x) => x.personId === c.personId && x.number === c.corrects);
+  return corrected?.date ?? c.date;
+}
+
+/** Whether a claim's live figures round half up: it rounds by a date before the sheet's policy date
+ *  (the sheet's today when blank); otherwise they round half to even. */
+function roundsHalfUp(c: Claim): boolean {
+  return roundDate(c) < (settings.policyDate || session.today);
 }
 
 /** A claim's figure: the due fixed when it was settled, otherwise the one its person's last
  *  statement bound it to, otherwise worked out from the rate of the grade the person had on the
- *  claim's date, in force on that date, and raised to the sheet's floor (a due that is n/a stays n/a;
+ *  claim's date, in force on that date, rounded as the policy date says, and raised to the sheet's floor (a due that is n/a stays n/a;
  *  a correction's is not floored). */
 function figureCents(c: Claim, person: Person): bigint | null {
   if (c.due !== null) return hundredths(c.due);
   if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
-  const live = dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date));
+  const live = dueCents(c.amount, rateOn(gradeOn(person, c.date), c.date), roundsHalfUp(c));
   if (live === null || isCorrection(c)) return live;
   const floor = hundredths(settings.floor);
   return live < floor ? floor : live;
@@ -112,13 +127,13 @@ function daysBetween(from: string, to: string): number {
 }
 
 /** A claim's late charge in cents: an overdue claim gains the sheet's late percent of its figure
- *  for every full 30 days it is overdue, rounded half to even. Never bound by a statement: it keeps
+ *  for every full 30 days it is overdue, rounded as the policy date says. Never bound by a statement: it keeps
  *  following the sheet's today until settling freezes it into the due. A correction gains none. */
 function lateCents(c: Claim, figure: bigint): bigint {
   if (!isOverdue(c) || figure <= 0n) return 0n;
   const periods = BigInt(Math.floor(daysBetween(dueBy(c), session.today) / 30));
   if (periods === 0n) return 0n;
-  return dueCents(showHundredths(figure * periods), settings.latePct) ?? 0n;
+  return dueCents(showHundredths(figure * periods), settings.latePct, roundsHalfUp(c)) ?? 0n;
 }
 
 /** A claim's due: its figure (see figureCents) with its late charge on top. */

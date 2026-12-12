@@ -258,8 +258,9 @@ public final class ClaimController {
             boolean settling = "SETTLED".equals(t.to());
             if (settling) {
                 // The late charge is frozen in with it.
-                due = withLate(stated ? statedDue : liveDue(c, sheet, grade, f.amount, f.date), status, f.date,
-                        Late.of(c, sheet));
+                LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
+                due = withLate(stated ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), status,
+                        f.date, roundDate, Late.of(c, sheet));
                 // A clerk settles only a claim whose due is at or below the clerk limit; n/a is within any.
                 if (due != null && SettingsController.CLERK.equals(SettingsController.roleOf(c, sheet, user))) {
                     BigDecimal limit = SettingsController.clerkLimit(c, sheet);
@@ -297,38 +298,76 @@ public final class ClaimController {
     }
 
     /**
-     * A claim's live due: amount × the grade's rate on its date, rounded half to even, and at least
-     * the sheet's floor (a correction's has no floor); null with no rate.
+     * The date a claim rounds by, over claim {@code cl}: the date of the claim it corrects (by number,
+     * of the same person) for a correction, otherwise its own date.
      */
-    static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date)
+    static final String ROUND_DATE = "COALESCE((SELECT oc.claim_date FROM claim oc WHERE oc.sheet_id = cl.sheet_id "
+            + "AND oc.person_id = cl.person_id AND oc.number = cl.corrects), cl.claim_date)";
+
+    /** As {@link #ROUND_DATE}, for one claim's date and the number it corrects (null for none). */
+    static LocalDate roundDate(Connection c, String sheet, long personId, LocalDate date, Long corrects)
             throws SQLException {
-        return liveDue(pct(c, sheet, grade, date), SettingsController.floor(c, sheet), amount);
+        if (corrects == null) {
+            return date;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_date FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setLong(3, corrects);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getDate(1).toLocalDate() : date;
+            }
+        }
     }
 
-    /** As {@link #liveDue(Connection, String, String, BigDecimal, LocalDate)}, from the rate and floor. */
-    static BigDecimal liveDue(BigDecimal pct, BigDecimal floor, BigDecimal amount) {
+    /**
+     * How a claim rounds its live figures, by the date it rounds by (see {@link #ROUND_DATE}): half up
+     * when that date is before the policy date, half to even on or after it.
+     */
+    static RoundingMode rounding(LocalDate policyDate, LocalDate roundDate) {
+        return roundDate.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
+    }
+
+    /**
+     * A claim's live due: amount × the grade's rate on its date, rounded as the policy date says for
+     * {@code roundDate}, and at least the sheet's floor (a correction's has no floor); null with no rate.
+     */
+    static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date,
+            LocalDate roundDate) throws SQLException {
+        return liveDue(pct(c, sheet, grade, date), SettingsController.floor(c, sheet), amount,
+                rounding(SettingsController.policyDate(c, sheet), roundDate));
+    }
+
+    /** As {@link #liveDue(Connection, String, String, BigDecimal, LocalDate, LocalDate)}, from the rate, floor and rounding. */
+    static BigDecimal liveDue(BigDecimal pct, BigDecimal floor, BigDecimal amount, RoundingMode mode) {
         if (pct == null) {
             return null;
         }
-        BigDecimal due = amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal due = amount.multiply(pct).movePointLeft(2).setScale(2, mode);
         return amount.signum() < 0 ? due : floored(due, floor);
     }
 
-    /** What a late charge needs to know of the sheet: its today, terms and late percent. */
-    record Late(LocalDate today, int terms, BigDecimal pct) {
+    /** What a late charge needs to know of the sheet: its today, terms, late percent and policy date. */
+    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policyDate) {
         static Late of(Connection c, String sheet) throws SQLException {
             return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
-                    SettingsController.latePct(c, sheet));
+                    SettingsController.latePct(c, sheet), SettingsController.policyDate(c, sheet));
+        }
+
+        /** How a claim rounding by {@code roundDate} rounds. */
+        RoundingMode rounding(LocalDate roundDate) {
+            return ClaimController.rounding(policyDate, roundDate);
         }
     }
 
     /**
      * A claim's figure with its late charge on top: an OPEN claim whose due-by (its date plus the
      * terms) is before today gains the late percent of the figure for every full 30 days it is
-     * overdue, rounded half to even. A figure that is n/a stays n/a; a correction's (at or below
-     * zero) gains no late charge.
+     * overdue, rounded as the policy date says for {@code roundDate}. A figure that is n/a stays n/a;
+     * a correction's (at or below zero) gains no late charge.
      */
-    static BigDecimal withLate(BigDecimal figure, String status, LocalDate date, Late late) {
+    static BigDecimal withLate(BigDecimal figure, String status, LocalDate date, LocalDate roundDate, Late late) {
         if (figure == null || figure.signum() <= 0 || !"OPEN".equals(status) || late.pct().signum() == 0) {
             return figure;
         }
@@ -341,7 +380,7 @@ public final class ClaimController {
             return figure;
         }
         BigDecimal charge = figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, RoundingMode.HALF_EVEN);
+                .setScale(2, late.rounding(roundDate));
         return figure.add(charge);
     }
 

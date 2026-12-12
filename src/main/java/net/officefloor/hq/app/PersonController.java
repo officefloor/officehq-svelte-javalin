@@ -223,8 +223,9 @@ public final class PersonController {
             Map<Long, BigDecimal> bound = new LinkedHashMap<>();
             List<Long> unbound = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, amount, claim_date, status, due, stated, stated_due FROM claim "
-                            + "WHERE person_id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT cl.id, cl.amount, cl.claim_date, cl.status, cl.due, cl.stated, cl.stated_due, "
+                            + ClaimController.ROUND_DATE + " FROM claim cl "
+                            + "WHERE cl.person_id = ? AND cl.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -242,14 +243,15 @@ public final class PersonController {
                         BigDecimal figure = due != null ? due
                                 : stated ? rs.getBigDecimal(7)
                                 : ClaimController.liveDue(c, sheet, grade, rs.getBigDecimal(2),
-                                        rs.getDate(3).toLocalDate());
+                                        rs.getDate(3).toLocalDate(), rs.getDate(8).toLocalDate());
                         // A claim dated under another grade than today's keeps its live figure too.
                         boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, today));
                         anyFixed |= figure != null && (due != null || stated || otherGrade);
                         counted++;
                         bound.put(id, figure);
                         // The statement binds the figure; the late charge keeps following today.
-                        BigDecimal shown = ClaimController.withLate(figure, status, rs.getDate(3).toLocalDate(), late);
+                        BigDecimal shown = ClaimController.withLate(figure, status, rs.getDate(3).toLocalDate(),
+                                rs.getDate(8).toLocalDate(), late);
                         if (shown != null) {
                             total = total.add(shown);
                         }
