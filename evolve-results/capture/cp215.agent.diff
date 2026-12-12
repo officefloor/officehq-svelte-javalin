@@ -1,0 +1,239 @@
+diff --git a/src/main/frontend/src/components/SheetCompare.svelte b/src/main/frontend/src/components/SheetCompare.svelte
+new file mode 100644
+index 0000000..7469b39
+--- /dev/null
++++ b/src/main/frontend/src/components/SheetCompare.svelte
+@@ -0,0 +1,47 @@
++<script lang="ts">
++  // This sheet compared with another: per grade of this sheet, `<grade> <this sheet's summary
++  // due-total> <the other sheet's>`, 0.00 for a grade the other sheet has no one on. A sheet that
++  // does not exist gives no lines.
++  import { summaryByGrade } from '../state/summary';
++  import { getJson, HttpError } from '../api/http';
++
++  let otherInput = $state('');
++  // The other sheet's due-total per grade as last read; null before the first comparison, while
++  // one is being read, and when the other sheet does not exist.
++  let other = $state<Record<string, string> | null>(null);
++  let compareError = $state('');
++  let seq = 0;
++
++  const lines = $derived(
++    other === null ? [] : summaryByGrade().map((g) => `${g.grade} ${g.due} ${other?.[g.grade] ?? '0.00'}`),
++  );
++
++  async function compare(): Promise<void> {
++    const id = otherInput.trim();
++    const mine = ++seq;
++    other = null;
++    compareError = '';
++    if (!id) return;
++    try {
++      const totals = await getJson<Record<string, string>>(`/api/sheets/${encodeURIComponent(id)}/grade-totals`);
++      if (mine === seq) other = totals;
++    } catch (e) {
++      if (mine === seq && !(e instanceof HttpError && e.status === 404)) compareError = 'Could not read the other sheet.';
++    }
++  }
++</script>
++
++<section data-testid="sheet-compare-section">
++  <h2>Compare with another sheet</h2>
++  <label>
++    Sheet id
++    <input type="text" data-testid="compare-sheet" bind:value={otherInput} oninput={() => (compareError = '')} />
++  </label>
++  <button type="button" data-testid="compare" onclick={compare}>Compare</button>
++  {#if compareError}<p data-testid="compare-error" role="alert">{compareError}</p>{/if}
++  <ul>
++    {#each lines as line (line)}
++      <li data-testid="compare-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index a8ded77..e8159b7 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -2,20 +2,14 @@
+   import { figure } from '../state/locale.svelte';
+   // The sheet's figures gathered by grade, period and status, worked out from the same state and
+   // functions the lists use, so every figure agrees with them.
+-  import { people, isRetired, GRADES } from '../state/people.svelte';
+-  import { statusCounts, reviewLateCount, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
++  import { people } from '../state/people.svelte';
++  import { summaryByGrade } from '../state/summary';
++  import { statusCounts, reviewLateCount, sheetTags, sheetMonths } from '../state/claims.svelte';
+   import { periods, periodDue, periodChange, classicPeriodDue } from '../state/periods.svelte';
+   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
+-  import { gradeNow } from '../state/grades';
+   import { voidReasons } from '../state/voidReasons.svelte';
+ 
+-  // Per grade: the people on it today, retired people left out, and how many of them are active.
+-  const byGrade = $derived(
+-    GRADES.map((grade) => {
+-      const onGrade = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
+-      return { grade, count: onGrade.length, due: dueTotal(onGrade), active: onGrade.filter((p) => isActive(p.id)).length };
+-    }),
+-  );
++  const byGrade = $derived(summaryByGrade());
+ 
+   const byStatus = $derived(statusCounts());
+ </script>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 1adc034..5c30e0b 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -25,6 +25,7 @@
+   import ColumnChooser from '../components/ColumnChooser.svelte';
+   import Duplicates from '../components/Duplicates.svelte';
+   import SnapshotCompare from '../components/SnapshotCompare.svelte';
++  import SheetCompare from '../components/SheetCompare.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -234,6 +235,7 @@
+     <Summary />
+     <Duplicates />
+     <SnapshotCompare />
++    <SheetCompare />
+     <TreeSearch />
+     <AuditViewer />
+     <Activity />
+diff --git a/src/main/frontend/src/state/summary.ts b/src/main/frontend/src/state/summary.ts
+new file mode 100644
+index 0000000..122591c
+--- /dev/null
++++ b/src/main/frontend/src/state/summary.ts
+@@ -0,0 +1,22 @@
++// The sheet's summary per grade, worked out from the same state and functions the lists use: the
++// summary shows it and a sheet comparison compares it.
++import { people, isRetired, GRADES, type Grade } from './people.svelte';
++import { isActive } from './claims.svelte';
++import { dueTotal } from './rates.svelte';
++import { gradeNow } from './grades';
++
++export interface GradeSummary {
++  grade: Grade;
++  count: number;
++  /** Two decimals. */
++  due: string;
++  active: number;
++}
++
++/** Per grade: the people on it today, retired people left out, their due-total and how many are active. */
++export function summaryByGrade(): GradeSummary[] {
++  return GRADES.map((grade) => {
++    const onGrade = people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade);
++    return { grade, count: onGrade.length, due: dueTotal(onGrade), active: onGrade.filter((p) => isActive(p.id)).length };
++  });
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 9520328..10896f9 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -123,6 +123,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/descendants/totals", SheetController::descendantTotals);
++            config.routes.get("/api/sheets/{id}/grade-totals", SheetController::gradeTotals);
+             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
+             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
+             config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 67e7f7e..ff83a4e 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -567,25 +567,7 @@ public final class Rollup {
+             peopleKeys.addAll(nameKeys(c, d, s.people().keySet()));
+             due = due.add(new BigDecimal(s.dueTotal()));
+             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+-            LocalDate today = SheetController.today(c, d);
+-            Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, d);
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NULL")) {
+-                ps.setString(1, d);
+-                try (ResultSet rs = ps.executeQuery()) {
+-                    while (rs.next()) {
+-                        long id = rs.getLong(1);
+-                        Figures f = s.people().get(id);
+-                        if (f == null || NA.equals(f.dueTotal())) {
+-                            continue;
+-                        }
+-                        String grade = PersonController.gradeOn(grades.getOrDefault(id, List.of()), today);
+-                        if (grade != null && gradeDue.containsKey(grade)) {
+-                            gradeDue.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
+-                        }
+-                    }
+-                }
+-            }
++            gradeDue(c, d, s).forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT status, COUNT(*) FROM claim WHERE sheet_id = ? GROUP BY status")) {
+                 ps.setString(1, d);
+@@ -602,6 +584,45 @@ public final class Rollup {
+                 overdueFigures, peopleKeys);
+     }
+ 
++    /**
++     * Per grade (A, B, C), the due-totals of the sheet's people on it today, retired people and n/a
++     * left out, as the sheet's summary shows them.
++     */
++    private static Map<String, BigDecimal> gradeDue(Connection c, String sheet, Snapshot s) throws SQLException {
++        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
++        for (String g : GRADES) {
++            gradeDue.put(g, BigDecimal.ZERO.setScale(2));
++        }
++        LocalDate today = SheetController.today(c, sheet);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NULL")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    long id = rs.getLong(1);
++                    Figures f = s.people().get(id);
++                    if (f == null || NA.equals(f.dueTotal())) {
++                        continue;
++                    }
++                    String grade = PersonController.gradeOn(grades.getOrDefault(id, List.of()), today);
++                    if (grade != null && gradeDue.containsKey(grade)) {
++                        gradeDue.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
++                    }
++                }
++            }
++        }
++        return gradeDue;
++    }
++
++    /** The sheet's summary due-total per grade (two decimals); 404 when there is no such sheet. Reads only. */
++    static Map<String, String> gradeDueTotals(Connection c, String sheet) throws SQLException {
++        Snapshot s = take(c, sheet);
++        Map<String, String> out = new LinkedHashMap<>();
++        gradeDue(c, sheet, s).forEach((g, v) -> out.put(g, money(v)));
++        return out;
++    }
++
+     /** Each of the people's name and aliases as names are compared, in the people's order. */
+     private static List<List<String>> nameKeys(Connection c, String sheet, java.util.Collection<Long> ids)
+             throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 6c98a32..7b9002e 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -185,4 +185,15 @@ public final class SheetController {
+             ctx.json(Rollup.descendants(c, sheet));
+         }
+     }
++
++    /**
++     * GET /api/sheets/{id}/grade-totals — the sheet's summary due-total per grade, for comparing
++     * another sheet with this one; 404 when the sheet does not exist.
++     */
++    public static void gradeTotals(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(Rollup.gradeDueTotals(c, sheet));
++        }
++    }
+ }
