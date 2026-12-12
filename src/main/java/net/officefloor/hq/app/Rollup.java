@@ -31,9 +31,9 @@ public final class Rollup {
 
     /**
      * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
-     * SETTLED ones, and OPEN ones whose person is not on hold.
+     * SETTLED ones, and OPEN or PENDING ones whose person is not on hold.
      */
-    static final String COUNTED_CL = "(cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND NOT p.held))";
+    static final String COUNTED_CL = "(cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND NOT p.held))";
 
     private Rollup() {
     }
@@ -124,7 +124,7 @@ public final class Rollup {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
-        BigDecimal base = cl.stated() ? cl.statedDue()
+        BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
                 : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()), floor,
                         late.mode(roundingDate(cl, numbered)));
         return late.withCharge(base, cl.amount(), cl.status(), cl.date());
@@ -216,7 +216,7 @@ public final class Rollup {
                         BigDecimal figure = figure(cl, rates, personGrades, floor, late, numbered);
                         // A figure of its own: settled, stated, or due at another grade (the one in
                         // force on the claim's date).
-                        kept |= cl.settledDue() != null || (cl.stated() && figure != null) || (figure != null
+                        kept |= cl.settledDue() != null || (ClaimController.bound(cl.status(), cl.stated()) && figure != null) || (figure != null
                                 && !Objects.equals(PersonController.gradeOn(personGrades, cl.date()), gradeToday));
                         if (figure != null) {
                             due = due.add(figure);

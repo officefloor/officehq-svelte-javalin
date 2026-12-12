@@ -2,7 +2,7 @@
 // from-date), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, claimsOf, counts, isCorrection, type Claim } from './claims.svelte';
+import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { session } from './session.svelte';
@@ -97,9 +97,9 @@ function shown(c: bigint | null): string {
 }
 
 /** Whether a claim keeps a figure of its own, whatever the rates: a settled due, or the figure a
- *  statement bound it to. */
+ *  statement bound it to (a PENDING claim is bound by none). */
 function keepsFigure(claim: Claim): boolean {
-  return claim.settledDue !== null || (claim.stated && claim.statedDue !== null);
+  return claim.settledDue !== null || (isBound(claim) && claim.statedDue !== null);
 }
 
 /** A live due raised to the sheet's floor; null (no rate) stays null. */
@@ -109,7 +109,7 @@ function floored(due: bigint | null): bigint | null {
   return due < floor ? floor : due;
 }
 
-/** The full 30 days an OPEN claim is overdue on the sheet's today; 0 when it is not overdue. */
+/** The full 30 days an open (OPEN or PENDING) claim is overdue on the sheet's today; 0 when it is not overdue. */
 function latePeriods(claim: Claim): number {
   if (!isOverdue(claim)) return 0;
   const days = (Date.parse(`${session.today}T00:00:00Z`) - Date.parse(`${dueBy(claim)}T00:00:00Z`)) / 86_400_000;
@@ -136,7 +136,7 @@ export function claimDueCents(claim: Claim, person: Person): bigint | null {
   const grade = gradeOn(person, claim.date);
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
   const rounding = roundingOn(roundingDate(claim));
-  const base = claim.stated
+  const base = isBound(claim)
     ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
     : isCorrection(claim)
       ? dueCents(cents(claim.amount), rateOn(grade, claim.date), rounding) // a correction has no floor
@@ -184,9 +184,9 @@ export function dueBy(claim: Claim): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+/** A claim is overdue when it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
 export function isOverdue(claim: Claim): boolean {
-  return claim.status === 'OPEN' && dueBy(claim) < session.today;
+  return isOpen(claim) && dueBy(claim) < session.today;
 }
 
 /** A person's overdue claims that count (not on hold): how many, and their figures added up (a

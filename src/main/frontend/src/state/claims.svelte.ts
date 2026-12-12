@@ -26,10 +26,23 @@ export interface Claim {
   corrects: string | null;
 }
 
-/** DRAFT → OPEN → SETTLED; a DRAFT or OPEN claim can be voided. SETTLED and VOID are final. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/** DRAFT → OPEN → SETTLED; a clerk's settle above the clerk limit makes it PENDING, which a steward
+ *  approves (SETTLED) or rejects (back to OPEN). A DRAFT, OPEN or PENDING claim can be voided.
+ *  SETTLED and VOID are final. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+
+/** Whether a claim counts as open: OPEN, or PENDING a steward's approval. */
+export function isOpen(claim: Claim): boolean {
+  return claim.status === 'OPEN' || claim.status === 'PENDING';
+}
+
+/** Whether the person's last statement binds the claim: stated, and not PENDING (a PENDING claim
+ *  shows its live figure). */
+export function isBound(claim: Claim): boolean {
+  return claim.stated && claim.status !== 'PENDING';
+}
 
 export const claims = $state({ sheet: '', list: [] as Claim[] });
 
@@ -67,10 +80,10 @@ function personHeld(personId: number): boolean {
   return people.list.some((p) => p.id === personId && p.held);
 }
 
-/** Only SETTLED claims, and OPEN claims of a person not on hold, count toward claimed, due-total and
- *  every total. */
+/** Only SETTLED claims, and OPEN or PENDING claims of a person not on hold, count toward claimed,
+ *  due-total and every total. */
 export function counts(claim: Claim): boolean {
-  return claim.status === 'SETTLED' || (claim.status === 'OPEN' && !personHeld(claim.personId));
+  return claim.status === 'SETTLED' || (isOpen(claim) && !personHeld(claim.personId));
 }
 
 /** The whole cents of a person's counted claims. */
@@ -111,10 +124,12 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<void> 
   if (i >= 0) claims.list[i] = saved;
 }
 
-/** Changes a claim's status; rejects when the server refuses the change. */
-export async function changeClaimStatus(id: number, action: ClaimAction): Promise<void> {
+/** Changes a claim's status (a rejection carries its reason); rejects when the server refuses the
+ *  change. */
+export async function changeClaimStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
   const sheet = claims.sheet;
-  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/${action}`, {});
+  const body = action === 'reject' ? { reason: reason ?? '' } : {};
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/${action}`, body);
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

@@ -33,21 +33,34 @@
   const ACTIONS: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
+    { action: 'approve', label: 'Approve' },
     { action: 'void', label: 'Void' },
   ];
 
+  // The reason typed for rejecting each pending claim, by claim id.
+  let rejectReasons = $state<Record<number, string>>({});
+
+  function refusal(claim: Claim, action: ClaimAction): string {
+    if (action === 'settle' && claim.status === 'OPEN') return 'The user who opened this claim cannot settle it.';
+    if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
+      return action === 'approve'
+        ? 'Only a steward who did not open this claim can approve it.'
+        : 'Only a steward can reject this claim.';
+    return `A ${claim.status} claim cannot be changed that way.`;
+  }
+
   async function act(claim: Claim, action: ClaimAction): Promise<void> {
     actionError = null;
+    const reason = (rejectReasons[claim.id] ?? '').trim();
+    if (action === 'reject' && claim.status === 'PENDING' && !reason) {
+      actionError = { id: claim.id, message: 'Type a reason for rejecting the claim.' };
+      return;
+    }
     try {
-      await changeClaimStatus(claim.id, action);
+      await changeClaimStatus(claim.id, action, reason);
+      if (action === 'reject') delete rejectReasons[claim.id];
     } catch {
-      actionError = {
-        id: claim.id,
-        message:
-          action === 'settle' && claim.status === 'OPEN'
-            ? 'The user who opened this claim cannot settle it.'
-            : `A ${claim.status} claim cannot be changed that way.`,
-      };
+      actionError = { id: claim.id, message: refusal(claim, action) };
     }
   }
 
@@ -161,6 +174,17 @@
           {#each ACTIONS as { action, label } (action)}
             <button type="button" data-testid="claim-{action}" onclick={() => act(claim, action)}>{label}</button>
           {/each}
+          <input
+            data-testid="claim-reject-reason"
+            aria-label="Reason for rejecting"
+            placeholder="Reason"
+            value={rejectReasons[claim.id] ?? ''}
+            oninput={(e) => {
+              rejectReasons[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-reject" onclick={() => act(claim, 'reject')}>Reject</button>
           {#if actionError?.id === claim.id}
             <p data-testid="claim-error" role="alert">{actionError.message}</p>
           {/if}
