@@ -1,10 +1,25 @@
 <script lang="ts">
-  import { session, signIn, loadSheet } from '../state/session.svelte';
+  import { session, signIn, loadSheet, setToday } from '../state/session.svelte';
 
   let name = $state('');
   let signinError = $state('');
   let sheetInput = $state('');
   let sheetError = $state('');
+  let todayInput = $state('');
+
+  async function submitToday(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    sheetError = '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayInput.trim())) {
+      sheetError = 'Type a date (yyyy-mm-dd) for today.';
+      return;
+    }
+    try {
+      await setToday(todayInput.trim());
+    } catch {
+      sheetError = 'Could not change the sheet\'s today.';
+    }
+  }
 
   async function submitSignIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -58,6 +73,19 @@
 
   {#if session.sheet}
     <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+    <form data-testid="sheet-today-form" onsubmit={submitToday}>
+      <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
+      <label>
+        Change today
+        <input
+          type="date"
+          data-testid="sheet-today-input"
+          bind:value={todayInput}
+          oninput={() => (sheetError = '')}
+        />
+      </label>
+      <button type="submit" data-testid="sheet-today-save">Set today</button>
+    </form>
   {:else}
     <p data-testid="home-empty">No sheet loaded yet.</p>
   {/if}

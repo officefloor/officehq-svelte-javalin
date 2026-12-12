@@ -1,7 +1,7 @@
 // The signed-in user and the active sheet, shared by every component.
 import { postJson } from '../api/http';
 
-export const session = $state({ user: '', sheet: '' });
+export const session = $state({ user: '', sheet: '', today: '' });
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ name: string }>('/api/signin', { name });
@@ -9,6 +9,16 @@ export async function signIn(name: string): Promise<void> {
 }
 
 export async function loadSheet(id: string): Promise<void> {
-  const res = await postJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+  const res = await postJson<{ id: string; today: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
   session.sheet = res.id;
+  session.today = res.today;
+}
+
+/** Change the active sheet's today: every date decision and default date in the sheet uses it. */
+export async function setToday(date: string): Promise<void> {
+  const res = await postJson<{ id: string; today: string }>(
+    `/api/sheets/${encodeURIComponent(session.sheet)}/today`,
+    { date },
+  );
+  if (res.id === session.sheet) session.today = res.today;
 }
