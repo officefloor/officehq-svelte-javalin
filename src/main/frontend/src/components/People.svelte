@@ -5,7 +5,7 @@
     people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT } from '../claims.svelte';
-  import { loadRates, personDueCents, showDue } from '../rates.svelte';
+  import { loadRates, personDueCents, showDue, showHundredths, overdueOf } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -26,6 +26,18 @@
       cents += personDueCents(liveClaims(p, claimsOf(p.id)), p.grade) ?? 0n;
     }
     return showDue(cents);
+  });
+
+  // Everyone's overdue claims that count, and their dues added up.
+  const overdue = $derived.by(() => {
+    let count = 0;
+    let cents = 0n;
+    for (const p of people.list) {
+      const o = overdueOf(liveClaims(p, claimsOf(p.id)), p.grade);
+      count += o.count;
+      cents += o.cents;
+    }
+    return { count, total: showHundredths(cents) };
   });
 
   let editingId = $state<number | null>(null);
@@ -168,6 +180,8 @@
 
   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+  <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
+    totalling <strong data-testid="rollup-overdue-total">{overdue.total}</strong></p>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 

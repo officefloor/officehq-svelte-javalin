@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, setRole, saveSettings, ROLES, LIMIT, type Role } from '../settings.svelte';
+  import { settings, setRole, saveSettings, ROLES, LIMIT, DAYS, type Role } from '../settings.svelte';
 
   let roleUser = $state('');
   let roleValue = $state('');
@@ -8,7 +8,8 @@
   // since the last save are saved.
   let limit = $state('');
   let floor = $state('');
-  let touched = $state({ limit: false, floor: false });
+  let terms = $state('');
+  let touched = $state({ limit: false, floor: false, terms: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -16,6 +17,10 @@
   $effect(() => {
     const inForce = settings.floor;
     if (!touched.floor) floor = inForce;
+  });
+  $effect(() => {
+    const inForce = String(settings.terms);
+    if (!touched.terms) terms = inForce;
   });
   let settingsError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
@@ -51,7 +56,7 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const values: { clerkLimit?: string; floor?: string } = {};
+    const values: { clerkLimit?: string; floor?: string; terms?: string } = {};
     if (touched.limit) {
       const value = limit.trim();
       if (value && !LIMIT.test(value)) {
@@ -68,10 +73,18 @@
       }
       values.floor = value;
     }
+    if (touched.terms) {
+      const value = terms.trim();
+      if (value && !DAYS.test(value)) {
+        settingsError = 'The terms must be a whole number of days, 0 or more.';
+        return;
+      }
+      values.terms = value;
+    }
     pending.settings = true;
     try {
       await saveSettings(values);
-      touched = { limit: false, floor: false };
+      touched = { limit: false, floor: false, terms: false };
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -93,6 +106,11 @@
         oninput={() => (touched.floor = true)} />
     </label>
     <span>In force: <strong data-testid="setting-floor-current">{settings.floor}</strong></span>
+    <label>Terms (days)
+      <input data-testid="setting-terms" inputmode="numeric" placeholder="14" bind:value={terms}
+        oninput={() => (touched.terms = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-terms-current">{settings.terms}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

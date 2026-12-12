@@ -5,7 +5,7 @@
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
   import { periodOf } from '../periods.svelte';
-  import { claimDueCents, personDueCents, showDue, NA } from '../rates.svelte';
+  import { claimDueCents, personDueCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -13,6 +13,8 @@
   const live = $derived(liveClaims(person, claims));
   const claimed = $derived(sumAmounts(live));
   const dueTotal = $derived(showDue(personDueCents(live, person.grade)));
+  // The counting claims that are OPEN past their due-by.
+  const overdue = $derived(overdueOf(live, person.grade));
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -177,6 +179,8 @@
     <span>Grade <span data-testid="person-grade">{person.grade}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+    <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
+      totalling <span data-testid="person-overdue-total">{showHundredths(overdue.cents)}</span></span>
     <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
     <span>Last stated <span data-testid="person-stated-total">{person.statementCount === 0 ? '' : (person.statedTotal ?? NA)}</span>
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
@@ -201,7 +205,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th>Opened by</th><th>Stated</th><th>Period</th><th></th></tr></thead>
+    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Opened by</th><th>Stated</th><th>Period</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -210,6 +214,8 @@
           <td data-testid="claim-date">{c.date}</td>
           <td data-testid="claim-note">{c.note}</td>
           <td data-testid="claim-due">{showDue(claimDueCents(c, person.grade))}</td>
+          <td data-testid="claim-due-by">{dueBy(c)}</td>
+          <td data-testid="claim-overdue">{isOverdue(c) ? 'yes' : 'no'}</td>
           <td data-testid="claim-status">{c.status}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>

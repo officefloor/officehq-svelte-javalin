@@ -116,3 +116,28 @@ export function personDueCents(list: Claim[], grade: Grade): bigint | null {
 export function showDue(cents: bigint | null): string {
   return cents === null ? NA : showHundredths(cents);
 }
+
+/** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms in days. */
+export function dueBy(c: Claim): string {
+  const [y, m, d] = c.date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + settings.terms));
+  return t.toISOString().slice(0, 10);
+}
+
+/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's today. */
+export function isOverdue(c: Claim): boolean {
+  return c.status === 'OPEN' && dueBy(c) < session.today;
+}
+
+/** The overdue claims among `list` (the claims that count) and their dues added up (a due that is
+ *  n/a adds nothing). */
+export function overdueOf(list: Claim[], grade: Grade): { count: number; cents: bigint } {
+  let count = 0;
+  let cents = 0n;
+  for (const c of list) {
+    if (!isOverdue(c)) continue;
+    count++;
+    cents += claimDueCents(c, grade) ?? 0n;
+  }
+  return { count, cents };
+}

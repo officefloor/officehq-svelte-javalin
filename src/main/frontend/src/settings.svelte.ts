@@ -1,4 +1,4 @@
-// The settings of the active sheet: the role of each user name and the clerk limit. Shared reactive state.
+// The settings of the active sheet: the role of each user name, the clerk limit, the floor and the terms. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
@@ -7,15 +7,20 @@ export const ROLES: Role[] = ['clerk', 'steward'];
 export type RoleEntry = { user: string; role: Role };
 
 export const DEFAULT_FLOOR = '1.00';
+export const DEFAULT_TERMS = 14;
 
-type Saved = { clerkLimit: string | null; floor: string };
+type Saved = { clerkLimit: string | null; floor: string; terms: number };
 
 /** `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
- *  figure a claim's live due is at least (1.00 until it is set). */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, roles: [] as RoleEntry[] });
+ *  figure a claim's live due is at least (1.00 until it is set); `terms` is the number of days after
+ *  its date a claim is due by (14 until it is set). */
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, roles: [] as RoleEntry[] });
 
 /** A clerk limit as entered: 0.00 or more, with up to two decimals. */
 export const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+
+/** Terms as entered: a whole number of days, 0 or more. */
+export const DAYS = /^\d{1,4}$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
@@ -27,6 +32,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.sheet = sheet;
     settings.clerkLimit = null;
     settings.floor = DEFAULT_FLOOR;
+    settings.terms = DEFAULT_TERMS;
     settings.roles = [];
   }
   if (!sheet) return;
@@ -34,6 +40,7 @@ export async function loadSettings(sheet: string): Promise<void> {
   if (session.sheet === sheet) {
     settings.clerkLimit = s.clerkLimit;
     settings.floor = s.floor;
+    settings.terms = s.terms;
     settings.roles = s.roles;
   }
 }
@@ -46,12 +53,13 @@ export async function setRole(user: string, role: Role): Promise<void> {
   }
 }
 
-/** Saves the settings given: a blank clerk limit means no limit, a blank floor the default. */
-export async function saveSettings(values: { clerkLimit?: string; floor?: string }): Promise<void> {
+/** Saves the settings given: a blank clerk limit means no limit, a blank floor or terms the default. */
+export async function saveSettings(values: { clerkLimit?: string; floor?: string; terms?: string }): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<Saved>(`${base(sheet)}/settings`, values, session.user);
   if (session.sheet === sheet) {
     settings.clerkLimit = r.clerkLimit;
     settings.floor = r.floor;
+    settings.terms = r.terms;
   }
 }

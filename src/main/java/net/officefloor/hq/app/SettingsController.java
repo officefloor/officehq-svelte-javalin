@@ -15,18 +15,19 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** A sheet's settings: the role of each user name (clerk by default, or steward) the clerk limit and the floor. */
+/** A sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit, the floor and the terms. */
 public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+    private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
 
     private SettingsController() {
     }
 
-    /** GET /api/sheets/{id}/settings — {clerkLimit, roles: [{user, role}]}. */
+    /** GET /api/sheets/{id}/settings — {clerkLimit, floor, terms, roles: [{user, role}]}. */
     public static void get(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         try (Connection c = Database.dataSource().getConnection()) {
@@ -44,6 +45,7 @@ public final class SettingsController {
             Map<String, Object> m = new HashMap<>();
             m.put("clerkLimit", limit == null ? null : limit.setScale(2).toPlainString());
             m.put("floor", floor(c, sheet).setScale(2).toPlainString());
+            m.put("terms", terms(c, sheet));
             m.put("roles", roles);
             ctx.json(m);
         }
@@ -79,8 +81,9 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings {clerkLimit?, floor?} — sets the settings the body carries: the
-     * clerk limit (blank: no limit) and the floor (blank: the default, 1.00). Answers {clerkLimit, floor}.
+     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, terms?} — sets the settings the body carries:
+     * the clerk limit (blank: no limit), the floor (blank: the default, 1.00) and the terms in days
+     * (blank: the default, 14). Answers {clerkLimit, floor, terms}.
      */
     public static void save(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
@@ -88,6 +91,7 @@ public final class SettingsController {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         boolean setLimit = body.containsKey("clerkLimit");
         boolean setFloor = body.containsKey("floor");
+        boolean setTerms = body.containsKey("terms");
         BigDecimal limit = null;
         if (setLimit) {
             String text = text(body.get("clerkLimit"));
@@ -106,6 +110,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("The floor must be 0.00 or more, with up to two decimals");
                 }
                 floor = new BigDecimal(text).setScale(2);
+            }
+        }
+        int terms = DEFAULT_TERMS;
+        if (setTerms) {
+            String text = text(body.get("terms"));
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The terms must be a whole number of days, 0 or more");
+                }
+                terms = Integer.parseInt(text);
             }
         }
         try (Connection c = Database.dataSource().getConnection()) {
@@ -131,12 +145,23 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, by, "key=floor", "value=" + floor.toPlainString());
                 Rollup.audit(c, sheet, by, before);
             }
+            if (setTerms) {
+                // The terms move no due, claimed or due-total figure: only the due-by of each claim.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
+                    ps.setInt(1, terms);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=terms", "value=" + terms);
+            }
             BigDecimal nowLimit = clerkLimit(c, sheet);
             BigDecimal nowFloor = floor(c, sheet);
+            int nowTerms = terms(c, sheet);
             c.commit();
             Map<String, Object> m = new HashMap<>();
             m.put("clerkLimit", nowLimit == null ? null : nowLimit.setScale(2).toPlainString());
             m.put("floor", nowFloor.setScale(2).toPlainString());
+            m.put("terms", nowTerms);
             ctx.json(m);
         }
     }
@@ -151,6 +176,19 @@ public final class SettingsController {
             try (ResultSet rs = ps.executeQuery()) {
                 BigDecimal floor = rs.next() ? rs.getBigDecimal(1) : null;
                 return floor == null ? DEFAULT_FLOOR : floor;
+            }
+        }
+    }
+
+    /** The terms of a sheet before they are ever set, in days. */
+    static final int DEFAULT_TERMS = 14;
+
+    /** The sheet's terms: a claim is due by its date plus this many days. */
+    static int terms(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : DEFAULT_TERMS;
             }
         }
     }
