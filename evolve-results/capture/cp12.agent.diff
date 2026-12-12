@@ -1,0 +1,98 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7083e4d..31223a7 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,17 +3,17 @@
+   import { session } from '../session.svelte';
+   import { people, loadPeople, addPerson, updatePerson, GRADES, type Grade, type Person } from '../people.svelte';
+   import { claims, loadClaims, claimsOf, sumAmounts } from '../claims.svelte';
+-  import { loadRates, rateOf, dueCents, showDue } from '../rates.svelte';
++  import { loadRates, personDueCents, showDue } from '../rates.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import Rates from './Rates.svelte';
+ 
+   const claimedTotal = $derived(sumAmounts(claims.list));
+ 
+-  // Everyone's due-total added up; a person whose grade has no rate is skipped.
++  // Everyone's due-total added up; a person whose due-total is n/a is skipped.
+   const dueTotal = $derived.by(() => {
+     let cents = 0n;
+     for (const p of people.list) {
+-      cents += dueCents(sumAmounts(claimsOf(p.id)), rateOf(p.grade)) ?? 0n;
++      cents += personDueCents(claimsOf(p.id), p.grade) ?? 0n;
+     }
+     return showDue(cents);
+   });
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 59a3e19..9d2ea0d 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -4,13 +4,12 @@
+   import {
+     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
+   } from '../claims.svelte';
+-  import { rateOf, dueCents, claimDueCents, showDue } from '../rates.svelte';
++  import { claimDueCents, personDueCents, showDue } from '../rates.svelte';
+ 
+   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+ 
+   const claimed = $derived(sumAmounts(claims));
+-  const rate = $derived(rateOf(person.grade));
+-  const dueTotal = $derived(showDue(dueCents(claimed, rate)));
++  const dueTotal = $derived(showDue(personDueCents(claims, person.grade)));
+ 
+   let editingId = $state<number | null>(null);
+   let amount = $state('');
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 79e2204..7d8401d 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -77,13 +77,15 @@ export function showHundredths(n: bigint): string {
+   return `${sign}${a / 100n}.${(a % 100n).toString().padStart(2, '0')}`;
+ }
+ 
+-/** amount × pct / 100 in cents, rounded half up (away from zero); null when there is no rate. */
++/** amount × pct / 100 in cents, rounded half to even; null when there is no rate. */
+ export function dueCents(amount: string, pct: string | undefined): bigint | null {
+   if (pct === undefined) return null;
+   const x = hundredths(amount) * hundredths(pct); // cents × 10000
+   const neg = x < 0n;
+   const a = neg ? -x : x;
+-  const r = (a + 5000n) / 10000n;
++  let r = a / 10000n;
++  const rest = a % 10000n;
++  if (rest > 5000n || (rest === 5000n && r % 2n === 1n)) r += 1n;
+   return neg ? -r : r;
+ }
+ 
+@@ -93,6 +95,17 @@ export function claimDueCents(c: Claim, grade: Grade): bigint | null {
+   return c.due !== null ? hundredths(c.due) : dueCents(c.amount, rateOn(grade, c.date));
+ }
+ 
++/** A person's due-total: the figures of their claims that count (OPEN and SETTLED), added up.
++ *  When their grade has no rate today it is null (n/a), unless a settled claim keeps a figure:
++ *  then it is the sum of the figures there are. */
++export function personDueCents(list: Claim[], grade: Grade): bigint | null {
++  const counting = list.filter((c) => c.status === 'OPEN' || c.status === 'SETTLED');
++  if (rateOf(grade) === undefined && !counting.some((c) => c.due !== null)) return null;
++  let cents = 0n;
++  for (const c of counting) cents += claimDueCents(c, grade) ?? 0n;
++  return cents;
++}
++
+ export function showDue(cents: bigint | null): string {
+   return cents === null ? NA : showHundredths(cents);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index eb6d328..6c1c275 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -188,7 +188,7 @@ public final class ClaimController {
+             if (settling) {
+                 BigDecimal pct = pct(c, sheet, grade, f.date);
+                 due = pct == null ? null
+-                        : f.amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
++                        : f.amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET status = ?, number = ?, due = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
