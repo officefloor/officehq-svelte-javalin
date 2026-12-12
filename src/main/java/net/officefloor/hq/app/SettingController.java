@@ -32,6 +32,8 @@ import java.util.regex.Pattern;
  * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be;
  * {@code proof-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
  * the claim's date cannot be settled or approved while it has no proof;
+ * {@code proof-threshold-<grade>}, two decimals or blank (none: the sheet's proof threshold), the proof
+ * threshold of a claim whose person's grade on its date is that grade, in force on the claim's date;
  * {@code note-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
  * the claim's date cannot be opened with an empty note;
  * {@code entry-date}, yyyy-mm-dd or blank (off): while set, the default date of a new claim in place of
@@ -68,6 +70,9 @@ public final class SettingController {
     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
      *  before it is settled or approved; blank (the start) means none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
+    /** The key prefix of a grade's own proof threshold: {@code proof-threshold-A} ...; blank (the
+     *  start) means the sheet's proof threshold applies. Dated. */
+    public static final String GRADE_PROOF_THRESHOLD = "proof-threshold-";
     /** The note threshold: a claim whose due is above the one in force on its date cannot be opened
      *  with an empty note; blank (the start) means none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
@@ -103,7 +108,8 @@ public final class SettingController {
     static boolean isDated(String key) {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
                 || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
-                || (key.startsWith(GRADE_GRACE) && GRADES.contains(key.substring(GRADE_GRACE.length())));
+                || (key.startsWith(GRADE_GRACE) && GRADES.contains(key.substring(GRADE_GRACE.length())))
+                || (key.startsWith(GRADE_PROOF_THRESHOLD) && GRADES.contains(key.substring(GRADE_PROOF_THRESHOLD.length())));
     }
 
     /**
@@ -138,9 +144,11 @@ public final class SettingController {
             return money(FLOOR, date);
         }
 
-        /** The proof threshold in force on {@code date}; null when there is none. */
-        BigDecimal proofThreshold(LocalDate date) {
-            return money(PROOF_THRESHOLD, date);
+        /** The proof threshold of a claim dated {@code date} of a person of {@code grade}: the grade's
+         *  own in force then when one is set, else the sheet's in force then; null when there is none. */
+        BigDecimal proofThreshold(String grade, LocalDate date) {
+            BigDecimal own = grade == null ? null : money(GRADE_PROOF_THRESHOLD + grade, date);
+            return own != null ? own : money(PROOF_THRESHOLD, date);
         }
 
         /** The note threshold in force on {@code date}; null when there is none. */
@@ -254,6 +262,7 @@ public final class SettingController {
         for (String g : GRADES) {
             keys.add(GRADE_TERMS + g);
             keys.add(GRADE_GRACE + g);
+            keys.add(GRADE_PROOF_THRESHOLD + g);
         }
         return keys;
     }
@@ -378,10 +387,11 @@ public final class SettingController {
             }
             value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
         } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)
-                || NOTE_THRESHOLD.equals(key)) {
+                || NOTE_THRESHOLD.equals(key) || key.startsWith(GRADE_PROOF_THRESHOLD)) {
             if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
                 throw new BadRequestResponse("The " + (CAP.equals(key) ? "cap"
                         : PROOF_THRESHOLD.equals(key) ? "proof threshold"
+                        : key.startsWith(GRADE_PROOF_THRESHOLD) ? "grade's proof threshold"
                         : NOTE_THRESHOLD.equals(key) ? "note threshold" : "clerk limit")
                         + " must be 0.00 or more, with up to two decimals, or blank");
             }

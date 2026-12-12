@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -19,6 +19,9 @@
   // Each grade's grace days (blank: none).
   let gradeGrace = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeGraceChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
+  // Each grade's own proof threshold (blank: the sheet's).
+  let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
   let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, cap: false, proofThreshold: false, noteThreshold: false };
   // The from-date typed for each dated key (blank: the sheet's today).
@@ -109,6 +112,10 @@
         settingsError = `Type grade ${g}'s grace as 0 or more whole days, or leave it blank for none.`;
         return;
       }
+      if (gradeProofChanged[g] && !GRADE_PROOF_THRESHOLD.test(gradeProof[g].trim())) {
+        settingsError = `Type grade ${g}'s proof threshold of 0.00 or more, with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
     }
     for (const a of PERM_ACTIONS) {
       if (permsChanged[a] && !validRoles(perms[a] ?? '')) {
@@ -128,6 +135,7 @@
     for (const g of GRADES) {
       pending[`terms-${g}`] = gradeTermsChanged[g];
       pending[`grace-${g}`] = gradeGraceChanged[g];
+      pending[`proof-threshold-${g}`] = gradeProofChanged[g];
     }
     for (const [key, on] of Object.entries(pending)) {
       if (on && !FROM.test((froms[key] ?? '').trim())) {
@@ -197,6 +205,13 @@
         await saveSetting('proof-threshold', pt, from('proof-threshold'));
         froms['proof-threshold'] = '';
         changed.proofThreshold = false;
+      }
+      for (const g of GRADES) {
+        if (gradeProofChanged[g]) {
+          await saveSetting(`proof-threshold-${g}`, gradeProof[g].trim(), from(`proof-threshold-${g}`));
+          froms[`proof-threshold-${g}`] = '';
+          gradeProofChanged[g] = false;
+        }
       }
       if (changed.noteThreshold) {
         await saveSetting('note-threshold', nt, from('note-threshold'));
@@ -604,6 +619,41 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-proof-threshold-current">{settingNow('proof-threshold')}</strong></span>
+    {#each GRADES as g (g)}
+      <label>
+        Grade {g} proof threshold
+        <input
+          data-testid="setting-proof-threshold-{g}"
+          inputmode="decimal"
+          placeholder="the sheet's"
+          bind:value={gradeProof[g]}
+          oninput={() => {
+            settingsError = '';
+            gradeProofChanged[g] = true;
+          }}
+          onkeydown={(e) => {
+            // Clearing the field, even one already blank, falls back to the sheet's: no input event fires then.
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              settingsError = '';
+              gradeProofChanged[g] = true;
+            }
+          }}
+        />
+      </label>
+      <label>
+        From
+        <input
+          type="date"
+          data-testid="setting-proof-threshold-{g}-from"
+          bind:value={froms[`proof-threshold-${g}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeProofChanged[g] = true;
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-proof-threshold-{g}-current">{settingNow(`proof-threshold-${g}`)}</strong></span>
+    {/each}
     <label>
       Note threshold
       <input

@@ -804,10 +804,13 @@ public final class ClaimController {
                 }
             }
         }
-        // A claim whose due is above the proof threshold in force on its date is settled or approved
+        // A claim whose due is above the proof threshold in force on its date (its person's grade's
+        // own on that date when one is set, else the sheet's) is settled or approved
         // only once it has a proof; checked before the clerk limit, so it never goes PENDING without one.
         if ("SETTLED".equals(t.to()) && settledDue != null && was.proofs() == 0) {
-            BigDecimal threshold = late.settings().proofThreshold(LocalDate.parse(was.date()));
+            LocalDate date = LocalDate.parse(was.date());
+            String grade = PersonController.gradeOn(late.grades().getOrDefault(was.personId(), List.of()), date);
+            BigDecimal threshold = late.settings().proofThreshold(grade, date);
             if (threshold != null && settledDue.compareTo(threshold) > 0) {
                 throw new ConflictResponse("A claim whose due is above the proof threshold needs a proof first");
             }
