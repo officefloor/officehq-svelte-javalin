@@ -1,0 +1,64 @@
+{
+  "checkpoint": 126,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp126_clone-sheet",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can clone the sheet to another id (an entry and a button; SHEET_CLONE_MADE to=<id> on this\nsheet). The other sheet must be empty (never used); otherwise, or for anyone but a steward, the\nclone is refused with an error on the sheet. The clone gets this sheet's today, settings, roles,\nrates, holidays, void reasons, templates, people (grades, terms, contacts, aliases, tags, holds,\nretirements, patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes,\nlogs; numbers given afresh in the order the originals were opened (by the sheet's today when each\nwas opened, then by the order they were added), by the clone's own numbering); statements are not\ncopied. The clone's first audit line is SHEET_CLONED from=<this sheet's id>, followed by its rollup\nlines for every person and its totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can clone the sheet to another id (an entry and a button; SHEET_CLONE_MADE to=<id> on this\nsheet). The other sheet must be empty (never used); otherwise, or for anyone but a steward, the\nclone is refused with an error on the sheet. The clone gets this sheet's today, settings, roles,\nrates, holidays, void reasons, templates, people (grades, terms, contacts, aliases, tags, holds,\nretirements, patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes,\nlogs; numbers given afresh in the order the originals were opened (by the sheet's today when each\nwas opened, then by the order they were added), by the clone's own numbering); statements are not\ncopied. The clone's first audit line is SHEET_CLONED from=<this sheet's id>, followed by its rollup\nlines for every person and its totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7eaf7fbedfd0e50450657daab8e2525183cf1c79",
+  "reset_sha": "",
+  "preagent_sha": "102c47157bca8630ac0792729f65cc02787e8444",
+  "prev_sha": "102c47157bca8630ac0792729f65cc02787e8444",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3918668,
+    "input_tokens": 38,
+    "output_tokens": 18857,
+    "cache_read_tokens": 1175834,
+    "cache_creation_tokens": 97426,
+    "num_turns": 21,
+    "duration_ms": 245181,
+    "duration_api_ms": 158386,
+    "model": "claude-opus-5-5",
+    "session_id": "5d46c1a4-6849-4e10-92ba-ddcd7498e374",
+    "stop_reason": "success",
+    "result_text": "Sheet cloning is in, and `bin/e2e` passes all 4 tests: the new clone test and the three existing scenarios.\n\n**How it works**\n- **Screen:** there's a \"Clone to sheet id\" entry (`sheet-clone-to`), a **Clone sheet** button (`sheet-clone`) and a \"Last clone made\" value (`sheet-cloned-to`) in `pages/Home.svelte`. A refusal shows in the existing `sheet-error`. Typing in the entry clears the error, and pressing the button again clears both the error and the last-clone value.\n- **Server:** the new `CloneController` handles `POST /api/sheets/{id}/clone`. It refuses anyone who isn't a steward, and any target id that already has a sheet (including this sheet's own id). The whole clone runs in one transaction with its audit lines held back, so a refusal writes nothing to the store or the audit file.\n- **Audit:** this sheet gets `SHEET_CLONE_MADE to=<id>`. The clone gets `SHEET_CLONED from=<id>`, then a `ROLLUP` line for every person and a `TOTALS` line. These lines are always written, even when the figures are zero. The existing rollup audit only writes lines whose figures changed, so I added a small `auditAll` helper in `Rollup.java` for this.\n\n**What gets copied:** the sheet's today and every setting, including dated settings, grade terms, permissions and the parent sheet; roles; rates; holidays; void reasons; templates; tags; people with their grades, terms, contacts, aliases, holds, retirements and patrons; pools with their members; and periods, all open. Claims keep their status, settled figures, dates, notes, logs and comments. Statements are not copied, so no claim in the clone is bound by one. Merged and transferred people are skipped, because they're no longer on the sheet.\n\n**Decisions for you to check:**\n- **Claim number order.** The request says claims are renumbered by the day each was opened, then \"by the order they were added\". If that meant claim creation order, the test's Cam claim would be number 1, but the test expects 4. I took \"the order added\" as people in list order, each person's claims oldest first, which gives exactly the test's 1\u20134. This differs from person transfer, which uses creation order.\n- **Settle batches.** I kept the sheet's batch counter and each claim's batch number. The request doesn't mention them, and person transfer drops them.\n- **Not copied** because the request doesn't list them: watches and steward delegations.\n- **Archived sheets** can't be cloned, because the app already refuses every change on an archived sheet before it reaches the handler.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3918668,
+        "num_turns": 21,
+        "duration_ms": 245181,
+        "duration_api_ms": 158386,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp126.agent.jsonl",
+  "agent_diff_file": "cp126.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
