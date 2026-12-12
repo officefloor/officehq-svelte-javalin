@@ -10,6 +10,8 @@
     resettleClaim,
     deferClaim,
     remindClaim,
+    commentClaim,
+    commentLine,
     redateClaim,
     addClaimProof,
     splitClaim,
@@ -167,6 +169,24 @@
             ? `A ${claim.status} claim cannot be reminded.`
             : 'Could not remind the claim: it was already reminded today, or your role may not change the sheet.',
       };
+    }
+  }
+
+  // The comment typed for each claim, by claim id.
+  let commentText = $state<Record<number, string>>({});
+
+  async function comment(claim: Claim): Promise<void> {
+    actionError = null;
+    const text = (commentText[claim.id] ?? '').trim();
+    if (!text) {
+      actionError = { id: claim.id, message: 'Type a comment for the claim.' };
+      return;
+    }
+    try {
+      await commentClaim(claim.id, text);
+      commentText[claim.id] = '';
+    } catch {
+      actionError = { id: claim.id, message: 'Could not add the comment: your role may not change the sheet.' };
     }
   }
 
@@ -444,6 +464,24 @@
               <li data-testid="claim-log-line">{logLine(entry)}</li>
             {/each}
           </ol>
+        </td>
+        <td>
+          <ol data-testid="claim-comments">
+            {#each claim.comments as c, i (i)}
+              <li data-testid="claim-comments-line">{commentLine(c)}</li>
+            {/each}
+          </ol>
+          <input
+            data-testid="claim-comment-text"
+            aria-label="Comment"
+            placeholder="Comment"
+            value={commentText[claim.id] ?? ''}
+            oninput={(e) => {
+              commentText[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-comment-add" onclick={() => comment(claim)}>Comment</button>
         </td>
         <td>
           {#each ACTIONS as { action, label } (action)}

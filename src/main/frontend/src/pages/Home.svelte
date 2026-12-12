@@ -135,7 +135,7 @@
 
   {#if session.sheet}
     <Header />
-    <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+    <p>Sheet: <strong data-testid="sheet-current-id">{session.loaded}</strong></p>
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archive}>Archive sheet</button>

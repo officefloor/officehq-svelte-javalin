@@ -111,11 +111,12 @@ public final class ClaimController {
      * {@code remindedOn} is the sheet's today the claim was last reminded on (null when never).
      * {@code ref} is the claim's external reference (null when none).
      * {@code tags} are the claim's tags, sorted and comma separated (null when none).
+     * {@code comments} are the claim's comments, oldest first.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
-            boolean lateEntry, String remindedOn, String ref, String tags) {
+            boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments) {
 
         /** A claim whose reminded date and reference are not known here; {@link ClaimController#withLog} reads them from the store. */
         Claim(long id, long personId, String amount, String date, String note, String status,
@@ -123,15 +124,24 @@ public final class ClaimController {
                 String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
                 boolean lateEntry) {
             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null);
+                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null, List.of());
         }
 
         /** The claim with its status log, reminded date and reference. */
-        Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged) {
+        Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged,
+                List<Comment> written) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded,
-                    reference, tagged);
+                    reference, tagged, written);
         }
+    }
+
+    /** A comment on a claim: who wrote it, the sheet's today when it was written, and its text. */
+    public record Comment(String by, String date, String text) {
+    }
+
+    /** The text of a comment to add. */
+    public record CommentInput(String text) {
     }
 
     /**
@@ -207,6 +217,68 @@ public final class ClaimController {
         return out;
     }
 
+    /** The sheet's claims' comments (or one claim's), by claim id, each oldest first. */
+    private static Map<Long, List<Comment>> comments(Connection c, String sheet, Long claimId) throws SQLException {
+        Map<Long, List<Comment>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ?"
+                        + (claimId == null ? "" : " AND claim_id = ?") + " ORDER BY id")) {
+            ps.setString(1, sheet);
+            if (claimId != null) {
+                ps.setLong(2, claimId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Comment(rs.getString(2),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/comment — adds a comment to the claim, kept with the
+     * signed-in user and the sheet's today; COMMENT_ADDED is audited, naming the claim like every
+     * claim line and ending {@code text=<text>}. A blank comment is refused (400) before anything is
+     * written.
+     */
+    public static void addComment(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String by = SessionController.user(ctx);
+        CommentInput body = ctx.bodyAsClass(CommentInput.class);
+        String text = body == null || body.text() == null ? "" : body.text().trim();
+        if (text.isEmpty()) {
+            throw new BadRequestResponse("A comment cannot be empty");
+        }
+        if (text.length() > 2000) {
+            throw new BadRequestResponse("A comment is at most 2000 characters");
+        }
+        Claim saved = Database.transaction(c -> {
+            Stored stored = stored(c, sheet, claimId);
+            Claim was = stored.claim();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, claimId);
+                ps.setString(3, by);
+                ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
+                ps.setString(5, text);
+                ps.executeUpdate();
+            }
+            List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + was.amount(),
+                    "date=" + was.date()));
+            if (was.number() != null) {
+                fields.add("number=" + was.number());
+            }
+            fields.add("text=" + text);
+            Audit.change("COMMENT_ADDED", sheet, by, fields.toArray(String[]::new));
+            return withLog(c, sheet, was);
+        });
+        ctx.json(saved);
+    }
+
     /** The claim with its status log, reminded date and reference read from the store. */
     static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
         String reminded = null;
@@ -224,15 +296,18 @@ public final class ClaimController {
                 }
             }
         }
-        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged);
+        return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged,
+                comments(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()));
     }
 
     /** The claims, each with its status log read from the store. */
     static List<Claim> withLogs(Connection c, String sheet, List<Claim> claims) throws SQLException {
         Map<Long, List<LogEntry>> all = logs(c, sheet, null);
+        Map<Long, List<Comment>> written = comments(c, sheet, null);
         List<Claim> out = new ArrayList<>();
         for (Claim claim : claims) {
-            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags()));
+            out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags(),
+                    written.getOrDefault(claim.id(), List.of())));
         }
         return out;
     }
@@ -247,7 +322,7 @@ public final class ClaimController {
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
-                rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19), rs.getString(20));
+                rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19), rs.getString(20), List.of());
     }
 
     /** A date as yyyy-mm-dd, or null. */

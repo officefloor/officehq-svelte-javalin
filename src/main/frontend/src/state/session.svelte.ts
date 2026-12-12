@@ -5,7 +5,8 @@ import { periods, fetchPeriods } from './periods.svelte';
 import { claims } from './claims.svelte';
 import { view } from './view.svelte';
 
-export const session = $state({ user: '', sheet: '', today: '', archived: false });
+// `loaded` is the active sheet once its people and claims are on screen (blank while loading).
+export const session = $state({ user: '', sheet: '', loaded: '', today: '', archived: false });
 
 /** The date every figure on screen is worked out for: the as-of date while one is set, else the
  *  sheet's today. */
@@ -32,9 +33,14 @@ export async function loadSheet(id: string): Promise<void> {
     {},
   );
   session.sheet = res.id;
+  session.loaded = '';
   session.today = res.today;
   session.archived = res.archived;
-  await loadPeople(res.id);
+  try {
+    await loadPeople(res.id);
+  } finally {
+    if (session.sheet === res.id) session.loaded = res.id;
+  }
 }
 
 /** Change the active sheet's today: every date decision and default date in the sheet uses it. */

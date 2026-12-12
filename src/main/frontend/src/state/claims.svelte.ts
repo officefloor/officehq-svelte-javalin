@@ -47,6 +47,20 @@ export interface Claim {
   lateEntry: boolean;
   /** The sheet's today (yyyy-mm-dd) the claim was last reminded on; null when never reminded. */
   remindedOn: string | null;
+  /** The claim's comments, oldest first. */
+  comments: ClaimComment[];
+}
+
+/** A comment on a claim: who wrote it, the sheet's today when it was written (yyyy-mm-dd), its text. */
+export interface ClaimComment {
+  by: string;
+  date: string;
+  text: string;
+}
+
+/** A comment as shown on its claim: `<user> on <date>: <text>`. */
+export function commentLine(c: ClaimComment): string {
+  return `${c.by} on ${c.date}: ${c.text}`;
 }
 
 /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
@@ -294,6 +308,16 @@ export async function deferClaim(id: number, until: string): Promise<void> {
 export async function remindClaim(id: number): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/remind`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Adds a comment to a claim, kept with the signed-in user and the sheet's today. Rejects when the
+ *  server refuses. */
+export async function commentClaim(id: number, text: string): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/comment`, { text });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;
