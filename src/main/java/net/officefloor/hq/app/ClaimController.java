@@ -354,11 +354,12 @@ public final class ClaimController {
         PersonController.requireNotRetiredOn(c, sheet, personId, in.date());
         requireCorrectable(c, sheet, personId, in);
         // The claim belongs to the period holding the due-by it is fixed with now.
-        LocalDate dueBy = dueByFor(c, sheet, personId, in.date());
+        int terms = SettingController.termsOn(c, sheet, personId, in.date());
+        LocalDate dueBy = HolidayController.dueBy(c, sheet, in.date(), terms);
         PeriodController.requireOpen(c, sheet, dueBy);
         boolean late = PeriodController.softClosed(c, sheet, dueBy);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by, late_entry, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by, late_entry, ref, tags, terms_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -371,6 +372,7 @@ public final class ClaimController {
             ps.setBoolean(9, late);
             ps.setString(10, ref);
             ps.setString(11, tags);
+            ps.setInt(12, terms);
             ps.executeUpdate();
             useTags(c, sheet, tags);
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -1342,7 +1344,8 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
-            LocalDate dueBy = dueByFor(c, sheet, was.personId(), date);
+            int terms = SettingController.termsOn(c, sheet, was.personId(), date);
+            LocalDate dueBy = HolidayController.dueBy(c, sheet, date, terms);
             // The new claim is a late entry when its own due-by falls in a soft-closed period.
             boolean late = PeriodController.softClosed(c, sheet, dueBy);
             Integer sheetNumber = null;
@@ -1356,8 +1359,8 @@ public final class ClaimController {
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, listed, due_by, status,"
-                            + " claim_label, claim_number, opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?,"
-                            + " (SELECT tags FROM claim WHERE id = ? AND sheet_id = ?))",
+                            + " claim_label, claim_number, opened_by, split_from, late_entry, tags, terms_days) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?,"
+                            + " (SELECT tags FROM claim WHERE id = ? AND sheet_id = ?), ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, was.personId());
@@ -1373,6 +1376,7 @@ public final class ClaimController {
                 ps.setBoolean(12, late);
                 ps.setLong(13, was.id());
                 ps.setString(14, sheet);
+                ps.setInt(15, terms);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
