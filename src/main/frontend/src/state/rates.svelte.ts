@@ -132,16 +132,28 @@ function latePeriods(claim: Claim): number {
   return Math.floor(days / 30);
 }
 
-/** A figure with its late charge on top: the sheet's late percent of the figure for every full 30
- *  days the claim is overdue, rounded like a due. Never bound by a statement: it follows today. */
+/** `date` (yyyy-mm-dd) plus `days` days. */
+function plusDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** A figure with its late charge on top: for every full 30 days the claim is overdue, the late
+ *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each
+ *  rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
+ *  follows today. */
 function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
   // A correction has no late charge.
   const n = isCorrection(claim) ? 0 : latePeriods(claim);
   if (figure === null || n === 0) return figure;
-  const pct = BigInt(cents(latePctOn(claim.date))) * BigInt(n);
-  const product = figure * pct;
-  const charge = product < 0n ? -rounded(-product, roundingOn(claim.date)) : rounded(product, roundingOn(claim.date));
-  return figure + charge;
+  const rounding = roundingOn(claim.date);
+  let total = figure;
+  for (let k = 1; k <= n; k++) {
+    const pct = BigInt(cents(latePctOn(plusDays(dueBy(claim), 30 * k))));
+    if (pct === 0n) continue;
+    const product = figure * pct;
+    total += product < 0n ? -rounded(-product, rounding) : rounded(product, rounding);
+  }
+  return total;
 }
 
 /** A claim's figure in whole cents: its settled due (late charge frozen in), or the figure its

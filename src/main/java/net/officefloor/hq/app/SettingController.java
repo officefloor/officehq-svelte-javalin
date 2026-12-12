@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
  * The sheet's settings: {@code clerk-limit}, two decimals or blank (no limit); {@code floor}, two
  * decimals (1.00 to start), the least a claim's live due can be; {@code terms}, whole days (14 to
  * start), added to a claim's date to give its due-by; {@code late-pct}, two decimals (0.00 to start),
- * the percent of an overdue claim's figure added for every full 30 days it is overdue;
+ * the percent of an overdue claim's figure added for every full 30 days it is overdue, each 30-day
+ * boundary (due-by plus 30, 60, 90 ... days) taking the percent in force on that boundary date;
  * {@code policy-date}, yyyy-mm-dd or blank (the sheet's today): a claim dated before it rounds its live
  * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date);
  * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a

@@ -957,21 +957,26 @@ public final class ClaimController {
         }
 
         /**
-         * The figure with its late charge on top: the late percent of the figure for every full 30
-         * days the claim is overdue, rounded like a due. A null figure stays null; a correction
-         * ({@code amount} below zero) has no late charge.
+         * The figure with its late charge on top: for every full 30 days the claim is overdue, the
+         * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the
+         * figure, each rounded like the claim, added up; a boundary whose percent is 0.00 adds
+         * nothing. A null figure stays null; a correction ({@code amount} below zero) has no late
+         * charge.
          */
         BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy) {
-            if (isCorrection(amount)) {
+            if (figure == null || isCorrection(amount)) {
                 return figure;
             }
             int n = periods(status, dueBy);
-            // The late percent in force on the claim's date.
-            BigDecimal pct = settings.latePct(date);
-            if (figure == null || n == 0 || pct.signum() == 0) {
-                return figure;
+            RoundingMode mode = mode(date);
+            BigDecimal total = figure;
+            for (int k = 1; k <= n; k++) {
+                BigDecimal pct = settings.latePct(dueBy.plusDays(30L * k));
+                if (pct != null && pct.signum() != 0) {
+                    total = total.add(due(figure, pct, mode));
+                }
             }
-            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(n)), mode(date)));
+            return total;
         }
     }
 
