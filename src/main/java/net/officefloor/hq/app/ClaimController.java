@@ -87,7 +87,8 @@ public final class ClaimController {
             refuseBadCorrection(c, sheet, personId, f);
             String ref = ref(ctx.bodyAsClass(Map.class));
             refuseUsedRef(c, sheet, ref, null);
-            Map<String, Object> claim = insert(c, sheet, user, personId, personName, f, ref);
+            String tags = tags(ctx.bodyAsClass(Map.class));
+            Map<String, Object> claim = insert(c, sheet, user, personId, personName, f, ref, tags);
             Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(claim);
@@ -106,10 +107,16 @@ public final class ClaimController {
     /** As {@link #insert(Connection, String, String, long, String, Fields)}, with the claim's external reference (null: none), already checked. */
     static Map<String, Object> insert(Connection c, String sheet, String user, long personId, String personName,
             Fields f, String ref) throws SQLException {
+        return insert(c, sheet, user, personId, personName, f, ref, null);
+    }
+
+    /** As {@link #insert(Connection, String, String, long, String, Fields, String)}, with the claim's tags (normalised, see {@link #tags(Map)}; null: none). */
+    static Map<String, Object> insert(Connection c, String sheet, String user, long personId, String personName,
+            Fields f, String ref, String tags) throws SQLException {
         // The due-by is fixed now: the claim's date plus the person's own terms, else their grade's, else the sheet's, in force on that date.
         LocalDate dueBy = dueByFor(c, sheet, personId, f.date);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -119,6 +126,7 @@ public final class ClaimController {
             ps.setString(6, f.corrects);
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setString(8, ref);
+            ps.setString(9, tags);
             ps.executeUpdate();
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -126,12 +134,16 @@ public final class ClaimController {
                 id = keys.getLong(1);
             }
             // Written only once the change has been accepted; committed after the record is kept.
-            if (ref == null) {
-                audit("CLAIM_ADDED", sheet, user, personName, f);
-            } else {
-                Audit.change("CLAIM_ADDED", sheet, user, "person=" + personName,
-                        "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "ref=" + ref);
+            useTags(c, sheet, tags);
+            List<String> fields = new ArrayList<>(List.of("person=" + personName,
+                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));
+            if (ref != null) {
+                fields.add("ref=" + ref);
             }
+            if (tags != null) {
+                fields.add("tags=" + tags);
+            }
+            Audit.change("CLAIM_ADDED", sheet, user, fields.toArray(new String[0]));
             if (PeriodController.softClosedAt(c, sheet, dueBy)) {
                 try (PreparedStatement lp = c.prepareStatement("UPDATE claim SET late_entry = TRUE WHERE id = ?")) {
                     lp.setLong(1, id);
@@ -196,19 +208,22 @@ public final class ClaimController {
             refuseBadCorrection(c, sheet, personId, f);
             String ref = ref(ctx.bodyAsClass(Map.class));
             refuseUsedRef(c, sheet, ref, claimId);
+            String tags = tags(ctx.bodyAsClass(Map.class));
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, locked_by = NULL WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, locked_by = NULL WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount);
                 ps.setDate(2, Date.valueOf(f.date));
                 ps.setString(3, f.note);
                 ps.setString(4, f.corrects);
                 ps.setString(5, ref);
-                ps.setLong(6, claimId);
-                ps.setString(7, sheet);
+                ps.setString(6, tags);
+                ps.setLong(7, claimId);
+                ps.setString(8, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
+            useTags(c, sheet, tags);
             audit("CLAIM_EDITED", sheet, user, personName, f, number);
             Rollup.audit(c, sheet, user, before);
             c.commit();
@@ -1076,8 +1091,9 @@ public final class ClaimController {
         java.util.Set<Long> late = new java.util.HashSet<>();
         Map<Long, String> reminded = new java.util.HashMap<>();
         Map<Long, String> refs = new java.util.HashMap<>();
+        Map<Long, String> tagsOf = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1102,6 +1118,9 @@ public final class ClaimController {
                     if (rs.getString(8) != null) {
                         refs.put(rs.getLong(1), rs.getString(8));
                     }
+                    if (rs.getString(9) != null) {
+                        tagsOf.put(rs.getLong(1), rs.getString(9));
+                    }
                 }
             }
         }
@@ -1114,6 +1133,8 @@ public final class ClaimController {
             claim.put("lateEntry", late.contains((Long) claim.get("id")));
             claim.put("reminded", reminded.get((Long) claim.get("id")));
             claim.put("ref", refs.get((Long) claim.get("id")));
+            String t = tagsOf.get((Long) claim.get("id"));
+            claim.put("tags", t == null ? List.of() : List.of(t.split(",")));
         }
     }
 
@@ -1235,9 +1256,10 @@ public final class ClaimController {
             String number;
             boolean deferred;
             boolean lateEntry;
+            String tags;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, "
-                            + "cl.corrects, " + Rollup.DEFERRED_SQL + ", cl.late_entry "
+                            + "cl.corrects, " + Rollup.DEFERRED_SQL + ", cl.late_entry, cl.tags "
                             + "FROM claim cl JOIN person p ON p.id = cl.person_id "
                             + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, claimId);
@@ -1254,6 +1276,7 @@ public final class ClaimController {
                     number = rs.getString(7);
                     deferred = rs.getBoolean(9);
                     lateEntry = rs.getBoolean(10);
+                    tags = rs.getString(11);
                 }
             }
             SettingsController.refuseViewer(c, sheet, user);
@@ -1287,7 +1310,7 @@ public final class ClaimController {
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, status, number, "
-                            + "opened_by, split_from, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)",
+                            + "opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -1301,6 +1324,8 @@ public final class ClaimController {
                 ps.setString(10, number);
                 // A split is judged by the original claim alone: the part split off is a late entry when it is.
                 ps.setBoolean(11, lateEntry);
+                // The part split off carries the original's tags.
+                ps.setString(12, tags);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -1634,6 +1659,61 @@ public final class ClaimController {
             throw new BadRequestResponse("The reference is too long");
         }
         return ref;
+    }
+
+    /**
+     * A claim's tags as given (comma separated): each trimmed and lower-cased, blanks and repeats
+     * dropped, sorted and joined by commas; null when there are none. Refuses a too long one.
+     */
+    static String tags(Map<?, ?> body) {
+        java.util.TreeSet<String> set = new java.util.TreeSet<>();
+        for (String part : text(body.get("tags")).split(",")) {
+            String tag = part.trim().toLowerCase(java.util.Locale.ROOT);
+            if (tag.isEmpty()) {
+                continue;
+            }
+            if (tag.length() > 200) {
+                throw new BadRequestResponse("A tag is too long");
+            }
+            set.add(tag);
+        }
+        String joined = String.join(",", set);
+        if (joined.length() > 1000) {
+            throw new BadRequestResponse("The tags are too long");
+        }
+        return set.isEmpty() ? null : joined;
+    }
+
+    /** Records the tags (as {@link #tags(Map)} gives them) as used on the sheet. */
+    static void useTags(Connection c, String sheet, String tags) throws SQLException {
+        if (tags == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_tag_used (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)")) {
+            for (String tag : tags.split(",")) {
+                ps.setString(1, sheet);
+                ps.setString(2, tag);
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /** GET /api/sheets/{id}/tags — every tag ever used on the sheet, sorted. */
+    public static void usedTags(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        List<String> tags = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT tag FROM claim_tag_used WHERE sheet_id = ? ORDER BY tag")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    tags.add(rs.getString(1));
+                }
+            }
+        }
+        ctx.json(tags);
     }
 
     /** Refuses a reference already used by a claim on the sheet (other than {@code except}), without regard to case. */

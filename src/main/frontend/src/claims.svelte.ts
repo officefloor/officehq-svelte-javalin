@@ -21,11 +21,20 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The last sheet's today a reminder was written for the claim (yyyy-mm-dd); null when never reminded. */
   reminded: string | null;
   /** The claim's external reference (null for none); unique on the sheet without regard to case. */
-  ref: string | null };
+  ref: string | null;
+  /** The claim's tags: trimmed, lower-cased, without repeats, sorted (empty for none). */
+  tags: string[] };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
-export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string };
+export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
 
-export const claims = $state({ sheet: '', list: [] as Claim[] });
+/** `tags` is every tag ever used on the sheet, sorted. */
+export const claims = $state({ sheet: '', list: [] as Claim[], tags: [] as string[] });
+
+/** Adds the claim's tags to the sheet's tags used. */
+function noteTags(c: Claim): void {
+  const all = new Set([...claims.tags, ...(c.tags ?? [])]);
+  if (all.size !== claims.tags.length) claims.tags = [...all].sort();
+}
 
 /** The ids of the claims ticked for a bulk action on the active sheet. */
 export const selectedClaims = new SvelteSet<number>();
@@ -50,17 +59,25 @@ export async function loadClaims(sheet: string): Promise<void> {
   if (claims.sheet !== sheet) {
     claims.sheet = sheet;
     claims.list = [];
+    claims.tags = [];
     selectedClaims.clear();
   }
   if (!sheet) return;
-  const list = await getJson<Claim[]>(`${base(sheet)}/claims`);
-  if (session.sheet === sheet) claims.list = list;
+  const [list, tags] = await Promise.all([
+    getJson<Claim[]>(`${base(sheet)}/claims`),
+    getJson<string[]>(`${base(sheet)}/tags`),
+  ]);
+  if (session.sheet === sheet) {
+    claims.list = list;
+    claims.tags = tags;
+  }
 }
 
 export async function addClaim(personId: number, input: ClaimInput): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/people/${personId}/claims`, input, session.user);
   if (session.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
+  if (session.sheet === sheet) noteTags(c);
   return c;
 }
 
@@ -68,6 +85,7 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<Claim>
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}`, input, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  if (session.sheet === sheet) noteTags(c);
   return c;
 }
 

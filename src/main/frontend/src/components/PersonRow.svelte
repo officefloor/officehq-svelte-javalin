@@ -86,6 +86,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let formError = $state('');
   // A submit still waiting for its answer: a second submit meanwhile is ignored.
   let submitting = false;
@@ -487,7 +488,7 @@
     }
     savingInline = true;
     try {
-      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects ?? '', ref: c.ref ?? '' });
+      await updateClaim(c.id, { amount: typed, date: c.date, note: c.note, corrects: c.corrects ?? '', ref: c.ref ?? '', tags: (c.tags ?? []).join(',') });
       // The save releases the claim's lock, so an editor this user had open on it closes.
       delete inlineAmounts[c.id];
     } catch (e) {
@@ -530,6 +531,7 @@
     note = c.note;
     corrects = c.corrects ?? '';
     ref = c.ref ?? '';
+    tags = (c.tags ?? []).join(', ');
     formError = '';
   }
 
@@ -540,6 +542,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     formError = '';
   }
 
@@ -558,6 +561,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     formError = '';
   }
 
@@ -617,7 +621,7 @@
     formError = '';
     rowError = null;
     patronError = '';
-    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim() };
+    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim(), tags: tags.trim() };
     if (!input.amount) {
       formError = 'An amount is required.';
       return;
@@ -741,12 +745,13 @@
     <label>Note <input data-testid="claim-form-note" bind:value={note} /></label>
     <label>Corrects no. <input data-testid="claim-form-corrects" bind:value={corrects} /></label>
     <label>Reference <input data-testid="claim-form-ref" bind:value={ref} /></label>
+    <label>Tags <input data-testid="claim-form-tags" placeholder="comma separated" bind:value={tags} /></label>
     <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
     {#if formError}<p data-testid="claim-form-error" role="alert">{formError}</p>{/if}
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Reference</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -763,6 +768,7 @@
           <td data-testid="claim-status">{c.status}</td>
           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
           <td data-testid="claim-ref">{c.ref ?? ''}</td>
+          <td data-testid="claim-tags">{(c.tags ?? []).join(', ')}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td><span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>

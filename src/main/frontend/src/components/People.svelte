@@ -13,7 +13,7 @@
   import Settings from './Settings.svelte';
   import Holidays from './Holidays.svelte';
   import Summary from './Summary.svelte';
-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen } from '../totals.svelte';
+  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
 
   // Retired people have no row unless "show retired" is on; once their retirement date is reached
@@ -27,6 +27,7 @@
   const dueTotal = $derived(sheetDueTotal());
   const overdue = $derived(sheetOverdue());
   const settledOpen = $derived(sheetSettledOpen());
+  const tagTotals = $derived(tagDueTotals());
 
   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
   // a quote or a line break.
@@ -349,6 +350,13 @@
   <p>Open total: <strong data-testid="rollup-open-total">{settledOpen.open}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
     totalling <strong data-testid="rollup-overdue-total">{overdue.total}</strong></p>
+  {#if tagTotals.length > 0}
+    <p>Due by tag:
+      {#each tagTotals as t (t.tag)}
+        <span>{t.tag} <strong data-testid="tag-{t.tag}-due-total">{t.total}</strong></span>
+      {/each}
+    </p>
+  {/if}
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 

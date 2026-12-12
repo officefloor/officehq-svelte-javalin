@@ -1,8 +1,8 @@
 // The sheet-wide figures shown in more than one place (the header, the rollup, the summary),
 // computed once here so every place that repeats one shows the same value.
 import { people, liveClaims } from './people.svelte';
-import { claims, claimsOf, type ClaimStatus } from './claims.svelte';
-import { personDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
+import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
+import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
@@ -61,4 +61,19 @@ export function sheetSettledOpen(): { settled: string; open: string } {
     open += t.open;
   }
   return { settled: showHundredths(settled), open: showHundredths(open) };
+}
+
+/** Per tag ever used on the sheet, sorted: the dues of the claims that count (see liveClaims)
+ *  carrying it, added up; a claim with several tags counts in each. */
+export function tagDueTotals(): { tag: string; total: string }[] {
+  const totals = new Map<string, bigint>(claims.tags.map((t) => [t, 0n]));
+  for (const p of people.list) {
+    for (const c of liveClaims(p, claimsOf(p.id)).filter(counts)) {
+      const tags = c.tags ?? [];
+      if (tags.length === 0) continue;
+      const due = claimDueCents(c, p) ?? 0n;
+      for (const t of tags) totals.set(t, (totals.get(t) ?? 0n) + due);
+    }
+  }
+  return [...totals.keys()].sort().map((tag) => ({ tag, total: showHundredths(totals.get(tag)!) }));
 }
