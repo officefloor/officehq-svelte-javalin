@@ -170,7 +170,7 @@ public final class Rollup {
      */
     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND merged_into IS NULL ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -295,7 +295,7 @@ public final class Rollup {
         List<BigDecimal> dueFigures = new ArrayList<>();
         List<BigDecimal> overdueFigures = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

@@ -60,6 +60,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
+            config.routes.post("/api/sheets/{id}/people/{personId}/transfer", TransferController::transfer);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", StatementController::cancel);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);

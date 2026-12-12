@@ -1501,7 +1501,7 @@ public final class ClaimController {
      * The sheet's next place in the claim list (newest first): above every claim on it. Taken under
      * the sheet's lock ({@link Rollup#before}), so two changes never take the same place.
      */
-    private static long nextListed(Connection c, String sheet) throws SQLException {
+    static long nextListed(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT COALESCE(MAX(listed), 0) + 1 FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
@@ -1564,6 +1564,22 @@ public final class ClaimController {
             Audit.change(event, sheet, by, "person=" + person, "amount=" + claim.amount(), "date=" + claim.date(),
                     "number=" + number);
         }
+    }
+
+    /** A number taken for a claim: the sheet-wide number (null when numbered within a period) and the number shown. */
+    record Numbered(Integer sheetNumber, String label) {
+    }
+
+    /**
+     * Takes the next number a claim due by {@code dueBy} is given on the sheet now: the sheet's next,
+     * or its period's once period numbering is in force (as a moved claim is renumbered).
+     */
+    static Numbered takeNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+        if (periodNumbering(c, sheet)) {
+            return new Numbered(null, nextPeriodNumber(c, sheet, dueBy));
+        }
+        int n = nextNumber(c, sheet);
+        return new Numbered(n, Integer.toString(n));
     }
 
     /**
@@ -1824,7 +1840,7 @@ public final class ClaimController {
 
     /** The name of the person {@code personId} on the sheet; 404 when there is no such person. */
     private static String personName(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ? AND merged_into IS NULL")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {

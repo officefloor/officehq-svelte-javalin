@@ -668,7 +668,7 @@ public final class PersonController {
     /** The person on the sheet with this name or alias (ignoring case and surrounding spaces), or null. */
     static Person byName(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?)) AND merged_into IS NULL"
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?)) AND merged_into IS NULL AND transferred_to IS NULL"
                         + " UNION ALL SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(TRIM(?))")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
@@ -751,7 +751,7 @@ public final class PersonController {
 
     private static Person lockedPerson(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE id = ? AND sheet_id = ? AND merged_into IS NULL FOR UPDATE")) {
+                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE id = ? AND sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL FOR UPDATE")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -804,7 +804,7 @@ public final class PersonController {
     }
 
     /** Refuses (409) a name already used on the sheet by someone other than {@code self}, ignoring case. */
-    private static void requireUniqueName(Connection c, String sheet, String name, Long self) throws SQLException {
+    static void requireUniqueName(Connection c, String sheet, String name, Long self) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
                         + (self == null ? "" : " AND id <> ?"))) {
@@ -852,7 +852,7 @@ public final class PersonController {
     }
 
     /** Refuses (409) a contact (null: none) already given to someone on the sheet other than {@code self}. */
-    private static void requireUniqueContact(Connection c, String sheet, String contact, Long self)
+    static void requireUniqueContact(Connection c, String sheet, String contact, Long self)
             throws SQLException {
         if (contact == null) {
             return;
@@ -896,7 +896,7 @@ public final class PersonController {
     static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND merged_into IS NULL ORDER BY id")) {
+                "SELECT id, name, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

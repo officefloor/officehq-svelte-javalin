@@ -318,6 +318,20 @@ export async function quickAdd(name: string, amount: string): Promise<void> {
 export async function mergePerson(id: number, intoId: number): Promise<void> {
   const sheet = people.sheet;
   await postJson<Person>(`${base(sheet)}/${id}/merge`, { into: intoId });
+  await reloadAfterLeaving(sheet);
+}
+
+/** Transfers the person to the sheet `toSheet`: they arrive there with their grades, terms, contact,
+ *  aliases and claims, and leave this sheet entirely. The people, claims, pools and watches are
+ *  re-read once done. */
+export async function transferPerson(id: number, toSheet: string): Promise<void> {
+  const sheet = people.sheet;
+  await postJson<unknown>(`${base(sheet)}/${id}/transfer`, { to: toSheet });
+  await reloadAfterLeaving(sheet);
+}
+
+/** Re-reads what a person leaving the sheet changed: its people, claims, pools and watches. */
+async function reloadAfterLeaving(sheet: string): Promise<void> {
   if (people.sheet !== sheet) return;
   const [list, claimList, poolList, watchIds] = await Promise.all([
     getJson<Person[]>(base(sheet)),

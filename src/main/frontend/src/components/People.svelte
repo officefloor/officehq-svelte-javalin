@@ -14,6 +14,7 @@
     addPatron,
     addAlias,
     mergePerson,
+    transferPerson,
     isRetired,
     personSelection,
     setPersonSelected,
@@ -181,6 +182,40 @@
       };
     } finally {
       merging.delete(person.id);
+    }
+  }
+
+  // People whose transfer is waiting for its answer: another press meanwhile is ignored.
+  const transferring = new Set<number>();
+  // The sheet id typed on each row to transfer the person to.
+  let transferTargets = $state<Record<number, string>>({});
+
+  async function transfer(person: Person): Promise<void> {
+    if (transferring.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    const to = (transferTargets[person.id] ?? '').trim();
+    if (to === '') {
+      rowError = { id: person.id, message: 'Type the id of the sheet to transfer to.' };
+      return;
+    }
+    if (to === people.sheet) {
+      rowError = { id: person.id, message: 'A person cannot be transferred to this sheet.' };
+      return;
+    }
+    transferring.add(person.id);
+    try {
+      await transferPerson(person.id, to);
+      delete transferTargets[person.id];
+    } catch (e) {
+      rowError = {
+        id: person.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'Only a steward can transfer a person who is not retired, to another sheet without their name, aliases or contact.'
+          : 'Could not transfer the person.',
+      };
+    } finally {
+      transferring.delete(person.id);
     }
   }
 
@@ -705,6 +740,15 @@
               {/each}
             </select>
             <button type="button" data-testid="person-merge" onclick={() => mergeInto(person)}>Merge</button>
+            <input
+              data-testid="person-transfer-to"
+              aria-label="Transfer to sheet"
+              bind:value={transferTargets[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <input
               type="date"
