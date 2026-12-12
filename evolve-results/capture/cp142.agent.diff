@@ -1,0 +1,93 @@
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 2a04782..39daa55 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -84,6 +84,7 @@
+           {/if}
+           <td>to <span data-testid="plan-end">{plan.end}</span></td>
+           <td>made <span data-testid="plan-generated">{plan.generated}</span></td>
++          <td>next <span data-testid="plan-next-dates">{plan.next.join(', ')}</span></td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/state/plans.svelte.ts b/src/main/frontend/src/state/plans.svelte.ts
+index a15f304..a603953 100644
+--- a/src/main/frontend/src/state/plans.svelte.ts
++++ b/src/main/frontend/src/state/plans.svelte.ts
+@@ -13,6 +13,7 @@ export interface Plan {
+   day: number | null; // day of the month (1 to 31) for a monthly plan, else null
+   end: string;
+   generated: number; // claims made so far
++  next: string[]; // first five plan dates after the sheet's today, on or before the end
+ }
+ 
+ export interface PlanInput {
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 66f51fc..4e777e4 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -42,10 +42,37 @@ public final class PlanController {
+ 
+     /**
+      * A plan as sent to the screen; {@code every} is null for a monthly plan, {@code day} null for
+-     * one every N days; {@code generated} is how many claims it has made so far.
++     * one every N days; {@code generated} is how many claims it has made so far; {@code next} is its
++     * first five dates after the sheet's today and on or before its end, in order.
+      */
+     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+-            int generated) {
++            int generated, List<String> next) {
++
++        /** This plan with {@code next} worked out for the sheet's {@code today}. */
++        Plan withNext(LocalDate today) {
++            List<String> out = new ArrayList<>();
++            LocalDate first = LocalDate.parse(start);
++            LocalDate last = LocalDate.parse(end);
++            if (day == null) {
++                LocalDate d = first;
++                if (!d.isAfter(today)) {
++                    long steps = (today.toEpochDay() - first.toEpochDay()) / every + 1;
++                    d = first.plusDays(steps * every);
++                }
++                for (; !d.isAfter(last) && out.size() < 5; d = d.plusDays(every)) {
++                    out.add(d.toString());
++                }
++            } else {
++                for (YearMonth m = YearMonth.from(first.isAfter(today) ? first : today);
++                        !m.atDay(1).isAfter(last) && out.size() < 5; m = m.plusMonths(1)) {
++                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
++                    if (!d.isBefore(first) && d.isAfter(today) && !d.isAfter(last)) {
++                        out.add(d.toString());
++                    }
++                }
++            }
++            return new Plan(id, personId, amount, start, every, day, end, generated, List.copyOf(out));
++        }
+ 
+         /** The plan's dates from its start up to {@code last}, in order. */
+         List<LocalDate> dates(LocalDate last) {
+@@ -140,7 +167,7 @@ public final class PlanController {
+                 }
+             }
+             Plan plan = new Plan(id, personId, ClaimController.money(value), start.toString(), everyDays, monthDay,
+-                    end.toString(), 0);
++                    end.toString(), 0, List.of()).withNext(SheetController.today(c, sheet));
+             String recurs = monthDay != null ? "day=" + monthDay : "every=" + everyDays;
+             Audit.change("PLAN_ADDED", sheet, by, "name=" + name, "amount=" + plan.amount(),
+                     "start=" + plan.start(), recurs, "end=" + plan.end());
+@@ -225,9 +252,14 @@ public final class PlanController {
+                 while (rs.next()) {
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
+                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8)));
++                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), List.of()));
+                 }
+             }
++            if (out.isEmpty()) {
++                return out;
++            }
++            LocalDate today = SheetController.today(c, sheet);
++            out.replaceAll(p -> p.withNext(today));
+             return out;
+         }
+     }
