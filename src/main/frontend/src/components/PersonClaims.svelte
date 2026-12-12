@@ -93,8 +93,8 @@
       return 'This claim cannot be settled: the user who opened it cannot settle it, nor a role not allowed to settle.' + proof;
     if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
       return action === 'approve'
-        ? 'Only a steward who did not open this claim can approve it.' + proof
-        : 'Only a steward can reject this claim.';
+        ? 'Only a steward or the person\'s approver, who did not open this claim, can approve it.' + proof
+        : 'Only a steward or the person\'s approver can reject this claim.';
     if (action === 'review' && claim.status === 'REVIEW')
       return 'Only a steward can review this claim.';
     if (action === 'delete' && claim.status === 'DRAFT')

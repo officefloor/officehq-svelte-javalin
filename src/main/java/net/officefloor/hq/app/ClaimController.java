@@ -1175,9 +1175,10 @@ public final class ClaimController {
             throw new ConflictResponse("The user who last edited a claim cannot settle or approve it");
         }
         boolean steward = RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by));
-        // Only a steward approves or rejects a PENDING claim, and not the user who opened it.
+        // Only a steward, or the person's approver, approves or rejects a PENDING claim, and not
+        // the user who opened it.
         if ("PENDING".equals(was.status()) && !"VOID".equals(t.to())) {
-            if (!steward) {
+            if (!steward && !ApproverController.isApprover(c, sheet, was.personId(), by)) {
                 throw new ConflictResponse("Only a steward can approve or reject a pending claim");
             }
             if ("SETTLED".equals(t.to()) && by.equals(was.openedBy())) {

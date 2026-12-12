@@ -149,6 +149,31 @@ export function flagReason(person: Person): string {
   return f && sheetToday() <= f.until ? f.reason : '';
 }
 
+/** A person's approver: a user who may approve or reject the person's PENDING claims as a steward may. */
+export interface Approver {
+  personId: number;
+  user: string;
+}
+
+/** Every approver on the active sheet. */
+export const approvers = $state({ sheet: '', list: [] as Approver[] });
+
+/** The user name of the person's approver; '' when they have none. */
+export function approverOf(person: Person): string {
+  if (approvers.sheet !== people.sheet) return '';
+  return approvers.list.find((x) => x.personId === person.id)?.user ?? '';
+}
+
+/** Sets the person's approver, replacing any they had (blank removes it). */
+export async function setApprover(id: number, user: string): Promise<void> {
+  const sheet = people.sheet;
+  const list = await postJson<Approver[]>(`${base(sheet)}/${id}/approver`, { user });
+  if (people.sheet === sheet) {
+    approvers.sheet = sheet;
+    approvers.list = list;
+  }
+}
+
 /** A steward flags the person with a reason until a date, replacing any flag they had. */
 export async function flagPerson(id: number, reason: string, until: string): Promise<void> {
   const sheet = people.sheet;
@@ -229,8 +254,10 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.ids = [];
   flags.sheet = '';
   flags.list = [];
+  approvers.sheet = '';
+  approvers.list = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList, approverList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -251,6 +278,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchDescendants(sheet),
     getJson<Flag[]>(`/api/sheets/${encodeURIComponent(sheet)}/flags`),
     fetchNotes(sheet),
+    getJson<Approver[]>(`/api/sheets/${encodeURIComponent(sheet)}/approvers`),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
@@ -275,6 +303,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.ids = watchIds;
   flags.sheet = sheet;
   flags.list = flagList;
+  approvers.sheet = sheet;
+  approvers.list = approverList;
   descendants.totals = descendantTotals;
   people.list = list;
 }

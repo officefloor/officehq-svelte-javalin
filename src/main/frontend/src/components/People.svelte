@@ -20,6 +20,8 @@
     isWatched,
     flagPerson,
     flagReason,
+    approverOf,
+    setApprover,
     addPatron,
     addAlias,
     mergePerson,
@@ -119,6 +121,9 @@
   let flagReasons = $state<Record<number, string>>({});
   let flagUntils = $state<Record<number, string>>({});
   const flagging = new Set<number>();
+  // The approver typed on each row, and the rows whose approver is waiting for its answer.
+  let approverInputs = $state<Record<number, string>>({});
+  const approving = new Set<number>();
   // People whose add-patron is waiting for its answer: another press meanwhile is ignored.
   const patronAdding = new Set<number>();
   // The patron chosen on each row (a person id), not yet added.
@@ -703,6 +708,21 @@
     }
   }
 
+  async function saveApprover(person: Person): Promise<void> {
+    if (approving.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    approving.add(person.id);
+    try {
+      await setApprover(person.id, (approverInputs[person.id] ?? '').trim());
+      approverInputs[person.id] = '';
+    } catch {
+      rowError = { id: person.id, message: 'Could not set the approver.' };
+    } finally {
+      approving.delete(person.id);
+    }
+  }
+
   async function toggleWatch(person: Person): Promise<void> {
     if (watching.has(person.id)) return;
     rowError = null;
@@ -1020,7 +1040,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th>{#if showsColumn('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th>{#if showsColumn('terms')}<th>Terms</th>{/if}{#if showsColumn('contact')}<th>Contact</th>{/if}<th>Tags</th>{#if showsColumn('claimed')}<th>Claimed</th>{/if}{#if showsColumn('due-total')}<th>Due</th>{/if}{#if showsColumn('excess')}<th>Excess</th>{/if}{#if showsColumn('overdue-count')}<th>Overdue</th>{/if}{#if showsColumn('overdue-total')}<th>Overdue total</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if showsColumn('statement-count')}<th>Statements</th>{/if}{#if showsColumn('stated-total')}<th>Last stated</th>{/if}{#if showsColumn('statement-date')}<th>Stated on</th>{/if}<th>Statements taken</th>{#if showsColumn('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Past retirements</th><th>Snapshots</th>{#if showsColumn('hold')}<th>Held</th>{/if}<th>Active</th><th>Watched</th><th>Flag</th><th>Approver</th>{#if showsColumn('patrons')}<th>Patrons</th>{/if}{#if showsColumn('backing')}<th>Backing</th>{/if}<th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th><th>{p.name} carried</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -1122,6 +1142,18 @@
               }}
             />
             <button type="button" data-testid="person-flag" onclick={() => flag(person)}>Flag</button>
+          </td>
+          <td>
+            <span data-testid="person-approver">{approverOf(person)}</span>
+            <input
+              data-testid="person-approver-input"
+              aria-label="Approver"
+              bind:value={approverInputs[person.id]}
+              oninput={() => {
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            />
+            <button type="button" data-testid="person-approver-save" onclick={() => saveApprover(person)}>Set approver</button>
           </td>
           {#if showsColumn('patrons')}<td data-testid="person-patrons">{patronNames(person)}</td>{/if}
           {#if showsColumn('backing')}<td data-testid="person-backing">{figure(personBacking(person, people.list))}</td>{/if}
@@ -1250,7 +1282,7 @@
         <td data-testid="rollup-aged-0-30">{figure(sheetAgedDue(people.list, '0-30'))}</td>
         <td data-testid="rollup-aged-31-60">{figure(sheetAgedDue(people.list, '31-60'))}</td>
         <td data-testid="rollup-aged-61">{figure(sheetAgedDue(people.list, '61'))}</td>
-        <td colspan={12 - hiddenOf(MIDDLE_COLUMNS)}></td>
+        <td colspan={13 - hiddenOf(MIDDLE_COLUMNS)}></td>
         <td data-testid="rollup-settled-total">{figure(sheetSettledTotal(people.list))}</td>
         <td data-testid="rollup-open-total">{figure(sheetOpenTotal(people.list))}</td>
         <td data-testid="rollup-cut-total">{figure(money(sheetCutCents))}</td>
