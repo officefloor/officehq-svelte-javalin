@@ -13,6 +13,7 @@
   let start = $state('');
   let every = $state('');
   let day = $state('');
+  let sheet = $state('');
   let end = $state('');
   let error = $state('');
   // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one plan.
@@ -97,11 +98,12 @@
     }
     busy = true;
     try {
-      await addPlan(person.id, { amount: a, start: s, every: n, day: m, end: e });
+      await addPlan(person.id, { amount: a, start: s, every: n, day: m, end: e, sheet: sheet.trim() });
       amount = '';
       start = '';
       every = '';
       day = '';
+      sheet = '';
       end = '';
     } catch (err) {
       const title = err instanceof HttpError ? (err.body as { title?: string } | null)?.title : undefined;
@@ -125,6 +127,7 @@
             <td>every <span data-testid="plan-every">{plan.every}</span> days</td>
           {/if}
           <td>to <span data-testid="plan-end">{plan.end}</span></td>
+          {#if plan.sheet}<td>on <span data-testid="plan-sheet">{plan.sheet}</span></td>{/if}
           <td>made <span data-testid="plan-generated">{plan.generated}</span></td>
           <td>next <span data-testid="plan-next-dates">{plan.next.join(', ')}</span></td>
           <td>paused <span data-testid="plan-paused">{plan.paused ? 'yes' : 'no'}</span></td>
@@ -155,6 +158,7 @@
     <input type="date" data-testid="plan-form-start" aria-label="Plan start" bind:value={start} oninput={() => (error = '')} />
     <input data-testid="plan-form-every" aria-label="Every N days" inputmode="numeric" bind:value={every} oninput={() => (error = '')} />
     <input data-testid="plan-form-day" aria-label="Or monthly on day" placeholder="or day of month" inputmode="numeric" bind:value={day} oninput={() => (error = '')} />
+    <input data-testid="plan-form-sheet" aria-label="Plan sheet" placeholder="or descendant sheet" bind:value={sheet} oninput={() => (error = '')} />
     <input type="date" data-testid="plan-form-end" aria-label="Plan end" bind:value={end} oninput={() => (error = '')} />
     <button type="submit" data-testid="plan-form-submit">Add plan</button>
     {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}

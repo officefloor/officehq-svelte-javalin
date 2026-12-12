@@ -17,6 +17,7 @@ export interface Plan {
   paused: boolean; // paused and not yet resumed
   pauses: { from: string; to: string | null }[]; // dates from `from` up to (not on) `to` are skipped
   changes: { date: string; amount: string }[]; // amount changes, oldest first: on `date` it became `amount`
+  sheet: string | null; // a descendant sheet whose namesake person gets the claims, else null
 }
 
 export interface PlanInput {
@@ -25,6 +26,7 @@ export interface PlanInput {
   every: string;
   day: string;
   end: string;
+  sheet: string; // blank, or one of the sheet's descendants
 }
 
 export const plans = $state({ sheet: '', list: [] as Plan[] });
