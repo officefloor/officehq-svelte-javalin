@@ -997,6 +997,9 @@
       return;
     }
     if (edited && hasLines(edited) && otherAmount(edited, input.amount)) {
+      // Nothing about a claim with lines can be saved with another amount: the editor closes
+      // (releasing its lock) and the form is back to adding, with the refusal showing.
+      cancelEditor();
       formError = LINED;
       return;
     }
