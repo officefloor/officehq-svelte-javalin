@@ -8,7 +8,8 @@ import java.util.List;
 
 /**
  * The paste box: lines of {@code name,amount,date,note} each make a DRAFT claim, in order, for the
- * person of that name (matched as names are compared). The date may be blank (the sheet's today);
+ * person of that name (matched as names are compared). The date may be blank (the sheet's entry date, or its
+ * today when there is none);
  * the note may be absent and may hold commas. Every line is checked first with the claim form's
  * rules; when any line fails, nothing is added and nothing is written to the audit file.
  */

@@ -219,7 +219,8 @@ public final class ClaimController {
         return d == null ? null : d.toLocalDate().toString();
     }
 
-    /** POST /api/sheets/{id}/people/{personId}/claims — adds a claim; a blank date is the sheet's today. */
+    /** POST /api/sheets/{id}/people/{personId}/claims — adds a claim; a blank date is the sheet's
+     *  entry date, or its today when there is none. */
     public static void add(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
@@ -231,7 +232,7 @@ public final class ClaimController {
 
     /**
      * Adds a DRAFT claim for the person inside the caller's transaction, writing its audit lines; a
-     * blank date is the sheet's today. Refused (400/404/409) before anything is written.
+     * blank date is the sheet's entry date, or its today when there is none. Refused (400/404/409) before anything is written.
      */
     static Claim insert(Connection c, String sheet, String by, long personId, ClaimInput body) throws SQLException {
         Rollup.Snapshot before = Rollup.before(c, sheet);
@@ -276,7 +277,7 @@ public final class ClaimController {
      * with the person ({@link #requireCorrectable}).
      */
     static Valid check(Connection c, String sheet, ClaimInput body) throws SQLException {
-        Valid in = valid(body, SheetController.today(c, sheet));
+        Valid in = valid(body, SettingController.entryDefault(c, sheet));
         PeriodController.requireOpen(c, sheet, in.date());
         return in;
     }
@@ -301,7 +302,7 @@ public final class ClaimController {
         ClaimInput body = ctx.bodyAsClass(ClaimInput.class);
         Claim saved = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            Valid in = valid(body, SheetController.today(c, sheet));
+            Valid in = valid(body, SettingController.entryDefault(c, sheet));
             Stored stored = stored(c, sheet, claimId);
             // Only a DRAFT can be edited; to change an open claim, void it and add a new one.
             if (!"DRAFT".equals(stored.claim().status())) {
@@ -1286,6 +1287,7 @@ public final class ClaimController {
         }
     }
 
+    /** Checks a claim's values; a blank date is {@code today}: the sheet's default entry date. */
     private static Valid valid(ClaimInput in, LocalDate today) {
         String amount = in == null || in.amount() == null ? "" : in.amount().trim();
         String date = in == null || in.date() == null ? "" : in.date().trim();

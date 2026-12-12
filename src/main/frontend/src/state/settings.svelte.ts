@@ -119,6 +119,10 @@ export function policyDate(): string {
 /** A period numbering date the server accepts: yyyy-mm-dd, or blank for off. */
 export const PERIOD_NUMBERING_FROM = /^(\d{4}-\d{2}-\d{2})?$/;
 
+/** An entry date the server accepts: yyyy-mm-dd, or blank for off (new claims default to the
+ *  sheet's today). */
+export const ENTRY_DATE = /^(\d{4}-\d{2}-\d{2})?$/;
+
 /** Grace days the server accepts: 0 or more whole days, or blank for off. */
 export const GRACE_DAYS = /^(\d{1,4})?$/;
 

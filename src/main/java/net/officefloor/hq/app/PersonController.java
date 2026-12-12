@@ -235,6 +235,11 @@ public final class PersonController {
             throw new BadRequestResponse("The grade must be A, B or C");
         }
         LocalDate givenFrom = holdDate(body.from(), "from-date");
+        if (RoleController.viewer(ctx)) {
+            // a viewer's bulk change goes through with nothing done
+            ctx.json(new BulkGradeResult(0, List.of()));
+            return;
+        }
         BulkGradeResult result = Database.transaction(c -> {
             List<Long> ordered = new ArrayList<>();
             for (Person p : people(c, sheet)) {
@@ -249,14 +254,17 @@ public final class PersonController {
             List<Person> changed = new ArrayList<>();
             for (long personId : ordered) {
                 Rollup.Snapshot before = Rollup.before(c, sheet);
-                lockedPerson(c, sheet, personId);
+                Person current = lockedPerson(c, sheet, personId);
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, personId);
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
-                recordGrade(c, sheet, personId, grade, from);
+                // As the person form's save: the grade the row shows, with no from-date, records no grade.
+                if (givenFrom != null || !grade.equals(current.grade())) {
+                    recordGrade(c, sheet, personId, grade, from);
+                }
                 Person p = person(c, sheet, personId);
                 audit("PERSON_EDITED", sheet, by, p);
                 before.audit(c, by);

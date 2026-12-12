@@ -155,14 +155,14 @@ public final class RoleController {
     /**
      * Before every change to a sheet: a viewer is refused (403) and nothing is written. Loading a
      * sheet is not a change; a bulk change by a viewer goes through with nothing done (each bulk
-     * handler counts every selected claim as refused).
+     * handler does nothing for a viewer).
      */
     public static void refuseViewer(Context ctx) throws SQLException {
         if (!"POST".equals(ctx.method().name())) {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.contains("/claims-bulk/")) {
+        if (path.endsWith("/load") || path.contains("/claims-bulk/") || path.contains("/people-bulk/")) {
             return;
         }
         if (viewer(ctx)) {

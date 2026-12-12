@@ -5,7 +5,8 @@ import io.javalin.http.Context;
 import java.sql.SQLException;
 
 /**
- * The quick-add bar: a name and an amount make a DRAFT claim, dated the sheet's today with an empty
+ * The quick-add bar: a name and an amount make a DRAFT claim, dated the sheet's entry date (its
+ * today when there is none) with an empty
  * note, for the person of that name — who is first added with grade A when the sheet has no one of
  * that name. The whole quick-add is one transaction, and the claim is checked before the person is
  * added, so a refusal leaves no new person behind and writes nothing to the audit file.

@@ -34,6 +34,8 @@ import java.util.regex.Pattern;
  * the claim's date cannot be settled or approved while it has no proof;
  * {@code note-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
  * the claim's date cannot be opened with an empty note;
+ * {@code entry-date}, yyyy-mm-dd or blank (off): while set, the default date of a new claim in place of
+ * the sheet's today;
  * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
  * to-date plus the grace days is before the new today is closed.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
@@ -42,7 +44,8 @@ import java.util.regex.Pattern;
  * limit and the cap) are dated: a save records the value from a from-date (blank: the sheet's today),
  * kept in {@code setting_dated}. A claim takes the floor, late percent and terms in force on its date;
  * the clerk limit and the cap are those in force on the sheet's today. Before every from-date a key
- * has its starting value. The policy date, the period numbering date and the grace days are not dated.
+ * has its starting value. The policy date, the period numbering date, the entry date and the grace days are not
+ * dated.
  */
 public final class SettingController {
 
@@ -53,6 +56,9 @@ public final class SettingController {
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     public static final String CAP = "cap";
+    /** The entry date: while set, the default date of a new claim in place of the sheet's today;
+     *  blank (the start) means off. Not dated. */
+    public static final String ENTRY_DATE = "entry-date";
     /** The grace days: whole days after a period's to-date before a today change closes it; blank
      *  (the start) means off. Not dated. */
     public static final String GRACE_DAYS = "grace-days";
@@ -215,6 +221,8 @@ public final class SettingController {
             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
             LocalDate numbering = periodNumberingFrom(c, sheet);
             out.put(PERIOD_NUMBERING_FROM, numbering == null ? "" : numbering.toString());
+            LocalDate entry = entryDate(c, sheet);
+            out.put(ENTRY_DATE, entry == null ? "" : entry.toString());
             Integer grace = graceDays(c, sheet);
             out.put(GRACE_DAYS, grace == null ? "" : grace.toString());
             for (String action : RoleController.STANDING.keySet()) {
@@ -304,6 +312,17 @@ public final class SettingController {
                 }
             }
             column = "period_numbering_from";
+            stored = d;
+        } else if (ENTRY_DATE.equals(key)) {
+            LocalDate d = null;
+            if (!raw.isEmpty()) {
+                try {
+                    d = LocalDate.parse(raw);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("The entry date must be yyyy-mm-dd, or blank");
+                }
+            }
+            column = "entry_date";
             stored = d;
         } else {
             throw new BadRequestResponse("No such setting");
@@ -448,6 +467,26 @@ public final class SettingController {
                 return d == null ? null : d.toLocalDate();
             }
         }
+    }
+
+    /** The sheet's entry date; null when blank (off). */
+    static LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                Date d = rs.getDate(1);
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The default date of a new claim: the entry date while it is set, else the sheet's today. */
+    static LocalDate entryDefault(Connection c, String sheet) throws SQLException {
+        LocalDate entry = entryDate(c, sheet);
+        return entry != null ? entry : SheetController.today(c, sheet);
     }
 
     /** The sheet's grace days; null when blank (off). */
