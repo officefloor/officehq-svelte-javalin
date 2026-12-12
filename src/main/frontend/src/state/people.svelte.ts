@@ -16,8 +16,9 @@ import { descendants, clearDescendants, fetchDescendants } from './descendants.s
 import { view } from './view.svelte';
 import { sheetToday } from './session.svelte';
 
-export type Grade = 'A' | 'B' | 'C';
-export const GRADES: Grade[] = ['A', 'B', 'C'];
+import { BUILT_IN_GRADES, GRADES, type Grade, fetchGrades, showGrades } from './sheetGrades.svelte';
+
+export { GRADES, type Grade };
 
 export interface Person {
   id: number;
@@ -238,6 +239,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   holidays.list = [];
   retiredGrades.sheet = sheet;
   retiredGrades.list = [];
+  showGrades(sheet, BUILT_IN_GRADES);
   voidReasons.sheet = sheet;
   voidReasons.list = [];
   notes.sheet = sheet;
@@ -263,7 +265,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   approvers.sheet = '';
   approvers.list = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList, approverList, retiredGradeList] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList, approverList, retiredGradeList, gradeList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -286,6 +288,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchNotes(sheet),
     getJson<Approver[]>(`/api/sheets/${encodeURIComponent(sheet)}/approvers`),
     fetchRetiredGrades(sheet),
+    fetchGrades(sheet),
   ]);
   if (people.sheet !== sheet || load !== loads) return;
   claims.list = claimList;
@@ -296,6 +299,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   periods.list = periodList;
   holidays.list = holidayList;
   retiredGrades.list = retiredGradeList;
+  showGrades(sheet, gradeList);
   voidReasons.list = voidReasonList;
   notes.list = noteList;
   templates.list = templateList;

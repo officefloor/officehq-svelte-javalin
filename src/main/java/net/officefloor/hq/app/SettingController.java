@@ -159,7 +159,6 @@ public final class SettingController {
     /** The key prefix of the permission matrix: {@code perm-<action>}, the roles that may take the
      *  action (comma separated), blank for the standing rule; not dated. */
     public static final String PERM = "perm-";
-    private static final List<String> GRADES = java.util.List.of("A", "B", "C");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -183,10 +182,10 @@ public final class SettingController {
     /** Whether a key's value is dated: every setting that carries a figure. */
     static boolean isDated(String key) {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || ROUNDING.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
-                || (key.startsWith(GRADE_GRACE) && GRADES.contains(key.substring(GRADE_GRACE.length())))
-                || (key.startsWith(GRADE_PROOF_THRESHOLD) && GRADES.contains(key.substring(GRADE_PROOF_THRESHOLD.length())))
-                || (key.startsWith(GRADE_CLERK_LIMIT) && GRADES.contains(key.substring(GRADE_CLERK_LIMIT.length())));
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || ROUNDING.equals(key) || (key.startsWith(GRADE_TERMS) && GradeController.isCode(key.substring(GRADE_TERMS.length())))
+                || (key.startsWith(GRADE_GRACE) && GradeController.isCode(key.substring(GRADE_GRACE.length())))
+                || (key.startsWith(GRADE_PROOF_THRESHOLD) && GradeController.isCode(key.substring(GRADE_PROOF_THRESHOLD.length())))
+                || (key.startsWith(GRADE_CLERK_LIMIT) && GradeController.isCode(key.substring(GRADE_CLERK_LIMIT.length())));
     }
 
     /**
@@ -312,10 +311,12 @@ public final class SettingController {
         Map<String, String> out = new HashMap<>();
         Map<String, List<Dated>> history = new HashMap<>();
         Values values;
+        List<String> grades;
         try (Connection c = Database.dataSource().getConnection()) {
             values = values(c, sheet);
+            grades = GradeController.grades(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
-            for (String key : datedKeys()) {
+            for (String key : datedKeys(grades)) {
                 String v = values.on(key, today);
                 out.put(key, v == null ? "" : v);
                 List<Dated> list = new ArrayList<>();
@@ -359,16 +360,26 @@ public final class SettingController {
             }
         }
         Map<String, String> starting = new HashMap<>();
-        for (String key : datedKeys()) {
+        for (String key : datedKeys(grades)) {
             String v = values.starting.get(key);
             starting.put(key, v == null ? "" : v);
         }
         ctx.json(new Listing(out, starting, history));
     }
 
-    private static List<String> datedKeys() {
+    /** The grade a per-grade key is for, or null when the key is not one. */
+    private static String gradeOfKey(String key) {
+        for (String prefix : List.of(GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, GRADE_CLERK_LIMIT)) {
+            if (key.startsWith(prefix) && GradeController.isCode(key.substring(prefix.length()))) {
+                return key.substring(prefix.length());
+            }
+        }
+        return null;
+    }
+
+    private static List<String> datedKeys(List<String> grades) {
         List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING));
-        for (String g : GRADES) {
+        for (String g : grades) {
             keys.add(GRADE_TERMS + g);
             keys.add(GRADE_GRACE + g);
             keys.add(GRADE_PROOF_THRESHOLD + g);
@@ -532,10 +543,13 @@ public final class SettingController {
             return;
         }
         if (DEFAULT_GRADE.equals(key)) {
-            if (!raw.isEmpty() && !GRADES.contains(raw)) {
-                throw new BadRequestResponse("The default grade must be A, B or C, or blank");
+            if (!raw.isEmpty() && !GradeController.isCode(raw)) {
+                throw new BadRequestResponse("The default grade must be one of the sheet's grades, or blank");
             }
             Database.transaction(c -> {
+                if (!raw.isEmpty()) {
+                    GradeController.requireGrade(c, sheet, raw);
+                }
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
                     ps.setString(1, raw.isEmpty() ? null : raw);
                     ps.setString(2, sheet);
@@ -740,6 +754,10 @@ public final class SettingController {
         LocalDate from = Database.transaction(c -> {
             // The floor, the late percent and the cap move dues, so the change audits the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, sheet);
+            String keyGrade = gradeOfKey(key);
+            if (keyGrade != null) {
+                GradeController.requireGrade(c, sheet, keyGrade);
+            }
             LocalDate f = fromGiven != null ? fromGiven : SheetController.today(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "MERGE INTO setting_dated (sheet_id, setting_key, from_date, setting_value) KEY (sheet_id, setting_key, from_date)"

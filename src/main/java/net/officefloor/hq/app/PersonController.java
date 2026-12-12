@@ -31,7 +31,6 @@ import java.util.regex.Pattern;
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
     /** A person's own terms as the form sends them: a whole number of days, 0 or more. */
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
@@ -223,6 +222,7 @@ public final class PersonController {
         String contact = in.contact().isEmpty() ? null : in.contact();
         LocalDate termsFrom = in.termsFrom().isEmpty() ? null : LocalDate.parse(in.termsFrom());
         Person added = Database.transaction(c -> {
+            GradeController.requireGrade(c, sheet, in.grade());
             if (termsFrom == null) {
                 return insert(c, sheet, by, in.name(), in.grade(), terms, contact, in.tags());
             }
@@ -281,7 +281,12 @@ public final class PersonController {
             Set<Long> targets = new HashSet<>();
             Set<String> contacts = new HashSet<>();
             List<Person> matches = new ArrayList<>();
-            for (PersonInput in : inputs) {
+            List<String> sheetGrades = GradeController.grades(c, sheet);
+            for (int i = 0; i < inputs.size(); i++) {
+                PersonInput in = inputs.get(i);
+                if (!blankGrades.get(i) && !sheetGrades.contains(in.grade())) {
+                    throw new BadRequestResponse("The grade " + in.grade() + " is not one of the sheet's grades");
+                }
                 if (!names.add(key(c, in.name()))) {
                     throw new BadRequestResponse("The name " + in.name() + " is given twice in the paste");
                 }
@@ -383,6 +388,7 @@ public final class PersonController {
         }
         Object reply = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
+            GradeController.requireGrade(c, sheet, in.grade());
             Person current = person(c, sheet, personId);
             if (current.version() != in.version()) {
                 return new StaleEdit("stale", current);
@@ -459,11 +465,12 @@ public final class PersonController {
         String by = SessionController.user(ctx);
         GradeInput body = ctx.bodyAsClass(GradeInput.class);
         String grade = body == null || body.grade() == null ? "" : body.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         Person result = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
+            GradeController.requireGrade(c, sheet, grade);
             Person current = lockedPerson(c, sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
@@ -508,8 +515,8 @@ public final class PersonController {
             throw new BadRequestResponse("Select the people to grade");
         }
         String grade = body.grade() == null ? "" : body.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         LocalDate givenFrom = holdDate(body.from(), "from-date");
         if (RoleController.viewer(ctx)) {
@@ -518,6 +525,7 @@ public final class PersonController {
             return;
         }
         BulkGradeResult result = Database.transaction(c -> {
+            GradeController.requireGrade(c, sheet, grade);
             List<Long> ordered = new ArrayList<>();
             for (Person p : people(c, sheet)) {
                 if (wanted.contains(p.id())) {
@@ -573,8 +581,8 @@ public final class PersonController {
         GradeMergeInput body = ctx.bodyAsClass(GradeMergeInput.class);
         String from = body == null || body.from() == null ? "" : body.from().trim();
         String into = body == null || body.into() == null ? "" : body.into().trim();
-        if (!GRADES.contains(from) || !GRADES.contains(into)) {
-            throw new BadRequestResponse("The grades must be A, B or C");
+        if (!GradeController.isCode(from) || !GradeController.isCode(into)) {
+            throw new BadRequestResponse("Choose two of the sheet's grades");
         }
         if (from.equals(into)) {
             throw new BadRequestResponse("A grade cannot be merged into itself");
@@ -586,6 +594,8 @@ public final class PersonController {
             if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
                 throw new ForbiddenResponse("Only a steward can merge grades");
             }
+            GradeController.requireGrade(c, sheet, from);
+            GradeController.requireGrade(c, sheet, into);
             // The figures the merge as a whole moved are audited after each person's own lines.
             Rollup.Snapshot merge = Rollup.before(c, sheet);
             List<Long> ordered = new ArrayList<>();
@@ -1417,8 +1427,8 @@ public final class PersonController {
         if (name.isBlank()) {
             throw new BadRequestResponse("A name is required");
         }
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         if (!gradeFrom.isEmpty()) {
             try {

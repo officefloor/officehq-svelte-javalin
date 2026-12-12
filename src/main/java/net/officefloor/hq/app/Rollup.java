@@ -578,8 +578,8 @@ public final class Rollup {
                 money(trimmedSum(overdueFigures)), sheetOverdueCount);
     }
 
-    /** The grades and claim statuses the consolidated figures are given per. */
-    private static final List<String> GRADES = List.of("A", "B", "C");
+    /** The claim statuses the consolidated figures are given per (and the grades: the sheet's own,
+     *  then any other a descendant has). */
     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
     /**
@@ -604,7 +604,7 @@ public final class Rollup {
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : GradeController.grades(c, sheet)) {
             gradeDue.put(g, BigDecimal.ZERO.setScale(2));
         }
         Map<String, Integer> statusCounts = new LinkedHashMap<>();
@@ -646,12 +646,12 @@ public final class Rollup {
     }
 
     /**
-     * Per grade (A, B, C), the due-totals of the sheet's people on it today, retired people and n/a
+     * Per grade of the sheet, the due-totals of the sheet's people on it today, retired people and n/a
      * left out, as the sheet's summary shows them.
      */
     private static Map<String, BigDecimal> gradeDue(Connection c, String sheet, Snapshot s) throws SQLException {
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : GradeController.grades(c, sheet)) {
             gradeDue.put(g, BigDecimal.ZERO.setScale(2));
         }
         LocalDate today = SheetController.today(c, sheet);

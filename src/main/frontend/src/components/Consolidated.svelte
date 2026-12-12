@@ -50,7 +50,7 @@
   );
   // Per grade: the due-totals of the people on it today (retired people left out), over the tree.
   const byGrade = $derived(
-    GRADES.map((grade) => {
+    [...new Set([...GRADES, ...Object.keys(below?.gradeDueTotals ?? {})])].map((grade) => {
       const own = dueTotal(people.list.filter((p) => !isRetired(p) && gradeNow(p) === grade));
       return { grade, due: money(cents(own) + cents(below?.gradeDueTotals[grade] ?? '0.00')) };
     }),

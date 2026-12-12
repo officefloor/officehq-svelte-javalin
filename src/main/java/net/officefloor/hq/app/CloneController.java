@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Cloning a sheet to another, never-used id. The clone gets the sheet's today, settings, roles,
- * rates, holidays, retired grades, void reasons, templates, people (with their grades, terms, contacts, aliases,
+ * rates, holidays, added and retired grades, void reasons, templates, people (with their grades, terms, contacts, aliases,
  * holds, retirements and patrons), tags, pools, periods (all open) and claims (status, frozen
  * figures, dates, notes, logs and comments kept; numbers given afresh by the clone's own
  * numbering). Statements, watches, delegations, locks and kept history are not copied.
@@ -107,6 +107,8 @@ public final class CloneController {
                 + " SELECT ?, grade, from_date, version, pct, to_date, after_claim FROM rate_version WHERE sheet_id = ?", to, sheet);
         exec(c, "INSERT INTO holiday (sheet_id, holiday_date)"
                 + " SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?", to, sheet);
+        exec(c, "INSERT INTO grade_added (sheet_id, grade)"
+                + " SELECT ?, grade FROM grade_added WHERE sheet_id = ? ORDER BY id", to, sheet);
         exec(c, "INSERT INTO grade_retired (sheet_id, grade)"
                 + " SELECT ?, grade FROM grade_retired WHERE sheet_id = ?", to, sheet);
         exec(c, "INSERT INTO void_reason (sheet_id, reason)"

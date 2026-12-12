@@ -1,6 +1,31 @@
 <script lang="ts">
   import { GRADES, people, mergeGrades, type Grade } from '../state/people.svelte';
   import { retiredGrades, retireGrade } from '../state/retiredGrades.svelte';
+  import { addGrade } from '../state/sheetGrades.svelte';
+
+  // The add entry: a code of one to three capital letters the sheet does not have yet.
+  let code = $state('');
+  let adding = false;
+
+  async function add(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (adding) return;
+    error = '';
+    const c = code.trim();
+    if (!/^[A-Z]{1,3}$/.test(c)) {
+      error = 'Type a grade of one to three capital letters.';
+      return;
+    }
+    adding = true;
+    try {
+      await addGrade(c);
+      code = '';
+    } catch {
+      error = `Could not add grade ${c}: the sheet already has it.`;
+    } finally {
+      adding = false;
+    }
+  }
 
   let grade = $state<Grade>('A');
   let error = $state('');
@@ -65,6 +90,14 @@
       {/each}
     </tbody>
   </table>
+
+  <form onsubmit={add}>
+    <label>
+      New grade
+      <input data-testid="grade-add-code" placeholder="e.g. D" bind:value={code} oninput={() => (error = '')} />
+    </label>
+    <button type="submit" data-testid="grade-add">Add grade</button>
+  </form>
 
   <label>
     Grade

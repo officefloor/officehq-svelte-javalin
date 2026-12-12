@@ -34,7 +34,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
 
     /** How many levels of parent sheets a rate is looked up through. */
@@ -355,8 +354,8 @@ public final class RateController {
         String raw = rawPct == null ? "" : rawPct.trim();
         String f = rawFrom == null ? "" : rawFrom.trim();
         String t = rawTo == null ? "" : rawTo.trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         if (!PCT.matcher(raw).matches()) {
             throw new BadRequestResponse("The rate must be a percent of 0.00 or more, with up to two decimals");
@@ -473,7 +472,10 @@ public final class RateController {
         RateInput body = ctx.bodyAsClass(RateInput.class);
         Valid v = body == null ? check(null, null, null, null)
                 : check(body.grade(), body.pct(), body.from(), body.to());
-        Rate saved = Database.transaction(c -> apply(c, sheet, by, v));
+        Rate saved = Database.transaction(c -> {
+            GradeController.requireGrade(c, sheet, v.grade());
+            return apply(c, sheet, by, v);
+        });
         ctx.json(saved);
     }
 
@@ -509,6 +511,9 @@ public final class RateController {
             throw new BadRequestResponse("Paste at least one line of grade,rate,from,to");
         }
         Imported done = Database.transaction(c -> {
+            for (Valid v : lines) {
+                GradeController.requireGrade(c, sheet, v.grade());
+            }
             List<Rate> out = new ArrayList<>();
             for (Valid v : lines) {
                 out.add(apply(c, sheet, by, v));
@@ -527,14 +532,15 @@ public final class RateController {
         String sheet = ctx.pathParam("id").trim();
         String grade = ctx.queryParam("grade") == null ? "" : ctx.queryParam("grade").trim();
         String raw = ctx.queryParam("pct") == null ? "" : ctx.queryParam("pct").trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("The grade must be A, B or C");
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("The grade must be one of the sheet's grades");
         }
         if (!PCT.matcher(raw).matches()) {
             throw new BadRequestResponse("The rate must be a percent of 0.00 or more, with up to two decimals");
         }
         BigDecimal pct = new BigDecimal(raw).setScale(2);
         try (Connection c = Database.dataSource().getConnection()) {
+            GradeController.requireGrade(c, sheet, grade);
             ctx.json(Rollup.preview(c, sheet, grade, pct));
         }
     }
