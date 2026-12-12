@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1b4364d86ba113021d942722be8e59b2dbc9849a",
+  "reset_sha": "",
+  "preagent_sha": "f23a244aca63b37210b5ce5ed9855add0753e05b",
+  "prev_sha": "f23a244aca63b37210b5ce5ed9855add0753e05b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0743554000000002,
+    "input_tokens": 50,
+    "output_tokens": 9506,
+    "cache_read_tokens": 1370417,
+    "cache_creation_tokens": 76244,
+    "num_turns": 27,
+    "duration_ms": 285517,
+    "duration_api_ms": 93733,
+    "model": "claude-opus-5-5",
+    "session_id": "b4094c2c-14b8-4cbe-9984-cf2e6735dd82",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a dated rounding mode, and `bin/e2e` passes all 4 tests.\n\n**How it works:** a claim whose date has a mode in force rounds every live figure by that mode. A claim with no mode in force on its date still rounds by the policy date, as before. A correction looks up the mode on the date of the claim it corrects, the same way the policy-date rule already did.\n\n**Server**\n- `SettingController.java`: `rounding` is a new dated key. It accepts `half-up`, `half-even` or blank, and refuses anything else with a 400. Saving it writes `SETTING_CHANGED \u2026 key=rounding value=<v> from=<date>` and the usual rollup lines.\n- `ClaimController.java`: `Late.mode` now checks the mode in force on the claim's date first. Every rounding path goes through it: the claim's due, late charges, rollups and statements.\n- No database migration was needed, because dated settings already live in a generic key/value table. Sheet cloning and the as-of history copy that table as a whole, so they carry the new setting too.\n\n**Front end**\n- `settings.svelte.ts` and `rates.svelte.ts`: the screen works out dues itself, so it applies the same rule.\n- `Settings.svelte`: new inputs `setting-rounding` and `setting-rounding-from`, plus `setting-rounding-current`. An invalid value shows the error on the settings.\n\n**A separate bug I fixed to get the tests passing:** \"scenario 1\" failed for a reason unrelated to rounding. When a user views the sheet as of a past date, each person's snapshot list still showed snapshots taken after that date. A snapshot of a day is written as the sheet moves off that day, so viewing the sheet as of that day shouldn't include it. I changed `SheetHistory.view` to drop snapshots dated on or after the as-of date, and all four tests now pass.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0743554000000002,
+        "num_turns": 27,
+        "duration_ms": 285517,
+        "duration_api_ms": 93733,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
