@@ -1,0 +1,106 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+new file mode 100644
+index 0000000..81b8f96
+--- /dev/null
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -0,0 +1,26 @@
++<script lang="ts">
++  // Counters for the loaded sheet, shown at all times. Each repeats a figure shown elsewhere and is
++  // worked out by the same function: the status counts are the summary's, the totals the rollup's.
++  import { people } from '../state/people.svelte';
++  import { statusCounts } from '../state/claims.svelte';
++  import { dueTotal, overdueTotal } from '../state/rates.svelte';
++
++  const byStatus = $derived(statusCounts());
++</script>
++
++<header data-testid="header">
++  <span>People <strong data-testid="header-people-count">{people.list.length}</strong></span>
++  {#each byStatus as s (s.status)}
++    <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
++  {/each}
++  <span>Due-total <strong data-testid="header-due-total">{dueTotal(people.list)}</strong></span>
++  <span>Overdue-total <strong data-testid="header-overdue-total">{overdueTotal(people.list)}</strong></span>
++</header>
++
++<style>
++  header {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1rem;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 9235ed4..6219fc0 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -2,13 +2,11 @@
+   // The sheet's figures gathered by grade, period and status, worked out from the same state and
+   // functions the lists use, so every figure agrees with them.
+   import { people, isRetired, GRADES } from '../state/people.svelte';
+-  import { claims } from '../state/claims.svelte';
++  import { statusCounts } from '../state/claims.svelte';
+   import { periods, periodDue } from '../state/periods.svelte';
+   import { dueTotal } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+ 
+-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+-
+   // Per grade: the people on it today, retired people left out.
+   const byGrade = $derived(
+     GRADES.map((grade) => {
+@@ -17,12 +15,7 @@
+     }),
+   );
+ 
+-  const byStatus = $derived(
+-    STATUSES.map((status) => ({
+-      status,
+-      count: claims.list.filter((c) => (c.status as string) === status).length,
+-    })),
+-  );
++  const byStatus = $derived(statusCounts());
+ </script>
+ 
+ <section data-testid="summary">
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 2d9c3a7..8b96546 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -5,6 +5,7 @@
+   import Periods from '../components/Periods.svelte';
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Header from '../components/Header.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -89,6 +90,7 @@
+   </form>
+ 
+   {#if session.sheet}
++    <Header />
+     <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+     <form data-testid="sheet-today-form" onsubmit={submitToday}>
+       <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index e2c3dff..a5bcd05 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -50,6 +50,16 @@ export function logLine(entry: ClaimLogEntry): string {
+  *  SETTLED and VOID are final. */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ 
++export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
++
++/** The sheet's claims counted per status, in STATUSES order: the summary and the header both show these. */
++export function statusCounts(): { status: ClaimStatus; count: number }[] {
++  return STATUSES.map((status) => ({
++    status,
++    count: claims.list.filter((c) => (c.status as string) === status).length,
++  }));
++}
++
+ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+ 
+ /** Whether a claim counts as open: OPEN, or PENDING a steward's approval. */
