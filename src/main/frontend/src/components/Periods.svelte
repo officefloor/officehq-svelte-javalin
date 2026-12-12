@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { periods, addPeriod, closePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,6 +38,34 @@
       rowErrors[name] = 'Could not reopen the period: only a closed period, and only by a role allowed to reopen.';
     } finally {
       closing.delete(name);
+    }
+  }
+
+  let genFrom = $state('');
+  let genTo = $state('');
+  let genError = $state('');
+  // The last generate's count; cleared while the next one runs.
+  let generated = $state<number | null>(null);
+  let generating = false;
+
+  async function generate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const f = genFrom.trim();
+    const t = genTo.trim();
+    if ((f && !DATE.test(f)) || (t && !DATE.test(t))) {
+      genError = 'Type the dates as yyyy-mm-dd.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generatePeriods(f, t);
+    } catch {
+      genError = 'Could not generate periods: the to-date must be on or after the from-date.';
+    } finally {
+      generating = false;
     }
   }
 
@@ -94,6 +122,20 @@
     </label>
     <button type="submit" data-testid="period-form-submit">Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="period-generate-form" onsubmit={generate}>
+    <label>
+      From
+      <input type="date" data-testid="period-generate-from" bind:value={genFrom} oninput={() => (genError = '')} />
+    </label>
+    <label>
+      To
+      <input type="date" data-testid="period-generate-to" bind:value={genTo} oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate">Generate monthly periods</button>
+    {#if generated !== null}<span>Made <strong data-testid="period-generated">{generated}</strong></span>{/if}
+    {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>
 
   <table data-testid="period-list">

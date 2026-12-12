@@ -33,6 +33,15 @@ export async function addPeriod(name: string, from: string, to: string): Promise
   if (periods.sheet === sheet) periods.list.push(added);
 }
 
+/** Generate one period per calendar month between two dates (blank: the sheet's today); resolves to
+ *  how many were made (months already named or overlapping a period are left out); rejects when refused. */
+export async function generatePeriods(from: string, to: string): Promise<number> {
+  const sheet = periods.sheet;
+  const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate`, { from, to });
+  if (periods.sheet === sheet) periods.list.push(...res.periods);
+  return res.made;
+}
+
 /** Close a period, fixing its due-total; rejects when the store refuses it. */
 export async function closePeriod(name: string): Promise<void> {
   const sheet = periods.sheet;
