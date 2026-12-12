@@ -1,0 +1,72 @@
+{
+  "checkpoint": 140,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp140_remainder-to-smallest",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals"
+  ],
+  "request": {
+    "spec": "The remainder of a pool's cuts now goes to the member with the smallest non-zero cut, the latest\nadded on a tie (a member with no cut gets none; a pool with no non-zero cut gives it to the last\nmember with a share).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe remainder of a pool's cuts now goes to the member with the smallest non-zero cut, the latest\nadded on a tie (a member with no cut gets none; a pool with no non-zero cut gives it to the last\nmember with a share).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a051b0cb83db2f29d2e872a3a7baeae09021a430",
+  "reset_sha": "",
+  "preagent_sha": "212480c814c56094c910509e4e0e193196a834c9",
+  "prev_sha": "212480c814c56094c910509e4e0e193196a834c9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.234065,
+    "input_tokens": 10,
+    "output_tokens": 2336,
+    "cache_read_tokens": 109885,
+    "cache_creation_tokens": 20666,
+    "num_turns": 6,
+    "duration_ms": 122765,
+    "duration_api_ms": 21708,
+    "model": "claude-opus-5-5",
+    "session_id": "6e7e89b8-5838-4594-8b74-9d384667def1",
+    "stop_reason": "success",
+    "result_text": "The pool remainder now goes to the member with the smallest non-zero cut, and to the latest-added of them when several tie. `bin/e2e` passes all 4 acceptance tests.\n\nThe change is in one function, `poolCuts` in `src/main/frontend/src/state/pools.svelte.ts`. The server doesn't calculate cuts, so nothing else needed changing. Before, the remainder went to the member with the largest share, the earliest-added on a tie.\n\n- **Who gets it:** a member whose cut rounds to 0.00 never gets the remainder. In the test's pool with a 0.02 pot, the remainder is \u22120.01 and the three members tie at 0.01. It goes to Cam, the last added, which leaves Cam at 0.00.\n- **No non-zero cut:** the remainder goes to the last member in the pool who gets a cut. I read \"the last member with a share\" that way, so a retired or held member is skipped. If you meant something else, this is the line to change.\n- **Negative cuts:** \"smallest\" compares cuts by size, ignoring the sign. That only matters if a pot can be negative, and no test covers that case.\n\nI also updated the comment above `poolCuts` to describe the new rule.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.234065,
+        "num_turns": 6,
+        "duration_ms": 122765,
+        "duration_api_ms": 21708,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp140.agent.jsonl",
+  "agent_diff_file": "cp140.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

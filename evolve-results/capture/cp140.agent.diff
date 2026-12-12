@@ -1,0 +1,40 @@
+diff --git a/src/main/frontend/src/state/pools.svelte.ts b/src/main/frontend/src/state/pools.svelte.ts
+index a3b8dc7..4854d7a 100644
+--- a/src/main/frontend/src/state/pools.svelte.ts
++++ b/src/main/frontend/src/state/pools.svelte.ts
+@@ -133,8 +133,9 @@ function halfEvenDiv(n: bigint, d: bigint): bigint {
+  *  today (`held`), cuts 0.00: their share is spread over the other members in proportion to those
+  *  members' shares. Every other member has a cut: the pot times their share divided by the
+  *  shares of the members with a cut, added up, rounded half to even. The remainder (the pot minus the
+- *  cuts) goes to the member with a cut with the largest share, the earliest added on a tie, so the cuts
+- *  total exactly the pot. When no member has a cut: a pool whose every member is retired has no cuts
++ *  cuts) goes to the member with the smallest non-zero cut, the latest added on a tie (a member whose cut
++ *  is 0.00 gets none); when no cut is non-zero, to the last member with a cut. So the cuts total
++ *  exactly the pot. When no member has a cut: a pool whose every member is retired has no cuts
+  *  (null); otherwise (members held, or held and retired) each cuts 0.00. */
+ export function poolCuts(
+   pool: Pool,
+@@ -152,14 +153,20 @@ export function poolCuts(
+   const cents = new Map<string, bigint>();
+   for (const m of members) cents.set(memberKey(m), 0n);
+   let sum = 0n;
+-  let top: PoolMember | null = null;
++  let target: PoolMember | null = null;
++  let targetSize = 0n;
+   for (const m of cutting) {
+     const cut = halfEvenDiv(potCents * shareOf(m), denom);
+     cents.set(memberKey(m), cut);
+     sum += cut;
+-    if (top === null || Number(m.share) > Number(top.share)) top = m;
++    const size = cut < 0n ? -cut : cut;
++    if (size !== 0n && (targetSize === 0n || size <= targetSize)) {
++      target = m;
++      targetSize = size;
++    }
+   }
+-  if (top !== null) cents.set(memberKey(top), cents.get(memberKey(top))! + potCents - sum);
++  if (target === null && cutting.length > 0) target = cutting[cutting.length - 1];
++  if (target !== null) cents.set(memberKey(target), cents.get(memberKey(target))! + potCents - sum);
+   const out = new Map<string, string>();
+   for (const [id, c] of cents) {
+     const neg = c < 0n;
