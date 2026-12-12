@@ -287,6 +287,9 @@ public final class TransferController {
             exec(c, "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text)"
                     + " SELECT ?, ?, by_user, comment_date, text FROM claim_comment WHERE claim_id = ? ORDER BY id",
                     to, claimId, m.id());
+            exec(c, "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit, line_date)"
+                    + " SELECT ?, ?, label, qty, unit, line_date FROM claim_line WHERE claim_id = ? ORDER BY id",
+                    to, claimId, m.id());
             ClaimController.useTags(c, to, m.tags());
         }
     }
@@ -300,6 +303,7 @@ public final class TransferController {
         String mine = "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?";
         exec(c, "DELETE FROM claim_lock WHERE claim_id IN (" + mine + ")", sheet, personId);
         exec(c, "DELETE FROM claim_comment WHERE claim_id IN (" + mine + ")", sheet, personId);
+        exec(c, "DELETE FROM claim_line WHERE claim_id IN (" + mine + ")", sheet, personId);
         exec(c, "DELETE FROM claim_log WHERE claim_id IN (" + mine + ")", sheet, personId);
         exec(c, "DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", sheet, personId);
         exec(c, "DELETE FROM person_alias WHERE person_id = ?", personId);

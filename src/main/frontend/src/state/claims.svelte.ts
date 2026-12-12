@@ -52,6 +52,20 @@ export interface Claim {
   batch: number | null;
   /** The claim's comments, oldest first. */
   comments: ClaimComment[];
+  /** The claim's lines, oldest first. A claim with lines has their total as its amount. */
+  lines: ClaimLine[];
+}
+
+/** A line of a claim: a label, a whole quantity (at least 1) and a unit amount (two decimals). */
+export interface ClaimLine {
+  label: string;
+  qty: number;
+  unit: string;
+}
+
+/** A line as shown on its claim: `<label> <qty> x <unit>`. */
+export function lineText(l: ClaimLine): string {
+  return `${l.label} ${l.qty} x ${l.unit}`;
 }
 
 /** A comment on a claim: who wrote it, the sheet's today when it was written (yyyy-mm-dd), its text. */
@@ -335,6 +349,15 @@ export async function remindClaim(id: number): Promise<void> {
 export async function commentClaim(id: number, text: string): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/comment`, { text });
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Adds a line to a DRAFT claim: its amount becomes its lines' total. Rejects when the server refuses. */
+export async function addClaimLine(id: number, line: { label: string; qty: string; unit: string }): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/line`, line);
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

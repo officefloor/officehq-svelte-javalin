@@ -284,6 +284,9 @@ public final class CloneController {
             exec(c, "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text)"
                     + " SELECT ?, ?, by_user, comment_date, text FROM claim_comment WHERE claim_id = ? ORDER BY id",
                     to, claimId, s.id());
+            exec(c, "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit, line_date)"
+                    + " SELECT ?, ?, label, qty, unit, line_date FROM claim_line WHERE claim_id = ? ORDER BY id",
+                    to, claimId, s.id());
         }
     }
 

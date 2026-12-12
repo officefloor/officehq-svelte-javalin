@@ -12,6 +12,8 @@
     remindClaim,
     commentClaim,
     commentLine,
+    addClaimLine,
+    lineText,
     redateClaim,
     addClaimProof,
     splitClaim,
@@ -194,6 +196,55 @@
       commentText[claim.id] = '';
     } catch {
       actionError = { id: claim.id, message: 'Could not add the comment: your role may not change the sheet.' };
+    }
+  }
+
+  // The line typed for each claim, by claim id.
+  let lineInput = $state<Record<number, { label: string; qty: string; unit: string }>>({});
+
+  function lineOf(id: number): { label: string; qty: string; unit: string } {
+    return lineInput[id] ?? { label: '', qty: '', unit: '' };
+  }
+
+  function typeLine(claim: Claim, key: 'label' | 'qty' | 'unit', value: string): void {
+    lineInput[claim.id] = { ...lineOf(claim.id), [key]: value };
+    if (actionError?.id === claim.id) actionError = null;
+  }
+
+  async function addLine(claim: Claim): Promise<void> {
+    actionError = null;
+    const l = lineOf(claim.id);
+    const label = l.label.trim();
+    const qty = l.qty.trim();
+    const unit = l.unit.trim();
+    if (!label) {
+      actionError = { id: claim.id, message: 'Type a label for the line.' };
+      return;
+    }
+    if (!/^\d+$/.test(qty) || Number(qty) < 1) {
+      actionError = { id: claim.id, message: "A line's quantity is a whole number of at least 1." };
+      return;
+    }
+    if (!AMOUNT.test(unit) || unit.startsWith('-')) {
+      actionError = { id: claim.id, message: "A line's unit amount has up to two decimals." };
+      return;
+    }
+    if (claim.status !== 'DRAFT') {
+      actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
+      return;
+    }
+    try {
+      await addClaimLine(claim.id, { label, qty, unit });
+      delete lineInput[claim.id];
+    } catch (e) {
+      const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      actionError = {
+        id: claim.id,
+        message:
+          e instanceof HttpError && e.status === 403
+            ? 'A viewer cannot edit a claim.'
+            : (title ?? 'Could not add the line.'),
+      };
     }
   }
 
@@ -535,6 +586,37 @@
             }}
           />
           <button type="button" data-testid="claim-comment-add" onclick={() => comment(claim)}>Comment</button>
+        </td>
+        <td>
+          <ol data-testid="claim-lines">
+            {#each claim.lines as l, i (i)}
+              <li data-testid="claim-lines-line">{lineText(l)}</li>
+            {/each}
+          </ol>
+          <input
+            data-testid="claim-line-label"
+            aria-label="Line label"
+            placeholder="Label"
+            value={lineOf(claim.id).label}
+            oninput={(e) => typeLine(claim, 'label', e.currentTarget.value)}
+          />
+          <input
+            data-testid="claim-line-qty"
+            aria-label="Line quantity"
+            placeholder="Qty"
+            inputmode="numeric"
+            value={lineOf(claim.id).qty}
+            oninput={(e) => typeLine(claim, 'qty', e.currentTarget.value)}
+          />
+          <input
+            data-testid="claim-line-unit"
+            aria-label="Line unit amount"
+            placeholder="Unit"
+            inputmode="decimal"
+            value={lineOf(claim.id).unit}
+            oninput={(e) => typeLine(claim, 'unit', e.currentTarget.value)}
+          />
+          <button type="button" data-testid="claim-line-add" onclick={() => addLine(claim)}>Add line</button>
         </td>
         <td>
           {#each ACTIONS as { action, label } (action)}
