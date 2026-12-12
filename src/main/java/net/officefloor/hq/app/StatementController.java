@@ -166,9 +166,10 @@ public final class StatementController {
             if (claim.settledDue() != null) {
                 figure = new BigDecimal(claim.settledDue());
                 kept = true;
-            } else if (ClaimController.bound(claim.status(), claim.stated()) && claim.statedDue() != null) {
-                figure = new BigDecimal(claim.statedDue());
-                kept = true;
+            } else if (ClaimController.bound(claim.status(), claim.stated())) {
+                // A bound claim keeps the figure it was bound to, n/a included (as the rollup shows it).
+                figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+                kept |= figure != null;
             } else {
                 String grade = person.gradeOn(LocalDate.parse(claim.date()));
                 figure = ClaimController.liveDue(new BigDecimal(claim.amount()),

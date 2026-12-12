@@ -71,6 +71,13 @@ public final class Rollup {
     public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal,
             String overdueTotal) {
 
+        /** Audits each person's due-total as this snapshot holds it, one SNAPSHOT line per person in list order. */
+        public void auditSnapshot(String by) {
+            for (Figures f : people.values()) {
+                Audit.change("SNAPSHOT", sheet, by, "name=" + f.name(), "due-total=" + f.dueTotal());
+            }
+        }
+
         /** Audits the figures that moved between this snapshot and the sheet as it is now. */
         public void audit(Connection c, String by) throws SQLException {
             Snapshot after = take(c, sheet);
