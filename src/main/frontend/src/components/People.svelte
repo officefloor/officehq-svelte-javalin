@@ -21,7 +21,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims } from '../state/claims.svelte';
+  import { claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
   import {
     personDue,
     personSettledTotal,
@@ -192,6 +192,39 @@
       settleError = 'Could not settle the claims.';
     } finally {
       settleBusy = false;
+    }
+  }
+
+  // The bulk move's person, and the last one's counts; cleared while the next one runs.
+  let reassignTo = $state('');
+  let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
+  let reassignError = $state('');
+  let reassignBusy = false;
+
+  /** Moves every ticked claim that can be moved to the chosen person; the rest are left as they are. */
+  async function bulkReassign(): Promise<void> {
+    if (reassignBusy) return;
+    reassignResult = null;
+    reassignError = '';
+    const ids = [...claimSelection.ids];
+    if (ids.length === 0) {
+      reassignError = 'Tick the claims to move.';
+      return;
+    }
+    const to = Number(reassignTo);
+    if (!reassignTo || !Number.isFinite(to)) {
+      reassignError = 'Choose the person to move the claims to.';
+      return;
+    }
+    reassignBusy = true;
+    try {
+      const { reassigned, refused } = await bulkReassignClaims(ids, to);
+      claimSelection.ids = [];
+      reassignResult = { reassigned, refused };
+    } catch {
+      reassignError = 'Could not move the claims.';
+    } finally {
+      reassignBusy = false;
     }
   }
 
@@ -448,6 +481,26 @@
         refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
     {/if}
     {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-reassign-bar">
+    <select
+      data-testid="bulk-reassign-to"
+      aria-label="Move selected claims to"
+      bind:value={reassignTo}
+      onchange={() => (reassignError = '')}
+    >
+      <option value="">Move to…</option>
+      {#each people.list as person (person.id)}
+        <option value={String(person.id)}>{person.name}</option>
+      {/each}
+    </select>
+    <button type="button" data-testid="bulk-reassign" onclick={bulkReassign}>Move selected claims</button>
+    {#if reassignResult}
+      <span>Moved <strong data-testid="bulk-reassigned">{reassignResult.reassigned}</strong>,
+        refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong></span>
+    {/if}
+    {#if reassignError}<p data-testid="bulk-reassign-error" role="alert">{reassignError}</p>{/if}
   </div>
 
   <div data-testid="bulk-grade-bar">

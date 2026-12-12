@@ -416,6 +416,28 @@ export async function bulkSettleClaims(ids: number[]): Promise<BulkSettleResult>
   return result;
 }
 
+export interface BulkReassignResult {
+  reassigned: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/** Moves every given claim that can be moved to the person, by the single move's rules, in list
+ *  order; the rest are left as they are. Each moved claim is listed as its new person's newest. */
+export async function bulkReassignClaims(ids: number[], personId: number): Promise<BulkReassignResult> {
+  const sheet = claims.sheet;
+  const result = await postJson<BulkReassignResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-bulk/reassign`, {
+    ids,
+    personId,
+  });
+  if (claims.sheet === sheet) {
+    for (const saved of result.claims) {
+      claims.list = [saved, ...claims.list.filter((c) => c.id !== saved.id)];
+    }
+  }
+  return result;
+}
+
 export interface PasteResult {
   added: number;
   claims: Claim[];

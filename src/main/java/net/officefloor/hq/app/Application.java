@@ -67,6 +67,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims-paste", PasteController::paste);
             config.routes.post("/api/sheets/{id}/claims-bulk/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);
+            config.routes.post("/api/sheets/{id}/claims-bulk/reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
