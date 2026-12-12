@@ -1,0 +1,58 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 6bbf4bb..dc5066d 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -3,7 +3,7 @@
+   // functions the lists use, so every figure agrees with them.
+   import { people, isRetired, GRADES } from '../state/people.svelte';
+   import { statusCounts, isActive, sheetTags, sheetMonths } from '../state/claims.svelte';
+-  import { periods, periodDue, periodChange } from '../state/periods.svelte';
++  import { periods, periodDue, periodChange, classicPeriodDue } from '../state/periods.svelte';
+   import { dueTotal, tagDueTotal, monthDueTotal } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+   import { voidReasons } from '../state/voidReasons.svelte';
+@@ -79,6 +79,21 @@
+       {/each}
+     </tbody>
+   </table>
++  <section data-testid="classic-summary">
++    <h3>Classic summary</h3>
++    <table>
++      <thead><tr><th>Period</th><th>Due-total</th></tr></thead>
++      <tbody>
++        {#each periods.list as p (p.name)}
++          <tr>
++            <td>{p.name}</td>
++            <td data-testid="classic-period-{p.name}-due-total">{classicPeriodDue(p, people.list)}</td>
++          </tr>
++        {/each}
++      </tbody>
++    </table>
++    <p>Sheet due-total <strong data-testid="classic-due-total">{dueTotal(people.list)}</strong></p>
++  </section>
+   {#if voidReasons.list.length > 0}
+     <table>
+       <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+diff --git a/src/main/frontend/src/state/periods.svelte.ts b/src/main/frontend/src/state/periods.svelte.ts
+index 1872de7..3cd0a0d 100644
+--- a/src/main/frontend/src/state/periods.svelte.ts
++++ b/src/main/frontend/src/state/periods.svelte.ts
+@@ -150,3 +150,18 @@ export function periodChange(period: Period, people: Person[]): string {
+   if (previous === null) return '';
+   return money(Number(periodDueCents(period, people) - periodDueCents(previous, people)));
+ }
++
++/** A period's classic due-total: the figure fixed when it was closed; while open, the figures (as
++ *  shown now) of the claims whose due-by falls in it that count by their status now (OPEN, SETTLED
++ *  and PENDING; a claim with no figure adds nothing). */
++export function classicPeriodDue(period: Period, people: Person[]): string {
++  if (period.closed && period.closedTotal !== null) return money(cents(period.closedTotal));
++  let sum = 0n;
++  for (const person of people) {
++    for (const c of claims.list) {
++      if (c.personId !== person.id || c.dueBy < period.from || c.dueBy > period.to || !counts(c)) continue;
++      sum += claimDueCents(c, person) ?? 0n;
++    }
++  }
++  return money(Number(sum));
++}
