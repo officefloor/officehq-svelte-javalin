@@ -1,0 +1,111 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6a3c731..44d9c07 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -12,7 +12,7 @@
+   import { loadPeriods } from '../periods.svelte';
+   import Settings from './Settings.svelte';
+   import Summary from './Summary.svelte';
+-  import { sheetDueTotal, sheetOverdue } from '../totals.svelte';
++  import { sheetDueTotal, sheetOverdue, sheetSettledOpen } from '../totals.svelte';
+   import { loadSettings } from '../settings.svelte';
+ 
+   // Retired people have no row unless "show retired" is on; once their retirement date is reached
+@@ -25,6 +25,7 @@
+   // The sheet's totals, the same figures the header repeats.
+   const dueTotal = $derived(sheetDueTotal());
+   const overdue = $derived(sheetOverdue());
++  const settledOpen = $derived(sheetSettledOpen());
+ 
+   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
+   // a quote or a line break.
+@@ -341,6 +342,8 @@
+ 
+   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
++  <p>Settled total: <strong data-testid="rollup-settled-total">{settledOpen.settled}</strong></p>
++  <p>Open total: <strong data-testid="rollup-open-total">{settledOpen.open}</strong></p>
+   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{overdue.total}</strong></p>
+ 
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index ff1ba61..00d2d51 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -11,7 +11,7 @@
+   import { session } from '../session.svelte';
+   import { settings } from '../settings.svelte';
+   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
+-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, NA } from '../rates.svelte';
++  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
+ 
+   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+ 
+@@ -25,6 +25,8 @@
+   const overdue = $derived(overdueOf(live, person));
+   // The dues of the counting OPEN and PENDING claims, by the claim's age on the sheet's today.
+   const aged = $derived(agedOf(live, person));
++  // The dues of the counting SETTLED claims, and of the counting OPEN and PENDING ones (before the cap).
++  const settledOpen = $derived(settledOpenOf(live, person));
+ 
+   // The people this person names as patrons, by name; backing is the frozen figures of their SETTLED
+   // claims dated within the BACKING_DAYS days up to and including the sheet's today, added up.
+@@ -610,6 +612,8 @@
+     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
+     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
+     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
++    <span>Settled <span data-testid="person-settled-total">{showHundredths(settledOpen.settled)}</span></span>
++    <span>Open <span data-testid="person-open-total">{showHundredths(settledOpen.open)}</span></span>
+     {#each periods.list as period (period.id)}
+       <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{showHundredths(personPeriodDueCents(period, person))}</span></span>
+     {/each}
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 5dbfed1..b36a428 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -238,3 +238,16 @@ export function agedOf(list: Claim[], person: Person): { upTo30: bigint; upTo60:
+   }
+   return aged;
+ }
++
++/** A person's settled-total and open-total, in cents: the dues of their SETTLED claims that count
++ *  (their frozen figures, corrections included), and of their OPEN and PENDING claims that count
++ *  (from `list`, see liveClaims). Untrimmed and before the cap, so the two add up to the sum of the
++ *  person's figures; a due that is n/a adds nothing. */
++export function settledOpenOf(list: Claim[], person: Person): { settled: bigint; open: bigint } {
++  const totals = { settled: 0n, open: 0n };
++  for (const c of list) {
++    if (c.status === 'SETTLED') totals.settled += claimDueCents(c, person) ?? 0n;
++    else if (c.status === 'OPEN' || c.status === 'PENDING') totals.open += claimDueCents(c, person) ?? 0n;
++  }
++  return totals;
++}
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 678626d..cff086b 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -2,7 +2,7 @@
+ // computed once here so every place that repeats one shows the same value.
+ import { people, liveClaims } from './people.svelte';
+ import { claims, claimsOf, type ClaimStatus } from './claims.svelte';
+-import { personDueCents, showDue, showHundredths, overdueOf } from './rates.svelte';
++import { personDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
+ 
+ /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
+ export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+@@ -50,3 +50,15 @@ export function sheetOverdue(): { count: number; total: string } {
+   }
+   return { count, total: showHundredths(trimmedSum(figures)) };
+ }
++
++/** Everyone's settled-total and open-total, each simply added up (not trimmed). */
++export function sheetSettledOpen(): { settled: string; open: string } {
++  let settled = 0n;
++  let open = 0n;
++  for (const p of people.list) {
++    const t = settledOpenOf(liveClaims(p, claimsOf(p.id)), p);
++    settled += t.settled;
++    open += t.open;
++  }
++  return { settled: showHundredths(settled), open: showHundredths(open) };
++}
