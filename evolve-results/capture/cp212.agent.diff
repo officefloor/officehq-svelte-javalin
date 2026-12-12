@@ -1,0 +1,40 @@
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 6387aa6..16c2711 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -545,7 +545,11 @@ export function sheetAgedDue(people: Person[], bucket: AgeBucket): string {
+  *  number. Exact integer arithmetic on cents. */
+ export function personScore(person: Person): string {
+   // In ten-thousandths of a point: settled cents / 100 (to units) / 100 (score) = cents / 10000.
+-  const scaled = splitCents(person, true) - 50000n * BigInt(overdueOf(person).count);
++  // The score's settled figures leave out corrections: only SETTLED claims that correct nothing.
++  const settledCents = claimsOf(person.id)
++    .filter((c) => counts(c) && c.status === 'SETTLED' && c.corrects === null)
++    .reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
++  const scaled = settledCents - 50000n * BigInt(overdueOf(person).count);
+   const negative = scaled < 0n;
+   const magnitude = negative ? -scaled : scaled;
+   let whole = magnitude / 10000n;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 883bb7c..67e7f7e 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -77,7 +77,7 @@ public final class Rollup {
+     }
+ 
+     /**
+-     * A person's score: their settled figures (the figures of their SETTLED claims that count) divided
++     * A person's score: their settled figures (the figures of their SETTLED claims that count and correct nothing) divided
+      * by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number.
+      */
+     private static String score(BigDecimal settled, int overdueCount) {
+@@ -497,7 +497,8 @@ public final class Rollup {
+                             if (isOverdue) {
+                                 overdue = overdue.add(figure);
+                             }
+-                            if ("SETTLED".equals(cl.status())) {
++                            // The score's settled figures leave out corrections.
++                            if ("SETTLED".equals(cl.status()) && cl.corrects() == null) {
+                                 settled = settled.add(figure);
+                             }
+                         }
