@@ -5,6 +5,7 @@ import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { session } from './session.svelte';
+import { settings } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -77,12 +78,20 @@ function keepsFigure(claim: Claim): boolean {
   return claim.settledDue !== null || (claim.stated && claim.statedDue !== null);
 }
 
+/** A live due raised to the sheet's floor; null (no rate) stays null. */
+function floored(due: bigint | null): bigint | null {
+  if (due === null) return null;
+  const floor = BigInt(cents(settings.values['floor'] || '0'));
+  return due < floor ? floor : due;
+}
+
 /** A claim's figure in whole cents: its settled due, the figure its person's last statement bound it
- *  to, or its live due at the rate in force on the claim's date; null when it has none. */
+ *  to, or its live due at the rate in force on the claim's date, at least the sheet's floor; null
+ *  when it has none. */
 export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
   if (claim.stated) return claim.statedDue === null ? null : BigInt(cents(claim.statedDue));
-  return dueCents(cents(claim.amount), rateOn(grade, claim.date));
+  return floored(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
 }
 
 /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */

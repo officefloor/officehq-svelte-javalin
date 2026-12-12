@@ -200,12 +200,14 @@ public final class ClaimController {
             String openedBy = "OPEN".equals(t.to()) ? by : was.openedBy();
             // Opening gives the sheet's next number; voiding and settling keep it (never reused).
             Integer number = "OPEN".equals(t.to()) ? Integer.valueOf(nextNumber(c, sheet)) : was.number();
-            // Settling fixes the due at the rate its person's grade has on the claim's date; none when
+            // Settling fixes the due at the rate its person's grade has on the claim's date (at least
+            // the sheet's floor); none when
             // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
                     : was.stated() && was.statedDue() != null ? new BigDecimal(was.statedDue())
-                    : due(new BigDecimal(was.amount()),
-                            rateOn(c, sheet, was.personId(), LocalDate.parse(was.date())));
+                    : floored(due(new BigDecimal(was.amount()),
+                            rateOn(c, sheet, was.personId(), LocalDate.parse(was.date()))),
+                            SettingController.floor(c, sheet));
             // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
             // n/a is within any limit); a steward settles anything.
             if ("SETTLED".equals(t.to()) && settledDue != null
@@ -321,6 +323,11 @@ public final class ClaimController {
     /** amount × pct / 100, rounded half to even to the cent (as the screen works it); null without a rate. */
     static BigDecimal due(BigDecimal amount, BigDecimal pct) {
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /** A live due raised to the sheet's floor; null (no rate) stays null. */
+    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+        return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
     /**

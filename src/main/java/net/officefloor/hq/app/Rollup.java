@@ -83,15 +83,18 @@ public final class Rollup {
             BigDecimal statedDue) {
     }
 
-    /** A counted claim's figure: its settled due, its stated due, or its due at the rate on its date. */
-    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade) {
+    /**
+     * A counted claim's figure: its settled due, its stated due, or its due at the rate on its date
+     * raised to the sheet's floor.
+     */
+    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade, BigDecimal floor) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
         if (cl.stated()) {
             return cl.statedDue();
         }
-        return ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date()));
+        return ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date())), floor);
     }
 
     /**
@@ -100,6 +103,7 @@ public final class Rollup {
      */
     static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = rates(c, sheet);
+        BigDecimal floor = SettingController.floor(c, sheet);
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, p.grade"
@@ -113,7 +117,7 @@ public final class Rollup {
                 while (rs.next()) {
                     Counted cl = new Counted(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
                             rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
-                    BigDecimal f = figure(cl, rates, rs.getString(7));
+                    BigDecimal f = figure(cl, rates, rs.getString(7), floor);
                     if (f != null) {
                         sum = sum.add(f);
                     }
@@ -141,6 +145,7 @@ public final class Rollup {
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
+        BigDecimal floor = SettingController.floor(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
@@ -170,7 +175,7 @@ public final class Rollup {
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         claimed = claimed.add(cl.amount());
-                        BigDecimal figure = figure(cl, rates, grade);
+                        BigDecimal figure = figure(cl, rates, grade, floor);
                         kept |= cl.settledDue() != null || (cl.stated() && figure != null);
                         if (figure != null) {
                             due = due.add(figure);

@@ -40,6 +40,7 @@ public final class StatementController {
             // Locks the person (404 when there is none), so their statements are taken one at a time.
             PersonController.Person person = PersonController.person(c, sheet, personId);
             BigDecimal todayRate = rateOn(c, sheet, person.grade(), today);
+            BigDecimal floor = SettingController.floor(c, sheet);
 
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             boolean kept = false; // a counted claim keeps a figure of its own
@@ -61,8 +62,8 @@ public final class StatementController {
                     figure = new BigDecimal(claim.statedDue());
                     kept = true;
                 } else {
-                    figure = ClaimController.due(new BigDecimal(claim.amount()),
-                            rateOn(c, sheet, person.grade(), LocalDate.parse(claim.date())));
+                    figure = ClaimController.floored(ClaimController.due(new BigDecimal(claim.amount()),
+                            rateOn(c, sheet, person.grade(), LocalDate.parse(claim.date()))), floor);
                 }
                 if (figure != null) {
                     total = total.add(figure);

@@ -1,4 +1,4 @@
-// The active sheet's settings (the clerk limit) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit and the floor) and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 
@@ -16,6 +16,9 @@ export const settings = $state({ sheet: '', values: {} as Record<string, string>
 
 /** A clerk limit the server accepts: 0 or more, up to two decimals; blank for no limit. */
 export const LIMIT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+
+/** A floor the server accepts: 0 or more, up to two decimals. */
+export const FLOOR = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;

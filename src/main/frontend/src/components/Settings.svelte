@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, LIMIT, FLOOR, ROLES } from '../state/settings.svelte';
 
   let clerkLimit = $state('');
+  let floor = $state('');
+  // The fields typed in since the last save: only those are saved.
+  let changed = { clerkLimit: false, floor: false };
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -16,14 +19,26 @@
     event.preventDefault();
     if (settingsBusy) return;
     settingsError = '';
-    const v = clerkLimit.trim();
-    if (!LIMIT.test(v)) {
+    const limit = clerkLimit.trim();
+    const f = floor.trim();
+    if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
+      return;
+    }
+    if (changed.floor && !FLOOR.test(f)) {
+      settingsError = 'Type a floor of 0.00 or more, with up to two decimals.';
       return;
     }
     settingsBusy = true;
     try {
-      await saveSetting('clerk-limit', v);
+      if (changed.clerkLimit) {
+        await saveSetting('clerk-limit', limit);
+        changed.clerkLimit = false;
+      }
+      if (changed.floor) {
+        await saveSetting('floor', f);
+        changed.floor = false;
+      }
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -69,10 +84,26 @@
         inputmode="decimal"
         placeholder="no limit"
         bind:value={clerkLimit}
-        oninput={() => (settingsError = '')}
+        oninput={() => {
+          settingsError = '';
+          changed.clerkLimit = true;
+        }}
       />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.values['clerk-limit'] ?? ''}</strong></span>
+    <label>
+      Floor
+      <input
+        data-testid="setting-floor"
+        inputmode="decimal"
+        bind:value={floor}
+        oninput={() => {
+          settingsError = '';
+          changed.floor = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-floor-current">{settings.values['floor'] ?? ''}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
