@@ -50,7 +50,8 @@ public final class SheetController {
         }
         String by = SessionController.user(ctx);
         Database.transaction(c -> {
-            // A new today can move dues (rates in force today decide n/a); it has no audit line of
+            // A new today can move dues (rates in force today decide n/a) and overdue-totals (a claim
+            // passing its due-by, or leaving overdue); it has no audit line of
             // its own, only the rollup of the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
