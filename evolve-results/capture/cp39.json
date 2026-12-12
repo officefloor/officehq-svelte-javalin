@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "87a8e9d2ba40754e1a8d8ebecbadcbe486acfe58",
+  "reset_sha": "",
+  "preagent_sha": "2c2a6522eaca64e44c15c7e2ec32b2fe2509d2dd",
+  "prev_sha": "2c2a6522eaca64e44c15c7e2ec32b2fe2509d2dd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7676890000000001,
+    "input_tokens": 32,
+    "output_tokens": 8197,
+    "cache_read_tokens": 674585,
+    "cache_creation_tokens": 58588,
+    "num_turns": 16,
+    "duration_ms": 136131,
+    "duration_api_ms": 77450,
+    "model": "claude-opus-5-5",
+    "session_id": "57d4b92b-c278-4c44-bff2-90a8eb2ad87a",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, and all 4 tests in the e2e spec pass when run with `bin/e2e`.\n\nEach line reads `<STATUS> by <user> on <date> due=<due>`, oldest first, starting with the DRAFT line written when the claim is added. Every status change adds a line, including bulk opening and a clerk's settle that goes to PENDING.\n\n**How it works:**\n- **Stored data:** a new migration, `V30__claim_log.sql`, adds a `claim_log` table. Each line is written in the same transaction as the change itself, so a refused action writes no line.\n- **The date and due:** both are saved at the moment of the change \u2014 the sheet's today, and the claim's due worked out the same way the screen shows it (rate, floor, rounding, any statement figure or settled due, plus late charge). If the due can't be worked out (`n/a`), the line says `due=n/a`. Later rate or date changes don't alter old lines; for example, one test claim shows `due=2.00` when opened and `due=4.00` when settled after the rate went up.\n- **Server:** every reply that returns claims now includes each claim's `log` lines. That covers the claim list, add, edit, status changes, moving a claim to another person, quick-add and the statement endpoint, so the screen updates straight away without reloading the sheet. The server changes are in `ClaimController.java`, plus one line in `PersonController.java` for the statement reply.\n- **Front end:** the claim table in `PersonRow.svelte` has a new \"Log\" column, with one `claim-log-line` element per line.\n\nEditing a draft or moving a claim to another person doesn't add a line, because the status doesn't change. Claims created before this migration have an empty log, since there is no earlier history to fill it from.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7676890000000001,
+        "num_turns": 16,
+        "duration_ms": 136131,
+        "duration_api_ms": 77450,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
