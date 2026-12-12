@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../session.svelte';
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
   import { releaseLocks } from '../claims.svelte';
@@ -9,8 +9,10 @@
   let signinError = $state('');
   let sheetError = $state('');
   let todayInput = $state('');
+  let asOfInput = $state('');
+  let asOfError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
-  const pending = { signIn: false, sheet: false, today: false, archive: false };
+  const pending = { signIn: false, sheet: false, today: false, archive: false, asOf: false };
 
   async function once(key: keyof typeof pending, event: SubmitEvent, run: () => Promise<void>): Promise<void> {
     event.preventDefault();
@@ -69,6 +71,34 @@
     }
   }
 
+  async function submitAsOf(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    asOfError = '';
+    const date = asOfInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      asOfError = 'Type the as-of date as yyyy-mm-dd.';
+      return;
+    }
+    try {
+      await setAsOf(date);
+    } catch {
+      asOfError = 'Could not show the sheet as of that date.';
+    }
+  }
+
+  async function clearAsOf(): Promise<void> {
+    if (pending.asOf) return;
+    pending.asOf = true;
+    asOfError = '';
+    try {
+      await setAsOf('');
+    } catch {
+      asOfError = 'Could not show the sheet as it is now.';
+    } finally {
+      pending.asOf = false;
+    }
+  }
+
   async function submitArchive(): Promise<void> {
     if (pending.archive) return;
     pending.archive = true;
@@ -104,6 +134,13 @@
     <form data-testid="sheet-today-form" onsubmit={(e) => once('today', e, () => submitToday(e))}>
       <label>Change today <input data-testid="sheet-today-input" placeholder="yyyy-mm-dd" bind:value={todayInput} oninput={() => (sheetError = '')} /></label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
+    </form>
+    <form data-testid="asof-form" onsubmit={(e) => once('asOf', e, () => submitAsOf(e))}>
+      As of: <strong data-testid="sheet-asof">{session.asOf}</strong>
+      <label>Show as of <input data-testid="asof-date" placeholder="yyyy-mm-dd" bind:value={asOfInput} oninput={() => (asOfError = '')} /></label>
+      <button type="submit" data-testid="asof-set">Set as-of</button>
+      <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
+      {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
     </form>
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>

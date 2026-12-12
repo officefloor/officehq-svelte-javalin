@@ -40,6 +40,7 @@ final class History {
         recordPeople(c, sheet, today);
         recordSheet(c, sheet, "rates", rates(c, sheet), today);
         recordSheet(c, sheet, "settings", settings(c, sheet), today);
+        AsOf.record(c, sheet, today);
     }
 
     // ---- claims ----

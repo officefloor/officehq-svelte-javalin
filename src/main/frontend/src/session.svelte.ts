@@ -1,8 +1,9 @@
 // The session: who is signed in and which sheet is active. Shared reactive state.
-import { postJson } from './api/http';
+import { postJson, setAsOfHeader } from './api/http';
 import { loadPeriods } from './periods.svelte';
 
-export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0 });
+// asOf: the date this screen shows the sheet as of ('' for none); it belongs to this screen only.
+export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '' });
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ user: string }>('/api/signin', { name });
@@ -35,4 +36,18 @@ export async function archiveSheet(): Promise<void> {
   const res = await postJson<{ id: string; archived: boolean }>(
     `/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {}, session.user);
   if (res.id === session.sheet) session.archived = res.archived;
+}
+
+/** Show the active sheet as it stood at the end of `date` (yyyy-mm-dd), or as it is now ('');
+ *  the sheet is re-read, with the as-of date standing in for its today. */
+export async function setAsOf(date: string): Promise<void> {
+  const was = session.asOf;
+  setAsOfHeader(date);
+  try {
+    if (session.sheet) await loadSheet(session.sheet);
+  } catch (e) {
+    setAsOfHeader(was);
+    throw e;
+  }
+  session.asOf = date;
 }

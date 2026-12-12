@@ -106,12 +106,13 @@
     stating = true;
     try {
       await takeStatement(person.id, asOf);
-      statementAsOf = '';
     } catch (e) {
       personError = asOf && e instanceof HttpError && e.status === 409
         ? 'The statement could not be taken as of that date.'
         : 'Could not take the statement.';
     } finally {
+      // The as-of date was for this statement only, taken or refused: the next one starts blank.
+      statementAsOf = '';
       stating = false;
     }
   }

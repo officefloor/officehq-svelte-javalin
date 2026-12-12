@@ -45,6 +45,12 @@ public final class SheetController {
             ps.setString(2, user);
             ps.setString(3, id);
             ps.executeUpdate();
+            // Shown as of a date, the sheet is as it stood then, and the as-of date is its today.
+            LocalDate asOf = AsOf.requested(ctx);
+            if (asOf != null) {
+                ctx.json(Map.of("id", id, "today", asOf.toString(), "archived", AsOf.read(id, asOf, a -> isArchived(a, id))));
+                return;
+            }
             ctx.json(Map.of("id", id, "today", today(c, id).toString(), "archived", isArchived(c, id)));
         }
     }
