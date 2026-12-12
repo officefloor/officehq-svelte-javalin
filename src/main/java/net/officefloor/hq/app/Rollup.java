@@ -162,7 +162,7 @@ public final class Rollup {
         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
                 : ClaimController.liveDue(cl.amount(), rateOn(rates, PersonController.gradeOn(grades, cl.date()), cl.date()),
                         late.mode(roundingDate(cl, numbered)));
-        return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy());
+        return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId());
     }
 
     /**
@@ -291,8 +291,8 @@ public final class Rollup {
                                 && (ended || !Objects.equals(PersonController.gradeOn(personGrades, cl.date()), gradeToday)));
                         if (figure != null) {
                             due = due.add(figure);
-                            // Overdue: open and its due-by before today (never capped).
-                            if (ClaimController.isOpen(cl.status()) && cl.dueBy().isBefore(today)) {
+                            // Overdue: open and its due-by plus its grace before today (never capped).
+                            if (ClaimController.isOpen(cl.status()) && late.overdue(cl.personId(), cl.date(), cl.dueBy())) {
                                 overdue = overdue.add(figure);
                             }
                         }

@@ -3,10 +3,10 @@
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, type Claim } from './claims.svelte';
-import type { Grade, Person } from './people.svelte';
+import { people, type Grade, type Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { sheetToday } from './session.svelte';
-import { latePctOn, floorOn, policyDate, settingNow } from './settings.svelte';
+import { latePctOn, floorOn, policyDate, settingNow, graceOn } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -128,7 +128,7 @@ function floored(due: bigint | null, date: string): bigint | null {
 /** The full 30 days an open (OPEN or PENDING) claim is overdue on the sheet's today; 0 when it is not overdue. */
 function latePeriods(claim: Claim): number {
   if (!isOverdue(claim)) return 0;
-  const days = (Date.parse(`${sheetToday()}T00:00:00Z`) - Date.parse(`${dueBy(claim)}T00:00:00Z`)) / 86_400_000;
+  const days = (Date.parse(`${sheetToday()}T00:00:00Z`) - Date.parse(`${lateFrom(claim)}T00:00:00Z`)) / 86_400_000;
   return Math.floor(days / 30);
 }
 
@@ -138,7 +138,7 @@ function plusDays(date: string, days: number): string {
 }
 
 /** A figure with its late charge on top: for every full 30 days the claim is overdue, the late
- *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each
+ *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure, each
  *  rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
  *  follows today. */
 function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
@@ -148,7 +148,7 @@ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
   const rounding = roundingOn(claim.date);
   let total = figure;
   for (let k = 1; k <= n; k++) {
-    const pct = BigInt(cents(latePctOn(plusDays(dueBy(claim), 30 * k))));
+    const pct = BigInt(cents(latePctOn(plusDays(lateFrom(claim), 30 * k))));
     if (pct === 0n) continue;
     const product = figure * pct;
     total += product < 0n ? -rounded(-product, rounding) : rounded(product, rounding);
@@ -244,10 +244,18 @@ export function dueBy(claim: Claim): string {
   return claim.dueBy;
 }
 
-/** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by is before the
- *  sheet's today. */
+/** The date a claim is late from: its due-by plus the grace days in force on the claim's date for
+ *  the grade its person has on that date (none when blank). The due-by shown is unchanged. */
+export function lateFrom(claim: Claim): string {
+  const person = people.list.find((p) => p.id === claim.personId);
+  const grace = person ? graceOn(gradeOn(person, claim.date), claim.date) : null;
+  return grace === null ? dueBy(claim) : plusDays(dueBy(claim), grace);
+}
+
+/** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by plus its
+ *  grace is before the sheet's today. */
 export function isOverdue(claim: Claim): boolean {
-  return isOpen(claim) && !isDeferred(claim) && dueBy(claim) < sheetToday();
+  return isOpen(claim) && !isDeferred(claim) && lateFrom(claim) < sheetToday();
 }
 
 /** A person's overdue claims that count (not on hold): how many, and their figures added up (a

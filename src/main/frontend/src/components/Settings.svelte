@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -16,6 +16,9 @@
   // Each grade's own terms (blank: the sheet's terms).
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   const gradeTermsChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
+  // Each grade's grace days (blank: none).
+  let gradeGrace = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  const gradeGraceChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
   // The fields typed in since the last save: only those are saved.
   let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, cap: false, proofThreshold: false, noteThreshold: false };
   // The from-date typed for each dated key (blank: the sheet's today).
@@ -102,6 +105,10 @@
         settingsError = `Type grade ${g}'s terms as 0 or more whole days, or leave it blank for the sheet's terms.`;
         return;
       }
+      if (gradeGraceChanged[g] && !GRADE_GRACE.test(gradeGrace[g].trim())) {
+        settingsError = `Type grade ${g}'s grace as 0 or more whole days, or leave it blank for none.`;
+        return;
+      }
     }
     for (const a of PERM_ACTIONS) {
       if (permsChanged[a] && !validRoles(perms[a] ?? '')) {
@@ -118,7 +125,10 @@
       'proof-threshold': changed.proofThreshold,
       'note-threshold': changed.noteThreshold,
     };
-    for (const g of GRADES) pending[`terms-${g}`] = gradeTermsChanged[g];
+    for (const g of GRADES) {
+      pending[`terms-${g}`] = gradeTermsChanged[g];
+      pending[`grace-${g}`] = gradeGraceChanged[g];
+    }
     for (const [key, on] of Object.entries(pending)) {
       if (on && !FROM.test((froms[key] ?? '').trim())) {
         settingsError = 'Type a from-date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
@@ -148,6 +158,13 @@
           await saveSetting(`terms-${g}`, gradeTerms[g].trim(), from(`terms-${g}`));
           froms[`terms-${g}`] = '';
           gradeTermsChanged[g] = false;
+        }
+      }
+      for (const g of GRADES) {
+        if (gradeGraceChanged[g]) {
+          await saveSetting(`grace-${g}`, gradeGrace[g].trim(), from(`grace-${g}`));
+          froms[`grace-${g}`] = '';
+          gradeGraceChanged[g] = false;
         }
       }
       if (changed.latePct) {
@@ -379,6 +396,41 @@
         />
       </label>
       <span>In force: <strong data-testid="setting-terms-{g}-current">{settingNow(`terms-${g}`)}</strong></span>
+    {/each}
+    {#each GRADES as g (g)}
+      <label>
+        Grade {g} grace (days)
+        <input
+          data-testid="setting-grace-{g}"
+          inputmode="numeric"
+          placeholder="none"
+          bind:value={gradeGrace[g]}
+          oninput={() => {
+            settingsError = '';
+            gradeGraceChanged[g] = true;
+          }}
+          onkeydown={(e) => {
+            // Clearing the field, even one already blank, sets no grace: no input event fires then.
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              settingsError = '';
+              gradeGraceChanged[g] = true;
+            }
+          }}
+        />
+      </label>
+      <label>
+        From
+        <input
+          type="date"
+          data-testid="setting-grace-{g}-from"
+          bind:value={froms[`grace-${g}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeGraceChanged[g] = true;
+          }}
+        />
+      </label>
+      <span>In force: <strong data-testid="setting-grace-{g}-current">{settingNow(`grace-${g}`)}</strong></span>
     {/each}
     <label>
       Late percent

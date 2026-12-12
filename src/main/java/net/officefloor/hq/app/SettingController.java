@@ -36,6 +36,9 @@ import java.util.regex.Pattern;
  * the claim's date cannot be opened with an empty note;
  * {@code entry-date}, yyyy-mm-dd or blank (off): while set, the default date of a new claim in place of
  * the sheet's today;
+ * {@code grace-<grade>}, whole days or blank (none): a claim whose person's grade on its date has a grace
+ * in force on that date is overdue only once its due-by plus the grace is before the sheet's today, and
+ * its late charge's 30-day boundaries count from there (the due-by shown is unchanged);
  * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
  * to-date plus the grace days is before the new today is closed.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
@@ -70,6 +73,8 @@ public final class SettingController {
     public static final String NOTE_THRESHOLD = "note-threshold";
     /** The key prefix of a grade's own terms: {@code terms-A}, {@code terms-B}, {@code terms-C}. */
     public static final String GRADE_TERMS = "terms-";
+    /** The key prefix of a grade's grace days: {@code grace-A}, {@code grace-B}, {@code grace-C}. */
+    public static final String GRADE_GRACE = "grace-";
     /** The key prefix of the permission matrix: {@code perm-<action>}, the roles that may take the
      *  action (comma separated), blank for the standing rule; not dated. */
     public static final String PERM = "perm-";
@@ -97,7 +102,8 @@ public final class SettingController {
     /** Whether a key's value is dated: every setting that carries a figure. */
     static boolean isDated(String key) {
         return FLOOR.equals(key) || LATE_PCT.equals(key) || TERMS.equals(key) || CLERK_LIMIT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())));
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || (key.startsWith(GRADE_TERMS) && GRADES.contains(key.substring(GRADE_TERMS.length())))
+                || (key.startsWith(GRADE_GRACE) && GRADES.contains(key.substring(GRADE_GRACE.length())));
     }
 
     /**
@@ -152,6 +158,12 @@ public final class SettingController {
         int terms(String grade, LocalDate date) {
             String own = grade == null ? null : on(GRADE_TERMS + grade, date);
             return Integer.parseInt(own != null ? own : on(TERMS, date));
+        }
+
+        /** The grace days of {@code grade} in force on {@code date}; null when there are none. */
+        Integer grace(String grade, LocalDate date) {
+            String v = grade == null ? null : on(GRADE_GRACE + grade, date);
+            return v == null ? null : Integer.valueOf(v);
         }
     }
 
@@ -241,6 +253,7 @@ public final class SettingController {
         List<String> keys = new ArrayList<>(List.of(CLERK_LIMIT, FLOOR, TERMS, LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD));
         for (String g : GRADES) {
             keys.add(GRADE_TERMS + g);
+            keys.add(GRADE_GRACE + g);
         }
         return keys;
     }
@@ -357,6 +370,11 @@ public final class SettingController {
         } else if (key.startsWith(GRADE_TERMS)) {
             if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
                 throw new BadRequestResponse("A grade's terms must be a whole number of days, 0 or more, or blank");
+            }
+            value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
+        } else if (key.startsWith(GRADE_GRACE)) {
+            if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
+                throw new BadRequestResponse("A grade's grace days must be a whole number of days, 0 or more, or blank");
             }
             value = raw.isEmpty() ? "" : Integer.toString(Integer.parseInt(raw));
         } else if (CLERK_LIMIT.equals(key) || CAP.equals(key) || PROOF_THRESHOLD.equals(key)

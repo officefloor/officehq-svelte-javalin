@@ -556,7 +556,7 @@ public final class ClaimController {
                                 late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
                                         was.corrects()))),
                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
-                        LocalDate.parse(was.dueBy()));
+                        LocalDate.parse(was.dueBy()), was.personId());
         // A claim whose due is above the note threshold in force on its date is opened only with a note.
         if (opening && (was.note() == null || was.note().isBlank())) {
             LocalDate date = LocalDate.parse(was.date());
@@ -565,7 +565,7 @@ public final class ClaimController {
                 BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
                                 rateOn(c, sheet, was.personId(), date),
                                 late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
-                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()));
+                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId());
                 if (due != null && due.compareTo(threshold) > 0) {
                     throw new ConflictResponse("A claim whose due is above the note threshold needs a note to be opened");
                 }
@@ -679,7 +679,7 @@ public final class ClaimController {
             BigDecimal settledDue = late.withCharge(
                     liveDue(amount, rateOn(c, sheet, was.personId(), date),
                             late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
-                    amount, "OPEN", date, LocalDate.parse(was.dueBy()));
+                    amount, "OPEN", date, LocalDate.parse(was.dueBy()), was.personId());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
                 ps.setBigDecimal(1, settledDue);
@@ -1257,15 +1257,30 @@ public final class ClaimController {
     /**
      * What a sheet's late charge and rounding work from: its today, its late percent and its policy
      * date (the sheet's today when blank). A claim is overdue when it is OPEN (or PENDING) and its
-     * due-by (fixed when it was created) is before today.
+     * due-by (fixed when it was created) plus its grace days is before today: the grace in force on
+     * the claim's date for the grade its person has on that date (none when blank).
      */
-    record Late(LocalDate today, SettingController.Values settings, LocalDate policy) {
+    record Late(LocalDate today, SettingController.Values settings, LocalDate policy,
+            Map<Long, List<PersonController.GradeFrom>> grades) {
 
         static Late of(Connection c, String sheet) throws SQLException {
             LocalDate today = SheetController.today(c, sheet);
             LocalDate policy = SettingController.policyDate(c, sheet);
             return new Late(today, SettingController.values(c, sheet),
-                    policy == null ? today : policy);
+                    policy == null ? today : policy, PersonController.grades(c, sheet));
+        }
+
+        /** The date a claim of the person dated {@code date} due by {@code dueBy} is late from: its
+         *  due-by plus the grace in force on its date for its person's grade on that date. */
+        LocalDate graced(long personId, LocalDate date, LocalDate dueBy) {
+            String grade = PersonController.gradeOn(grades.getOrDefault(personId, List.of()), date);
+            Integer grace = settings.grace(grade, date);
+            return grace == null ? dueBy : dueBy.plusDays(grace);
+        }
+
+        /** Whether an open claim of the person dated {@code date} due by {@code dueBy} is overdue on today. */
+        boolean overdue(long personId, LocalDate date, LocalDate dueBy) {
+            return graced(personId, date, dueBy).isBefore(today);
         }
 
         /** The floor in force on a claim's date {@code date}. */
@@ -1289,15 +1304,17 @@ public final class ClaimController {
 
         /**
          * The figure with its late charge on top: for every full 30 days the claim is overdue, the
-         * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the
+         * late percent in force on that boundary date (its due-by plus grace plus 30, 60, 90 ... days) of the
          * figure, each rounded like the claim, added up; a boundary whose percent is 0.00 adds
          * nothing; then raised to the floor in force on the claim's date {@code date}. A null figure
          * stays null; a correction ({@code amount} below zero) has no late charge and no floor.
          */
-        BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy) {
+        BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate shownDueBy,
+                long personId) {
             if (figure == null || isCorrection(amount)) {
                 return figure;
             }
+            LocalDate dueBy = graced(personId, date, shownDueBy);
             int n = periods(status, dueBy);
             RoundingMode mode = mode(date);
             BigDecimal total = figure;
