@@ -50,6 +50,8 @@
   let gradeFrom = $state('');
   // The person's own terms in whole days; blank for none.
   let terms = $state('');
+  // The person's contact; blank for none. Stored trimmed and lower-cased.
+  let contact = $state('');
   let editingId = $state<number | null>(null);
   // The version of the person the editor loaded, sent back with the save.
   let editingVersion = 0;
@@ -353,6 +355,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    contact = '';
     editingId = null;
   }
 
@@ -365,6 +368,7 @@
     grade = gradeNow(person);
     gradeFrom = '';
     terms = person.terms === null ? '' : String(person.terms);
+    contact = person.contact ?? '';
   }
 
   function cancel(): void {
@@ -403,10 +407,12 @@
       refuse('Type the terms as a whole number of days, or leave them blank for none.');
       return;
     }
+    // A contact already on the sheet is refused by the server, which also tells a stale editor first.
+    const ownContact = contact.trim().toLowerCase();
     busy = true;
     try {
-      if (editingId === null) await addPerson(trimmed, grade, ownTerms);
-      else await updatePerson(editingId, trimmed, grade, from, ownTerms, editingVersion);
+      if (editingId === null) await addPerson(trimmed, grade, ownTerms, ownContact);
+      else await updatePerson(editingId, trimmed, grade, from, ownTerms, ownContact, editingVersion);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
@@ -415,11 +421,14 @@
         name = e.current.name;
         grade = gradeNow(e.current);
         terms = e.current.terms === null ? '' : String(e.current.terms);
+        contact = e.current.contact ?? '';
         error = 'Someone else saved this person meanwhile; the form now shows their values.';
         return;
       }
       refuse(e instanceof HttpError && e.status === 409
-        ? 'That name is already in use on this sheet.'
+        ? /contact/i.test(String((e.body as { title?: string } | null)?.title ?? ''))
+          ? 'That contact is already in use on this sheet.'
+          : 'That name is already in use on this sheet.'
         : editingId === null ? 'Could not add the person.' : 'Could not save the person.');
     } finally {
       busy = false;
@@ -448,6 +457,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" bind:value={terms} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Contact
+      <input data-testid="person-form-contact" bind:value={contact} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save'}</button>
     {#if editingId !== null}
@@ -523,7 +536,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -539,6 +552,7 @@
           <td data-testid="person-name">{person.name}</td>
           <td data-testid="person-grade">{gradeNow(person)}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
+          <td data-testid="person-contact">{person.contact ?? ''}</td>
           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
           <td data-testid="person-due-total">{personDue(person)}</td>
           <td data-testid="person-excess">{personExcess(person)}</td>
@@ -645,7 +659,7 @@
     </tbody>
     <tfoot>
       <tr>
-        <th colspan="3">Claimed total</th>
+        <th colspan="4">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
         <td></td>

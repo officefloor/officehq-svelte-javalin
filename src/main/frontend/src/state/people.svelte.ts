@@ -38,6 +38,8 @@ export interface Person {
   patrons: number[];
   /** The person's own terms (whole days), first for the due-by of their new claims; null: none. */
   terms: number | null;
+  /** The person's contact, trimmed and lower-cased; null: none. */
+  contact: string | null;
 }
 
 export interface Hold {
@@ -162,10 +164,10 @@ export async function loadPeople(sheet: string): Promise<void> {
   people.list = list;
 }
 
-/** Adds a person with their own terms (blank: none). */
-export async function addPerson(name: string, grade: Grade, terms: string): Promise<void> {
+/** Adds a person with their own terms and contact (blank: none). */
+export async function addPerson(name: string, grade: Grade, terms: string, contact: string): Promise<void> {
   const sheet = people.sheet;
-  const added = await postJson<Person>(base(sheet), { name, grade, terms });
+  const added = await postJson<Person>(base(sheet), { name, grade, terms, contact });
   if (people.sheet === sheet) people.list.push(added);
 }
 
@@ -176,7 +178,7 @@ function replace(person: Person): void {
 
 /** Saves a person against the version its editor loaded, recording the grade from `gradeFrom`
  *  (blank: the sheet's today; with the grade left as the row showed it, records no grade) and their
- *  own terms (blank: none); rejects
+ *  own terms and contact (blank: none); rejects
  *  with StaleEdit when someone else saved the person since. */
 export async function updatePerson(
   id: number,
@@ -184,12 +186,13 @@ export async function updatePerson(
   grade: Grade,
   gradeFrom: string,
   terms: string,
+  contact: string,
   version: number,
 ): Promise<void> {
   const sheet = people.sheet;
   let saved: Person;
   try {
-    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, version });
+    saved = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, version });
   } catch (e) {
     const body = e instanceof HttpError ? (e.body as { error?: string; current?: Person } | null) : null;
     if (body?.error === 'stale' && body.current) {
