@@ -250,6 +250,11 @@ export function sheetTags(): string[] {
   return [...all].sort();
 }
 
+/** Every calendar month (yyyy-mm) that any claim on the sheet is dated in, sorted. */
+export function sheetMonths(): string[] {
+  return [...new Set(claims.list.map((c) => c.date.slice(0, 7)))].sort();
+}
+
 export async function addClaim(personId: number, input: ClaimInput): Promise<void> {
   const sheet = claims.sheet;
   const added = await postJson<Claim>(

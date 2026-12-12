@@ -261,6 +261,19 @@ export function tagDueTotal(tag: string, everyone: Person[]): string {
   );
 }
 
+/** The due of the claims dated in a calendar month (yyyy-mm) that count, across everyone. */
+export function monthDueTotal(month: string, everyone: Person[]): string {
+  return shown(
+    everyone.reduce(
+      (sum, p) =>
+        claimsOf(p.id)
+          .filter((c) => counts(c) && c.date.slice(0, 7) === month)
+          .reduce((s, c) => s + (claimDueCents(c, p) ?? 0n), sum),
+      0n,
+    ),
+  );
+}
+
 /** Every person's due-total added up; a person whose due-total is n/a is skipped. */
 export function dueTotal(people: Person[]): string {
   return shown(people.reduce((sum, p) => sum + (personDueCents(p) ?? 0n), 0n));
