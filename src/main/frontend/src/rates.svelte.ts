@@ -145,11 +145,31 @@ export function claimDueCents(c: Claim, person: Person): bigint | null {
   return figure === null ? null : figure + lateCents(c, figure);
 }
 
-/** A person's due-total: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.
+/** A person's due-total, at most the sheet's cap: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.
  *  When their grade in force today has no rate today it is null (n/a), unless a settled or stated
  *  claim, or one dated under another grade or on or before today (under a rate since ended), keeps a figure:
  *  then it is the sum of the figures there are. */
 export function personDueCents(list: Claim[], person: Person): bigint | null {
+  const sum = personSumCents(list, person);
+  const cap = capCents();
+  return sum === null || cap === null || sum <= cap ? sum : cap;
+}
+
+/** How far the sum of a person's figures is above the sheet's cap: 0 when it is not (or when there is
+ *  no cap, or the due-total is n/a). */
+export function personExcessCents(list: Claim[], person: Person): bigint {
+  const sum = personSumCents(list, person);
+  const cap = capCents();
+  return sum === null || cap === null || sum <= cap ? 0n : sum - cap;
+}
+
+/** The sheet's cap in cents, or null when there is none. */
+function capCents(): bigint | null {
+  return settings.cap === null ? null : hundredths(settings.cap);
+}
+
+/** The sum of a person's figures, before the cap: null when it is n/a. */
+function personSumCents(list: Claim[], person: Person): bigint | null {
   const counting = list.filter(counts);
   const today = gradeOf(person);
   // A figure is kept by a settled or stated claim, or by one dated under another grade than today's.

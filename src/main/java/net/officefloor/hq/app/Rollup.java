@@ -97,6 +97,7 @@ public final class Rollup {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
+        BigDecimal cap = SettingsController.cap(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
@@ -150,7 +151,7 @@ public final class Rollup {
             // As the due-total is shown: n/a when the grade in force today has no rate today and no claim
             // keeps a figure (settled, stated, dated under another grade, or dated on or before today).
             BigDecimal personDue = pct(rates, gradeOn(grades, id, today), today) == null && !anyFixed.getOrDefault(id, false)
-                    ? null : due.getOrDefault(id, BigDecimal.ZERO);
+                    ? null : SettingsController.capped(due.getOrDefault(id, BigDecimal.ZERO), cap);
             people.put(id, new Figures(e.getValue(), personClaimed, personDue));
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {

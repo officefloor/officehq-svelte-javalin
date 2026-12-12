@@ -8,7 +8,7 @@
     selectedClaims,
   } from '../claims.svelte';
   import { periodOf } from '../periods.svelte';
-  import { claimDueCents, personDueCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
+  import { claimDueCents, personDueCents, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -16,6 +16,8 @@
   const live = $derived(liveClaims(person, claims));
   const claimed = $derived(sumAmounts(live));
   const dueTotal = $derived(showDue(personDueCents(live, person)));
+  // How far the sum of their figures is above the sheet's cap (0.00 when it is not).
+  const excess = $derived(showHundredths(personExcessCents(live, person)));
   // The counting claims that are OPEN past their due-by.
   const overdue = $derived(overdueOf(live, person));
 
@@ -296,6 +298,7 @@
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+    <span>Excess <span data-testid="person-excess">{excess}</span></span>
     <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
       totalling <span data-testid="person-overdue-total">{showHundredths(overdue.cents)}</span></span>
     <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>

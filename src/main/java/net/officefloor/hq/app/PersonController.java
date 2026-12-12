@@ -266,6 +266,7 @@ public final class PersonController {
             if (ClaimController.pct(c, sheet, gradeOn(grades, today), today) == null && !anyFixed) {
                 total = null;
             }
+            total = SettingsController.capped(total, SettingsController.cap(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                 for (Map.Entry<Long, BigDecimal> e : bound.entrySet()) {

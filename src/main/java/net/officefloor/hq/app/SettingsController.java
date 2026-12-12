@@ -21,7 +21,7 @@ import java.time.format.ResolverStyle;
 
 /**
  * A sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit,
- * the floor, the terms, the late percent, the policy date and the period numbering from-date.
+ * the floor, the cap, the terms, the late percent, the policy date and the period numbering from-date.
  */
 public final class SettingsController {
 
@@ -53,6 +53,8 @@ public final class SettingsController {
             Map<String, Object> m = new HashMap<>();
             m.put("clerkLimit", limit == null ? null : limit.setScale(2).toPlainString());
             m.put("floor", floor(c, sheet).setScale(2).toPlainString());
+            BigDecimal cap = cap(c, sheet);
+            m.put("cap", cap == null ? null : cap.setScale(2).toPlainString());
             m.put("terms", terms(c, sheet));
             m.put("gradeTerms", gradeTerms(c, sheet));
             m.put("latePct", latePct(c, sheet).setScale(2).toPlainString());
@@ -106,6 +108,7 @@ public final class SettingsController {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         boolean setLimit = body.containsKey("clerkLimit");
         boolean setFloor = body.containsKey("floor");
+        boolean setCap = body.containsKey("cap");
         boolean setTerms = body.containsKey("terms");
         boolean setLate = body.containsKey("latePct");
         boolean setPolicy = body.containsKey("policyDate");
@@ -140,6 +143,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("The floor must be 0.00 or more, with up to two decimals");
                 }
                 floor = new BigDecimal(text).setScale(2);
+            }
+        }
+        BigDecimal cap = null;
+        if (setCap) {
+            String text = text(body.get("cap"));
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("The cap must be 0.00 or more, with up to two decimals");
+                }
+                cap = new BigDecimal(text).setScale(2);
             }
         }
         int terms = DEFAULT_TERMS;
@@ -207,6 +220,17 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, by, "key=floor", "value=" + floor.toPlainString());
                 Rollup.audit(c, sheet, by, before);
             }
+            if (setCap) {
+                // The cap bounds every due-total, so the figures it moves are told after it.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET cap = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, cap);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=cap", "value=" + (cap == null ? "" : cap.toPlainString()));
+                Rollup.audit(c, sheet, by, before);
+            }
             if (setTerms) {
                 // A claim's due-by is fixed when it is created, so the terms move no claim already made.
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
@@ -272,6 +296,8 @@ public final class SettingsController {
             Map<String, Object> m = new HashMap<>();
             m.put("clerkLimit", nowLimit == null ? null : nowLimit.setScale(2).toPlainString());
             m.put("floor", nowFloor.setScale(2).toPlainString());
+            BigDecimal nowCap = cap(c, sheet);
+            m.put("cap", nowCap == null ? null : nowCap.setScale(2).toPlainString());
             m.put("terms", nowTerms);
             m.put("gradeTerms", gradeTerms(c, sheet));
             m.put("latePct", nowLate.setScale(2).toPlainString());
@@ -345,6 +371,21 @@ public final class SettingsController {
                 return floor == null ? DEFAULT_FLOOR : floor;
             }
         }
+    }
+
+    /** The sheet's cap, or null when there is none: a person's due-total is at most this figure. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
+    /** A due-total under the cap: at most the cap; n/a (null) and no cap leave it as it is. */
+    static BigDecimal capped(BigDecimal due, BigDecimal cap) {
+        return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap;
     }
 
     /** The terms of a sheet before they are ever set, in days. */

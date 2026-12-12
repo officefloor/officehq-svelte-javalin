@@ -11,6 +11,7 @@
   // already shows still saves it.
   let limit = $state('');
   let floor = $state('');
+  let cap = $state('');
   let terms = $state('');
   // Terms per grade: blank means the grade uses the sheet's terms.
   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
@@ -18,7 +19,7 @@
   let latePct = $state('');
   let policyDate = $state('');
   let periodNumberingFrom = $state('');
-  let touched = $state({ limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -26,6 +27,10 @@
   $effect(() => {
     const inForce = settings.floor;
     if (!touched.floor) floor = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.cap ?? '';
+    if (!touched.cap) cap = inForce;
   });
   $effect(() => {
     const inForce = String(settings.terms);
@@ -84,7 +89,7 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const values: { clerkLimit?: string; floor?: string; terms?: string; 'terms-A'?: string; 'terms-B'?: string; 'terms-C'?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
+    const values: { clerkLimit?: string; floor?: string; cap?: string; terms?: string; 'terms-A'?: string; 'terms-B'?: string; 'terms-C'?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
     if (touched.limit) {
       const value = limit.trim();
       if (value && !LIMIT.test(value)) {
@@ -100,6 +105,14 @@
         return;
       }
       values.floor = value;
+    }
+    if (touched.cap) {
+      const value = cap.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The cap must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.cap = value;
     }
     if (touched.terms) {
       const value = terms.trim();
@@ -145,7 +158,7 @@
     pending.settings = true;
     try {
       await saveSettings(values);
-      touched = { limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
       gradeTermsTouched = { A: false, B: false, C: false };
     } catch {
       settingsError = 'Could not save the settings.';
@@ -168,6 +181,11 @@
         onfocus={() => (touched.floor = true)} oninput={() => (touched.floor = true)} />
     </label>
     <span>In force: <strong data-testid="setting-floor-current">{settings.floor}</strong></span>
+    <label>Cap
+      <input data-testid="setting-cap" inputmode="decimal" placeholder="no cap" bind:value={cap}
+        onfocus={() => (touched.cap = true)} oninput={() => (touched.cap = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-cap-current">{settings.cap ?? ''}</strong></span>
     <label>Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" placeholder="14" bind:value={terms}
         onfocus={() => (touched.terms = true)} oninput={() => (touched.terms = true)} />
