@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, setRole, saveSettings, loadSettings, ROLES, LIMIT, DAYS, DATE, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
+  import { settings, setRole, saveSettings, loadSettings, ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
   import { GRADES, type Grade } from '../people.svelte';
@@ -73,6 +73,15 @@
   $effect(() => {
     const inForce = settings.periodNumberingFrom;
     if (!touched.periodNumberingFrom) periodNumberingFrom = inForce;
+  });
+  // The permission matrix: each action's roles, comma separated; blank keeps the standing rule.
+  let perms = $state<Record<PermAction, string>>({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
+  let permsTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  $effect(() => {
+    for (const a of PERM_ACTIONS) {
+      const inForce = settings.permissions[a];
+      if (!permsTouched[a]) perms[a] = inForce;
+    }
   });
   let settingsError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
@@ -198,9 +207,19 @@
       }
       values.periodNumberingFrom = value;
     }
+    for (const a of PERM_ACTIONS) {
+      if (!permsTouched[a]) continue;
+      const roles = perms[a].split(',').map((r) => r.trim()).filter((r) => r !== '');
+      if (roles.some((r) => !(ROLES as string[]).includes(r))) {
+        settingsError = `The roles of ${a} must be clerk or steward, separated by commas.`;
+        return;
+      }
+      values[`perm-${a}`] = roles.join(',');
+    }
     pending.settings = true;
     try {
       await saveSettings(values);
+      permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
       touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, policyDate: false, periodNumberingFrom: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       from = { ...NO_FROM };
@@ -290,6 +309,15 @@
         onfocus={() => (touched.periodNumberingFrom = true)} oninput={() => (touched.periodNumberingFrom = true)} />
     </label>
     <span>In force: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></span>
+    <h3>Permissions</h3>
+    <p>Roles that may take each action, comma separated; blank keeps the standing rule.</p>
+    {#each PERM_ACTIONS as a (a)}
+      <label>{a}
+        <input data-testid="setting-perm-{a}" placeholder={a === 'reassign' || a === 'reopen' ? 'steward' : 'clerk,steward'} bind:value={perms[a]}
+          onfocus={() => (permsTouched[a] = true)} oninput={() => (permsTouched[a] = true)} />
+      </label>
+      <span>In force: <strong data-testid="setting-perm-{a}-current">{settings.permissions[a]}</strong></span>
+    {/each}
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

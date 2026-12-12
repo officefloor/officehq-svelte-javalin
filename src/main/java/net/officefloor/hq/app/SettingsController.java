@@ -96,6 +96,7 @@ public final class SettingsController {
             dated.put(key, values);
         }
         m.put("dated", dated);
+        m.put("permissions", permissions(c, sheet));
         return m;
     }
 
@@ -205,6 +206,27 @@ public final class SettingsController {
                 }
             }
         }
+        Map<String, String> perms = new LinkedHashMap<>();
+        for (String action : ACTIONS) {
+            String field = "perm-" + action;
+            if (!body.containsKey(field)) {
+                continue;
+            }
+            List<String> roles = new ArrayList<>();
+            for (String part : text(body.get(field)).split(",")) {
+                String r = part.trim();
+                if (r.isEmpty()) {
+                    continue;
+                }
+                if (!ROLES.contains(r)) {
+                    throw new BadRequestResponse("The roles of " + action + " must be clerk or steward, separated by commas");
+                }
+                if (!roles.contains(r)) {
+                    roles.add(r);
+                }
+            }
+            perms.put(action, String.join(",", roles));
+        }
         LocalDate numbering = null;
         if (setNumbering) {
             String text = text(body.get("periodNumberingFrom"));
@@ -272,6 +294,25 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=period-numbering-from",
                         "value=" + (numbering == null ? "" : numbering.toString()));
+            }
+            for (Map.Entry<String, String> e : perms.entrySet()) {
+                if (e.getValue().isEmpty()) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.setString(3, e.getValue());
+                        ps.executeUpdate();
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=perm-" + e.getKey(), "value=" + e.getValue());
             }
             Map<String, Object> m = inForce(c, sheet);
             c.commit();
@@ -430,6 +471,39 @@ public final class SettingsController {
                 return rs.next() ? rs.getString(1) : CLERK;
             }
         }
+    }
+
+    /** The actions the permission matrix covers. */
+    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+
+    /** The roles that may take an action under the standing rule (a blank matrix entry). */
+    static Set<String> standing(String action) {
+        return "reassign".equals(action) || "reopen".equals(action) ? Set.of(STEWARD) : ROLES;
+    }
+
+    /** The permission matrix of a sheet as set: each action and its roles ("" when blank: the standing rule). */
+    static Map<String, String> permissions(Connection c, String sheet) throws SQLException {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (String action : ACTIONS) {
+            m.put(action, "");
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT action, roles FROM sheet_permission WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    m.put(rs.getString(1), rs.getString(2));
+                }
+            }
+        }
+        return m;
+    }
+
+    /** Whether a user's role on a sheet may take an action of the permission matrix. */
+    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+        String set = permissions(c, sheet).getOrDefault(action, "");
+        Set<String> roles = set.isEmpty() ? standing(action) : Set.of(set.split(","));
+        return roles.contains(roleOf(c, sheet, user));
     }
 
     /** The clerk limit in force on the sheet's today, or null when there is none. */

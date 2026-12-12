@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNeedsProof } from '../api/http';
+  import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof } from '../api/http';
   import {
     takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
@@ -175,6 +175,8 @@
           ? 'The claim is due above the clerk limit; a steward must settle it.'
           : isNotSteward(e)
           ? `Only a steward can ${action} a claim.`
+          : isNotAllowed(e)
+          ? `Your role may not ${action} a claim.`
           : e instanceof HttpError && e.status === 403
           ? `The user who opened a claim cannot ${action} it.`
           : `Could not ${action} the claim.`,
@@ -262,7 +264,7 @@
       rowError = {
         id: c.id,
         message: isNotSteward(e)
-          ? 'Only a steward can move a claim.'
+          ? 'Your role may not move a claim.'
           : isPeriodClosed(e)
           ? 'The claim is dated inside a closed period.'
           : isPersonRetired(e)

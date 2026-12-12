@@ -386,6 +386,10 @@ public final class ClaimController {
             }
         }
         PeriodController.refuseIfClosed(c, sheet, f.date);
+        // The permission matrix decides which roles may open, settle or void.
+        if (SettingsController.ACTIONS.contains(action) && !SettingsController.allowed(c, sheet, user, action)) {
+            throw new ForbiddenResponse("Your role may not " + action + " a claim", Map.of("reason", "NOT_ALLOWED"));
+        }
         if (!t.from().contains(status)) {
             throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
         }
@@ -784,8 +788,8 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                throw new ForbiddenResponse("Only a steward can move a claim", Map.of("reason", "NOT_STEWARD"));
+            if (!SettingsController.allowed(c, sheet, user, "reassign")) {
+                throw new ForbiddenResponse("Your role may not move a claim", Map.of("reason", "NOT_STEWARD"));
             }
             long fromId;
             String fromName;

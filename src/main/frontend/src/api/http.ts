@@ -63,3 +63,10 @@ export function isNotSteward(e: unknown): boolean {
   const details = (e.body as { details?: { reason?: string } } | null)?.details;
   return details?.reason === 'NOT_STEWARD';
 }
+
+/** Whether a failure is the store refusing an action the permission matrix does not allow the user's role. */
+export function isNotAllowed(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 403) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'NOT_ALLOWED';
+}

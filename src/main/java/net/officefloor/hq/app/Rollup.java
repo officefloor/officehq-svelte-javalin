@@ -240,8 +240,11 @@ public final class Rollup {
                 while (rs.next()) {
                     // Counted by its status at the end of the period's last day, under the live rules.
                     String then = rs.getString(10);
+                    // A hold leaves out only a claim still OPEN or PENDING; one voided or settled since is not held.
+                    String now = rs.getString(7);
+                    boolean held = rs.getBoolean(11) && ("OPEN".equals(now) || "PENDING".equals(now));
                     boolean counts = "SETTLED".equals(then) || ("OPEN".equals(then) && rs.getBoolean(5))
-                            || (("OPEN".equals(then) || "PENDING".equals(then)) && !rs.getBoolean(11));
+                            || (("OPEN".equals(then) || "PENDING".equals(then)) && !held);
                     if (!counts) {
                         continue;
                     }

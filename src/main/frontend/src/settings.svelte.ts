@@ -20,7 +20,15 @@ export type DatedValues = { from: string; value: string | null }[];
 type Dated = { floor: DatedValues; 'late-pct': DatedValues };
 const NO_DATED: Dated = { floor: [], 'late-pct': [] };
 
-type Saved = { dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string };
+/** The actions of the permission matrix. */
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export type PermAction = (typeof PERM_ACTIONS)[number];
+/** For each action, the roles that may take it as a comma separated list; '' keeps the standing rule
+ *  (open, settle, void and close by clerk and steward; reassign and reopen by steward). */
+export type Permissions = Record<PermAction, string>;
+const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+
+type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string };
 
 /** Every value is the one in force on the sheet's today.
  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
@@ -33,7 +41,7 @@ type Saved = { dated: Dated;  clerkLimit: string | null; proofThreshold: string 
  *  which (while the sheet's today is on or after it) a claim opened is numbered within its period, or
  *  '' when off; `proofThreshold` is the two-decimal figure above which a claim's due needs a proof before
  *  it is settled or approved (the one in force on the claim's date counts), or null when there is none. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', dated: { ...NO_DATED } as Dated, roles: [] as RoleEntry[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[] });
 
 /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
 function inForceOn(values: DatedValues, date: string, start: string): string {
@@ -79,6 +87,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.policyDate = '';
     settings.periodNumberingFrom = '';
     settings.dated = { ...NO_DATED };
+    settings.permissions = { ...NO_PERMISSIONS };
     settings.roles = [];
   }
   if (!sheet) return;
@@ -94,6 +103,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.policyDate = s.policyDate;
     settings.periodNumberingFrom = s.periodNumberingFrom;
     settings.dated = s.dated;
+    settings.permissions = s.permissions;
     settings.roles = s.roles;
   }
 }
@@ -111,7 +121,7 @@ export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'te
 export type DatedKey = (typeof DATED_KEYS)[number];
 
 /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
-export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom', string>>;
+export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | `perm-${PermAction}`, string>>;
 
 /** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit, cap or proof threshold means none, a blank floor, terms or late percent the
  *  default, blank terms of a grade the sheet's terms, a blank policy date the sheet's today, a blank period numbering from-date turns it off. */
@@ -129,5 +139,6 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
     settings.policyDate = r.policyDate;
     settings.periodNumberingFrom = r.periodNumberingFrom;
     settings.dated = r.dated;
+    settings.permissions = r.permissions;
   }
 }

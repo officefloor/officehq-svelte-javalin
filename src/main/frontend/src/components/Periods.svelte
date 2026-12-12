@@ -24,6 +24,8 @@
         id: p.id,
         message: e instanceof HttpError && e.status === 409
           ? 'The period is already closed.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not close a period.'
           : 'Could not close the period.',
       };
     }
@@ -37,7 +39,7 @@
       rowError = {
         id: p.id,
         message: e instanceof HttpError && e.status === 403
-          ? 'Only a steward may reopen a period.'
+          ? 'Your role may not reopen a period.'
           : e instanceof HttpError && e.status === 409
             ? 'The period is not closed.'
             : 'Could not reopen the period.',
