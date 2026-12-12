@@ -1,5 +1,5 @@
 // The active sheet's rates for each grade (a percent, two decimals, each in force from its
-// from-date), and the dues they give.
+// from-date through its to-date, when it has one), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, type Claim } from './claims.svelte';
@@ -13,6 +13,8 @@ export interface Rate {
   pct: string; // two decimals, e.g. "12.50"
   /** In force from this date (yyyy-mm-dd); null: from the beginning of time. */
   from: string | null;
+  /** Applies through this date (yyyy-mm-dd); null: no end. */
+  to: string | null;
 }
 
 export const rates = $state({ sheet: '', list: [] as Rate[] });
@@ -31,26 +33,40 @@ export function fetchRates(sheet: string): Promise<Rate[]> {
   return getJson<Rate[]>(base(sheet));
 }
 
-/** Sets a grade's rate from a from-date (blank: from the beginning of time), replacing the rate
- *  the grade already has for that from-date. */
-export async function setRate(grade: Grade, pct: string, from: string): Promise<void> {
+/** Sets a grade's rate from a from-date (blank: from the beginning of time) through a to-date
+ *  (blank: no end), replacing the rate the grade already has for that from-date. */
+export async function setRate(grade: Grade, pct: string, from: string, to: string): Promise<void> {
   const sheet = rates.sheet;
-  const saved = await postJson<Rate>(base(sheet), { grade, pct, from });
+  const saved = await postJson<Rate>(base(sheet), { grade, pct, from, to });
   if (rates.sheet !== sheet) return;
   const i = rates.list.findIndex((r) => r.grade === saved.grade && r.from === saved.from);
   if (i >= 0) rates.list[i] = saved;
   else rates.list.push(saved);
 }
 
-/** The grade's rate in force on `date`: the one whose from-date is the latest on or before it (a
- *  rate with no from-date applies from the beginning of time); null when there is none. */
-export function rateOn(grade: Grade, date: string): string | null {
+/** The grade's rate whose from-date is the latest on or before `date` (a rate with no from-date
+ *  applies from the beginning of time), whether or not it has ended; null when there is none. */
+function latestRate(grade: Grade, date: string): Rate | null {
   let best: Rate | null = null;
   for (const r of rates.list) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
   }
-  return best?.pct ?? null;
+  return best;
+}
+
+/** Whether the grade's rate that would apply on `date` ended (its to-date) before it. */
+function rateEnded(grade: Grade, date: string): boolean {
+  const best = latestRate(grade, date);
+  return best !== null && best.to !== null && best.to < date;
+}
+
+/** The grade's rate in force on `date`: the one whose from-date is the latest on or before it,
+ *  unless its to-date is before `date`; null when there is none. */
+export function rateOn(grade: Grade, date: string): string | null {
+  const best = latestRate(grade, date);
+  if (best === null || (best.to !== null && best.to < date)) return null;
+  return best.pct;
 }
 
 /** The grade's rate in force on the sheet's today. */
@@ -151,13 +167,16 @@ export function claimDue(claim: Claim, person: Person): string {
 
 /** A person's due-total: the sum of their counted claims' figures (a claim with no figure adds
  *  nothing). n/a when their grade has no rate on the sheet's today, unless a counted claim keeps a
- *  figure (settled, stated, or due at another grade: the one in force on the claim's date). */
+ *  figure (settled, stated, due at another grade: the one in force on the claim's date, or due at
+ *  a rate when the grade's rate has run out by today). */
 function personDueCents(person: Person): bigint | null {
   const counted = claimsOf(person.id).filter(counts);
   const now = gradeNow(person);
-  // A due at another grade (the one in force on the claim's date) is a figure of its own too.
+  const ended = rateEnded(now, session.today);
+  // A due at another grade (the one in force on the claim's date), or any due once the grade's
+  // rate has run out by today, is a figure of its own too.
   const ownFigure = (c: Claim) =>
-    keepsFigure(c) || (gradeOn(person, c.date) !== now && claimDueCents(c, person) !== null);
+    keepsFigure(c) || ((ended || gradeOn(person, c.date) !== now) && claimDueCents(c, person) !== null);
   if (rateOf(now) === null && !counted.some(ownFigure)) return null;
   return counted.reduce((sum, c) => sum + (claimDueCents(c, person) ?? 0n), 0n);
 }

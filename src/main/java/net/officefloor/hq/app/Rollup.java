@@ -78,7 +78,7 @@ public final class Rollup {
         return take(c, sheet);
     }
 
-    private record Rate(String grade, BigDecimal pct, LocalDate from) {
+    private record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
     }
 
     private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
@@ -187,13 +187,14 @@ public final class Rollup {
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> rates = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
                     rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2),
-                            from == null ? null : from.toLocalDate()));
+                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate()));
                 }
             }
         }
@@ -233,6 +234,9 @@ public final class Rollup {
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     String gradeToday = PersonController.gradeOn(personGrades, today);
+                    // A grade whose rate ran out by today: a claim's due at a rate it had before is a
+                    // figure of its own.
+                    boolean ended = rateEnded(rates, gradeToday, today);
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         claimed = claimed.add(cl.amount());
@@ -240,7 +244,7 @@ public final class Rollup {
                         // A figure of its own: settled, stated, or due at another grade (the one in
                         // force on the claim's date).
                         kept |= cl.settledDue() != null || (ClaimController.bound(cl.status(), cl.stated()) && figure != null) || (figure != null
-                                && !Objects.equals(PersonController.gradeOn(personGrades, cl.date()), gradeToday));
+                                && (ended || !Objects.equals(PersonController.gradeOn(personGrades, cl.date()), gradeToday)));
                         if (figure != null) {
                             due = due.add(figure);
                         }
@@ -257,8 +261,23 @@ public final class Rollup {
         return new Snapshot(sheet, people, money(claimedTotal), money(dueTotal));
     }
 
-    /** The grade's rate in force on {@code date}: the latest from-date on or before it; null when none. */
+    /**
+     * The grade's rate in force on {@code date}: the one with the latest from-date on or before it,
+     * unless its to-date is before {@code date}; null when none.
+     */
     private static BigDecimal rateOn(List<Rate> rates, String grade, LocalDate date) {
+        Rate best = latest(rates, grade, date);
+        return best == null || (best.to() != null && best.to().isBefore(date)) ? null : best.pct();
+    }
+
+    /** Whether the grade's rate that would apply on {@code date} ended (its to-date) before it. */
+    private static boolean rateEnded(List<Rate> rates, String grade, LocalDate date) {
+        Rate best = latest(rates, grade, date);
+        return best != null && best.to() != null && best.to().isBefore(date);
+    }
+
+    /** The grade's rate with the latest from-date on or before {@code date}; null when none. */
+    private static Rate latest(List<Rate> rates, String grade, LocalDate date) {
         Rate best = null;
         for (Rate r : rates) {
             if (!Objects.equals(r.grade(), grade) || (r.from() != null && r.from().isAfter(date))) {
@@ -269,7 +288,7 @@ public final class Rollup {
                 best = r;
             }
         }
-        return best == null ? null : best.pct();
+        return best;
     }
 
     private static String money(BigDecimal v) {
