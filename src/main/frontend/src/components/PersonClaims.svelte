@@ -679,6 +679,13 @@
     } catch (e) {
       const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
       error = `${editingId === null ? 'Could not add the claim' : 'Could not save the claim'}${title ? `: ${title}` : '.'}`;
+      // A save the stored claim refuses (409) cannot go through as typed: the editor closes, its
+      // lock released, and the form is back to adding (the error stays until the form changes).
+      if (editingId !== null && e instanceof HttpError && e.status === 409) {
+        const closing = editingId;
+        void unlockClaim(closing).catch(() => undefined);
+        reset();
+      }
     } finally {
       busy = false;
     }
