@@ -22,6 +22,7 @@
     addAlias,
     mergePerson,
     transferPerson,
+    undoTransfer,
     isRetired,
     poolMemberRetired,
     poolMemberHeld,
@@ -246,6 +247,25 @@
         message: e instanceof HttpError && e.status === 409
           ? 'Only a steward can transfer a person who is not retired, to another sheet without their contact (a name or alias there must belong to one person, not retired, to merge into).'
           : 'Could not transfer the person.',
+      };
+    } finally {
+      transferring.delete(person.id);
+    }
+  }
+
+  async function transferUndo(person: Person): Promise<void> {
+    if (transferring.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    transferring.add(person.id);
+    try {
+      await undoTransfer(person.id);
+    } catch (e) {
+      rowError = {
+        id: person.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'Only a steward can undo a transfer, on the day the person arrived by it.'
+          : 'Could not undo the transfer.',
       };
     } finally {
       transferring.delete(person.id);
@@ -1035,6 +1055,9 @@
               }}
             />
             <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
+            {#if person.origin}
+              <button type="button" data-testid="person-transfer-undo" onclick={() => transferUndo(person)}>Undo transfer</button>
+            {/if}
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <input
               type="date"

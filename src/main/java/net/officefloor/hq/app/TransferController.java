@@ -75,6 +75,74 @@ public final class TransferController {
         Transferred done = Audit.held(() -> Database.transaction(c -> {
             // The other sheet starts empty when its id was never used, as loading it would.
             exec(c, "MERGE INTO sheet (id) KEY (id) VALUES (?)", to);
+            return move(c, sheet, to, personId, by);
+        }));
+        ctx.json(done);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/transfer-undo — on the sheet a transfer brought the
+     * person to, a steward undoes it on the same sheet's today they arrived: the person is
+     * transferred back to the sheet they came from by the transfer's rules and audit lines, then this
+     * sheet writes PERSON_TRANSFER_UNDONE (and the figures that moved). Refused (409) for anyone but
+     * a steward, a person who did not arrive by a transfer, or on any later day (and whatever a
+     * transfer refuses); 404 when the person is not on the sheet. A refusal writes nothing.
+     */
+    public static void undo(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Transferred done = Audit.held(() -> Database.transaction(c -> {
+            String from;
+            LocalDate on;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT transferred_from, transferred_on FROM person WHERE id = ? AND sheet_id = ?"
+                            + " AND merged_into IS NULL AND transferred_to IS NULL")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new io.javalin.http.NotFoundResponse("No such person");
+                    }
+                    from = rs.getString(1);
+                    java.sql.Date d = rs.getDate(2);
+                    on = d == null ? null : d.toLocalDate();
+                }
+            }
+            if (from == null || on == null) {
+                throw new ConflictResponse("The person did not arrive by a transfer");
+            }
+            // Both sheets are locked in the transfer's order; this sheet's figures before the undo.
+            Rollup.Snapshot here;
+            if (sheet.compareTo(from) < 0) {
+                here = Rollup.before(c, sheet);
+                Rollup.before(c, from);
+            } else {
+                Rollup.before(c, from);
+                here = Rollup.before(c, sheet);
+            }
+            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
+                throw new ConflictResponse("Only a steward can undo a transfer");
+            }
+            if (!on.equals(SheetController.today(c, sheet))) {
+                throw new ConflictResponse("A transfer can only be undone on the day the person arrived");
+            }
+            PersonController.Person person = PersonController.person(c, sheet, personId);
+            Transferred back = move(c, sheet, from, personId, by);
+            Audit.change("PERSON_TRANSFER_UNDONE", sheet, by, "name=" + person.name(), "to=" + from);
+            here.audit(c, by);
+            return back;
+        }));
+        ctx.json(done);
+    }
+
+    /**
+     * Transfers the person {@code personId} from the sheet to the sheet {@code to} (which exists), by
+     * the transfer's rules, writing its audit lines: their id there.
+     */
+    private static Transferred move(Connection c, String sheet, String to, long personId, String by)
+            throws SQLException {
+        {
             // Both sheets are locked, always in the same order, so two transfers never wait on each other.
             Rollup.Snapshot here;
             Rollup.Snapshot there;
@@ -128,8 +196,7 @@ public final class TransferController {
             }
             there.audit(c, by);
             return new Transferred(to, newId);
-        }));
-        ctx.json(done);
+        }
     }
 
     /** The person's name and aliases. */
@@ -213,6 +280,8 @@ public final class TransferController {
             ps.executeUpdate();
             newId = generated(ps);
         }
+        exec(c, "UPDATE person SET transferred_on = ? WHERE id = ?", java.sql.Date.valueOf(SheetController.today(c, to)),
+                newId);
         ClaimController.useTags(c, to, person.tags());
         exec(c, "INSERT INTO person_grade (sheet_id, person_id, grade, from_date)"
                 + " SELECT ?, ?, grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?",

@@ -434,6 +434,15 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
   await reloadAfterLeaving(sheet);
 }
 
+/** Undoes the transfer that brought the person to this sheet (only on the sheet's today they
+ *  arrived): they are transferred back to the sheet they came from. The people, claims, pools and
+ *  watches are re-read once done. */
+export async function undoTransfer(id: number): Promise<void> {
+  const sheet = people.sheet;
+  await postJson<unknown>(`${base(sheet)}/${id}/transfer-undo`, {});
+  await reloadAfterLeaving(sheet);
+}
+
 /** Re-reads what a person leaving the sheet changed: its people, claims, pools and watches. */
 async function reloadAfterLeaving(sheet: string): Promise<void> {
   if (people.sheet !== sheet) return;
