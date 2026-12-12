@@ -202,3 +202,24 @@ export async function bulkOpenClaims(ids: number[]): Promise<BulkOpenResult> {
   }
   return result;
 }
+
+export interface BulkSettleResult {
+  settled: number;
+  refused: number;
+  claims: Claim[];
+}
+
+/** Settles every given claim that can be settled, by the single settle's rules (a clerk's claim
+ *  above the limit goes PENDING and counts as settled); the rest are left as they are. Puts the
+ *  changed claims on the list. */
+export async function bulkSettleClaims(ids: number[]): Promise<BulkSettleResult> {
+  const sheet = claims.sheet;
+  const result = await postJson<BulkSettleResult>(`/api/sheets/${encodeURIComponent(sheet)}/claims-bulk/settle`, { ids });
+  if (claims.sheet === sheet) {
+    for (const saved of result.claims) {
+      const i = claims.list.findIndex((c) => c.id === saved.id);
+      if (i >= 0) claims.list[i] = saved;
+    }
+  }
+  return result;
+}

@@ -15,7 +15,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { claimedBy, claimedTotal, claimSelection, bulkOpenClaims } from '../state/claims.svelte';
+  import { claimedBy, claimedTotal, claimSelection, bulkOpenClaims, bulkSettleClaims } from '../state/claims.svelte';
   import {
     personDue,
     personBacking,
@@ -145,6 +145,33 @@
       bulkError = 'Could not open the claims.';
     } finally {
       bulkBusy = false;
+    }
+  }
+
+  // The last bulk settle's counts; cleared while the next one runs.
+  let settleResult = $state<{ settled: number; refused: number } | null>(null);
+  let settleError = $state('');
+  let settleBusy = false;
+
+  /** Settles every ticked claim that can be settled; the rest are left as they are and counted as refused. */
+  async function bulkSettle(): Promise<void> {
+    if (settleBusy) return;
+    settleResult = null;
+    settleError = '';
+    const ids = [...claimSelection.ids];
+    if (ids.length === 0) {
+      settleError = 'Tick the claims to settle.';
+      return;
+    }
+    settleBusy = true;
+    try {
+      const { settled, refused } = await bulkSettleClaims(ids);
+      claimSelection.ids = [];
+      settleResult = { settled, refused };
+    } catch {
+      settleError = 'Could not settle the claims.';
+    } finally {
+      settleBusy = false;
     }
   }
 
@@ -305,6 +332,15 @@
         refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
     {/if}
     {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+  </div>
+
+  <div data-testid="bulk-settle-bar">
+    <button type="button" data-testid="bulk-settle" onclick={bulkSettle}>Settle selected claims</button>
+    {#if settleResult}
+      <span>Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
+        refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
+    {/if}
+    {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
   </div>
 
   <table data-testid="people-list">
