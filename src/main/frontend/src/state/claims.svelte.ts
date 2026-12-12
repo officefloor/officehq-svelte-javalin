@@ -38,6 +38,8 @@ export interface Claim {
   proofs: number;
   /** The number of the claim this one was split off; null when it was not split off one. */
   splitFrom: string | null;
+  /** Whether the claim was added while its period was soft-closed. */
+  lateEntry: boolean;
 }
 
 /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)

@@ -352,6 +352,7 @@
         <td data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</td>
         <td data-testid="claim-proofs">{claim.proofs}</td>
         <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
+        <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
         <td>
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}

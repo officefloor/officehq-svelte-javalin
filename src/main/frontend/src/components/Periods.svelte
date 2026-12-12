@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { periods, addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -28,6 +28,19 @@
     }
   }
 
+  async function softClose(name: string): Promise<void> {
+    if (closing.has(name)) return;
+    closing.add(name);
+    delete rowErrors[name];
+    try {
+      await softClosePeriod(name);
+    } catch {
+      rowErrors[name] = 'Could not soft-close the period: it is already closed or soft-closed, or your role may not close one.';
+    } finally {
+      closing.delete(name);
+    }
+  }
+
   async function reopen(name: string): Promise<void> {
     if (closing.has(name)) return;
     closing.add(name);
@@ -35,7 +48,7 @@
     try {
       await reopenPeriod(name);
     } catch {
-      rowErrors[name] = 'Could not reopen the period: only a closed period, and only by a role allowed to reopen.';
+      rowErrors[name] = 'Could not reopen the period: only a closed or soft-closed period, and only by a role allowed to reopen.';
     } finally {
       closing.delete(name);
     }
@@ -147,10 +160,11 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{periodDue(p, people.list)}</td>
-          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p.name)}>Close</button>
+              <button type="button" data-testid="period-soft-close" onclick={() => softClose(p.name)}>Soft-close</button>
             {/if}
             <button type="button" data-testid="period-reopen" onclick={() => reopen(p.name)}>Reopen</button>
             {#if rowErrors[p.name]}<p data-testid="period-error" role="alert">{rowErrors[p.name]}</p>{/if}

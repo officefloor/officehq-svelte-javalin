@@ -103,12 +103,13 @@ public final class ClaimController {
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
-            String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom) {
+            String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+            boolean lateEntry) {
 
         /** The claim with its status log. */
         Claim withLog(List<LogEntry> entries) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                    statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom);
+                    statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry);
         }
     }
 
@@ -202,7 +203,7 @@ public final class ClaimController {
 
     /** The columns {@link #row} reads, in order. */
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from";
+            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim row(ResultSet rs) throws SQLException {
@@ -210,7 +211,7 @@ public final class ClaimController {
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
-                rs.getInt(15), rs.getString(16));
+                rs.getInt(15), rs.getString(16), rs.getBoolean(17));
     }
 
     /** A date as yyyy-mm-dd, or null. */
@@ -238,8 +239,9 @@ public final class ClaimController {
         String person = personName(c, sheet, personId);
         PersonController.requireNotRetiredOn(c, sheet, personId, in.date());
         requireCorrectable(c, sheet, personId, in);
+        boolean late = PeriodController.softClosed(c, sheet, in.date());
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -250,13 +252,17 @@ public final class ClaimController {
             ps.setLong(7, nextListed(c, sheet));
             LocalDate dueBy = in.date().plusDays(SettingController.termsOn(c, sheet, personId, in.date()));
             ps.setDate(8, Date.valueOf(dueBy));
+            ps.setBoolean(9, late);
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
                 Claim claim = claim(keys.getLong(1), personId, in, "DRAFT", null, null, null, false, null,
-                        dueBy.toString(), null, 0);
+                        dueBy.toString(), null, 0, late);
                 log(c, sheet, claim.id(), "DRAFT", by);
                 audit("CLAIM_ADDED", sheet, by, person, claim);
+                if (late) {
+                    audit("LATE_ENTRY", sheet, by, person, claim);
+                }
                 before.audit(c, by);
                 return withLog(c, sheet, claim);
             }
@@ -321,7 +327,7 @@ public final class ClaimController {
             Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status(), stored.claim().number(),
                     stored.claim().settledDue(), stored.claim().openedBy(), stored.claim().stated(),
                     stored.claim().statedDue(), stored.claim().dueBy(), stored.claim().deferredUntil(),
-                    stored.claim().proofs());
+                    stored.claim().proofs(), stored.claim().lateEntry());
             ClaimLockController.release(c, sheet, claimId, by);
             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
             before.audit(c, by);
@@ -554,7 +560,7 @@ public final class ClaimController {
         }
         Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), to, number,
                 money(settledDue), openedBy, was.stated(), was.statedDue(), was.corrects(), was.dueBy(), List.of(),
-                was.deferredUntil(), was.proofs(), was.splitFrom());
+                was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
         // A numbered claim's audit line carries its number; a settled one ends with its due.
         String auditNumber = number;
         if ("SETTLED".equals(to)) {
@@ -634,7 +640,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
                     was.number(), money(settledDue), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
-                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom());
+                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
             List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -680,7 +686,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
                     was.number(), was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
-                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs() + 1, was.splitFrom());
+                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs() + 1, was.splitFrom(), was.lateEntry());
             List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -737,7 +743,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), was.status(),
                     was.number(), was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
-                    was.dueBy(), List.of(), until.toString(), was.proofs(), was.splitFrom());
+                    was.dueBy(), List.of(), until.toString(), was.proofs(), was.splitFrom(), was.lateEntry());
             List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -816,7 +822,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), to.toString(), was.note(), was.status(),
                     number, was.settledDue(), was.openedBy(), was.stated(), was.statedDue(), was.corrects(),
-                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom());
+                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
             List<String> fields = new ArrayList<>(List.of("person=" + stored.person(), "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -887,7 +893,7 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), toId, was.amount(), was.date(), was.note(), was.status(),
                     was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy(), List.of(),
-                    was.deferredUntil(), was.proofs(), was.splitFrom());
+                    was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
             List<String> fields = new ArrayList<>(List.of("person=" + to, "amount=" + claim.amount(),
                     "date=" + claim.date()));
             if (claim.number() != null) {
@@ -995,9 +1001,9 @@ public final class ClaimController {
             }
             Claim original = new Claim(was.id(), was.personId(), rest.toPlainString(), was.date(), was.note(),
                     was.status(), was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(),
-                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom());
+                    was.dueBy(), List.of(), was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
             Claim added = new Claim(newId, was.personId(), part.toPlainString(), was.date(), was.note(), "OPEN",
-                    number, null, by, false, null, null, dueBy.toString(), List.of(), null, 0, was.number());
+                    number, null, by, false, null, null, dueBy.toString(), List.of(), null, 0, was.number(), false);
             Audit.change("CLAIM_SPLIT", sheet, by, "person=" + stored.person(), "amount=" + original.amount(),
                     "date=" + original.date(), "number=" + original.number(), "into=" + number);
             audit("CLAIM_OPENED", sheet, by, stored.person(), added);
@@ -1030,7 +1036,7 @@ public final class ClaimController {
     private static Stored stored(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.claim_label,"
-                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from"
+                        + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, cl.late_entry"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -1044,7 +1050,7 @@ public final class ClaimController {
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
-                        rs.getInt(15), rs.getString(16));
+                        rs.getInt(15), rs.getString(16), rs.getBoolean(17));
                 return new Stored(claim, rs.getString(6));
             }
         }
@@ -1134,9 +1140,9 @@ public final class ClaimController {
 
     private static Claim claim(long id, long personId, Valid in, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String dueBy, String deferredUntil,
-            int proofs) {
+            int proofs, boolean lateEntry) {
         return new Claim(id, personId, in.amount().toPlainString(), in.date().toString(), in.note(), status, number,
-                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy, List.of(), deferredUntil, proofs, null);
+                settledDue, openedBy, stated, statedDue, in.corrects(), dueBy, List.of(), deferredUntil, proofs, null, lateEntry);
     }
 
     /** Two decimals, or null. */

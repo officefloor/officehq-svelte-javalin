@@ -11,7 +11,9 @@ export interface Period {
   from: string; // yyyy-mm-dd
   to: string; // yyyy-mm-dd
   closed: boolean;
-  closedTotal: string | null; // the due-total fixed when it was closed
+  // Soft-closed: its figures are fixed as for a closed period, but its claims can still change.
+  soft: boolean;
+  closedTotal: string | null; // the due-total fixed when it was closed or soft-closed
   // Each person's due-total fixed when it was closed, by person id (a person missing was added later:
   // 0.00); null while it is open.
   closedDue: Record<string, string> | null;
@@ -51,7 +53,16 @@ export async function closePeriod(name: string): Promise<void> {
   if (i >= 0) periods.list[i] = closed;
 }
 
-/** Reopen a closed period (a steward only), making its due-total live again; rejects when refused. */
+/** Soft-close a period, fixing its figures while its claims can still change; rejects when refused. */
+export async function softClosePeriod(name: string): Promise<void> {
+  const sheet = periods.sheet;
+  const soft = await postJson<Period>(`${base(sheet)}/${encodeURIComponent(name)}/soft-close`, {});
+  if (periods.sheet !== sheet) return;
+  const i = periods.list.findIndex((p) => p.name === name);
+  if (i >= 0) periods.list[i] = soft;
+}
+
+/** Reopen a closed or soft-closed period (a steward only), making its due-total live again; rejects when refused. */
 export async function reopenPeriod(name: string): Promise<void> {
   const sheet = periods.sheet;
   const reopened = await postJson<Period>(`${base(sheet)}/${encodeURIComponent(name)}/reopen`, {});
@@ -88,11 +99,11 @@ function countsInPeriod(claim: Claim, period: Period): boolean {
   return counts({ ...claim, status });
 }
 
-/** A person's due-total for a period: the one fixed when it was closed (0.00 for a person added after); while open,
+/** A person's due-total for a period: the one fixed when it was closed or soft-closed (0.00 for a person added after); while open,
  *  the figures (as shown now) of their claims whose date falls in it and that counted at the end of
  *  its last day (a claim with no figure adds nothing). */
 export function personPeriodDueCents(period: Period, person: Person): bigint {
-  if (period.closed && period.closedDue !== null) {
+  if ((period.closed || period.soft) && period.closedDue !== null) {
     const fixed = period.closedDue[String(person.id)];
     return fixed === undefined ? 0n : BigInt(cents(fixed));
   }

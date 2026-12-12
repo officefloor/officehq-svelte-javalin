@@ -84,6 +84,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
+            config.routes.post("/api/sheets/{id}/periods/{name}/soft-close", PeriodController::softClose);
             config.routes.post("/api/sheets/{id}/periods/{name}/reopen", PeriodController::reopen);
         }).start(port);
     }
