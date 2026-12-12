@@ -11,6 +11,7 @@
     resettleClaim,
     deferClaim,
     remindClaim,
+    claimTimeline,
     commentClaim,
     commentLine,
     addClaimLine,
@@ -182,6 +183,26 @@
             ? `A ${claim.status} claim cannot be reminded.`
             : 'Could not remind the claim: it was already reminded today, or your role may not change the sheet.',
       };
+    }
+  }
+
+  // The timeline shown for each claim, by claim id: its audit lines, newest first, read on each show.
+  let timelines = $state<Record<number, string[]>>({});
+  // Each show of a claim's timeline replaces the one before: an older answer is dropped.
+  const timelineRequests: Record<number, number> = {};
+
+  async function showTimeline(claim: Claim): Promise<void> {
+    actionError = null;
+    const mine = (timelineRequests[claim.id] ?? 0) + 1;
+    timelineRequests[claim.id] = mine;
+    delete timelines[claim.id];
+    try {
+      const lines = await claimTimeline(claim.id);
+      if (timelineRequests[claim.id] === mine) timelines[claim.id] = lines;
+    } catch {
+      if (timelineRequests[claim.id] === mine) {
+        actionError = { id: claim.id, message: 'Could not read the claim timeline.' };
+      }
     }
   }
 
@@ -570,6 +591,14 @@
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}
               <li data-testid="claim-log-line">{logLine(entry)}</li>
+            {/each}
+          </ol>
+        </td>
+        <td>
+          <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(claim)}>Timeline</button>
+          <ol data-testid="claim-timeline-lines">
+            {#each timelines[claim.id] ?? [] as line, i (i)}
+              <li data-testid="claim-timeline-line">{line}</li>
             {/each}
           </ol>
         </td>

@@ -1410,6 +1410,55 @@ public final class ClaimController {
         ctx.json(saved);
     }
 
+    /**
+     * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about the claim, newest first,
+     * each as the audit file holds it: for a numbered claim the lines carrying {@code number=<its
+     * number>}; for a claim with no number the lines without a number that name its person, amount and
+     * date together ({@code person=}, {@code amount=}, {@code date=}; the name compared as names are
+     * compared, case ignored). 404 when the sheet has no such claim.
+     */
+    public static void timeline(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Stored stored = Database.transaction(c -> stored(c, sheet, claimId));
+        Claim claim = stored.claim();
+        String number = claim.number();
+        List<String> out = new ArrayList<>();
+        for (String line : Audit.linesOf(sheet)) {
+            if (aboutClaim(line, number, stored.person(), claim.amount(), claim.date())) {
+                out.add(line);
+            }
+        }
+        java.util.Collections.reverse(out);
+        ctx.json(out);
+    }
+
+    /** Whether the audit {@code line} is about the claim (see {@link #timeline}). */
+    private static boolean aboutClaim(String line, String number, String person, String amount, String date) {
+        String[] fields = line.split(" ");
+        boolean numbered = false;
+        boolean personSeen = false;
+        boolean amountSeen = false;
+        boolean dateSeen = false;
+        for (int i = 1; i < fields.length; i++) {
+            String f = fields[i];
+            if (f.startsWith("number=")) {
+                if (number != null && f.equals("number=" + number)) {
+                    return true;
+                }
+                numbered = true;
+            } else if (f.startsWith("person=")) {
+                personSeen |= f.substring(7).equalsIgnoreCase(person.trim());
+            } else if (f.equals("amount=" + amount)) {
+                amountSeen = true;
+            } else if (f.equals("date=" + date)) {
+                dateSeen = true;
+            }
+        }
+        return number == null && !numbered && personSeen && amountSeen && dateSeen;
+    }
+
     /** The new date of a claim (yyyy-mm-dd). */
     public record RedateInput(String date) {
     }

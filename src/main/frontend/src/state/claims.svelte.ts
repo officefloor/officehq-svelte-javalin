@@ -351,6 +351,11 @@ export async function remindClaim(id: number): Promise<void> {
   if (i >= 0) claims.list[i] = saved;
 }
 
+/** The audit lines about a claim, newest first, as the audit file holds them. */
+export async function claimTimeline(id: number): Promise<string[]> {
+  return getJson<string[]>(`/api/sheets/${encodeURIComponent(claims.sheet)}/claims/${id}/timeline`);
+}
+
 /** Adds a comment to a claim, kept with the signed-in user and the sheet's today. Rejects when the
  *  server refuses. */
 export async function commentClaim(id: number, text: string): Promise<void> {
