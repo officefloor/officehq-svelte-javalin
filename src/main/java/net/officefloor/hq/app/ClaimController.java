@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
 /**
  * A person's claims: an amount (0.00 or more, up to two decimals), a date, a note and a status.
  * A claim starts as DRAFT; it can be opened (OPEN) and then settled (SETTLED); a DRAFT or OPEN claim
- * can be voided (VOID). SETTLED and VOID are final.
+ * can be voided (VOID). SETTLED and VOID are final. Only a DRAFT can be edited; a voided claim keeps
+ * its number.
  */
 public final class ClaimController {
 
@@ -143,16 +144,22 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Valid in = valid(body, SheetController.today(c, sheet));
             Stored stored = stored(c, sheet, claimId);
+            // Only a DRAFT can be edited; to change an open claim, void it and add a new one.
+            if (!"DRAFT".equals(stored.claim().status())) {
+                throw new ConflictResponse("A " + stored.claim().status() + " claim cannot be edited");
+            }
             PeriodController.requireOpen(c, sheet, LocalDate.parse(stored.claim().date()));
             PeriodController.requireOpen(c, sheet, in.date());
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, in.amount());
                 ps.setDate(2, Date.valueOf(in.date()));
                 ps.setString(3, in.note());
                 ps.setLong(4, claimId);
                 ps.setString(5, sheet);
-                ps.executeUpdate();
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
             }
             Claim claim = claim(claimId, stored.claim().personId(), in, stored.claim().status(), stored.claim().number(),
                     stored.claim().settledDue(), stored.claim().openedBy(), stored.claim().stated(),
@@ -189,12 +196,8 @@ public final class ClaimController {
                 throw new ConflictResponse("The user who opened a claim cannot settle it");
             }
             String openedBy = "OPEN".equals(t.to()) ? by : was.openedBy();
-            // Opening gives the sheet's next number; voiding clears it; settling keeps it.
-            Integer number = switch (t.to()) {
-                case "OPEN" -> nextNumber(c, sheet);
-                case "VOID" -> null;
-                default -> was.number();
-            };
+            // Opening gives the sheet's next number; voiding and settling keep it (never reused).
+            Integer number = "OPEN".equals(t.to()) ? Integer.valueOf(nextNumber(c, sheet)) : was.number();
             // Settling fixes the due at the rate its person's grade has on the claim's date; none when
             // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
@@ -216,8 +219,8 @@ public final class ClaimController {
             }
             Claim claim = new Claim(was.id(), was.personId(), was.amount(), was.date(), was.note(), t.to(), number,
                     money(settledDue), openedBy, was.stated(), was.statedDue());
-            // A voided claim's audit line carries the number it had; a settled one ends with its due.
-            Integer auditNumber = number != null ? number : was.number();
+            // A numbered claim's audit line carries its number; a settled one ends with its due.
+            Integer auditNumber = number;
             if ("SETTLED".equals(t.to())) {
                 Audit.change(t.event(), sheet, by, "person=" + stored.person(), "amount=" + claim.amount(),
                         "date=" + claim.date(), "number=" + auditNumber,

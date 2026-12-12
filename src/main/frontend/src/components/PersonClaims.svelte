@@ -56,6 +56,12 @@
 
   function openEditor(claim: Claim): void {
     error = '';
+    actionError = null;
+    // Only a DRAFT can be edited: to change an open claim, void it and add a new one.
+    if (claim.status !== 'DRAFT') {
+      actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
+      return;
+    }
     editingId = claim.id;
     amount = claim.amount;
     date = claim.date;
