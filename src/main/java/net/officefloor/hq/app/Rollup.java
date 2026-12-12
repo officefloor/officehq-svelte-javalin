@@ -96,11 +96,14 @@ public final class Rollup {
             ps.setString(1, sheet);
             ps.executeQuery().close();
         }
+        // Anything not yet in the history was changed while the sheet stood as it does now.
+        History.record(c, sheet);
         return take(c, sheet);
     }
 
     /** Writes the ROLLUP and TOTALS lines for what the change moved since {@code before}. */
     public static void audit(Connection c, String sheet, String user, Snapshot before) throws SQLException {
+        History.record(c, sheet);
         Snapshot after = take(c, sheet);
         for (Map.Entry<Long, Figures> e : after.people.entrySet()) {
             Figures now = e.getValue();
@@ -127,7 +130,7 @@ public final class Rollup {
         return value == null ? "n/a" : value.setScale(2).toPlainString();
     }
 
-    private record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    record Rate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
     }
 
     private static Snapshot take(Connection c, String sheet) throws SQLException {
@@ -323,7 +326,7 @@ public final class Rollup {
     }
 
     /** As {@link ClaimController#pct}, from rates already read. */
-    private static BigDecimal pct(List<Rate> rates, String grade, LocalDate date) {
+    static BigDecimal pct(List<Rate> rates, String grade, LocalDate date) {
         Rate found = null;
         for (Rate r : rates) {
             if (!r.grade.equals(grade) || (r.from != null && r.from.isAfter(date))) {

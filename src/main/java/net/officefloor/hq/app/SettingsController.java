@@ -345,6 +345,8 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=perm-" + e.getKey(), "value=" + e.getValue());
             }
+            // A setting that moves no figure is not told by a rollup, but a statement as of a date reads it.
+            net.officefloor.hq.app.History.record(c, sheet);
             Map<String, Object> m = inForce(c, sheet);
             c.commit();
             ctx.json(m);

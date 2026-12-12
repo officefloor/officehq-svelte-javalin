@@ -178,10 +178,13 @@ export async function updatePerson(id: number, name: string, grade: Grade, grade
   return p;
 }
 
-/** Takes the person's statement: the store binds their counting claims to the figures they have now. */
-export async function takeStatement(id: number): Promise<Person> {
+/** Takes the person's statement: the store binds their counting claims to the figures they have now,
+ *  or — given an as-of date (yyyy-mm-dd, on or before the sheet's today) — to the figures they had at
+ *  the end of that date, which becomes the statement's date. */
+export async function takeStatement(id: number, asOf = ''): Promise<Person> {
   const sheet = session.sheet;
-  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`, {}, session.user);
+  const r = await postJson<{ person: Person; claims: Claim[] }>(`${base(sheet)}/${id}/statement`,
+    asOf ? { asOf } : {}, session.user);
   if (session.sheet === sheet) {
     replace(sheet, r.person);
     const fresh = new Map(r.claims.map((c) => [c.id, c]));

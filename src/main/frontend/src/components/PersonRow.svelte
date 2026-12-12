@@ -90,16 +90,27 @@
   // The refusal of the last statement taken on this person.
   let personError = $state('');
   let stating = false;
+  // The date the next statement is taken as of; blank takes it now.
+  let statementAsOf = $state('');
 
   async function statement(): Promise<void> {
     if (stating) return;
-    stating = true;
     personError = '';
     patronError = '';
+    rowError = null;
+    const asOf = statementAsOf.trim();
+    if (asOf && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+      personError = 'Type the statement date as yyyy-mm-dd.';
+      return;
+    }
+    stating = true;
     try {
-      await takeStatement(person.id);
-    } catch {
-      personError = 'Could not take the statement.';
+      await takeStatement(person.id, asOf);
+      statementAsOf = '';
+    } catch (e) {
+      personError = asOf && e instanceof HttpError && e.status === 409
+        ? 'The statement could not be taken as of that date.'
+        : 'Could not take the statement.';
     } finally {
       stating = false;
     }
@@ -596,6 +607,8 @@
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
+    <label>Statement as of <input data-testid="person-statement-asof" placeholder="yyyy-mm-dd" bind:value={statementAsOf}
+      oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
     <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
     <span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>
