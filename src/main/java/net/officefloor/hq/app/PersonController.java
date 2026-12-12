@@ -373,6 +373,45 @@ public final class PersonController {
         ctx.json(reply);
     }
 
+    /** The body of a row's grade save: the grade chosen on the row. */
+    public record GradeInput(String grade) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/grade — records the grade chosen on the person's row
+     * from the sheet's today, exactly as the person form's save would (with its PERSON_EDITED and
+     * rollup lines). Refused (400) when the grade is not A, B or C; 404 when there is no such person.
+     */
+    public static void grade(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
+        GradeInput body = ctx.bodyAsClass(GradeInput.class);
+        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        Person result = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Person current = lockedPerson(c, sheet, personId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            // As the person form's save: the grade the row shows records no grade.
+            if (!grade.equals(current.grade())) {
+                recordGrade(c, sheet, personId, grade, SheetController.today(c, sheet));
+            }
+            Person p = person(c, sheet, personId);
+            audit("PERSON_EDITED", sheet, by, p);
+            before.audit(c, by);
+            return p;
+        });
+        ctx.json(result);
+    }
+
     /** The body of a bulk grade: the selected people, the grade and its from-date (blank: the sheet's today). */
     public record BulkGradeInput(List<Long> ids, String grade, String from) {
     }

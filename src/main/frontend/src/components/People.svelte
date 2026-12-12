@@ -27,6 +27,7 @@
     personSelection,
     setPersonSelected,
     bulkGradePeople,
+    gradePerson,
     bulkRetirePeople,
     StaleEdit,
     GRADES,
@@ -465,6 +466,25 @@
 
   const shown = $derived(sortKey === 'added' ? listed : [...listed].sort((a, b) => compareBy(sortKey, a, b)));
 
+  // The grade chosen on each row (unset: the grade the row shows), and rows whose save is waiting.
+  let inlineGrades = $state<Record<number, Grade>>({});
+  const grading = new Set<number>();
+
+  async function saveInlineGrade(person: Person): Promise<void> {
+    if (grading.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    grading.add(person.id);
+    try {
+      await gradePerson(person.id, inlineGrades[person.id] ?? gradeNow(person));
+      delete inlineGrades[person.id];
+    } catch {
+      rowError = { id: person.id, message: 'Could not save the grade.' };
+    } finally {
+      grading.delete(person.id);
+    }
+  }
+
   async function unretire(person: Person): Promise<void> {
     if (retiring.has(person.id)) return;
     rowError = null;
@@ -803,7 +823,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Change grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -821,6 +841,20 @@
           <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
           <td data-testid="person-origin">{person.origin ?? ''}</td>
           <td data-testid="person-grade">{gradeNow(person)}</td>
+          <td>
+            <select
+              data-testid="person-inline-grade"
+              aria-label="Grade"
+              value={inlineGrades[person.id] ?? gradeNow(person)}
+              onchange={(e) => {
+                inlineGrades[person.id] = e.currentTarget.value as Grade;
+                if (rowError?.id === person.id) rowError = null;
+              }}
+            >
+              {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+            </select>
+            <button type="button" data-testid="person-inline-grade-save" onclick={() => saveInlineGrade(person)}>Save grade</button>
+          </td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-contact">{person.contact ?? ''}</td>
           <td data-testid="person-tags">{personTagsOf(person).join(', ')}</td>
@@ -972,7 +1006,7 @@
     </tbody>
     <tfoot>
       <tr>
-        <th colspan="8">Claimed total</th>
+        <th colspan="9">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
         <td></td>

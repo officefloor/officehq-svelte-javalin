@@ -302,6 +302,13 @@ export async function bulkRetirePeople(ids: number[], date: string): Promise<num
   return done.retired;
 }
 
+/** Records `grade` for the person from the sheet's today, as the person form's save would. */
+export async function gradePerson(id: number, grade: Grade): Promise<void> {
+  const sheet = people.sheet;
+  const graded = await postJson<Person>(`${base(sheet)}/${id}/grade`, { grade });
+  if (people.sheet === sheet) replace(graded);
+}
+
 /** Retires the person from `date` (blank: the sheet's today). */
 export async function retirePerson(id: number, date: string): Promise<void> {
   const sheet = people.sheet;
