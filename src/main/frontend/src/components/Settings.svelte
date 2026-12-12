@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, ESCALATE_AFTER, REVIEW_SLA, PENDING_SLA, SCORE_THRESHOLD, MAX_OPEN, FISCAL_START_MONTH, POT, PROOF_KINDS_LIST, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, policyVersion, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, ESCALATE_AFTER, REVIEW_SLA, PENDING_SLA, SCORE_THRESHOLD, MAX_OPEN, FISCAL_START_MONTH, POT, PROOF_KINDS_LIST, ALERT_THRESHOLD, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, REVIEW_THRESHOLD, ROUNDING, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
   import { reloadInherited } from '../state/rates.svelte';
   import { HttpError } from '../api/http';
@@ -464,6 +464,7 @@
 
 <section data-testid="settings">
   <h2>Settings</h2>
+  <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
 
   <form data-testid="settings-form" onsubmit={submitSettings}>
     <label>

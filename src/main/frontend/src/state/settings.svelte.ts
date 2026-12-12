@@ -31,11 +31,23 @@ export interface Dated {
   value: string;
 }
 
+/** A policy version: its number (from 1, in the order made), the policy setting whose change made
+ *  it and its from-date (null: none, in force on every date). */
+export interface PolicyVersion {
+  number: number;
+  key: string;
+  from: string | null;
+}
+
+/** The policy settings, versioned together: every change to one of them is a new policy version. */
+export const POLICY_KEYS = ['rounding', 'floor', 'cap', 'terms', 'late-pct', 'clerk-limit'];
+
 /** What the server sends for a sheet's settings. */
 export interface SettingsListing {
   values: Record<string, string>;
   starting: Record<string, string>;
   dated: Record<string, Dated[]>;
+  versions: PolicyVersion[];
 }
 
 /** `values` holds each undated setting by key ('' when it is blank); `starting` each dated key's
@@ -45,6 +57,7 @@ export const settings = $state({
   values: {} as Record<string, string>,
   starting: {} as Record<string, string>,
   dated: {} as Record<string, Dated[]>,
+  versions: [] as PolicyVersion[],
   roles: [] as Role[],
   delegations: [] as Delegation[],
 });
@@ -64,6 +77,17 @@ export function settingOn(key: string, date: string): string {
     if (r.from <= date && (best === null || r.from > best.from)) best = r;
   }
   return best !== null ? best.value : (settings.starting[key] ?? '');
+}
+
+/** The current policy version: the number of policy versions made (0 before the first). */
+export function policyVersion(): number {
+  return settings.versions.length;
+}
+
+/** The policy version in force on `date`: the number of versions whose from-date is on or before
+ *  it (a version with no from-date counts always). */
+export function policyVersionOn(date: string): number {
+  return settings.versions.filter((v) => v.from === null || v.from <= date).length;
 }
 
 /** A setting's value in force on the sheet's today ('' when blank). */
@@ -215,6 +239,9 @@ export async function saveSetting(key: string, value: string, from = ''): Promis
   if (saved.from === null) {
     settings.values[saved.key] = saved.value;
     return;
+  }
+  if (POLICY_KEYS.includes(saved.key)) {
+    settings.versions.push({ number: settings.versions.length + 1, key: saved.key, from: saved.from });
   }
   const list = settings.dated[saved.key] ?? (settings.dated[saved.key] = []);
   const i = list.findIndex((r) => r.from === saved.from);

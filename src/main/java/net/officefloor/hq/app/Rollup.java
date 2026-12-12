@@ -514,13 +514,24 @@ public final class Rollup {
         return claims;
     }
 
+    /** The date of the latest of a person's claims whose due counts; {@code otherwise} when none does. */
+    private static LocalDate latestCounted(List<Counted> claims, LocalDate otherwise) {
+        LocalDate latest = null;
+        for (Counted cl : claims) {
+            if (cl.dueCounts() && (latest == null || cl.date().isAfter(latest))) {
+                latest = cl.date();
+            }
+        }
+        return latest == null ? otherwise : latest;
+    }
+
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         RateController.Chain rates = RateController.chain(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.grades(c, sheet);
         Map<Long, Map<String, LocalDate>> numbered = numberedDates(c, sheet);
-        BigDecimal cap = SettingController.cap(c, sheet);
+        SettingController.Values settings = SettingController.values(c, sheet);
         // The cap covers a person's due-total plus their cut total.
         Map<Long, BigDecimal> cuts = PoolController.cutsByPerson(c, sheet);
         Map<Long, List<Counted>> claims = countedClaims(c, sheet);
@@ -597,6 +608,9 @@ public final class Rollup {
                     overdueFigures.add(overdue);
                     sheetOverdueCount += overdueCount;
                     boolean na = rates.on(gradeToday, today) == null && !kept;
+                    // Their cap: the one in force on the date of their latest claim that counts (today when none does).
+                    LocalDate capDate = latestCounted(claims.getOrDefault(id, List.of()), today);
+                    BigDecimal cap = settings.money(SettingController.CAP, capDate);
                     due = SettingController.capped(due, SettingController.capLessCut(cap, cuts.get(id)));
                     claimedTotal = claimedTotal.add(claimed);
                     if (!na) {

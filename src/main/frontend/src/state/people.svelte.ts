@@ -256,6 +256,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.values = {};
   settings.starting = {};
   settings.dated = {};
+  settings.versions = [];
   settings.roles = [];
   settings.delegations = [];
   watches.sheet = '';
@@ -309,6 +310,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.values = settingValues.values;
   settings.starting = settingValues.starting;
   settings.dated = settingValues.dated;
+  settings.versions = settingValues.versions ?? [];
   settings.roles = roleList;
   settings.delegations = delegationList;
   watches.sheet = sheet;

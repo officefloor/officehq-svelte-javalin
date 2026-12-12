@@ -11,7 +11,7 @@ import { pools, personCutCents } from './pools.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { crews, type Crew } from './crews.svelte';
 import { sheetToday } from './session.svelte';
-import { latePctOn, floorOn, policyDate, settingNow, graceOn, roundingModeOn, settings } from './settings.svelte';
+import { latePctOn, floorOn, policyDate, settingNow, settingOn, graceOn, roundingModeOn, settings } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -368,16 +368,26 @@ function figuresCents(person: Person): bigint | null {
   return counted.reduce((sum, c) => sum + (ownCents(c, person) ?? 0n), held ?? 0n);
 }
 
-/** The sheet's cap in force on its today, in whole cents; null when there is none. */
-function capCents(): bigint | null {
-  const cap = settingNow('cap');
+/** The sheet's cap in force on `date`, in whole cents; null when there is none. */
+function capCents(date: string): bigint | null {
+  const cap = settingOn('cap', date);
   return cap ? BigInt(cents(cap)) : null;
 }
 
-/** The cap a person's due-total is held to, in whole cents: the sheet's cap less their cut total
- *  (the cap covers the due-total plus the cut total), not below 0.00; null when there is no cap. */
+/** The date a person's cap is taken on: that of their latest claim that counts, else the sheet's today. */
+function capDate(person: Person): string {
+  let latest = '';
+  for (const c of claimsOf(person.id)) {
+    if (counts(c) && c.date > latest) latest = c.date;
+  }
+  return latest || sheetToday();
+}
+
+/** The cap a person's due-total is held to, in whole cents: the sheet's cap in force on the date of
+ *  their latest claim that counts, less their cut total (the cap covers the due-total plus the cut
+ *  total), not below 0.00; null when there is no cap. */
 function personCapCents(person: Person): bigint | null {
-  const cap = capCents();
+  const cap = capCents(capDate(person));
   if (cap === null) return null;
   const cuts = personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired, poolMemberHeld);
   const left = cap - BigInt(cuts.get(person.id) ?? 0);

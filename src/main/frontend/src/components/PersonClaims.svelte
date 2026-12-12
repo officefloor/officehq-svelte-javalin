@@ -47,6 +47,7 @@
   import { HttpError } from '../api/http';
   import { voidReasons, refreshVoidReasons } from '../state/voidReasons.svelte';
   import { templates, claimFromTemplate } from '../state/templates.svelte';
+  import { policyVersionOn } from '../state/settings.svelte';
 
   let { person }: { person: Person } = $props();
   const personId = $derived(person.id);
@@ -752,6 +753,7 @@
         <td data-testid="claim-ref">{claim.ref ?? ''}</td>
         <td data-testid="claim-tags">{tagsShown(claim)}</td>
         <td data-testid="claim-due">{figure(claimDue(claim, person))}</td>
+        <td data-testid="claim-policy" title="Policy version in force on the claim's date">{policyVersionOn(claim.date)}</td>
         <td data-testid="claim-status">{claim.status}</td>
         <td data-testid="claim-opened-by">{claim.openedBy ?? ''}</td>
         <td data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</td>

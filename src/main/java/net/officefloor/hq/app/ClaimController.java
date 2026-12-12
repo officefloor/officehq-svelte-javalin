@@ -1346,8 +1346,8 @@ public final class ClaimController {
                 }
             }
         }
-        // A clerk settles only a claim whose due is at or below the clerk limit in force (its person's
-        // grade's on the sheet's today when one is set, else the sheet's; a due of
+        // A clerk settles only a claim whose due is at or below the clerk limit in force on the claim's
+        // date (its person's grade's — their grade on the sheet's today — when one is set, else the sheet's; a due of
         // n/a is within any limit); above it the claim goes PENDING a steward's approval. A steward
         // settles anything.
         String to = t.to();
@@ -1359,7 +1359,7 @@ public final class ClaimController {
         if ("CLAIM_SETTLED".equals(event) && settledDue != null && !steward) {
             String limitGrade = PersonController.gradeOn(late.grades().getOrDefault(was.personId(), List.of()),
                     SheetController.today(c, sheet));
-            BigDecimal limit = SettingController.clerkLimit(c, sheet, limitGrade);
+            BigDecimal limit = SettingController.clerkLimit(c, sheet, limitGrade, LocalDate.parse(was.date()));
             if (limit != null && settledDue.compareTo(limit) > 0) {
                 to = "PENDING";
                 event = "CLAIM_PENDING";

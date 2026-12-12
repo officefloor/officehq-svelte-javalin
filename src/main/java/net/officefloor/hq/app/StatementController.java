@@ -151,6 +151,7 @@ public final class StatementController {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean kept = false; // a counted claim keeps a figure of its own
         int counted = 0;
+        LocalDate latestCounted = null; // the date of the person's latest claim that counts
         Map<Long, BigDecimal> bind = new HashMap<>();
         // Shared claims count as the rollup counts them: the parts its holders take of a claim of
         // the person's are not theirs, and the parts they hold of other people's claims are.
@@ -167,6 +168,10 @@ public final class StatementController {
                 continue;
             }
             counted++;
+            LocalDate claimDate = LocalDate.parse(claim.date());
+            if (latestCounted == null || claimDate.isAfter(latestCounted)) {
+                latestCounted = claimDate;
+            }
             BigDecimal figure;
             if (claim.settledDue() != null) {
                 figure = new BigDecimal(claim.settledDue());
@@ -202,7 +207,8 @@ public final class StatementController {
         // n/a when the grade has no rate today, unless a counted claim keeps a figure.
         // Held to the sheet's cap less the person's cut total (an n/a is not capped).
         BigDecimal dueTotal = todayRate == null && !kept ? null : SettingController.capped(total,
-                SettingController.capLessCut(SettingController.cap(c, sheet), PoolController.cutsByPerson(c, sheet).get(personId)));
+                SettingController.capLessCut(
+                SettingController.cap(c, sheet, latestCounted == null ? today : latestCounted), PoolController.cutsByPerson(c, sheet).get(personId)));
         return new Figures(bind, counted, dueTotal);
     }
 
