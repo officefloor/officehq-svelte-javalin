@@ -1,0 +1,91 @@
+<script lang="ts">
+  import { addClaim, updateClaim, claimsOf, AMOUNT, type Claim } from '../state/claims.svelte';
+
+  let { personId }: { personId: number } = $props();
+
+  const list = $derived(claimsOf(personId));
+
+  let amount = $state('');
+  let date = $state('');
+  let note = $state('');
+  let editingId = $state<number | null>(null);
+  let error = $state('');
+
+  function reset(): void {
+    amount = '';
+    date = '';
+    note = '';
+    editingId = null;
+  }
+
+  function openEditor(claim: Claim): void {
+    error = '';
+    editingId = claim.id;
+    amount = claim.amount;
+    date = claim.date;
+    note = claim.note;
+  }
+
+  function cancel(): void {
+    error = '';
+    reset();
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    error = '';
+    const a = amount.trim();
+    if (!AMOUNT.test(a)) {
+      error = 'Type an amount of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    if (date.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+      error = 'Type a date (yyyy-mm-dd), or leave it blank for today.';
+      return;
+    }
+    const input = { amount: a, date: date.trim(), note: note.trim() };
+    try {
+      if (editingId === null) await addClaim(personId, input);
+      else await updateClaim(editingId, input);
+      reset();
+    } catch {
+      error = editingId === null ? 'Could not add the claim.' : 'Could not save the claim.';
+    }
+  }
+</script>
+
+<form data-testid="claim-form" onsubmit={submit}>
+  <label>
+    Amount
+    <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} />
+  </label>
+  <label>
+    Date
+    <input type="date" data-testid="claim-form-date" bind:value={date} oninput={() => (error = '')} />
+  </label>
+  <label>
+    Note
+    <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} />
+  </label>
+  <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
+  {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
+</form>
+
+<table data-testid="claim-list">
+  <tbody>
+    {#each list as claim (claim.id)}
+      <tr data-testid="claim-row-{claim.id}">
+        <td data-testid="claim-amount">{claim.amount}</td>
+        <td data-testid="claim-date">{claim.date}</td>
+        <td data-testid="claim-note">{claim.note}</td>
+        <td>
+          {#if editingId === claim.id}
+            <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
+          {:else}
+            <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
+          {/if}
+        </td>
+      </tr>
+    {/each}
+  </tbody>
+</table>

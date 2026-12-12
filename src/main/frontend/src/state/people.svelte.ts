@@ -1,5 +1,6 @@
 // The people on the active sheet, in the order they were added.
 import { getJson, postJson } from '../api/http';
+import { claims, fetchClaims } from './claims.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -16,12 +17,17 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }
 
-/** Re-read the sheet's people from the store; a reply for a sheet no longer active is dropped. */
+/** Re-read the sheet's people and their claims from the store; a reply for a sheet no longer
+ *  active is dropped. */
 export async function loadPeople(sheet: string): Promise<void> {
   people.sheet = sheet;
   people.list = [];
-  const list = await getJson<Person[]>(base(sheet));
-  if (people.sheet === sheet) people.list = list;
+  claims.sheet = sheet;
+  claims.list = [];
+  const [list, claimList] = await Promise.all([getJson<Person[]>(base(sheet)), fetchClaims(sheet)]);
+  if (people.sheet !== sheet) return;
+  claims.list = claimList;
+  people.list = list;
 }
 
 export async function addPerson(name: string, grade: Grade): Promise<void> {

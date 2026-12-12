@@ -1,6 +1,8 @@
 <script lang="ts">
   import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../state/people.svelte';
+  import { claimedBy, claimedTotal } from '../state/claims.svelte';
+  import PersonClaims from './PersonClaims.svelte';
 
   let name = $state('');
   let grade = $state<Grade>('A');
@@ -72,17 +74,26 @@
   </form>
 
   <table data-testid="people-list">
-    <thead><tr><th>Name</th><th>Grade</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each people.list as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name">{person.name}</td>
           <td data-testid="person-grade">{person.grade}</td>
+          <td data-testid="person-claimed">{claimedBy(person.id)}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
           </td>
+          <td><PersonClaims personId={person.id} /></td>
         </tr>
       {/each}
     </tbody>
+    <tfoot>
+      <tr>
+        <th colspan="2">Claimed total</th>
+        <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
+        <td colspan="2"></td>
+      </tr>
+    </tfoot>
   </table>
 </section>
