@@ -1,0 +1,273 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 126dc48..1eca377 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { figure } from '../state/locale.svelte';
+-  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
++  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, undoRollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
+   import { people } from '../state/people.svelte';
+   import { fiscalYear } from '../state/settings.svelte';
+ 
+@@ -148,6 +148,20 @@
+     }
+   }
+ 
++  async function undoYearRollover(): Promise<void> {
++    if (rolling) return;
++    rolloverError = '';
++    rolledOver = null;
++    rolling = true;
++    try {
++      await undoRollover();
++    } catch {
++      rolloverError = 'Could not undo the rollover: only the steward who made the last rollover may, on the day it was made, and only while no claim belongs to a period it made.';
++    } finally {
++      rolling = false;
++    }
++  }
++
+   let quarterYear = $state('');
+ 
+   async function generateQuarterPeriods(event: SubmitEvent): Promise<void> {
+@@ -263,6 +277,7 @@
+       <input data-testid="rollover-year" inputmode="numeric" placeholder="yyyy" bind:value={rolloverYear} oninput={() => (rolloverError = '')} />
+     </label>
+     <button type="submit" data-testid="rollover">Roll year over</button>
++    <button type="button" data-testid="rollover-undo" onclick={undoYearRollover}>Undo last rollover</button>
+     {#if rolledOver !== null}<span>Made <strong data-testid="rollover-made">{rolledOver}</strong></span>{/if}
+     {#if rolloverError}<p data-testid="rollover-error" role="alert">{rolloverError}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/state/periods.svelte.ts b/src/main/frontend/src/state/periods.svelte.ts
+index 007708a..68d9e36 100644
+--- a/src/main/frontend/src/state/periods.svelte.ts
++++ b/src/main/frontend/src/state/periods.svelte.ts
+@@ -72,6 +72,14 @@ export async function rollover(year: string): Promise<number> {
+   return res.made;
+ }
+ 
++/** Undo the sheet's last rollover (the steward who made it, on the sheet-today it was made): removes the
++ *  periods it generated and the opening balances it set; rejects when refused. */
++export async function undoRollover(): Promise<void> {
++  const sheet = periods.sheet;
++  const res = await postJson<{ periods: Period[] }>(`${base(sheet)}/rollover/undo`, {});
++  if (periods.sheet === sheet) periods.list = res.periods;
++}
++
+ /** Generate the four calendar quarters of `year` (yyyy) as periods named yyyy-Q1 to yyyy-Q4, leaving out
+  *  a quarter whose name is taken or that overlaps a period; resolves to how many were made; rejects when refused. */
+ export async function generateQuarters(year: string): Promise<number> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8d10295..8f12b5a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -153,6 +153,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFy);
+             config.routes.post("/api/sheets/{id}/periods/rollover", PeriodController::rollover);
++            config.routes.post("/api/sheets/{id}/periods/rollover/undo", PeriodController::undoRollover);
+             config.routes.post("/api/sheets/{id}/periods/generate-quarters", PeriodController::generateQuarters);
+             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{name}/soft-close", PeriodController::softClose);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index f77a12b..0cbb172 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -215,6 +215,10 @@ public final class PeriodController {
+             if (to.isBefore(from)) {
+                 throw new BadRequestResponse("The to-date must be on or after the from-date");
+             }
++            // A generate is a bulk action: a viewer's goes through with nothing made.
++            if (RoleController.viewer(c, sheet, by)) {
++                return new Generated(0, List.of());
++            }
+             return monthly(c, sheet, by, from, to);
+         });
+         ctx.json(out);
+@@ -254,7 +258,8 @@ public final class PeriodController {
+      * periods of the next fiscal year exactly as {@link #generateFy} does, then adds each person's open
+      * figure at the end of the old year's last period (the figures of their claims that count, due by a
+      * date in a period of the old year, OPEN or PENDING at that period's end) to their carried figure for
+-     * the new year's first period, writing OPENING_SET for each, and writes ROLLOVER. A steward only
++     * the new year's first period (only when this rollover made that period), writing OPENING_SET for each,
++     * records the rollover (so the last one can be undone) and writes ROLLOVER. A steward only
+      * (403 for anyone else); a year that is not four digits is refused (400), as is one with no periods (409).
+      */
+     public static void rollover(Context ctx) throws SQLException {
+@@ -294,6 +299,30 @@ public final class PeriodController {
+             LocalDate newFrom = newFirst.atDay(1);
+             LocalDate newTo = newFirst.plusMonths(11).atEndOfMonth();
+             Generated made = monthly(c, sheet, by, newFrom, newTo);
++            long rolloverId;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO rollover (sheet_id, fy, made_by, made_on) VALUES (?, ?, ?, ?)",
++                    java.sql.Statement.RETURN_GENERATED_KEYS)) {
++                ps.setString(1, sheet);
++                ps.setInt(2, year);
++                ps.setString(3, by);
++                ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
++                ps.executeUpdate();
++                try (ResultSet keys = ps.getGeneratedKeys()) {
++                    keys.next();
++                    rolloverId = keys.getLong(1);
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE period SET rollover_id = ? WHERE sheet_id = ? AND name = ?")) {
++                for (Period p : made.periods()) {
++                    ps.setLong(1, rolloverId);
++                    ps.setString(2, sheet);
++                    ps.setString(3, p.name());
++                    ps.executeUpdate();
++                }
++            }
++            // Opening balances go only into a first period this rollover made itself.
+             Long firstId = null;
+             String firstName = null;
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -308,11 +337,12 @@ public final class PeriodController {
+                     }
+                 }
+             }
+-            if (firstId != null) {
++            final String madeFirst = firstName;
++            if (firstId != null && made.periods().stream().anyMatch(p -> p.name().equals(madeFirst))) {
+                 try (PreparedStatement people = c.prepareStatement(
+                         "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id");
+                         PreparedStatement ins = c.prepareStatement(
+-                                "INSERT INTO period_opening (sheet_id, period_id, person_id, amount) VALUES (?, ?, ?, ?)")) {
++                                "INSERT INTO period_opening (sheet_id, period_id, person_id, amount, rollover_id) VALUES (?, ?, ?, ?, ?)")) {
+                     people.setString(1, sheet);
+                     try (ResultSet rs = people.executeQuery()) {
+                         while (rs.next()) {
+@@ -325,6 +355,7 @@ public final class PeriodController {
+                             ins.setLong(2, firstId);
+                             ins.setLong(3, rs.getLong(1));
+                             ins.setBigDecimal(4, amount);
++                            ins.setLong(5, rolloverId);
+                             ins.executeUpdate();
+                             Audit.change("OPENING_SET", sheet, by, "name=" + rs.getString(2), "period=" + firstName,
+                                     "amount=" + ClaimController.money(amount));
+@@ -338,6 +369,87 @@ public final class PeriodController {
+         ctx.json(out);
+     }
+ 
++    /** The answer to undoing a rollover: the sheet's periods as stored now. */
++    public record RolloverUndone(List<Period> periods) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/periods/rollover/undo — undoes the sheet's last rollover: removes the
++     * periods it generated and the opening balances it set, and writes ROLLOVER_UNDONE. Refused (409)
++     * when there is no rollover to undo (none, or the last one is already undone), when the sheet's
++     * today is not the one it was made on, or when a claim now belongs to a period it generated; 403
++     * for anyone but the steward who made it.
++     */
++    public static void undoRollover(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        RolloverUndone out = Audit.held(() -> Database.transaction(c -> {
++            Rollup.before(c, sheet);
++            long id;
++            int fy;
++            String madeBy;
++            LocalDate madeOn;
++            boolean undone;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, fy, made_by, made_on, undone FROM rollover WHERE sheet_id = ? ORDER BY id DESC LIMIT 1")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new ConflictResponse("There is no rollover to undo");
++                    }
++                    id = rs.getLong(1);
++                    fy = rs.getInt(2);
++                    madeBy = rs.getString(3);
++                    madeOn = rs.getDate(4).toLocalDate();
++                    undone = rs.getBoolean(5);
++                }
++            }
++            if (undone) {
++                throw new ConflictResponse("The last rollover is already undone");
++            }
++            if (!madeBy.equals(by) || !RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
++                throw new ForbiddenResponse("Only the steward who made the rollover may undo it");
++            }
++            if (!madeOn.equals(SheetController.today(c, sheet))) {
++                throw new ConflictResponse("A rollover can be undone only on the day it was made");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT 1 FROM claim cl JOIN period p ON p.sheet_id = cl.sheet_id"
++                            + " AND cl.due_by >= p.from_date AND cl.due_by <= p.to_date"
++                            + " WHERE p.sheet_id = ? AND p.rollover_id = ? AND cl.status <> 'DELETED' LIMIT 1")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        throw new ConflictResponse("A claim belongs to a period the rollover made");
++                    }
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "DELETE FROM period_opening WHERE sheet_id = ? AND (rollover_id = ?"
++                            + " OR period_id IN (SELECT id FROM period WHERE sheet_id = ? AND rollover_id = ?))")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                ps.setString(3, sheet);
++                ps.setLong(4, id);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "DELETE FROM period WHERE sheet_id = ? AND rollover_id = ?")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, id);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement("UPDATE rollover SET undone = TRUE WHERE id = ?")) {
++                ps.setLong(1, id);
++                ps.executeUpdate();
++            }
++            Audit.change("ROLLOVER_UNDONE", sheet, by, "fy=FY" + fy);
++            return new RolloverUndone(all(c, sheet));
++        }));
++        ctx.json(out);
++    }
++
+     /**
+      * POST /api/sheets/{id}/periods/generate-quarters — makes the four calendar quarters of {@code year}
+      * as periods named yyyy-Q1 to yyyy-Q4, each as the period form would add it; a quarter whose name is
+diff --git a/src/main/java/net/officefloor/hq/app/RoleController.java b/src/main/java/net/officefloor/hq/app/RoleController.java
+index b6aa228..6b72de2 100644
+--- a/src/main/java/net/officefloor/hq/app/RoleController.java
++++ b/src/main/java/net/officefloor/hq/app/RoleController.java
+@@ -166,7 +166,7 @@ public final class RoleController {
+         }
+         String path = ctx.path();
+         if (path.endsWith("/load") || path.contains("/claims-bulk/") || path.contains("/people-bulk/")
+-                || path.endsWith("/plans/generate")) {
++                || path.endsWith("/plans/generate") || path.endsWith("/periods/generate")) {
+             return;
+         }
+         if (viewer(ctx)) {
+diff --git a/src/main/resources/db/migration/V118__rollover_undo.sql b/src/main/resources/db/migration/V118__rollover_undo.sql
+new file mode 100644
+index 0000000..d426b6d
+--- /dev/null
++++ b/src/main/resources/db/migration/V118__rollover_undo.sql
+@@ -0,0 +1,15 @@
++-- Each rollover made on a sheet: who made it, the sheet's today it was made on and the fiscal year it
++-- rolled over. The periods it generated and the opening balances it set carry its id, so the last
++-- rollover can be undone (on the same sheet-today, by the same user): those are removed and the
++-- rollover is marked undone.
++CREATE TABLE rollover (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    fy        INT          NOT NULL,
++    made_by   VARCHAR(200) NOT NULL,
++    made_on   DATE         NOT NULL,
++    undone    BOOLEAN      DEFAULT FALSE NOT NULL
++);
++CREATE INDEX rollover_sheet ON rollover (sheet_id, id);
++ALTER TABLE period ADD COLUMN rollover_id BIGINT NULL;
++ALTER TABLE period_opening ADD COLUMN rollover_id BIGINT NULL;
