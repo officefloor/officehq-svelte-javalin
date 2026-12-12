@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 898e6b2..975d5c0 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -115,7 +115,7 @@ export interface Settings {
+ }
+ 
+ /** The actions of the permission matrix, in its order. */
+-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ export type PermAction = (typeof PERM_ACTIONS)[number];
+ 
+ /** A permission entry: a comma separated list of roles (clerk, steward), or blank for the standing rule. */
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6713adb..d0502f1 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -147,14 +147,14 @@
+   let roundingInput = $state('');
+   let roundingTyped = $state(false);
+   // The permission matrix: the entries in force (blank: the standing rule) and as typed, by action.
+-  const emptyPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
+-  const noneTyped = (): Record<PermAction, boolean> => ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
++  const emptyPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' });
++  const noneTyped = (): Record<PermAction, boolean> => ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false });
+   let permsNow = $state<Record<PermAction, string>>(emptyPerms());
+   let permInput = $state<Record<PermAction, string>>(emptyPerms());
+   let permTyped = $state<Record<PermAction, boolean>>(noneTyped());
+   const STANDING: Record<PermAction, string> = {
+     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+-    reassign: 'steward', reopen: 'steward',
++    reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
+   };
+   function showPerms(set: Partial<Record<PermAction, string>>): void {
+     for (const a of PERM_ACTIONS) permsNow[a] = set[a] ?? '';
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index b3270fd..55db388 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -69,11 +69,12 @@ public final class SettingsController {
+     /** The roles a permission entry may list: a viewer may take no action. */
+     private static final Set<String> PERM_ROLES = Set.of(CLERK, STEWARD);
+     /** The actions of the permission matrix, in its order. */
+-    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+     /** The standing rule: who may take an action whose permission entry is blank. */
+     private static final Map<String, List<String>> STANDING = Map.of(
+             "open", List.of(CLERK, STEWARD), "settle", List.of(CLERK, STEWARD), "void", List.of(CLERK, STEWARD),
+-            "close", List.of(CLERK, STEWARD), "reassign", List.of(STEWARD), "reopen", List.of(STEWARD));
++            "close", List.of(CLERK, STEWARD), "reassign", List.of(STEWARD), "reopen", List.of(STEWARD),
++            "today", List.of(CLERK, STEWARD));
+     private static final Pattern LIMIT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
+     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
+     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+@@ -307,7 +308,7 @@ public final class SettingsController {
+         if (body != null && body.permissions() != null) {
+             for (String action : body.permissions().keySet()) {
+                 if (!PERM_ACTIONS.contains(action)) {
+-                    throw new BadRequestResponse("A permission is for open, settle, void, reassign, close or reopen");
++                    throw new BadRequestResponse("A permission is for open, settle, void, reassign, close, reopen or today");
+                 }
+             }
+             for (String action : PERM_ACTIONS) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 30b752c..dbf40a9 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -144,6 +144,9 @@ public final class SheetController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             Rollup.lockSheet(c, id);
++            if (!SettingsController.allowed(c, id, user, "today")) {
++                throw new io.javalin.http.ForbiddenResponse("Your role may not change the sheet's today");
++            }
+             Rollup.Snapshot before = Rollup.take(c, id);
+             LocalDate was = today(c, id);
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V125__perm_today.sql b/src/main/resources/db/migration/V125__perm_today.sql
+new file mode 100644
+index 0000000..3675f84
+--- /dev/null
++++ b/src/main/resources/db/migration/V125__perm_today.sql
+@@ -0,0 +1,11 @@
++-- The permission matrix gains "today": which roles may change the sheet's today. The table is
++-- rebuilt so its action check admits it.
++CREATE TABLE sheet_permission_new (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    action   VARCHAR(20)  NOT NULL CHECK (action IN ('open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today')),
++    roles    VARCHAR(200) NOT NULL,
++    PRIMARY KEY (sheet_id, action)
++);
++INSERT INTO sheet_permission_new (sheet_id, action, roles) SELECT sheet_id, action, roles FROM sheet_permission;
++DROP TABLE sheet_permission;
++ALTER TABLE sheet_permission_new RENAME TO sheet_permission;
