@@ -4,7 +4,7 @@
     takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, splitClaim, addProof, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
@@ -261,6 +261,42 @@
     }
   }
 
+  // The new date typed for each claim, by claim id.
+  let redateDates = $state<Record<number, string>>({});
+  let redating = false;
+
+  async function redate(c: Claim): Promise<void> {
+    if (redating) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const date = (redateDates[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      rowError = { id: c.id, message: 'Type the new date as yyyy-mm-dd.' };
+      return;
+    }
+    redating = true;
+    try {
+      await redateClaim(c.id, date);
+      delete redateDates[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isPeriodClosed(e)
+          ? 'The claim or its new date is inside a closed period.'
+          : isPersonRetired(e)
+          ? 'The new date is after the person\'s retirement.'
+          : isNotSteward(e)
+          ? 'Only a steward can re-date a claim.'
+          : e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim cannot be re-dated; only an OPEN or PENDING one can.`
+          : 'Could not re-date the claim.',
+      };
+    } finally {
+      redating = false;
+    }
+  }
+
   // The person chosen to move each claim to, by claim id.
   let moveTo = $state<Record<number, string>>({});
   let moving = false;
@@ -509,6 +545,10 @@
               value={deferDates[c.id] ?? ''}
               oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+            <input data-testid="claim-date-new" aria-label="New date" placeholder="New date yyyy-mm-dd"
+              value={redateDates[c.id] ?? ''}
+              oninput={(e) => { redateDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
             <input data-testid="claim-split-amount" aria-label="Amount to split off" placeholder="Split off"
               inputmode="decimal" value={splitAmounts[c.id] ?? ''}
               oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
