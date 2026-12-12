@@ -1,0 +1,64 @@
+{
+  "checkpoint": 25,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp25_due-by-and-overdue",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3e18720d28efb414fda97d5efa5fb5117461dd44",
+  "reset_sha": "",
+  "preagent_sha": "6fee0f7ea2ba94a4692293b40302274a5313307b",
+  "prev_sha": "6fee0f7ea2ba94a4692293b40302274a5313307b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8904018,
+    "input_tokens": 34,
+    "output_tokens": 7394,
+    "cache_read_tokens": 802569,
+    "cache_creation_tokens": 72734,
+    "num_turns": 19,
+    "duration_ms": 153505,
+    "duration_api_ms": 67257,
+    "model": "claude-opus-5-5",
+    "session_id": "46b4049b-0970-4753-a955-967dbae1ba32",
+    "stop_reason": "success",
+    "result_text": "Terms, due-by and the overdue figures are in, and `bin/e2e` passes all 4 tests in the spec.\n\n- **Terms setting:** each sheet now stores a number of days, 14 unless changed (new migration `V20__sheet_terms.sql`). It goes through the existing settings endpoint under the key `terms` and must be a whole number of days, 0 or more. Changing it writes `SETTING_CHANGED \u2026 key=terms value=<days>` to the audit file. The settings form has a new terms field and shows the value in force next to it.\n- **Each claim** shows its due-by (its date plus the terms) and overdue yes/no. Overdue means the claim is OPEN and its due-by is before the sheet's today.\n- **Each person and the sheet** show an overdue count and overdue-total. Only claims that already count toward the totals are included: OPEN claims of people not on hold. So a held person's overdue claim shows \"yes\" on its own row but adds nothing to the counts or totals. Retired people are included, as they are in the other sheet totals.\n\nThings you might not expect:\n- **Calculated on screen only:** due-by and the overdue figures are worked out in the browser, like the existing claimed and due figures. The server doesn't calculate them, so they don't appear in the `ROLLUP`/`TOTALS` audit lines. The spec expects nothing new there.\n- **Terms apply backwards:** a claim's due-by always uses the terms in force now, so changing the terms moves the due-by of existing claims too.\n- **Settings code change:** I changed how `SettingController` saves a setting so one code path stores both money values and day counts. The test that clears the clerk limit to blank still passes.\n\nThe other changes are in `state/settings.svelte.ts`, `state/rates.svelte.ts`, `components/Settings.svelte`, `components/People.svelte` and `components/PersonClaims.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8904018,
+        "num_turns": 19,
+        "duration_ms": 153505,
+        "duration_api_ms": 67257,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp25.agent.jsonl",
+  "agent_diff_file": "cp25.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
