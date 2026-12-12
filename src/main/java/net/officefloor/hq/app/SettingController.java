@@ -30,14 +30,16 @@ import java.util.regex.Pattern;
  * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims;
  * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be;
  * {@code proof-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
- * the claim's date cannot be settled or approved while it has no proof.
+ * the claim's date cannot be settled or approved while it has no proof;
+ * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
+ * to-date plus the grace days is before the new today is closed.
  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
  * <p>
  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
  * limit and the cap) are dated: a save records the value from a from-date (blank: the sheet's today),
  * kept in {@code setting_dated}. A claim takes the floor, late percent and terms in force on its date;
  * the clerk limit and the cap are those in force on the sheet's today. Before every from-date a key
- * has its starting value. The policy date and the period numbering date are not dated.
+ * has its starting value. The policy date, the period numbering date and the grace days are not dated.
  */
 public final class SettingController {
 
@@ -48,6 +50,9 @@ public final class SettingController {
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     public static final String CAP = "cap";
+    /** The grace days: whole days after a period's to-date before a today change closes it; blank
+     *  (the start) means off. Not dated. */
+    public static final String GRACE_DAYS = "grace-days";
     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
      *  before it is settled or approved; blank (the start) means none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
@@ -199,6 +204,8 @@ public final class SettingController {
             out.put(POLICY_DATE, policy == null ? "" : policy.toString());
             LocalDate numbering = periodNumberingFrom(c, sheet);
             out.put(PERIOD_NUMBERING_FROM, numbering == null ? "" : numbering.toString());
+            Integer grace = graceDays(c, sheet);
+            out.put(GRACE_DAYS, grace == null ? "" : grace.toString());
             for (String action : RoleController.STANDING.keySet()) {
                 out.put(PERM + action, RoleController.permission(c, sheet, action));
             }
@@ -241,6 +248,26 @@ public final class SettingController {
                 return null;
             });
             ctx.json(new Setting(key, roles, null));
+            return;
+        }
+        if (GRACE_DAYS.equals(key)) {
+            if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
+                throw new BadRequestResponse("The grace days must be a whole number of days, 0 or more, or blank");
+            }
+            Integer days = raw.isEmpty() ? null : Integer.parseInt(raw);
+            String shown = days == null ? "" : days.toString();
+            Database.transaction(c -> {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                    ps.setObject(1, days);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
+                return null;
+            });
+            ctx.json(new Setting(key, shown, null));
             return;
         }
         String column;
@@ -392,6 +419,20 @@ public final class SettingController {
                 }
                 Date d = rs.getDate(1);
                 return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The sheet's grace days; null when blank (off). */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                int d = rs.getInt(1);
+                return rs.wasNull() ? null : d;
             }
         }
     }

@@ -152,31 +152,7 @@ public final class PeriodController {
                     periodId = rs.getLong(4);
                 }
             }
-            // Fixes each person's figure for the period; the period's own is their sum.
-            Map<Long, BigDecimal> dues = Rollup.dueBetweenByPerson(c, sheet, from, to);
-            BigDecimal total = BigDecimal.ZERO.setScale(2);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period_person_due (period_id, person_id, due) VALUES (?, ?, ?)")) {
-                for (Map.Entry<Long, BigDecimal> e : dues.entrySet()) {
-                    total = total.add(e.getValue());
-                    ps.setLong(1, periodId);
-                    ps.setLong(2, e.getKey());
-                    ps.setBigDecimal(3, e.getValue());
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE")) {
-                ps.setBigDecimal(1, total);
-                ps.setString(2, sheet);
-                ps.setString(3, name);
-                if (ps.executeUpdate() == 0) {
-                    throw new ConflictResponse("The period was changed by someone else");
-                }
-            }
-            String shown = ClaimController.money(total);
-            Audit.change("PERIOD_CLOSED", sheet, by, "period=" + name, "total=" + shown);
+            String shown = fix(c, sheet, by, name, from, to, periodId, false);
             return new Period(name, from.toString(), to.toString(), true, shown, closedDue(c, periodId));
         });
         ctx.json(closed);
@@ -231,6 +207,72 @@ public final class PeriodController {
             return new Period(name, from.toString(), to.toString(), false, null, null);
         });
         ctx.json(reopened);
+    }
+
+    /**
+     * Closes an open period, fixing each person's due-total for it as it is now (the period's own is
+     * their sum), and writes PERIOD_CLOSED ({@code auto=yes} at its end when closed by a today change);
+     * returns the period's total as shown.
+     */
+    private static String fix(Connection c, String sheet, String by, String name, LocalDate from, LocalDate to,
+            long periodId, boolean auto) throws SQLException {
+        Map<Long, BigDecimal> dues = Rollup.dueBetweenByPerson(c, sheet, from, to);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_person_due (period_id, person_id, due) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, BigDecimal> e : dues.entrySet()) {
+                total = total.add(e.getValue());
+                ps.setLong(1, periodId);
+                ps.setLong(2, e.getKey());
+                ps.setBigDecimal(3, e.getValue());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND closed = FALSE")) {
+            ps.setBigDecimal(1, total);
+            ps.setLong(2, periodId);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The period was changed by someone else");
+            }
+        }
+        String shown = ClaimController.money(total);
+        if (auto) {
+            Audit.change("PERIOD_CLOSED", sheet, by, "period=" + name, "total=" + shown, "auto=yes");
+        } else {
+            Audit.change("PERIOD_CLOSED", sheet, by, "period=" + name, "total=" + shown);
+        }
+        return shown;
+    }
+
+    /**
+     * After the sheet's today is set to {@code today}: closes every open period whose to-date plus the
+     * sheet's grace days is before it, in order of their to-dates; nothing when grace days are off.
+     */
+    static void autoClose(Connection c, String sheet, String by, LocalDate today) throws SQLException {
+        Integer grace = SettingController.graceDays(c, sheet);
+        if (grace == null) {
+            return;
+        }
+        record Due(long id, String name, LocalDate from, LocalDate to) {
+        }
+        List<Due> due = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND NOT closed ORDER BY to_date")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate to = rs.getDate(4).toLocalDate();
+                    if (to.plusDays(grace).isBefore(today)) {
+                        due.add(new Due(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), to));
+                    }
+                }
+            }
+        }
+        for (Due p : due) {
+            fix(c, sheet, by, p.name(), p.from(), p.to(), p.id(), true);
+        }
     }
 
     /** Refuses (409) a change to a claim dated {@code date} when a closed period on the sheet contains it. */

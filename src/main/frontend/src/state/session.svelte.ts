@@ -1,6 +1,7 @@
 // The signed-in user and the active sheet, shared by every component.
 import { postJson } from '../api/http';
 import { loadPeople } from './people.svelte';
+import { periods, fetchPeriods } from './periods.svelte';
 
 export const session = $state({ user: '', sheet: '', today: '' });
 
@@ -22,5 +23,9 @@ export async function setToday(date: string): Promise<void> {
     `/api/sheets/${encodeURIComponent(session.sheet)}/today`,
     { date },
   );
-  if (res.id === session.sheet) session.today = res.today;
+  if (res.id !== session.sheet) return;
+  session.today = res.today;
+  // A new today may have closed periods past their grace days.
+  const list = await fetchPeriods(res.id);
+  if (periods.sheet === res.id) periods.list = list;
 }
