@@ -14,6 +14,9 @@ export type Person = {
   /** The date the person is retired from (yyyy-mm-dd); null while not retired. A person with a
    *  date set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: while held, their OPEN claims count in no live total (their
+   *  SETTLED claims still do). */
+  held: boolean;
 };
 
 /** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
@@ -25,6 +28,20 @@ export async function retirePerson(id: number, date: string): Promise<Person> {
   const p = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }, session.user);
   replace(sheet, p);
   return p;
+}
+
+/** Puts the person on hold (true) or takes them off it (false). */
+export async function holdPerson(id: number, held: boolean): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held }, session.user);
+  replace(sheet, p);
+  return p;
+}
+
+/** The claims of a person that count in the live totals: SETTLED ones, and OPEN ones unless the
+ *  person is on hold. */
+export function liveClaims(person: Person, list: Claim[]): Claim[] {
+  return list.filter((c) => c.status === 'SETTLED' || (c.status === 'OPEN' && !person.held));
 }
 
 export const people = $state({ sheet: '', list: [] as Person[] });

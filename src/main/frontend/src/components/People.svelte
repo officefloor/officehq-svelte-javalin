@@ -2,7 +2,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, loadPeople, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
+    people, view, loadPeople, liveClaims, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
@@ -14,13 +14,14 @@
   // Retired people have no row unless "show retired" is on; their claims count in every total.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
 
-  const claimedTotal = $derived(sumAmounts(claims.list));
+  // A held person's OPEN claims count in no total.
+  const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id)))));
 
   // Everyone's due-total added up; a person whose due-total is n/a is skipped.
   const dueTotal = $derived.by(() => {
     let cents = 0n;
     for (const p of people.list) {
-      cents += personDueCents(claimsOf(p.id), p.grade) ?? 0n;
+      cents += personDueCents(liveClaims(p, claimsOf(p.id)), p.grade) ?? 0n;
     }
     return showDue(cents);
   });

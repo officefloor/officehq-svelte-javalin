@@ -26,6 +26,12 @@ public final class Rollup {
     private Rollup() {
     }
 
+    /**
+     * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
+     * SETTLED ones, and OPEN ones of a person not on hold.
+     */
+    static final String COUNTS = "(cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND NOT p.held))";
+
     /** One person's figures: the due-total is null when it is n/a. */
     private record Figures(String name, BigDecimal claimed, BigDecimal due) {
     }
@@ -102,8 +108,9 @@ public final class Rollup {
         Map<Long, BigDecimal> due = new LinkedHashMap<>();
         Map<Long, Boolean> anyFixed = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, amount, claim_date, due, stated, stated_due FROM claim "
-                        + "WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED')")) {
+                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due FROM claim cl "
+                        + "JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -139,8 +146,8 @@ public final class Rollup {
     }
 
     /**
-     * A period's due-total as the screen shows it: the figures of the claims that count (OPEN and
-     * SETTLED) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
+     * A period's due-total as the screen shows it: the figures of the claims that count (SETTLED,
+     * and OPEN of a person not on hold) dated from {@code from} to {@code to}, both inclusive, added up; a figure that is n/a
      * adds nothing.
      */
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
@@ -149,7 +156,7 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.grade, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.sheet_id = ? AND cl.status IN ('OPEN', 'SETTLED') AND cl.claim_date BETWEEN ? AND ?")) {
+                        + "WHERE cl.sheet_id = ? AND " + COUNTS + " AND cl.claim_date BETWEEN ? AND ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(from));
             ps.setDate(3, Date.valueOf(to));

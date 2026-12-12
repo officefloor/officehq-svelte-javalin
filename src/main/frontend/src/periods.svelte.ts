@@ -1,8 +1,8 @@
 // The periods of the active sheet, earliest first. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { people } from './people.svelte';
-import { claimsOf, counts, type Claim } from './claims.svelte';
+import { people, liveClaims } from './people.svelte';
+import { claimsOf } from './claims.svelte';
 import { claimDueCents, hundredths } from './rates.svelte';
 
 /** A period: a name unique on the sheet, and a from and to date (yyyy-mm-dd), both inclusive.
@@ -49,14 +49,15 @@ export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A period's due-total: the dues of the claims that count (OPEN and SETTLED) whose date falls in
+/** A period's due-total: the dues of the claims that count (SETTLED, and OPEN of a person not
+ *  on hold) whose date falls in
  *  it, added up; a due that is n/a adds nothing. A closed period keeps the total it had when closed. */
 export function periodDueCents(period: Period): bigint {
   if (period.closed && period.closedTotal !== null) return hundredths(period.closedTotal);
   let cents = 0n;
   for (const person of people.list) {
-    for (const c of claimsOf(person.id) as Claim[]) {
-      if (counts(c) && period.from <= c.date && c.date <= period.to) {
+    for (const c of liveClaims(person, claimsOf(person.id))) {
+      if (period.from <= c.date && c.date <= period.to) {
         cents += claimDueCents(c, person.grade) ?? 0n;
       }
     }

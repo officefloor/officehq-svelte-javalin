@@ -1,6 +1,6 @@
 <script lang="ts">
   import { HttpError, isPeriodClosed, isPersonRetired } from '../api/http';
-  import { takeStatement, retirePerson, type Person } from '../people.svelte';
+  import { takeStatement, retirePerson, holdPerson, liveClaims, type Person } from '../people.svelte';
   import {
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
@@ -9,8 +9,10 @@
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
-  const claimed = $derived(sumAmounts(claims));
-  const dueTotal = $derived(showDue(personDueCents(claims, person.grade)));
+  // While the person is held their OPEN claims count in neither figure.
+  const live = $derived(liveClaims(person, claims));
+  const claimed = $derived(sumAmounts(live));
+  const dueTotal = $derived(showDue(personDueCents(live, person.grade)));
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -36,6 +38,22 @@
       personError = 'Could not take the statement.';
     } finally {
       stating = false;
+    }
+  }
+
+  let holding = false;
+
+  async function toggleHold(): Promise<void> {
+    if (holding) return;
+    holding = true;
+    personError = '';
+    rowError = null;
+    try {
+      await holdPerson(person.id, !person.held);
+    } catch {
+      personError = person.held ? 'Could not take the person off hold.' : 'Could not put the person on hold.';
+    } finally {
+      holding = false;
     }
   }
 
@@ -162,6 +180,8 @@
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
     <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
       from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
+    <span>Held <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span></span>
+    <button type="button" data-testid="person-hold-toggle" onclick={toggleHold}>{person.held ? 'Release' : 'Hold'}</button>
     <label>Retire from <input data-testid="person-retire-date" placeholder="yyyy-mm-dd" bind:value={retireDate}
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
