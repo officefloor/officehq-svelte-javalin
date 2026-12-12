@@ -215,7 +215,7 @@ public final class PersonController {
                                 : stated ? rs.getBigDecimal(7)
                                 : ClaimController.liveDue(c, sheet, grade, rs.getBigDecimal(2),
                                         rs.getDate(3).toLocalDate());
-                        anyFixed |= due != null || stated;
+                        anyFixed |= figure != null && (due != null || stated);
                         counted++;
                         bound.put(id, figure);
                         if (figure != null) {

@@ -1,10 +1,22 @@
 <script lang="ts">
-  import { settings, setRole, saveClerkLimit, ROLES, LIMIT, type Role } from '../settings.svelte';
+  import { settings, setRole, saveSettings, ROLES, LIMIT, type Role } from '../settings.svelte';
 
   let roleUser = $state('');
   let roleValue = $state('');
   let roleError = $state('');
+  // The fields show the values in force until edited; only the settings whose field was edited
+  // since the last save are saved.
   let limit = $state('');
+  let floor = $state('');
+  let touched = $state({ limit: false, floor: false });
+  $effect(() => {
+    const inForce = settings.clerkLimit ?? '';
+    if (!touched.limit) limit = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.floor;
+    if (!touched.floor) floor = inForce;
+  });
   let settingsError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
   const pending = { role: false, settings: false };
@@ -39,15 +51,27 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const value = limit.trim();
-    if (value && !LIMIT.test(value)) {
-      settingsError = 'The clerk limit must be 0.00 or more, with up to two decimals.';
-      return;
+    const values: { clerkLimit?: string; floor?: string } = {};
+    if (touched.limit) {
+      const value = limit.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The clerk limit must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.clerkLimit = value;
+    }
+    if (touched.floor) {
+      const value = floor.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The floor must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.floor = value;
     }
     pending.settings = true;
     try {
-      await saveClerkLimit(value);
-      limit = '';
+      await saveSettings(values);
+      touched = { limit: false, floor: false };
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -60,9 +84,15 @@
   <h2>Settings</h2>
   <form data-testid="settings-form" onsubmit={submitSettings} oninput={() => (settingsError = '')}>
     <label>Clerk limit
-      <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="no limit" bind:value={limit} />
+      <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="no limit" bind:value={limit}
+        oninput={() => (touched.limit = true)} />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></span>
+    <label>Floor
+      <input data-testid="setting-floor" inputmode="decimal" placeholder="1.00" bind:value={floor}
+        oninput={() => (touched.floor = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-floor-current">{settings.floor}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

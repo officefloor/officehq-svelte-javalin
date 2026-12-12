@@ -3,6 +3,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
 import type { Claim } from './claims.svelte';
+import { settings } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
  *  from the beginning of time when `from` is null. */
@@ -90,11 +91,15 @@ export function dueCents(amount: string, pct: string | undefined): bigint | null
 }
 
 /** A claim's due: the one fixed when it was settled, otherwise the one its person's last statement
- *  bound it to, otherwise worked out from the rate of `grade` in force on the claim's date. */
+ *  bound it to, otherwise worked out from the rate of `grade` in force on the claim's date and
+ *  raised to the sheet's floor (a due that is n/a stays n/a). */
 export function claimDueCents(c: Claim, grade: Grade): bigint | null {
   if (c.due !== null) return hundredths(c.due);
   if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
-  return dueCents(c.amount, rateOn(grade, c.date));
+  const live = dueCents(c.amount, rateOn(grade, c.date));
+  if (live === null) return null;
+  const floor = hundredths(settings.floor);
+  return live < floor ? floor : live;
 }
 
 /** A person's due-total: the figures of their claims that count (OPEN and SETTLED), added up.
@@ -102,7 +107,7 @@ export function claimDueCents(c: Claim, grade: Grade): bigint | null {
  *  then it is the sum of the figures there are. */
 export function personDueCents(list: Claim[], grade: Grade): bigint | null {
   const counting = list.filter((c) => c.status === 'OPEN' || c.status === 'SETTLED');
-  if (rateOf(grade) === undefined && !counting.some((c) => c.due !== null || c.stated)) return null;
+  if (rateOf(grade) === undefined && !counting.some((c) => c.due !== null || (c.stated && c.statedDue !== null))) return null;
   let cents = 0n;
   for (const c of counting) cents += claimDueCents(c, grade) ?? 0n;
   return cents;

@@ -288,11 +288,21 @@ public final class ClaimController {
         }
     }
 
-    /** A claim's live due: amount × the grade's rate on its date, rounded half to even; null with no rate. */
+    /**
+     * A claim's live due: amount × the grade's rate on its date, rounded half to even, and at least
+     * the sheet's floor; null with no rate.
+     */
     static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date)
             throws SQLException {
         BigDecimal pct = pct(c, sheet, grade, date);
-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        return pct == null ? null
+                : floored(amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN),
+                        SettingsController.floor(c, sheet));
+    }
+
+    /** A live figure raised to the floor; null (n/a) stays null. */
+    static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+        return due == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
     /**

@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** A sheet's settings: the role of each user name (clerk by default, or steward) and the clerk limit. */
+/** A sheet's settings: the role of each user name (clerk by default, or steward) the clerk limit and the floor. */
 public final class SettingsController {
 
     static final String CLERK = "clerk";
@@ -43,6 +43,7 @@ public final class SettingsController {
             BigDecimal limit = clerkLimit(c, sheet);
             Map<String, Object> m = new HashMap<>();
             m.put("clerkLimit", limit == null ? null : limit.setScale(2).toPlainString());
+            m.put("floor", floor(c, sheet).setScale(2).toPlainString());
             m.put("roles", roles);
             ctx.json(m);
         }
@@ -77,32 +78,80 @@ public final class SettingsController {
         ctx.json(role(user, role));
     }
 
-    /** POST /api/sheets/{id}/settings {clerkLimit} — sets the clerk limit (blank: no limit). */
+    /**
+     * POST /api/sheets/{id}/settings {clerkLimit?, floor?} — sets the settings the body carries: the
+     * clerk limit (blank: no limit) and the floor (blank: the default, 1.00). Answers {clerkLimit, floor}.
+     */
     public static void save(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
         String by = text(ctx.header("X-User"));
-        String text = text(ctx.bodyAsClass(Map.class).get("clerkLimit"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        boolean setLimit = body.containsKey("clerkLimit");
+        boolean setFloor = body.containsKey("floor");
         BigDecimal limit = null;
-        if (!text.isEmpty()) {
-            if (!LIMIT.matcher(text).matches()) {
-                throw new BadRequestResponse("The clerk limit must be 0.00 or more, with up to two decimals");
+        if (setLimit) {
+            String text = text(body.get("clerkLimit"));
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("The clerk limit must be 0.00 or more, with up to two decimals");
+                }
+                limit = new BigDecimal(text).setScale(2);
             }
-            limit = new BigDecimal(text).setScale(2);
+        }
+        BigDecimal floor = DEFAULT_FLOOR;
+        if (setFloor) {
+            String text = text(body.get("floor"));
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("The floor must be 0.00 or more, with up to two decimals");
+                }
+                floor = new BigDecimal(text).setScale(2);
+            }
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
-                ps.setBigDecimal(1, limit);
-                ps.setString(2, sheet);
-                ps.executeUpdate();
+            if (setLimit) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, limit);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=clerk-limit",
+                        "value=" + (limit == null ? "" : limit.toPlainString()));
             }
-            String shown = limit == null ? "" : limit.toPlainString();
-            Audit.change("SETTING_CHANGED", sheet, by, "key=clerk-limit", "value=" + shown);
+            if (setFloor) {
+                // The floor moves every live due, so the figures it moves are told after it.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET floor = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, floor);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=floor", "value=" + floor.toPlainString());
+                Rollup.audit(c, sheet, by, before);
+            }
+            BigDecimal nowLimit = clerkLimit(c, sheet);
+            BigDecimal nowFloor = floor(c, sheet);
             c.commit();
             Map<String, Object> m = new HashMap<>();
-            m.put("clerkLimit", limit == null ? null : shown);
+            m.put("clerkLimit", nowLimit == null ? null : nowLimit.setScale(2).toPlainString());
+            m.put("floor", nowFloor.setScale(2).toPlainString());
             ctx.json(m);
+        }
+    }
+
+    /** The floor of a sheet before it is ever set. */
+    static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+
+    /** The sheet's floor: a claim's live due is at least this figure. */
+    static BigDecimal floor(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT floor FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal floor = rs.next() ? rs.getBigDecimal(1) : null;
+                return floor == null ? DEFAULT_FLOOR : floor;
+            }
         }
     }
 

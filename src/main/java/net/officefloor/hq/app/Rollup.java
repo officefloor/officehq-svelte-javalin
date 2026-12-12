@@ -93,6 +93,7 @@ public final class Rollup {
     private static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
+        BigDecimal floor = SettingsController.floor(c, sheet);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, String> grades = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -120,10 +121,10 @@ public final class Rollup {
                     boolean stated = rs.getBoolean(5);
                     BigDecimal figure = fixed != null ? fixed
                             : stated ? rs.getBigDecimal(6)
-                            : liveDue(rates, grades.get(person), amount, rs.getDate(3).toLocalDate());
+                            : liveDue(rates, floor, grades.get(person), amount, rs.getDate(3).toLocalDate());
                     claimed.merge(person, amount, BigDecimal::add);
                     due.merge(person, figure == null ? BigDecimal.ZERO : figure, BigDecimal::add);
-                    anyFixed.merge(person, fixed != null || stated, Boolean::logicalOr);
+                    anyFixed.merge(person, figure != null && (fixed != null || stated), Boolean::logicalOr);
                 }
             }
         }
@@ -152,6 +153,7 @@ public final class Rollup {
      */
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = rates(c, sheet);
+        BigDecimal floor = SettingsController.floor(c, sheet);
         BigDecimal total = BigDecimal.ZERO;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.grade, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due FROM claim cl "
@@ -165,7 +167,7 @@ public final class Rollup {
                     BigDecimal fixed = rs.getBigDecimal(4);
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) ? rs.getBigDecimal(6)
-                            : liveDue(rates, rs.getString(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate());
+                            : liveDue(rates, floor, rs.getString(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate());
                     if (figure != null) {
                         total = total.add(figure);
                     }
@@ -190,9 +192,11 @@ public final class Rollup {
     }
 
     /** As {@link ClaimController#liveDue}, from rates already read. */
-    private static BigDecimal liveDue(List<Rate> rates, String grade, BigDecimal amount, LocalDate date) {
+    private static BigDecimal liveDue(List<Rate> rates, BigDecimal floor, String grade, BigDecimal amount,
+            LocalDate date) {
         BigDecimal pct = pct(rates, grade, date);
-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        return pct == null ? null
+                : ClaimController.floored(amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
     }
 
     /** As {@link ClaimController#pct}, from rates already read. */
