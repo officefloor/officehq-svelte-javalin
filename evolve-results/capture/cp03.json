@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e37570e7d2b602b9f7fe00a0a8f0ed28fcfd0249",
+  "reset_sha": "",
+  "preagent_sha": "6222cf83981ec346c8354bc01ccd151a8b0bf903",
+  "prev_sha": "6222cf83981ec346c8354bc01ccd151a8b0bf903",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.44597459999999994,
+    "input_tokens": 16,
+    "output_tokens": 6376,
+    "cache_read_tokens": 206833,
+    "cache_creation_tokens": 34628,
+    "num_turns": 8,
+    "duration_ms": 69230,
+    "duration_api_ms": 49753,
+    "model": "claude-opus-5-5",
+    "session_id": "25591642-3c93-4de3-a46e-1a4449d2693e",
+    "stop_reason": "success",
+    "result_text": "The people list is in place, and `bin/e2e` passes (1 test passed).\n\n**What it does**\n- A form adds a person with a name and a grade of A, B or C. An empty name is refused and the form's error shows (`person-form-error`). The server checks this too, so nothing is stored.\n- Each person's row has an Edit button. It fills the same form with their name and grade, and the form then saves changes instead of adding. A Cancel button goes back to adding.\n- People are listed in the order they were added, showing name and grade. They're kept per sheet, so loading a sheet again re-reads its list from the store.\n\n**Changes**\n- **Stored data:** a new `person` table in `src/main/resources/db/migration/V3__person.sql`.\n- **Server:** a new `PersonController.java` to list, add and edit people, with the three endpoints registered in `Application.java`.\n- **Front end:** a new `people.svelte.ts` for the shared list, a new `components/People.svelte` for the form and table, and the component added to `pages/Home.svelte`. I also added a counter in `session.svelte.ts` that goes up on every sheet load, so loading the same id again still re-reads its people.\n\n**Behaviour to know about**\n- Names are trimmed before saving, so \" ada \" is stored and shown as \"ada\". The test still passes because it ignores outer spaces.\n- The spec expects no audit records for this change, so none are written.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.44597459999999994,
+        "num_turns": 8,
+        "duration_ms": 69230,
+        "duration_api_ms": 49753,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
