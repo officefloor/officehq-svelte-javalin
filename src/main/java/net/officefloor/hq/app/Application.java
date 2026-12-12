@@ -56,6 +56,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people-bulk/retire", PersonController::bulkRetire);
             config.routes.post("/api/sheets/{id}/people-import", PersonController::importPeople);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+            config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::watch);

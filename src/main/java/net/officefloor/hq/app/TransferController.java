@@ -203,6 +203,7 @@ public final class TransferController {
         exec(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         exec(c, "DELETE FROM pool_member WHERE person_id = ?", personId);
         exec(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
+        exec(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
         exec(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
         exec(c, "DELETE FROM statement WHERE person_id = ?", personId);
         exec(c, "UPDATE person SET contact = NULL, transferred_to = ?, version = version + 1 WHERE id = ?", to,

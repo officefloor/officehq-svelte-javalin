@@ -63,6 +63,10 @@ public final class PersonController {
         }
     }
 
+    /** A past retirement of a person: from its from-date to the day they were unretired. */
+    public record Retirement(String from, String to) {
+    }
+
     /** A grade recorded for a person, in force from {@code from} (null: from the beginning of time). */
     public record GradeFrom(String grade, String from) {
     }
@@ -78,32 +82,38 @@ public final class PersonController {
     public record Person(long id, String name, String grade, int version, int statements, String statedTotal,
             String statedOn, String retiredFrom, boolean held, List<Long> patrons, List<GradeFrom> grades,
             List<Hold> holds, Integer terms, String contact, List<String> aliases, boolean clashing,
-            String origin) {
+            String origin, List<Retirement> retirements) {
+
+        /** The person with their past retirements, in the order they were unretired. */
+        Person withRetirements(List<Retirement> all) {
+            return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
+                    patrons, grades, holds, terms, contact, aliases, clashing, origin, List.copyOf(all));
+        }
 
         Person(long id, String name, int version, String retiredFrom, Integer terms, String contact) {
             this(id, name, null, version, 0, null, null, retiredFrom, false, List.of(), List.of(), List.of(), terms,
-                    contact, List.of(), false, null);
+                    contact, List.of(), false, null, List.of());
         }
 
         Person withAliases(List<String> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, List.copyOf(all), clashing, origin);
+                    patrons, grades, holds, terms, contact, List.copyOf(all), clashing, origin, retirements);
         }
 
         Person withClashing(boolean c) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, c, origin);
+                    patrons, grades, holds, terms, contact, aliases, c, origin, retirements);
         }
 
         /** The person as having come, by a transfer, from the sheet {@code from} ({@code null}: not). */
         Person withOrigin(String from) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, clashing, from);
+                    patrons, grades, holds, terms, contact, aliases, clashing, from, retirements);
         }
 
         Person withHolds(List<Hold> all) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, !all.isEmpty(),
-                    patrons, grades, List.copyOf(all), terms, contact, aliases, clashing, origin);
+                    patrons, grades, List.copyOf(all), terms, contact, aliases, clashing, origin, retirements);
         }
 
         /** Whether {@code date} is within one of the person's holds. */
@@ -113,17 +123,17 @@ public final class PersonController {
 
         Person withStatements(Statements s) {
             return new Person(id, name, grade, version, s.count(), s.lastTotal(), s.lastOn(), retiredFrom, held,
-                    patrons, grades, holds, terms, contact, aliases, clashing, origin);
+                    patrons, grades, holds, terms, contact, aliases, clashing, origin, retirements);
         }
 
         Person withPatrons(List<Long> ids) {
             return new Person(id, name, grade, version, statements, statedTotal, statedOn, retiredFrom, held,
-                    List.copyOf(ids), grades, holds, terms, contact, aliases, clashing, origin);
+                    List.copyOf(ids), grades, holds, terms, contact, aliases, clashing, origin, retirements);
         }
 
         Person withGrades(List<GradeFrom> all, LocalDate today) {
             return new Person(id, name, PersonController.gradeOn(all, today), version, statements, statedTotal, statedOn,
-                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases, clashing, origin);
+                    retiredFrom, held, patrons, List.copyOf(all), holds, terms, contact, aliases, clashing, origin, retirements);
         }
 
         /** The person's grade in force on {@code date}. */
@@ -524,6 +534,43 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/{personId}/unretire — unretires a retired person on the sheet's
+     * today: their retirement is kept as a past retirement, from its from-date to that day. Refused
+     * (409) for anyone not retired.
+     */
+    public static void unretire(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String by = SessionController.user(ctx);
+        Person unretired = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Person current = person(c, sheet, personId);
+            if (current.retiredFrom() == null) {
+                throw new ConflictResponse("The person is not retired");
+            }
+            LocalDate on = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setDate(3, Date.valueOf(LocalDate.parse(current.retiredFrom())));
+                ps.setDate(4, Date.valueOf(on));
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change("PERSON_UNRETIRED", sheet, by, "name=" + current.name(), "on=" + on);
+            before.audit(c, by);
+            return person(c, sheet, personId);
+        });
+        ctx.json(unretired);
+    }
+
+    /**
      * POST /api/sheets/{id}/people/{personId}/hold — adds a hold to the person, from its from-date
      * (blank: the sheet's today) to its to-date (blank: open-ended). Refused (400) when a date is not
      * yyyy-mm-dd or the to-date is before the from-date.
@@ -626,6 +673,22 @@ public final class PersonController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("The " + what + " must be yyyy-mm-dd");
         }
+    }
+
+    /** The past retirements of every person on the sheet who has any, by person id, in the order made. */
+    static Map<Long, List<Retirement>> retirements(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Retirement>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new Retirement(date(rs.getDate(2)), date(rs.getDate(3))));
+                }
+            }
+        }
+        return out;
     }
 
     /** The holds of every person on the sheet who has any, by person id, in the order made. */
@@ -869,6 +932,19 @@ public final class PersonController {
         if (from != null && claimDate.isAfter(LocalDate.parse(from))) {
             throw new ConflictResponse("The person is retired from " + from);
         }
+        try (PreparedStatement ps = c.prepareStatement("SELECT from_date, to_date FROM person_retirement"
+                + " WHERE sheet_id = ? AND person_id = ? AND from_date < ? AND to_date > ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setDate(3, Date.valueOf(claimDate));
+            ps.setDate(4, Date.valueOf(claimDate));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("The person was retired from " + date(rs.getDate(1)) + " to "
+                            + date(rs.getDate(2)));
+                }
+            }
+        }
     }
 
     private static String date(java.sql.Date d) {
@@ -946,6 +1022,7 @@ public final class PersonController {
                 .withStatements(statements(c, sheet).getOrDefault(personId, Statements.NONE))
                 .withPatrons(patrons(c, sheet).getOrDefault(personId, List.of()))
                 .withHolds(holds(c, sheet).getOrDefault(personId, List.of()))
+                .withRetirements(retirements(c, sheet).getOrDefault(personId, List.of()))
                 .withAliases(aliases(c, sheet).getOrDefault(personId, List.of()))
                 .withClashing(clashing(c, sheet).contains(personId));
     }
@@ -1291,9 +1368,11 @@ public final class PersonController {
         Map<Long, List<Long>> patrons = patrons(c, sheet);
         Map<Long, List<Hold>> holds = holds(c, sheet);
         Map<Long, List<String>> aliases = aliases(c, sheet);
+        Map<Long, List<Retirement>> retirements = retirements(c, sheet);
         out.replaceAll(p -> p.withStatements(statements.getOrDefault(p.id(), Statements.NONE))
                 .withPatrons(patrons.getOrDefault(p.id(), List.of()))
                 .withHolds(holds.getOrDefault(p.id(), List.of()))
+                .withRetirements(retirements.getOrDefault(p.id(), List.of()))
                 .withAliases(aliases.getOrDefault(p.id(), List.of())));
         Set<Long> clashing = clashing(c, sheet);
         out.replaceAll(p -> p.withClashing(clashing.contains(p.id())));

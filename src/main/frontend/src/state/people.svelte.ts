@@ -34,6 +34,9 @@ export interface Person {
   /** The date the person is retired from; null when not retired. A person with a date counts as
    *  retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** The person's past retirements, in the order they were unretired: from `from` to the day they
+   *  were unretired, `to`. No claim of theirs may be dated strictly between the two. */
+  retirements: Retirement[];
   /** Whether the person has any hold. */
   held: boolean;
   /** Every hold of the person, in the order made: from `from` to `to` inclusive (null: open-ended).
@@ -51,6 +54,11 @@ export interface Person {
   clashing: boolean;
   /** The id of the sheet the person was transferred from; null: they did not arrive by a transfer. */
   origin: string | null;
+}
+
+export interface Retirement {
+  from: string;
+  to: string;
 }
 
 export interface Hold {
@@ -282,6 +290,13 @@ export async function retirePerson(id: number, date: string): Promise<void> {
   const sheet = people.sheet;
   const retired = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date });
   if (people.sheet === sheet) replace(retired);
+}
+
+/** Unretires the person on the sheet's today, keeping their retirement as a past one. */
+export async function unretirePerson(id: number): Promise<void> {
+  const sheet = people.sheet;
+  const unretired = await postJson<Person>(`${base(sheet)}/${id}/unretire`, {});
+  if (people.sheet === sheet) replace(unretired);
 }
 
 /** Moves the person one place up or down the list, swapping with their neighbour; the people are

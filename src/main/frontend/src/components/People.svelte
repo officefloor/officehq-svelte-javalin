@@ -8,6 +8,7 @@
     takeStatement,
     cancelStatement,
     retirePerson,
+    unretirePerson,
     movePerson,
     holdPerson,
     watchPerson,
@@ -418,6 +419,20 @@
   // Retired people are listed only when "show retired" is on; every total still counts them.
   const shown = $derived(peopleView.showRetired ? people.list : people.list.filter((p) => !isRetired(p)));
 
+  async function unretire(person: Person): Promise<void> {
+    if (retiring.has(person.id)) return;
+    rowError = null;
+    patronError = null;
+    retiring.add(person.id);
+    try {
+      await unretirePerson(person.id);
+    } catch {
+      rowError = { id: person.id, message: 'Only a retired person can be unretired.' };
+    } finally {
+      retiring.delete(person.id);
+    }
+  }
+
   async function retire(person: Person): Promise<void> {
     if (retiring.has(person.id)) return;
     rowError = null;
@@ -724,7 +739,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -757,6 +772,11 @@
           <td data-testid="person-statement-date">{person.statedOn ?? ''}</td>
           <td data-testid="person-retired">{isRetired(person) ? 'yes' : 'no'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+          <td>
+            {#each person.retirements as r, i (i)}
+              <div data-testid="person-retirement-line">{r.from} to {r.to}</div>
+            {/each}
+          </td>
           <td>
             <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
             {#if person.holds.length > 0}
@@ -854,6 +874,7 @@
               }}
             />
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
+            <button type="button" data-testid="person-unretire" onclick={() => unretire(person)}>Unretire</button>
             <input
               type="date"
               data-testid="person-hold-from"
