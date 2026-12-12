@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "791beb94ba840cd145d14cf43e3699c54a6f4b42",
+  "reset_sha": "",
+  "preagent_sha": "1d36cb869cb9fc08da828bd512668fbd1fe780a8",
+  "prev_sha": "1d36cb869cb9fc08da828bd512668fbd1fe780a8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3572544,
+    "input_tokens": 24,
+    "output_tokens": 3611,
+    "cache_read_tokens": 324012,
+    "cache_creation_tokens": 27517,
+    "num_turns": 12,
+    "duration_ms": 237983,
+    "duration_api_ms": 39034,
+    "model": "claude-opus-5-5",
+    "session_id": "1f00e32b-d970-454e-b0fb-7815acfa2c5e",
+    "stop_reason": "success",
+    "result_text": "When an as-of date is set, the people, claims and pools exports now use the as-of figures. All 4 tests in `bin/e2e` pass.\n\n**Cause:** the server already returns as-of data, and the exports are built in the browser from what's on screen. The as-of label (`sheet-asof`) showed the new date as soon as you pressed \"Set as-of\", while the sheet was still being re-read. An export taken in that gap used the half-loaded screen. In the failing test, the people export came out with only its header row.\n\n**Fix (front end only, three small edits):**\n- `state/view.svelte.ts`: added `view.shown`, the as-of date the on-screen figures are actually for. `view.asOf` is still the date sent to the server with each request.\n- `state/session.svelte.ts`: `setAsOf` now sets `view.shown` only after the sheet has been re-read. If a different date was set in the meantime, it skips that, so only the latest date is shown.\n- `pages/Home.svelte`: `sheet-asof` now shows `view.shown`. Once the label shows a date, the figures for that date are on screen, so any export taken then matches it. Clearing the as-of date works the same way.\n\nNo server, database or audit changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3572544,
+        "num_turns": 12,
+        "duration_ms": 237983,
+        "duration_api_ms": 39034,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
