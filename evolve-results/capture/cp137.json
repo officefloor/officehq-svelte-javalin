@@ -1,0 +1,64 @@
+{
+  "checkpoint": 137,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp137_claim-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim may have lines: a label, a quantity (a whole number, at least 1) and a unit amount\n(two decimals), added from the claim (CLAIM_LINE_ADDED naming the claim with its new amount, ending\nlabel=<label> qty=<qty> unit=<unit>). With lines, the claim's amount is the quantities times the\nunit amounts added up, and an edit that types another amount is refused; a line on a claim that is\nnot a DRAFT, in a closed period, or locked by another user is refused. Show the lines on the claim as\n<label> <qty> x <unit>. Adding a line counts as editing the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim may have lines: a label, a quantity (a whole number, at least 1) and a unit amount\n(two decimals), added from the claim (CLAIM_LINE_ADDED naming the claim with its new amount, ending\nlabel=<label> qty=<qty> unit=<unit>). With lines, the claim's amount is the quantities times the\nunit amounts added up, and an edit that types another amount is refused; a line on a claim that is\nnot a DRAFT, in a closed period, or locked by another user is refused. Show the lines on the claim as\n<label> <qty> x <unit>. Adding a line counts as editing the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8d36fe9405504d89c89e232267b0b24d27386eab",
+  "reset_sha": "",
+  "preagent_sha": "8fa70adb587e26076834dae66a652d4115990362",
+  "prev_sha": "8fa70adb587e26076834dae66a652d4115990362",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2137390000000001,
+    "input_tokens": 48,
+    "output_tokens": 14103,
+    "cache_read_tokens": 1474955,
+    "cache_creation_tokens": 79562,
+    "num_turns": 24,
+    "duration_ms": 230078,
+    "duration_api_ms": 122903,
+    "model": "claude-opus-5-5",
+    "session_id": "1e9d81f5-a181-4022-97b0-b4215c747dda",
+    "stop_reason": "success",
+    "result_text": "Claim lines are in, and all 4 Playwright tests in `bin/e2e` pass.\n\n**Stored data:** a new migration, `V78__claim_lines.sql`, adds a `claim_line` table. Each line holds a label, a quantity, a unit amount and the date it was added. Deleting a claim deletes its lines.\n\n**Server** (`ClaimController`):\n- A new endpoint, `POST /api/sheets/{id}/claims/{claimId}/line`, adds a line. It refuses a blank label, a quantity that isn't a whole number of at least 1, and a unit amount with more than two decimals. It also refuses a claim that isn't a DRAFT, is in a closed period, or is being edited by another user. A refusal writes nothing.\n- When a line is added, the claim's amount becomes the sum of quantity \u00d7 unit amount over all its lines. The claim is recorded as edited by that user, so the existing rule against settling a claim you edited yourself now covers lines too. `CLAIM_LINE_ADDED` goes to the audit file with the claim's new amount, then `label=\u2026 qty=\u2026 unit=\u2026`.\n- Claims are now sent to the screen with their lines.\n- Saving a claim with lines is refused if the typed amount differs from the lines' total, in both the editor and the in-row amount field. An edit that keeps the total, such as changing only the note, still goes through.\n\n**Front end** (`PersonClaims.svelte`, `claims.svelte.ts`): each claim shows its lines as `<label> <qty> x <unit>`, and has label, quantity and unit fields with an \"Add line\" button. A refusal shows in the claim's existing error element, which clears when you type in the fields.\n\n**Beyond what the test checks:** copying a sheet and transferring a person now carry the lines with the claims, and transferring a person away deletes their lines. Viewing the sheet as of an earlier date drops lines added after that date, the same way comments are handled. No test covers these three changes.\n\nPasting can update DRAFT claims in place. I didn't add the lines-total check there because I couldn't find a place where it changes an existing claim's amount. If it does, a paste could still overwrite the amount of a claim that has lines.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2137390000000001,
+        "num_turns": 24,
+        "duration_ms": 230078,
+        "duration_api_ms": 122903,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp137.agent.jsonl",
+  "agent_diff_file": "cp137.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
