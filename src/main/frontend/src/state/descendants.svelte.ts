@@ -22,10 +22,16 @@ export interface DescendantTotals {
   overdueFigures: string[];
   /** Each descendant person's name and aliases, as names are compared. */
   peopleKeys: string[][];
+  /** Each descendant person's settled-total, two decimals. */
+  settledFigures: string[];
+  /** Each descendant person's open-total, two decimals. */
+  openFigures: string[];
+  /** Each descendant person's cut total, two decimals. */
+  cutFigures: string[];
 }
 
 const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {}, overdueCount: 0,
-  dueFigures: [], overdueFigures: [], peopleKeys: [] };
+  dueFigures: [], overdueFigures: [], peopleKeys: [], settledFigures: [], openFigures: [], cutFigures: [] };
 
 export const descendants = $state<{ sheet: string; totals: DescendantTotals }>({
   sheet: '',

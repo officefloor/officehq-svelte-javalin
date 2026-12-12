@@ -543,14 +543,26 @@ export function personOpenTotal(person: Person): string {
   return shown(splitCents(person, false));
 }
 
-/** The sheet's settled-total: everyone's settled-total added up (not trimmed). */
-export function sheetSettledTotal(people: Person[]): string {
-  return shown(people.reduce((sum, p) => sum + splitCents(p, true), 0n));
+/** A person's settled-total in cents. */
+export function personSettledCents(person: Person): bigint {
+  return splitCents(person, true);
 }
 
-/** The sheet's open-total: everyone's open-total added up (not trimmed). */
+/** A person's open-total in cents. */
+export function personOpenCents(person: Person): bigint {
+  return splitCents(person, false);
+}
+
+/** The sheet's settled-total: everyone's settled-total added up, less the highest and the lowest
+ *  when there are three or more people. */
+export function sheetSettledTotal(people: Person[]): string {
+  return shown(trimmedSum(people.map((p) => splitCents(p, true))));
+}
+
+/** The sheet's open-total: everyone's open-total added up, less the highest and the lowest when
+ *  there are three or more people. */
 export function sheetOpenTotal(people: Person[]): string {
-  return shown(people.reduce((sum, p) => sum + splitCents(p, false), 0n));
+  return shown(trimmedSum(people.map((p) => splitCents(p, false))));
 }
 
 /** Adds up figures, leaving out the single highest and single lowest when there are three or more. */

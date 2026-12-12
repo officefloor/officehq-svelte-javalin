@@ -62,6 +62,7 @@
     sheetAgedDue,
     overdueCount,
     sheetOverdueTotal,
+    trimmedSum,
     claimDue,
   } from '../state/rates.svelte';
   import { gradeNow, nameWithGrade } from '../state/grades';
@@ -88,7 +89,9 @@
 
   // Each person's cut total in hundredths, by person id, from the pools and the sheet's pot.
   const cutCents = $derived(personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired, poolMemberHeld));
-  const sheetCutCents = $derived(people.list.reduce((sum, p) => sum + (cutCents.get(p.id) ?? 0), 0));
+  // The sheet's cut total: everyone's cut total added up, less the highest and the lowest when there
+  // are three or more people.
+  const sheetCutCents = $derived(Number(trimmedSum(people.list.map((p) => BigInt(cutCents.get(p.id) ?? 0)))));
 
   let name = $state('');
   let grade = $state<Grade>('A');

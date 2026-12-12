@@ -73,7 +73,8 @@ public final class Rollup {
     }
 
     /** A person's figures: claimed and due-total ("n/a" when it has none; at most the sheet's cap), two decimals. */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score, String settledTotal,
+            String openTotal, String cutTotal) {
     }
 
     /**
@@ -433,7 +434,8 @@ public final class Rollup {
      * The parts of shared claims: per claim, what its holders take of its figure ({@code given}); per
      * person, what they hold of other people's claims ({@code received}).
      */
-    record SharedParts(Map<Long, BigDecimal> given, Map<Long, BigDecimal> received) {
+    record SharedParts(Map<Long, BigDecimal> given, Map<Long, BigDecimal> received, Map<Long, BigDecimal> receivedSettled,
+            Map<Long, BigDecimal> receivedOpen) {
     }
 
     /** The sheet's shared-claim parts as the rollup counts them now. */
@@ -450,6 +452,8 @@ public final class Rollup {
         Map<Long, List<ShareController.Share>> shares = ShareController.sharesOf(c, sheet);
         Map<Long, BigDecimal> given = new HashMap<>();
         Map<Long, BigDecimal> received = new HashMap<>();
+        Map<Long, BigDecimal> receivedSettled = new HashMap<>();
+        Map<Long, BigDecimal> receivedOpen = new HashMap<>();
         for (List<Counted> own : claims.values()) {
             for (Counted cl : own) {
                 List<ShareController.Share> held = shares.get(cl.id());
@@ -478,10 +482,15 @@ public final class Rollup {
                     }
                     given.merge(cl.id(), part, BigDecimal::add);
                     received.merge(sh.personId(), part, BigDecimal::add);
+                    if ("SETTLED".equals(cl.status())) {
+                        receivedSettled.merge(sh.personId(), part, BigDecimal::add);
+                    } else if (ClaimController.isOpen(cl.status())) {
+                        receivedOpen.merge(sh.personId(), part, BigDecimal::add);
+                    }
                 }
             }
         }
-        return new SharedParts(given, received);
+        return new SharedParts(given, received, receivedSettled, receivedOpen);
     }
 
     /** The sheet's claimed claims per person, each marked with whether its due counts. */
@@ -539,6 +548,9 @@ public final class Rollup {
                     boolean ended = rates.ended(gradeToday, today);
                     boolean kept = false;
                     BigDecimal settled = BigDecimal.ZERO.setScale(2);
+                    // The person's settled- and open-totals: their SETTLED, and OPEN and PENDING, figures less parts given.
+                    BigDecimal settledTotal = parts.receivedSettled().getOrDefault(id, BigDecimal.ZERO).setScale(2);
+                    BigDecimal openTotal = parts.receivedOpen().getOrDefault(id, BigDecimal.ZERO).setScale(2);
                     int overdueCount = 0;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         // Claimed leaves out corrections (a negative amount); their due still counts.
@@ -560,7 +572,13 @@ public final class Rollup {
                             overdueCount++;
                         }
                         if (figure != null) {
-                            due = due.add(figure.subtract(given.getOrDefault(cl.id(), BigDecimal.ZERO)));
+                            BigDecimal own = figure.subtract(given.getOrDefault(cl.id(), BigDecimal.ZERO));
+                            due = due.add(own);
+                            if ("SETTLED".equals(cl.status())) {
+                                settledTotal = settledTotal.add(own);
+                            } else if (ClaimController.isOpen(cl.status())) {
+                                openTotal = openTotal.add(own);
+                            }
                             if (isOverdue) {
                                 overdue = overdue.add(figure);
                             }
@@ -585,7 +603,8 @@ public final class Rollup {
                         dueFigures.add(due);
                     }
                     people.put(id, new Figures(rs.getString(2), money(claimed), na ? NA : money(due), money(overdue),
-                            score(settled, overdueCount)));
+                            score(settled, overdueCount), money(settledTotal), money(openTotal),
+                            money(cuts.getOrDefault(id, BigDecimal.ZERO).setScale(2))));
                 }
             }
         }
@@ -606,7 +625,8 @@ public final class Rollup {
      */
     public record Descendants(int people, String dueTotal, String overdueTotal, Map<String, String> gradeDueTotals,
             Map<String, Integer> statusCounts, List<String> dueFigures, List<String> overdueFigures,
-            List<List<String>> peopleKeys, int overdueCount) {
+            List<List<String>> peopleKeys, int overdueCount, List<String> settledFigures, List<String> openFigures,
+            List<String> cutFigures) {
     }
 
     /**
@@ -629,6 +649,9 @@ public final class Rollup {
         List<String> dueFigures = new ArrayList<>();
         List<String> overdueFigures = new ArrayList<>();
         List<List<String>> peopleKeys = new ArrayList<>();
+        List<String> settledFigures = new ArrayList<>();
+        List<String> openFigures = new ArrayList<>();
+        List<String> cutFigures = new ArrayList<>();
         for (String d : SheetController.descendants(c, sheet)) {
             Snapshot s = take(c, d);
             count += s.people().size();
@@ -639,6 +662,9 @@ public final class Rollup {
                     dueFigures.add(f.dueTotal());
                 }
                 overdueFigures.add(f.overdueTotal());
+                settledFigures.add(f.settledTotal());
+                openFigures.add(f.openTotal());
+                cutFigures.add(f.cutTotal());
             }
             peopleKeys.addAll(nameKeys(c, d, s.people().keySet()));
             due = due.add(new BigDecimal(s.dueTotal()));
@@ -657,7 +683,7 @@ public final class Rollup {
         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
         return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts, dueFigures,
-                overdueFigures, peopleKeys, overdueCount);
+                overdueFigures, peopleKeys, overdueCount, settledFigures, openFigures, cutFigures);
     }
 
     /**

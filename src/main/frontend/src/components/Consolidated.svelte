@@ -1,12 +1,15 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
   // The consolidated figures over the loaded sheet and all its descendants (while shown as of a date,
-  // every sheet of the tree as it stood at the end of that day). The due- and overdue-totals trim the
+  // every sheet of the tree as it stood at the end of that day). The due-, overdue-, settled-, open-
+  // and cut totals trim the
   // highest and lowest person's figure once over all people of the tree; the people count counts
   // people whose names or aliases match as one.
-  import { people, isRetired, GRADES } from '../state/people.svelte';
+  import { people, isRetired, GRADES, poolMemberRetired, poolMemberHeld } from '../state/people.svelte';
   import { cents, money, statusCounts } from '../state/claims.svelte';
-  import { dueTotal, personDueCents, personOverdueCents, trimmedSum } from '../state/rates.svelte';
+  import { dueTotal, personDueCents, personOverdueCents, personSettledCents, personOpenCents, trimmedSum } from '../state/rates.svelte';
+  import { pools, personCutCents } from '../state/pools.svelte';
+  import { settings } from '../state/settings.svelte';
   import { gradeNow } from '../state/grades';
   import { descendants } from '../state/descendants.svelte';
 
@@ -48,6 +51,13 @@
       ])),
     ),
   );
+  // The trim rule applied once over every person of the tree, of their own figures and the descendants'.
+  const trimmed = (own: bigint[], theirs: string[] | undefined) =>
+    money(Number(trimmedSum([...own, ...(theirs ?? []).map((f) => BigInt(cents(f)))])));
+  const settled = $derived(trimmed(people.list.map(personSettledCents), below?.settledFigures));
+  const open = $derived(trimmed(people.list.map(personOpenCents), below?.openFigures));
+  const cutCents = $derived(personCutCents(pools.list, settings.values['pot'] ?? '', poolMemberRetired, poolMemberHeld));
+  const cut = $derived(trimmed(people.list.map((p) => BigInt(cutCents.get(p.id) ?? 0)), below?.cutFigures));
   // Per grade: the due-totals of the people on it today (retired people left out), over the tree.
   const byGrade = $derived(
     [...new Set([...GRADES, ...Object.keys(below?.gradeDueTotals ?? {})])].map((grade) => {
@@ -65,6 +75,9 @@
   <span>Consolidated people <strong data-testid="consolidated-people-count">{count}</strong></span>
   <span>Consolidated due-total <strong data-testid="consolidated-due-total">{figure(due)}</strong></span>
   <span>Consolidated overdue-total <strong data-testid="consolidated-overdue-total">{figure(overdue)}</strong></span>
+  <span>Consolidated settled-total <strong data-testid="consolidated-settled-total">{figure(settled)}</strong></span>
+  <span>Consolidated open-total <strong data-testid="consolidated-open-total">{figure(open)}</strong></span>
+  <span>Consolidated cut total <strong data-testid="consolidated-cut-total">{figure(cut)}</strong></span>
   {#each byGrade as g (g.grade)}
     <span>Grade {g.grade} due-total <strong data-testid="consolidated-grade-{g.grade}-due-total">{figure(g.due)}</strong></span>
   {/each}
