@@ -1,0 +1,64 @@
+{
+  "checkpoint": 67,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp67_active-people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d7021617f368b6a22d448d7b69c5f406272e39c8",
+  "reset_sha": "",
+  "preagent_sha": "bf3ffe7210d0ad3ef7635a9281e2a62e63ee6c2d",
+  "prev_sha": "bf3ffe7210d0ad3ef7635a9281e2a62e63ee6c2d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.42695520000000003,
+    "input_tokens": 18,
+    "output_tokens": 3448,
+    "cache_read_tokens": 283096,
+    "cache_creation_tokens": 37663,
+    "num_turns": 10,
+    "duration_ms": 118237,
+    "duration_api_ms": 33188,
+    "model": "claude-opus-5-5",
+    "session_id": "ed5e1e3d-d03c-4a7c-b4a6-1b6130575a25",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows whether they're active, and the summary shows how many active people are on each grade. All 4 tests in `bin/e2e` pass.\n\n**How it decides:** a person is active when they have an OPEN or PENDING claim that counts, dated from 29 days before the sheet's today up to today itself. That makes a 30-day window that includes today. With today set to 2026-03-10, a claim dated 2026-02-09 makes someone active and one dated 2026-02-08 doesn't. \"Counts\" uses the app's existing rule for claims that go into the totals, so claims that are deferred or fall within a hold are left out. The summary skips retired people, as its people count already does.\n\n**What changed:** this is all front-end work, with no changes to the server or the stored data.\n- `people.svelte.ts`: a new `isActive(person, claims)` check. It answers \"no\" if the sheet's today hasn't loaded yet, rather than throwing an error.\n- `PersonRow.svelte`: a `person-active` value showing `yes` or `no`.\n- `Summary.svelte`: a new \"Active\" column with `summary-grade-<G>-active` for each grade.\n\nBeing active doesn't change the totals, so nothing new is written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.42695520000000003,
+        "num_turns": 10,
+        "duration_ms": 118237,
+        "duration_api_ms": 33188,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp67.agent.jsonl",
+  "agent_diff_file": "cp67.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
