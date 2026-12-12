@@ -2,7 +2,7 @@
 import { postJson } from './api/http';
 import { loadPeriods } from './periods.svelte';
 
-export const session = $state({ user: '', sheet: '', today: '', loadCount: 0 });
+export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0 });
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ user: string }>('/api/signin', { name });
@@ -12,9 +12,10 @@ export async function signIn(name: string): Promise<void> {
 }
 
 export async function loadSheet(id: string): Promise<void> {
-  const res = await postJson<{ id: string; today: string }>(`/api/sheets/${encodeURIComponent(id)}/load`, {}, session.user);
+  const res = await postJson<{ id: string; today: string; archived: boolean }>(`/api/sheets/${encodeURIComponent(id)}/load`, {}, session.user);
   session.sheet = res.id;
   session.today = res.today;
+  session.archived = res.archived;
   session.loadCount++;
 }
 
@@ -27,4 +28,11 @@ export async function setToday(date: string): Promise<void> {
     // A new today may close periods past their grace days: re-read them.
     await loadPeriods(res.id).catch(() => {});
   }
+}
+
+/** Archive the active sheet (a steward only): everything stays visible, every change is refused. */
+export async function archiveSheet(): Promise<void> {
+  const res = await postJson<{ id: string; archived: boolean }>(
+    `/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {}, session.user);
+  if (res.id === session.sheet) session.archived = res.archived;
 }

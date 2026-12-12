@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
 
@@ -9,7 +9,7 @@
   let sheetError = $state('');
   let todayInput = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
-  const pending = { signIn: false, sheet: false, today: false };
+  const pending = { signIn: false, sheet: false, today: false, archive: false };
 
   async function once(key: keyof typeof pending, event: SubmitEvent, run: () => Promise<void>): Promise<void> {
     event.preventDefault();
@@ -64,6 +64,19 @@
       sheetError = 'Could not change the sheet\'s today.';
     }
   }
+
+  async function submitArchive(): Promise<void> {
+    if (pending.archive) return;
+    pending.archive = true;
+    sheetError = '';
+    try {
+      await archiveSheet();
+    } catch {
+      sheetError = 'Could not archive the sheet.';
+    } finally {
+      pending.archive = false;
+    }
+  }
 </script>
 
 <Header />
@@ -88,6 +101,10 @@
       <label>Change today <input data-testid="sheet-today-input" placeholder="yyyy-mm-dd" bind:value={todayInput} oninput={() => (sheetError = '')} /></label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
+    <p>
+      Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+      <button type="button" data-testid="sheet-archive" onclick={submitArchive}>Archive sheet</button>
+    </p>
     <People />
   {:else}
     <p data-testid="home-empty">No sheet loaded.</p>

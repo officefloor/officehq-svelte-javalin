@@ -36,6 +36,9 @@ public class Application {
             // A viewer may change nothing: every POST to a sheet by a viewer is refused, except
             // loading it and the bulk actions, which refuse each selected item themselves.
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
+            // An archived sheet may not be changed: every POST to it is refused, except loading it,
+            // archiving (which refuses itself) and the bulk actions, which refuse each item themselves.
+            config.routes.before("/api/sheets/{id}/*", Application::refuseArchived);
             // A change by a user acting as a steward by delegation names, on its audit lines, the
             // steward who delegated.
             config.routes.before("/api/sheets/{id}/*", Application::actingFor);
@@ -45,6 +48,7 @@ public class Application {
             config.routes.post("/api/signin", SheetController::signIn);
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
@@ -93,6 +97,23 @@ public class Application {
         }
         try (java.sql.Connection c = Database.dataSource().getConnection()) {
             SettingsController.refuseViewer(c, sheet, user);
+        }
+    }
+
+    private static final java.util.Set<String> ARCHIVED_PASSES = java.util.Set.of("load", "archive", "claims/open", "claims/settle");
+
+    private static void refuseArchived(Context ctx) throws java.sql.SQLException {
+        if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+            return;
+        }
+        String sheet = ctx.pathParam("id").trim();
+        String rest = ctx.path().substring("/api/sheets/".length());
+        rest = rest.indexOf('/') < 0 ? "" : rest.substring(rest.indexOf('/') + 1);
+        if (sheet.isEmpty() || ARCHIVED_PASSES.contains(rest)) {
+            return;
+        }
+        try (java.sql.Connection c = Database.dataSource().getConnection()) {
+            SheetController.refuseArchived(c, sheet);
         }
     }
 

@@ -1,7 +1,9 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.Date;
@@ -43,7 +45,49 @@ public final class SheetController {
             ps.setString(2, user);
             ps.setString(3, id);
             ps.executeUpdate();
-            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
+            ctx.json(Map.of("id", id, "today", today(c, id).toString(), "archived", isArchived(c, id)));
+        }
+    }
+
+    /** POST /api/sheets/{id}/archive — a steward archives the sheet; anyone else, or a second archive, is refused. */
+    public static void archive(Context ctx) throws SQLException {
+        String id = ctx.pathParam("id").trim();
+        String user = text(ctx.header("X-User"));
+        if (id.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, id, user))) {
+                throw new ForbiddenResponse("Only a steward can archive the sheet", Map.of("reason", "NOT_STEWARD"));
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE")) {
+                ps.setString(1, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The sheet is already archived", Map.of("reason", "ARCHIVED"));
+                }
+            }
+            Audit.change("SHEET_ARCHIVED", id, user);
+            c.commit();
+        }
+        ctx.json(Map.of("id", id, "archived", true));
+    }
+
+    /** Whether a sheet is archived: everything on it stays visible and every change is refused. */
+    static boolean isArchived(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /** Refuses (409, reason ARCHIVED) any change to an archived sheet. */
+    static void refuseArchived(Connection c, String sheetId) throws SQLException {
+        if (isArchived(c, sheetId)) {
+            throw new ConflictResponse("The sheet is archived", Map.of("reason", "ARCHIVED"));
         }
     }
 

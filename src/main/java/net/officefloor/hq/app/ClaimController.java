@@ -346,6 +346,7 @@ public final class ClaimController {
      */
     private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
             String action, Transition t, String reason) throws SQLException {
+        SheetController.refuseArchived(c, sheet);
         Rollup.Snapshot before = Rollup.before(c, sheet);
         long personId;
         String personName;
