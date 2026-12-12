@@ -1,0 +1,399 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 1a90917..f971dca 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -2,6 +2,9 @@
+   import {
+     addClaim,
+     updateClaim,
++    lockClaim,
++    unlockClaim,
++    claims,
+     changeClaimStatus,
+     reassignClaim,
+     resettleClaim,
+@@ -22,6 +25,8 @@
+   import { claimDue, dueBy, isOverdue } from '../state/rates.svelte';
+   import { periodOf } from '../state/periods.svelte';
+   import { people, type Person } from '../state/people.svelte';
++  import { session } from '../state/session.svelte';
++  import { HttpError } from '../api/http';
+ 
+   let { person }: { person: Person } = $props();
+   const personId = $derived(person.id);
+@@ -214,7 +219,26 @@
+     editingId = null;
+   }
+ 
+-  function openEditor(claim: Claim): void {
++  function fillEditor(claim: Claim): void {
++    editingId = claim.id;
++    amount = claim.amount;
++    date = claim.date;
++    note = claim.note;
++    corrects = claim.corrects ?? '';
++  }
++
++  // An editor this user held open (the claim locked by them) is open again when the sheet is loaded.
++  {
++    const held = list.find((c) => c.status === 'DRAFT' && claims.locks[c.id] === session.user);
++    if (held) fillEditor(held);
++  }
++
++  // The editor closes once its lock is gone (the sheet's today changed).
++  $effect(() => {
++    if (editingId !== null && claims.locks[editingId] !== session.user) reset();
++  });
++
++  async function openEditor(claim: Claim): Promise<void> {
+     error = '';
+     actionError = null;
+     // Only a DRAFT can be edited: to change an open claim, void it and add a new one.
+@@ -222,15 +246,27 @@
+       actionError = { id: claim.id, message: `A ${claim.status} claim cannot be edited.` };
+       return;
+     }
+-    editingId = claim.id;
+-    amount = claim.amount;
+-    date = claim.date;
+-    note = claim.note;
+-    corrects = claim.corrects ?? '';
++    try {
++      await lockClaim(claim.id);
++    } catch (e) {
++      const title = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
++      actionError = {
++        id: claim.id,
++        message:
++          e instanceof HttpError && e.status === 403
++            ? 'A viewer cannot edit a claim.'
++            : `This claim cannot be edited${title ? `: ${title}` : ' now'}.`,
++      };
++      return;
++    }
++    const previous = editingId;
++    if (previous !== null && previous !== claim.id) void unlockClaim(previous).catch(() => undefined);
++    fillEditor(claim);
+   }
+ 
+   function cancel(): void {
+     error = '';
++    if (editingId !== null) void unlockClaim(editingId).catch(() => undefined);
+     reset();
+   }
+ 
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 0ee4bf0..d6a5966 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -88,7 +88,12 @@ export function isBound(claim: Claim): boolean {
+   return claim.stated && claim.status !== 'PENDING';
+ }
+ 
+-export const claims = $state({ sheet: '', list: [] as Claim[] });
++export const claims = $state({
++  sheet: '',
++  list: [] as Claim[],
++  /** The claims whose editor a user holds open, by claim id: the user holding each lock. */
++  locks: {} as Record<number, string>,
++});
+ 
+ /** An amount the server accepts: up to two decimals; a negative amount is a correction. */
+ export const AMOUNT = /^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+@@ -102,6 +107,25 @@ export function fetchClaims(sheet: string): Promise<Claim[]> {
+   return getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`);
+ }
+ 
++export function fetchClaimLocks(sheet: string): Promise<Record<number, string>> {
++  return getJson<Record<number, string>>(`/api/sheets/${encodeURIComponent(sheet)}/claim-locks`);
++}
++
++/** Opens a claim's editor: locks the claim for every other user. Rejects when the server refuses
++ *  (the claim cannot be edited, or another user holds its lock). */
++export async function lockClaim(id: number): Promise<void> {
++  const sheet = claims.sheet;
++  await postJson(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/lock`, {});
++  if (claims.sheet === sheet) claims.locks[id] = session.user;
++}
++
++/** Closes a claim's editor: releases the user's lock on it. */
++export async function unlockClaim(id: number): Promise<void> {
++  const sheet = claims.sheet;
++  if (claims.sheet === sheet && claims.locks[id] === session.user) delete claims.locks[id];
++  await postJson(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/unlock`, {});
++}
++
+ /** Amounts in whole cents, so sums carry no floating-point drift. */
+ export function cents(amount: string): number {
+   const negative = amount.startsWith('-');
+@@ -180,6 +204,8 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<void>
+   const sheet = claims.sheet;
+   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}`, input);
+   if (claims.sheet !== sheet) return;
++  // A save closes the editor: the server released the lock.
++  delete claims.locks[id];
+   const i = claims.list.findIndex((c) => c.id === id);
+   if (i >= 0) claims.list[i] = saved;
+ }
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index f96930b..102f848 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -1,6 +1,6 @@
+ // The people on the active sheet, in the order they were added.
+ import { getJson, postJson, HttpError } from '../api/http';
+-import { claims, claimSelection, fetchClaims, type Claim } from './claims.svelte';
++import { claims, claimSelection, fetchClaims, fetchClaimLocks, type Claim } from './claims.svelte';
+ import { rates, fetchRates } from './rates.svelte';
+ import { periods, fetchPeriods } from './periods.svelte';
+ import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
+@@ -104,6 +104,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   people.list = [];
+   claims.sheet = sheet;
+   claims.list = [];
++  claims.locks = {};
+   claimSelection.ids = [];
+   rates.sheet = sheet;
+   rates.list = [];
+@@ -117,7 +118,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   settings.delegations = [];
+   watches.sheet = '';
+   watches.ids = [];
+-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList] = await Promise.all([
++  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList] = await Promise.all([
+     getJson<Person[]>(base(sheet)),
+     fetchClaims(sheet),
+     fetchRates(sheet),
+@@ -126,9 +127,11 @@ export async function loadPeople(sheet: string): Promise<void> {
+     fetchRoles(sheet),
+     getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`),
+     fetchDelegations(sheet),
++    fetchClaimLocks(sheet),
+   ]);
+   if (people.sheet !== sheet) return;
+   claims.list = claimList;
++  claims.locks = lockList;
+   rates.list = rateList;
+   periods.list = periodList;
+   settings.values = settingValues.values;
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+index cb5a156..0ec73c5 100644
+--- a/src/main/frontend/src/state/session.svelte.ts
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -2,6 +2,7 @@
+ import { postJson } from '../api/http';
+ import { loadPeople, loadWatches } from './people.svelte';
+ import { periods, fetchPeriods } from './periods.svelte';
++import { claims } from './claims.svelte';
+ 
+ export const session = $state({ user: '', sheet: '', today: '', archived: false });
+ 
+@@ -30,6 +31,8 @@ export async function setToday(date: string): Promise<void> {
+     { date },
+   );
+   if (res.id !== session.sheet) return;
++  // A new today releases every claim lock, closing any open claim editor.
++  if (res.today !== session.today) claims.locks = {};
+   session.today = res.today;
+   // A new today may have closed periods past their grace days.
+   const list = await fetchPeriods(res.id);
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d4296d0..28e8728 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -68,6 +68,9 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
++            config.routes.get("/api/sheets/{id}/claim-locks", ClaimLockController::list);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimLockController::lock);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimLockController::unlock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4da3de1..b82b880 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -275,6 +275,18 @@ public final class ClaimController {
+         return in;
+     }
+ 
++    /**
++     * Refused (404/409) when the claim cannot be edited: it is not a DRAFT, or its date is in a
++     * closed period.
++     */
++    static void requireEditable(Connection c, String sheet, long claimId) throws SQLException {
++        Claim claim = stored(c, sheet, claimId).claim();
++        if (!"DRAFT".equals(claim.status())) {
++            throw new ConflictResponse("A " + claim.status() + " claim cannot be edited");
++        }
++        PeriodController.requireOpen(c, sheet, LocalDate.parse(claim.date()));
++    }
++
+     /** POST /api/sheets/{id}/claims/{claimId} — saves a claim's amount, date and note. */
+     public static void update(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+@@ -291,6 +303,7 @@ public final class ClaimController {
+             }
+             PeriodController.requireOpen(c, sheet, LocalDate.parse(stored.claim().date()));
+             PeriodController.requireOpen(c, sheet, in.date());
++            ClaimLockController.requireNotLockedByOther(c, sheet, claimId, by);
+             PersonController.requireNotRetiredOn(c, sheet, stored.claim().personId(), in.date());
+             requireCorrectable(c, sheet, stored.claim().personId(), in);
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -309,6 +322,7 @@ public final class ClaimController {
+                     stored.claim().settledDue(), stored.claim().openedBy(), stored.claim().stated(),
+                     stored.claim().statedDue(), stored.claim().dueBy(), stored.claim().deferredUntil(),
+                     stored.claim().proofs());
++            ClaimLockController.release(c, sheet, claimId, by);
+             audit("CLAIM_EDITED", sheet, by, stored.person(), claim);
+             before.audit(c, by);
+             return withLog(c, sheet, claim);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimLockController.java b/src/main/java/net/officefloor/hq/app/ClaimLockController.java
+new file mode 100644
+index 0000000..82215b3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ClaimLockController.java
+@@ -0,0 +1,106 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * Claim locks: opening a claim's editor locks the claim for every other user until the editor is
++ * saved or cancelled, or the sheet's today changes.
++ */
++public final class ClaimLockController {
++
++    private ClaimLockController() {
++    }
++
++    /** GET /api/sheets/{id}/claim-locks — the sheet's locks: claim id to the user holding it. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        Map<Long, String> out = new LinkedHashMap<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT claim_id, user_name FROM claim_lock WHERE sheet_id = ? ORDER BY claim_id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.put(rs.getLong(1), rs.getString(2));
++                }
++            }
++        }
++        ctx.json(out);
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/lock — opens the claim's editor for the user: refused
++     * (409) when the claim cannot be edited (not a DRAFT, or in a closed period) or another user
++     * holds its lock; nothing is locked then.
++     */
++    public static void lock(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String by = SessionController.user(ctx);
++        Database.transaction(c -> {
++            ClaimController.requireEditable(c, sheet, claimId);
++            requireNotLockedByOther(c, sheet, claimId, by);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "MERGE INTO claim_lock (claim_id, sheet_id, user_name) KEY (claim_id) VALUES (?, ?, ?)")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                ps.setString(3, by);
++                ps.executeUpdate();
++            }
++            return null;
++        });
++        ctx.json(Map.of("claimId", claimId, "lockedBy", by));
++    }
++
++    /** POST /api/sheets/{id}/claims/{claimId}/unlock — closes the user's editor: releases their lock. */
++    public static void unlock(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String by = SessionController.user(ctx);
++        Database.transaction(c -> {
++            release(c, sheet, claimId, by);
++            return null;
++        });
++        ctx.json(Map.of("claimId", claimId));
++    }
++
++    /** Refused (409) when a user other than {@code by} holds the claim's lock. */
++    static void requireNotLockedByOther(Connection c, String sheet, long claimId, String by) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT user_name FROM claim_lock WHERE claim_id = ? AND sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next() && !rs.getString(1).equals(by)) {
++                    throw new ConflictResponse("The claim is being edited by " + rs.getString(1));
++                }
++            }
++        }
++    }
++
++    /** Releases the claim's lock when {@code by} holds it. */
++    static void release(Connection c, String sheet, long claimId, String by) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "DELETE FROM claim_lock WHERE claim_id = ? AND sheet_id = ? AND user_name = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            ps.setString(3, by);
++            ps.executeUpdate();
++        }
++    }
++
++    /** Releases every lock of the sheet (its today changed). */
++    static void releaseAll(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("DELETE FROM claim_lock WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            ps.executeUpdate();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 6892ab8..12e8c65 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -56,11 +56,16 @@ public final class SheetController {
+             // passing its due-by, or leaving overdue); it has no audit line of
+             // its own, only the rollup of the figures it moved.
+             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
++            LocalDate was = today(c, id);
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                 ps.setDate(1, Date.valueOf(date));
+                 ps.setString(2, id);
+                 ps.executeUpdate();
+             }
++            // A new today releases every claim lock: open editors no longer hold their claims.
++            if (!date.equals(was)) {
++                ClaimLockController.releaseAll(c, id);
++            }
+             // A delegation of the steward role is judged by the new today.
+             RoleController.act(c, id, by);
+             // Periods past their grace days close now, before the rollup of the figures moved.
+diff --git a/src/main/resources/db/migration/V46__claim_lock.sql b/src/main/resources/db/migration/V46__claim_lock.sql
+new file mode 100644
+index 0000000..4202518
+--- /dev/null
++++ b/src/main/resources/db/migration/V46__claim_lock.sql
+@@ -0,0 +1,8 @@
++-- A claim's editor held open by a user: the claim is locked for every other user until the editor
++-- is saved or cancelled, or the sheet's today changes (which removes every lock of the sheet).
++CREATE TABLE claim_lock (
++    claim_id  BIGINT       PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL
++);
++CREATE INDEX claim_lock_sheet ON claim_lock (sheet_id);
