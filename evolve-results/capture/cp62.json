@@ -1,0 +1,64 @@
+{
+  "checkpoint": 62,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp62_archive-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2604ca96c7574268775ae75f0b0f46de03caff64",
+  "reset_sha": "",
+  "preagent_sha": "b1b5d5521f3c0bb07e9ed90cb1808677e789bb63",
+  "prev_sha": "b1b5d5521f3c0bb07e9ed90cb1808677e789bb63",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6870582000000002,
+    "input_tokens": 36,
+    "output_tokens": 6918,
+    "cache_read_tokens": 718691,
+    "cache_creation_tokens": 50602,
+    "num_turns": 18,
+    "duration_ms": 164870,
+    "duration_api_ms": 63189,
+    "model": "claude-opus-5-5",
+    "session_id": "e0ac5d92-e42c-423f-8ba5-edb37d6ba850",
+    "stop_reason": "success",
+    "result_text": "Stewards can now archive a sheet. `bin/e2e` passes all 4 tests: the main archive test and the three other scenarios.\n\n**How it works**\n- **Stored data:** a new migration, `V44__sheet_archived.sql`, adds an `archived` flag to the sheet (off by default).\n- **Archive button:** it calls a new endpoint, `POST /api/sheets/{id}/archive`, in `SheetController`. Only a steward can archive. Anyone else gets the error on the sheet, and so does archiving a sheet that's already archived. A successful archive writes `SHEET_ARCHIVED sheet=<id> by=<user>` to the audit file.\n- **Refusing changes:** a single server-side check in `Application` refuses every change to an archived sheet. That covers setting the sheet's today, people, claims, rates, settings, roles, periods, the paste box and the quick-add bar. Each screen shows its usual error and nothing is written to the store or the audit file. Three requests pass that check:\n  - loading the sheet;\n  - the archive request itself, which does its own refusing;\n  - bulk open and bulk settle, which still report a count because each selected claim is refused one by one.\n- **Screen:** the sheet now shows \"Archived: yes/no\" (`sheet-archived`) and an \"Archive sheet\" button (`sheet-archive`). The archived state is read each time the sheet loads, so another user sees it after re-loading.\n\nThere is no way to un-archive a sheet; the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6870582000000002,
+        "num_turns": 18,
+        "duration_ms": 164870,
+        "duration_api_ms": 63189,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp62.agent.jsonl",
+  "agent_diff_file": "cp62.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
