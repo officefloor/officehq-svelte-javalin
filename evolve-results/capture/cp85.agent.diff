@@ -1,0 +1,486 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 00d2d51..2edbe2d 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -684,7 +684,7 @@
+           <td data-testid="claim-note">{c.note}</td>
+           <td data-testid="claim-due">{showDue(claimDueCents(c, person))}</td>
+           <td data-testid="claim-due-by">{dueBy(c)}</td>
+-          <td data-testid="claim-overdue">{isOverdue(c) ? 'yes' : 'no'}</td>
++          <td data-testid="claim-overdue">{isOverdue(c, person) ? 'yes' : 'no'}</td>
+           <td data-testid="claim-status">{c.status}</td>
+           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
+           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 757d5c3..88b6319 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -21,6 +21,9 @@
+   // Terms per grade: blank means the grade uses the sheet's terms.
+   let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+   let gradeTermsTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
++  // Grace days per grade: blank means the grade has none.
++  let gradeGrace = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
++  let gradeGraceTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+   let latePct = $state('');
+   let proofThreshold = $state('');
+   let noteThreshold = $state('');
+@@ -31,8 +34,8 @@
+   // The entry date: blank means off (a new claim without a date takes the sheet's today).
+   let entryDate = $state('');
+   // The from-date of each dated setting: blank means the sheet's today.
+-  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
+-  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
++  let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', noteThreshold: '' });
++  const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', noteThreshold: '' };
+   // The values in force follow the sheet's today: re-read them when it changes.
+   let seenToday = '';
+   $effect(() => {
+@@ -67,6 +70,13 @@
+       if (!gradeTermsTouched[g]) gradeTerms[g] = inForce;
+     }
+   });
++  $effect(() => {
++    for (const g of GRADES) {
++      const own = settings.gradeGrace[g];
++      const inForce = own === null || own === undefined ? '' : String(own);
++      if (!gradeGraceTouched[g]) gradeGrace[g] = inForce;
++    }
++  });
+   $effect(() => {
+     const inForce = settings.latePct;
+     if (!touched.latePct) latePct = inForce;
+@@ -226,6 +236,16 @@
+       values[`terms-${g}`] = value;
+       if (!dated(`terms-${g}`)) return;
+     }
++    for (const g of GRADES) {
++      if (!gradeGraceTouched[g]) continue;
++      const value = gradeGrace[g].trim();
++      if (value && !DAYS.test(value)) {
++        settingsError = `The grace days of grade ${g} must be a whole number of days, 0 or more.`;
++        return;
++      }
++      values[`grace-${g}`] = value;
++      if (!dated(`grace-${g}`)) return;
++    }
+     if (touched.latePct) {
+       const value = latePct.trim();
+       if (value && !PCT.test(value)) {
+@@ -300,6 +320,7 @@
+       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
+       touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false };
+       gradeTermsTouched = { A: false, B: false, C: false };
++      gradeGraceTouched = { A: false, B: false, C: false };
+       from = { ...NO_FROM };
+     } catch {
+       settingsError = 'Could not save the settings.';
+@@ -359,6 +380,17 @@
+           oninput={() => (gradeTermsTouched[g] = true)} />
+       </label>
+     {/each}
++    {#each GRADES as g (g)}
++      <label>Grace days of grade {g}
++        <input data-testid="setting-grace-{g}" inputmode="numeric" placeholder="none" bind:value={gradeGrace[g]}
++          onfocus={() => (gradeGraceTouched[g] = true)} oninput={() => (gradeGraceTouched[g] = true)} />
++      </label>
++      <span>Grace: <strong data-testid="setting-grace-{g}-current">{settings.gradeGrace[g] ?? ''}</strong></span>
++      <label>From
++        <input data-testid="setting-grace-{g}-from" placeholder="the sheet's today" bind:value={from[`grace-${g}`]}
++          oninput={() => (gradeGraceTouched[g] = true)} />
++      </label>
++    {/each}
+     <label>Late percent
+       <input data-testid="setting-late-pct" inputmode="decimal" placeholder="0.00" bind:value={latePct}
+         onfocus={() => (touched.latePct = true)} oninput={() => (touched.latePct = true)} />
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index b36a428..6a8785c 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -3,7 +3,7 @@ import { getJson, postJson } from './api/http';
+ import { session } from './session.svelte';
+ import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
+ import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
+-import { settings, floorOn, latePctOn } from './settings.svelte';
++import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
+ 
+ /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
+  *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
+@@ -132,17 +132,18 @@ function addDays(date: string, days: number): string {
+ }
+ 
+ /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
+- *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded
++ *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure, each rounded
+  *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
+  *  statement: it keeps following the sheet's today until settling freezes it into the due. A correction
+  *  gains none. */
+-function lateCents(c: Claim, figure: bigint): bigint {
+-  if (!isOverdue(c) || figure <= 0n) return 0n;
+-  const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
++function lateCents(c: Claim, person: Person, figure: bigint): bigint {
++  if (!isOverdue(c, person) || figure <= 0n) return 0n;
++  const from = lateFrom(c, person);
++  const periods = Math.floor(daysBetween(from, session.today) / 30);
+   const amount = showHundredths(figure);
+   let cents = 0n;
+   for (let k = 1; k <= periods; k++) {
+-    cents += dueCents(amount, latePctOn(addDays(dueBy(c), 30 * k)), roundsHalfUp(c)) ?? 0n;
++    cents += dueCents(amount, latePctOn(addDays(from, 30 * k)), roundsHalfUp(c)) ?? 0n;
+   }
+   return cents;
+ }
+@@ -153,7 +154,7 @@ function lateCents(c: Claim, figure: bigint): bigint {
+ export function claimDueCents(c: Claim, person: Person): bigint | null {
+   const figure = figureCents(c, person);
+   if (figure === null || c.due !== null || isCorrection(c)) return figure;
+-  const charged = figure + lateCents(c, figure);
++  const charged = figure + lateCents(c, person, figure);
+   const floor = hundredths(floorOn(c.date));
+   return charged < floor ? floor : charged;
+ }
+@@ -205,9 +206,17 @@ export function dueBy(c: Claim): string {
+   return c.dueBy;
+ }
+ 
+-/** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
+-export function isOverdue(c: Claim): boolean {
+-  return (c.status === 'OPEN' || c.status === 'PENDING') && !isDeferred(c) && dueBy(c) < session.today;
++/** The date a claim's lateness is counted from: its due-by plus the grace days of the grade its
++ *  person has on the claim's date, in force on that date (none: the due-by itself). */
++export function lateFrom(c: Claim, person: Person): string {
++  const grace = graceOn(gradeOn(person, c.date), c.date);
++  return grace === 0 ? dueBy(c) : addDays(dueBy(c), grace);
++}
++
++/** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by plus its grace
++ *  (see lateFrom) is before the sheet's today. */
++export function isOverdue(c: Claim, person: Person): boolean {
++  return (c.status === 'OPEN' || c.status === 'PENDING') && !isDeferred(c) && lateFrom(c, person) < session.today;
+ }
+ 
+ /** The overdue claims among `list` (the claims that count) and their dues added up (a due that is
+@@ -216,7 +225,7 @@ export function overdueOf(list: Claim[], person: Person): { count: number; cents
+   let count = 0;
+   let cents = 0n;
+   for (const c of list) {
+-    if (!isOverdue(c)) continue;
++    if (!isOverdue(c, person)) continue;
+     count++;
+     cents += claimDueCents(c, person) ?? 0n;
+   }
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 6942b8e..7e9349f 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -20,10 +20,14 @@ export const DEFAULT_LATE_PCT = '0.00';
+ export type GradeTerms = Record<Grade, number | null>;
+ const NO_GRADE_TERMS: GradeTerms = { A: null, B: null, C: null };
+ 
++/** The grace days each grade has, in days; null when it has none. */
++export type GradeGrace = Record<Grade, number | null>;
++const NO_GRADE_GRACE: GradeGrace = { A: null, B: null, C: null };
++
+ /** The values recorded of a dated setting, oldest from-date first; a null value is one cleared (the starting value). */
+ export type DatedValues = { from: string; value: string | null }[];
+-type Dated = { floor: DatedValues; 'late-pct': DatedValues };
+-const NO_DATED: Dated = { floor: [], 'late-pct': [] };
++type Dated = { floor: DatedValues; 'late-pct': DatedValues; 'grace-A': DatedValues; 'grace-B': DatedValues; 'grace-C': DatedValues };
++const NO_DATED: Dated = { floor: [], 'late-pct': [], 'grace-A': [], 'grace-B': [], 'grace-C': [] };
+ 
+ /** The actions of the permission matrix. */
+ export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+@@ -33,13 +37,13 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
+ export type Permissions = Record<PermAction, string>;
+ const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+ 
+-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string };
++type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string };
+ 
+ /** Every value is the one in force on the sheet's today.
+  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
+  *  figure a claim's live due is at least (1.00 until it is set); `cap` is the two-decimal figure a person's
+  *  due-total is at most, or null when there is none; `terms` is the number of business days (skipping weekends and holidays) after
+- *  its date a claim is due by (14 until it is set), for a grade without terms of its own in `gradeTerms`; a claim's due-by is fixed when it is created; `latePct` is the two-decimal percent of its figure an
++ *  its date a claim is due by (14 until it is set), for a grade without terms of its own in `gradeTerms`; `gradeGrace` is the grace days of each grade (null: none); a claim's due-by is fixed when it is created; `latePct` is the two-decimal percent of its figure an
+  *  overdue claim gains for every full 30 days overdue (0.00 until it is set); `policyDate` is the
+  *  yyyy-mm-dd date before which a claim's live figures round half up (half to even on or after it),
+  *  or '' when blank: then it is the sheet's today; `periodNumberingFrom` is the yyyy-mm-dd date from
+@@ -49,7 +53,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
+  *  `noteThreshold` likewise the figure above which a claim's due needs a note before it is opened;
+  *  `entryDate` is the yyyy-mm-dd date a new claim takes when none is given (in place of the sheet's
+  *  today), or '' when off. */
+-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
++export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+ 
+ /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
+ function inForceOn(values: DatedValues, date: string, start: string): string {
+@@ -68,6 +72,13 @@ export function latePctOn(date: string): string {
+   return inForceOn(settings.dated['late-pct'], date, DEFAULT_LATE_PCT);
+ }
+ 
++/** The grace days of `grade` in force on a date (a claim's: on its date); 0 when it has none. */
++export function graceOn(grade: Grade | undefined, date: string): number {
++  if (grade === undefined) return 0;
++  const v = inForceOn(settings.dated[`grace-${grade}`] ?? [], date, '');
++  return v === '' ? 0 : Number(v);
++}
++
+ /** A clerk limit as entered: 0.00 or more, with up to two decimals. */
+ export const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+ 
+@@ -92,6 +103,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.cap = null;
+     settings.terms = DEFAULT_TERMS;
+     settings.gradeTerms = { ...NO_GRADE_TERMS };
++    settings.gradeGrace = { ...NO_GRADE_GRACE };
+     settings.latePct = DEFAULT_LATE_PCT;
+     settings.policyDate = '';
+     settings.periodNumberingFrom = '';
+@@ -112,6 +124,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.cap = s.cap;
+     settings.terms = s.terms;
+     settings.gradeTerms = s.gradeTerms;
++    settings.gradeGrace = s.gradeGrace;
+     settings.latePct = s.latePct;
+     settings.policyDate = s.policyDate;
+     settings.periodNumberingFrom = s.periodNumberingFrom;
+@@ -140,14 +153,14 @@ export async function delegate(user: string, from: string, to: string): Promise<
+ }
+ 
+ /** The settings that carry a figure: each is recorded from a from-date (`<key>From`, blank: the sheet's today). */
+-export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'terms-B', 'terms-C', 'latePct', 'proofThreshold', 'noteThreshold'] as const;
++export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'latePct', 'proofThreshold', 'noteThreshold'] as const;
+ export type DatedKey = (typeof DATED_KEYS)[number];
+ 
+ /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
+ export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'entryDate' | `perm-${PermAction}`, string>>;
+ 
+ /** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit, cap, proof or note threshold means none, a blank floor, terms or late percent the
+- *  default, blank terms of a grade the sheet's terms, a blank policy date the sheet's today, a blank period numbering from-date turns it off,
++ *  default, blank terms of a grade the sheet's terms, blank grace days of a grade none, a blank policy date the sheet's today, a blank period numbering from-date turns it off,
+  *  blank grace days turn the closing of periods past them off, a blank entry date turns it off. */
+ export async function saveSettings(values: SettingsValues): Promise<void> {
+   const sheet = session.sheet;
+@@ -160,6 +173,7 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
+     settings.cap = r.cap;
+     settings.terms = r.terms;
+     settings.gradeTerms = r.gradeTerms;
++    settings.gradeGrace = r.gradeGrace;
+     settings.latePct = r.latePct;
+     settings.policyDate = r.policyDate;
+     settings.periodNumberingFrom = r.periodNumberingFrom;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index a6f6a7d..d0fba51 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -555,8 +555,9 @@ public final class ClaimController {
+             // The late charge is frozen in with it.
+             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
+             boolean bound = stated && !"PENDING".equals(status);
++            Late late = Late.of(c, sheet);
+             due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, status,
+-                    f.date, dueBy, roundDate, Late.of(c, sheet));
++                    f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
+             // A claim due above the proof threshold in force on its date needs a proof to be settled
+             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
+             BigDecimal threshold = SettingsController.history(c, sheet).proofThreshold(f.date);
+@@ -830,8 +831,9 @@ public final class ClaimController {
+         }
+         LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
+         String grade = PersonController.gradeOn(c, personId, f.date);
+-        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, "OPEN", f.date, dueBy,
+-                roundDate, Late.of(c, sheet));
++        Late late = Late.of(c, sheet);
++        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate), f.amount, "OPEN", f.date,
++                late.lateFrom(grade, f.date, dueBy), roundDate, late);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE claim SET due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+             ps.setBigDecimal(1, due);
+@@ -1019,12 +1021,13 @@ public final class ClaimController {
+                 if (fixed != null) {
+                     return fixed;
+                 }
++                String grade = PersonController.gradeOn(c, rs.getLong(1), date);
+                 BigDecimal figure = rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
+-                        : liveDue(c, sheet, PersonController.gradeOn(c, rs.getLong(1), date), rs.getBigDecimal(2), date,
+-                                roundDate);
++                        : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate);
++                Late late = Late.of(c, sheet);
+                 // A deferred claim is not overdue: it gains no late charge (it is still floored).
+                 return dueOf(figure, rs.getBigDecimal(2), rs.getBoolean(10) ? "DEFERRED" : status, date,
+-                        rs.getDate(9).toLocalDate(), roundDate, Late.of(c, sheet));
++                        late.lateFrom(grade, date, rs.getDate(9).toLocalDate()), roundDate, late);
+             }
+         }
+     }
+@@ -1383,6 +1386,15 @@ public final class ClaimController {
+             return settings.latePct(on);
+         }
+ 
++        /**
++         * The date a claim's lateness is counted from: its due-by plus the grace days of the grade its
++         * person has on the claim's date, in force on that date (none: the due-by itself). The claim is
++         * overdue once this is before today, and its late charge's 30-day boundaries are counted from it.
++         */
++        LocalDate lateFrom(String grade, LocalDate claimDate, LocalDate dueBy) {
++            return dueBy.plusDays(settings.graceOf(grade, claimDate));
++        }
++
+         /** The floor in force on a claim's date. */
+         BigDecimal floor(LocalDate claimDate) {
+             return settings.floor(claimDate);
+@@ -1396,7 +1408,7 @@ public final class ClaimController {
+ 
+     /**
+      * A claim's figure with its late charge on top: an OPEN or PENDING claim whose due-by (fixed when it was
+-     * created) is before today gains, for each full 30 days it is overdue, the late percent in force on
++     * created; given here plus its grade's grace, see {@link Late#lateFrom}) is before today gains, for each full 30 days it is overdue, the late percent in force on
+      * that boundary date (the due-by plus 30, 60, 90 ... days) of the figure, each charge rounded as the
+      * policy date says for {@code roundDate}, and the charges added up; a boundary whose percent is 0.00
+      * adds nothing. A figure that is n/a stays n/a; a correction's (at or below zero) gains no late charge.
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index c65d196..10d277c 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -427,7 +427,8 @@ public final class PersonController {
+                     // The statement binds the rate figure (unfloored); the late charge keeps following today, and the floor is applied last.
+                     BigDecimal shown = due != null ? due
+                             : ClaimController.dueOf(figure, rs.getBigDecimal(2), status, rs.getDate(3).toLocalDate(),
+-                                    rs.getDate(9).toLocalDate(), rs.getDate(8).toLocalDate(), late);
++                                    late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
++                                    rs.getDate(8).toLocalDate(), late);
+                     if (shown != null) {
+                         total = total.add(shown);
+                     }
+@@ -489,8 +490,8 @@ public final class PersonController {
+                     counted++;
+                     bound.put(id, figure);
+                     BigDecimal shown = due != null ? due
+-                            : ClaimController.dueOf(figure, cl.amount(), cl.status(), cl.date(), cl.dueBy(),
+-                                    cl.roundDate(), late);
++                            : ClaimController.dueOf(figure, cl.amount(), cl.status(), cl.date(),
++                                    late.lateFrom(grade, cl.date(), cl.dueBy()), cl.roundDate(), late);
+                     if (shown != null) {
+                         total = total.add(shown);
+                     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 24f9bc3..132cf72 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -179,14 +179,15 @@ public final class Rollup {
+                             : liveDue(rates, grade, amount, rs.getDate(3).toLocalDate(), late.rounding(roundDate));
+                     // A claim dated under another grade than today's keeps its live figure too.
+                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
++                    LocalDate lateFrom = late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate());
+                     BigDecimal shown = fixed != null ? fixed
+                             : ClaimController.dueOf(figure, amount, rs.getString(7), rs.getDate(3).toLocalDate(),
+-                                    rs.getDate(9).toLocalDate(), rs.getDate(8).toLocalDate(), late);
++                                    lateFrom, rs.getDate(8).toLocalDate(), late);
+                     claimed.merge(person, amount, BigDecimal::add);
+-                    // Overdue: OPEN or PENDING with its due-by before today; its due (n/a adds nothing) counts.
++                    // Overdue: OPEN or PENDING with its due-by plus its grade's grace before today; its due (n/a adds nothing) counts.
+                     String status = rs.getString(7);
+                     if (("OPEN".equals(status) || "PENDING".equals(status))
+-                            && rs.getDate(9).toLocalDate().isBefore(today) && shown != null) {
++                            && lateFrom.isBefore(today) && shown != null) {
+                         overdue.merge(person, shown, BigDecimal::add);
+                     }
+                     due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
+@@ -287,13 +288,15 @@ public final class Rollup {
+                         continue;
+                     }
+                     BigDecimal fixed = rs.getBigDecimal(4);
++                    String grade = gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate());
+                     BigDecimal figure = fixed != null ? fixed
+                             : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
+-                            : liveDue(rates, gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate()),
++                            : liveDue(rates, grade,
+                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()));
+                     if (fixed == null) {
+                         figure = ClaimController.dueOf(figure, rs.getBigDecimal(2), rs.getString(7), rs.getDate(3).toLocalDate(),
+-                                rs.getDate(9).toLocalDate(), rs.getDate(8).toLocalDate(), late);
++                                late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
++                                rs.getDate(8).toLocalDate(), late);
+                     }
+                     if (figure != null) {
+                         byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index d1306c4..e55848c 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -81,6 +81,12 @@ public final class SettingsController {
+             gradeTerms.put(grade, own == null ? null : Integer.parseInt(own));
+         }
+         m.put("gradeTerms", gradeTerms);
++        Map<String, Integer> gradeGrace = new LinkedHashMap<>();
++        for (String grade : GRADES) {
++            String own = h.on("grace-" + grade, today);
++            gradeGrace.put(grade, own == null ? null : Integer.parseInt(own));
++        }
++        m.put("gradeGrace", gradeGrace);
+         m.put("latePct", h.latePct(today).setScale(2).toPlainString());
+         BigDecimal threshold = h.proofThreshold(today);
+         m.put("proofThreshold", threshold == null ? null : threshold.setScale(2).toPlainString());
+@@ -96,7 +102,11 @@ public final class SettingsController {
+         m.put("entryDate", entry == null ? "" : entry.toString());
+         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
+         Map<String, Object> dated = new LinkedHashMap<>();
+-        for (String key : List.of("floor", "late-pct")) {
++        List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct"));
++        for (String grade : GRADES) {
++            datedShown.add("grace-" + grade);
++        }
++        for (String key : datedShown) {
+             List<Map<String, Object>> values = new ArrayList<>();
+             for (Map.Entry<LocalDate, String> e : h.values().getOrDefault(key, new TreeMap<>()).entrySet()) {
+                 Map<String, Object> v = new LinkedHashMap<>();
+@@ -159,6 +169,10 @@ public final class SettingsController {
+             keys.add(new DatedKey("terms-" + grade, "terms-" + grade, DAYS,
+                     "The terms of grade " + grade + " must be a whole number of days, 0 or more", false));
+         }
++        for (String grade : GRADES) {
++            keys.add(new DatedKey("grace-" + grade, "grace-" + grade, DAYS,
++                    "The grace days of grade " + grade + " must be a whole number of days, 0 or more", false));
++        }
+         keys.add(new DatedKey("latePct", "late-pct", PCT,
+                 "The late percent must be 0.00 or more, with up to two decimals", true));
+         keys.add(new DatedKey("proofThreshold", "proof-threshold", LIMIT,
+@@ -169,12 +183,12 @@ public final class SettingsController {
+     }
+ 
+     /**
+-     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?,
++     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
+      * latePct?, proofThreshold?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?} — sets the settings the body carries. A setting
+      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
+      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
+      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
+-     * 0.00), blank terms of a grade the sheet's terms. A blank policy date is the sheet's today, a
++     * 0.00), blank terms of a grade the sheet's terms, blank grace days of a grade none. A blank policy date is the sheet's today, a
+      * blank period numbering from-date turns it off. Answers the values in force on the sheet's today.
+      */
+     public static void save(Context ctx) throws SQLException {
+@@ -283,7 +297,8 @@ public final class SettingsController {
+                 // are told after them. A claim's due-by is fixed when it is created, so the terms move
+                 // no claim already made; the clerk limit moves no figure.
+                 String key = save.k().key();
+-                boolean moves = key.equals("floor") || key.equals("cap") || key.equals("late-pct");
++                boolean moves = key.equals("floor") || key.equals("cap") || key.equals("late-pct")
++                        || key.startsWith("grace-");
+                 Rollup.Snapshot before = moves ? Rollup.before(c, sheet) : null;
+                 LocalDate from = save.from() != null ? save.from() : today;
+                 try (PreparedStatement ps = c.prepareStatement(
+@@ -497,6 +512,12 @@ public final class SettingsController {
+             return own == null ? terms(date) : Integer.parseInt(own);
+         }
+ 
++        /** The grace days of a grade in force on a date, or 0 when it has none (or the grade is null). */
++        int graceOf(String grade, LocalDate date) {
++            String own = grade == null ? null : on("grace-" + grade.trim(), date);
++            return own == null ? 0 : Integer.parseInt(own);
++        }
++
+         /** The clerk limit in force on a date, or null when there is none. */
+         BigDecimal clerkLimit(LocalDate date) {
+             String v = on("clerk-limit", date);
