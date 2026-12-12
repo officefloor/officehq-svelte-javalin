@@ -1,0 +1,87 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 0cbb172..ec8d8f5 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -259,7 +259,8 @@ public final class PeriodController {
+      * figure at the end of the old year's last period (the figures of their claims that count, due by a
+      * date in a period of the old year, OPEN or PENDING at that period's end) to their carried figure for
+      * the new year's first period (only when this rollover made that period), writing OPENING_SET for each,
+-     * records the rollover (so the last one can be undone) and writes ROLLOVER. A steward only
++     * records the rollover (so the last one can be undone) and writes ROLLOVER, then soft-closes every period
++     * of the old year still open, in start-date order, writing PERIOD_SOFT_CLOSED for each. A steward only
+      * (403 for anyone else); a year that is not four digits is refused (400), as is one with no periods (409).
+      */
+     public static void rollover(Context ctx) throws SQLException {
+@@ -364,6 +365,27 @@ public final class PeriodController {
+                 }
+             }
+             Audit.change("ROLLOVER", sheet, by, "fy=FY" + year, "periods=" + made.made());
++            // Every period of the old year still open is soft-closed, in start-date order.
++            record Open(long id, String name, LocalDate from, LocalDate to) {
++            }
++            List<Open> stillOpen = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?"
++                            + " AND closed = FALSE AND soft = FALSE ORDER BY from_date, id")) {
++                ps.setString(1, sheet);
++                ps.setDate(2, Date.valueOf(oldFrom));
++                ps.setDate(3, Date.valueOf(oldTo));
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        stillOpen.add(new Open(rs.getLong(1), rs.getString(2),
++                                rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
++                    }
++                }
++            }
++            for (Open p : stillOpen) {
++                String shown = fixFigures(c, sheet, p.from(), p.to(), p.id(), true);
++                Audit.change("PERIOD_SOFT_CLOSED", sheet, by, "period=" + p.name(), "total=" + shown);
++            }
+             return new RolledOver(made.made(), all(c, sheet));
+         }));
+         ctx.json(out);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetHistory.java b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+index 4249bfd..957240b 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/SheetHistory.java
+@@ -70,6 +70,9 @@ public final class SheetHistory {
+                 + " WHERE p.sheet_id = ?", sheet));
+         data.put("pool_member", rows(c, "SELECT m.* FROM pool_member m JOIN pool o ON o.id = m.pool_id"
+                 + " WHERE o.sheet_id = ?", sheet));
++        data.put("crew", rows(c, "SELECT * FROM crew WHERE sheet_id = ?", sheet));
++        data.put("crew_member", rows(c, "SELECT m.* FROM crew_member m JOIN crew w ON w.id = m.crew_id"
++                + " WHERE w.sheet_id = ?", sheet));
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO sheet_snapshot (sheet_id, was_today, new_today, data) VALUES (?, ?, ?, ?)")) {
+             ps.setString(1, sheet);
+@@ -179,7 +182,8 @@ public final class SheetHistory {
+             row.put("ID", sheet);
+         }
+         data.put("sheet", new ArrayList<>(fresh));
+-        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due", "pool_member")) {
++        for (String table : List.of("person", "claim", "claim_log", "period", "period_person_due", "pool_member",
++                "crew", "crew_member")) {
+             data.put(table, List.of());
+         }
+         for (String table : REPLACED) {
+@@ -242,6 +246,20 @@ public final class SheetHistory {
+                 insert(c, "pool_member", row);
+             }
+         }
++        // The crews and their members as they were (kept since a merge could move them): a crew added
++        // since goes, a kept one has its lead and members back, in the order they were added.
++        if (data.containsKey("crew") && data.containsKey("crew_member")) {
++            exec(c, "DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE sheet_id = ?)", sheet);
++            deleteOthers(c, "crew", sheet, ids(data.get("crew")));
++            for (Map<String, Object> row : data.get("crew")) {
++                if (update(c, "crew", row, ROW_KEEP) == 0) {
++                    insert(c, "crew", row);
++                }
++            }
++            for (Map<String, Object> row : data.get("crew_member")) {
++                insert(c, "crew_member", row);
++            }
++        }
+         return new Past(ids(data.get("person")), claimIds);
+     }
+ 
