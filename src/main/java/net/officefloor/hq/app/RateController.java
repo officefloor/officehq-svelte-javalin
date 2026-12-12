@@ -25,7 +25,8 @@ import java.util.regex.Pattern;
  * <p>
  * A sheet may name a parent sheet: when a grade has no rate in force on a date on this sheet, the
  * parent's rate for that grade and date is used, then the parent's parent's, up to
- * {@value #LEVELS} levels up ({@link Chain}).
+ * {@value #LEVELS} levels up; then, for a sheet that was cloned, the rates of the sheet it was cloned
+ * from (its own, its parents', its source's, and so on: {@link #rateSheets}) ({@link Chain}).
  * <p>
  * A rate is kept as versions: the {@code rate} table holds the newest version for each grade and
  * from-date (the one in force), with its version number; the ones it replaced are kept in
@@ -181,6 +182,49 @@ public final class RateController {
         return out;
     }
 
+    /** The sheet a sheet was cloned from; null when it was not cloned (or there is no such sheet). */
+    static String source(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT source_id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The other sheets whose rates the sheet's figures take, in the order they are looked up: its
+     * ancestors (up to {@value #LEVELS}), then, when it was cloned, the sheet it was cloned from and
+     * that sheet's own rate sheets in turn. Each sheet at most once; never the sheet itself.
+     */
+    static List<String> rateSheets(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>(Set.of(sheet));
+        String at = sheet;
+        while (at != null) {
+            for (String a : ancestors(c, at, LEVELS)) {
+                if (seen.add(a)) {
+                    out.add(a);
+                }
+            }
+            at = source(c, at);
+            if (at == null || !seen.add(at) || !exists(c, at)) {
+                break;
+            }
+            out.add(at);
+        }
+        return out;
+    }
+
+    private static boolean exists(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     /** One sheet's own rate records, each with its older versions (those numbered below it), newest first. */
     static List<Entry> entries(Connection c, String sheet) throws SQLException {
         List<Entry> olderAll = new ArrayList<>();
@@ -229,7 +273,7 @@ public final class RateController {
     static Chain chain(Connection c, String sheet) throws SQLException {
         List<List<Entry>> levels = new ArrayList<>();
         levels.add(entries(c, sheet));
-        for (String a : ancestors(c, sheet, LEVELS)) {
+        for (String a : rateSheets(c, sheet)) {
             levels.add(entries(c, a));
         }
         return new Chain(levels);
@@ -237,13 +281,14 @@ public final class RateController {
 
     /**
      * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's ancestors, one list per level,
-     * nearest first (at most {@value #LEVELS}); empty when it has no parent.
+     * nearest first (at most {@value #LEVELS}), then those of the sheet it was cloned from and its own
+     * ({@link #rateSheets}); empty when it has none.
      */
     public static void inherited(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         List<List<Rate>> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
-            for (String a : ancestors(c, sheet, LEVELS)) {
+            for (String a : rateSheets(c, sheet)) {
                 List<Rate> level = new ArrayList<>();
                 for (Entry e : entries(c, a)) {
                     level.add(Rate.of(e));

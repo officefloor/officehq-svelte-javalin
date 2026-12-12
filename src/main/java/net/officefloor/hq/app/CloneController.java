@@ -68,6 +68,7 @@ public final class CloneController {
                 throw new ConflictResponse("The other sheet is already in use");
             }
             copy(c, sheet, to);
+            exec(c, "UPDATE sheet SET source_id = ? WHERE id = ?", sheet, to);
             Audit.change("SHEET_CLONE_MADE", sheet, by, "to=" + to);
             Audit.change("SHEET_CLONED", to, by, "from=" + sheet);
             Rollup.current(c, to).auditAll(by);

@@ -1,6 +1,7 @@
 // The active sheet's rates for each grade (a percent, two decimals, each in force from its
 // from-date through its to-date, when it has one), its ancestors' rates (a grade with no rate in
-// force on a date takes its parent sheet's, then the parent's parent's, up to three levels up), and
+// force on a date takes its parent sheet's, then the parent's parent's, up to three levels up, then
+// for a cloned sheet the rates of the sheet it was cloned from, and so on up its chain), and
 // the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';

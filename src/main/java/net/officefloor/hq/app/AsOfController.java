@@ -73,8 +73,8 @@ public final class AsOfController {
             c = Database.pooled();
             c.setAutoCommit(false);
             SheetHistory.view(c, sheet, asOf);
-            // The rates the sheet takes from its parent sheets are theirs as of the same date.
-            for (String ancestor : RateController.ancestors(c, sheet, RateController.LEVELS)) {
+            // The rates the sheet takes from its parent (and source) sheets are theirs as of the same date.
+            for (String ancestor : RateController.rateSheets(c, sheet)) {
                 SheetHistory.view(c, ancestor, asOf);
             }
             // The consolidated figures take the sheet's descendants as of the same date too.
