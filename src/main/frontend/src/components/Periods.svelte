@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { periods, addPeriod, closePeriod, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, closePeriod, reopenPeriod, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,6 +23,19 @@
       await closePeriod(name);
     } catch {
       rowErrors[name] = 'Could not close the period: it is already closed.';
+    } finally {
+      closing.delete(name);
+    }
+  }
+
+  async function reopen(name: string): Promise<void> {
+    if (closing.has(name)) return;
+    closing.add(name);
+    delete rowErrors[name];
+    try {
+      await reopenPeriod(name);
+    } catch {
+      rowErrors[name] = 'Could not reopen the period: only a steward can, and only a closed period.';
     } finally {
       closing.delete(name);
     }
@@ -97,6 +110,7 @@
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p.name)}>Close</button>
             {/if}
+            <button type="button" data-testid="period-reopen" onclick={() => reopen(p.name)}>Reopen</button>
             {#if rowErrors[p.name]}<p data-testid="period-error" role="alert">{rowErrors[p.name]}</p>{/if}
           </td>
         </tr>
