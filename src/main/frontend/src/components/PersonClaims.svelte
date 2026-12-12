@@ -102,6 +102,7 @@
   <tbody>
     {#each list as claim (claim.id)}
       <tr data-testid="claim-row-{claim.id}">
+        <td data-testid="claim-number">{claim.number ?? ''}</td>
         <td data-testid="claim-amount">{claim.amount}</td>
         <td data-testid="claim-date">{claim.date}</td>
         <td data-testid="claim-note">{claim.note}</td>
