@@ -2,7 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
-/** A claim; `number` is given when it is opened (none for a draft or a voided claim); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a). */
+/** A claim; `number` is given when it is opened (none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a). */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void';

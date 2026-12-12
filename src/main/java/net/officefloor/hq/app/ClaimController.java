@@ -114,7 +114,7 @@ public final class ClaimController {
         }
     }
 
-    /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edits a claim. */
+    /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edits a DRAFT claim; any other is refused. */
     public static void update(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
         long claimId = id(ctx.pathParam("claimId"), "No such claim");
@@ -152,17 +152,21 @@ public final class ClaimController {
                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(9).toLocalDate());
                 }
             }
+            // Only a DRAFT can be edited: to change an open claim, void it and add a new one.
+            if (!"DRAFT".equals(status)) {
+                throw new ConflictResponse("A " + status + " claim cannot be edited");
+            }
             Fields f = fields(ctx, c, sheet);
             PeriodController.refuseIfClosed(c, sheet, f.date);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount);
                 ps.setDate(2, Date.valueOf(f.date));
                 ps.setString(3, f.note);
                 ps.setLong(4, claimId);
                 ps.setString(5, sheet);
                 if (ps.executeUpdate() == 0) {
-                    throw new NotFoundResponse("No such claim");
+                    throw new ConflictResponse("The claim was changed by someone else");
                 }
             }
             audit("CLAIM_EDITED", sheet, user, personName, f, number);
@@ -239,7 +243,8 @@ public final class ClaimController {
             String newOpenedBy = "OPEN".equals(t.to()) ? user : openedBy;
             // The number the audit line carries: the one given on opening, or the one the claim had.
             Long auditNumber = "open".equals(ctx.pathParam("action")) ? Long.valueOf(nextNumber(c, sheet)) : number;
-            Long newNumber = "VOID".equals(t.to()) ? null : auditNumber;
+            // A voided claim keeps its number (it is never reused).
+            Long newNumber = auditNumber;
             // Settling fixes the due at the figure it has now (the one a statement bound it to, if any);
             // none when that figure is n/a.
             boolean settling = "SETTLED".equals(t.to());

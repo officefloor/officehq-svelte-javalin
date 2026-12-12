@@ -65,6 +65,7 @@
   }
 
   function reset(): void {
+    if (rowError?.id === editingId) rowError = null;
     editingId = null;
     amount = '';
     date = '';
@@ -85,6 +86,7 @@
     event.preventDefault();
     if (submitting) return;
     formError = '';
+    rowError = null;
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
     if (!input.amount) {
       formError = 'An amount is required.';
@@ -108,6 +110,11 @@
       reset();
     } catch (e) {
       const what = editingId === null ? 'add' : 'save';
+      if (editingId !== null && e instanceof HttpError && e.status === 409) {
+        // Only a DRAFT can be edited: an open claim is voided and added again instead.
+        rowError = { id: editingId, message: 'Only a DRAFT claim can be edited; void it and add a new one.' };
+        return;
+      }
       formError = isPeriodClosed(e)
         ? `Could not ${what} the claim: it is dated inside a closed period.`
         : e instanceof HttpError && e.status === 400
