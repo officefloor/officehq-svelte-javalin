@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { onMount, tick } from 'svelte';
   import { HttpError } from '../api/http';
-  import { boundByStatement, bulkOpenClaims, bulkVoidClaims, bulkReassignClaims, bulkRedateClaims, pasteClaims, bulkSettleClaims, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
+  import { boundByStatement, bulkOpenClaims, bulkVoidClaims, bulkReassignClaims, bulkRedateClaims, pasteClaims, bulkSettleClaims, countByStatus, counts, formatCents, isDeferred, isOpen, isCorrection, listClaims, listTags, toCents, type Claim } from '../api/claims';
   import PersonClaims from './PersonClaims.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import { generatePlans, listPlans, type Plan } from '../api/plans';
@@ -2585,6 +2585,7 @@
           {@const personOverdue = overdueOf(claimsByPerson.get(person.id) ?? [])}
           {@const aged = agedCents(person)}
           {@const split = splitCents(person)}
+          {@const byStatus = countByStatus(claimsByPerson.get(person.id) ?? [])}
           <tr data-testid="person-row-{person.id}">
             <td>
               <input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
@@ -2630,6 +2631,8 @@
               {#if shows('excess')}excess <span data-testid="person-excess">{fig(formatCents(excessCents(person)))}</span>{/if}
               settled <span data-testid="person-settled-total">{fig(formatCents(split.settled))}</span>
               open <span data-testid="person-open-total">{fig(formatCents(split.open))}</span>
+              claims open <span data-testid="person-claims-OPEN-count">{byStatus.get('OPEN') ?? 0}</span>
+              settled <span data-testid="person-claims-SETTLED-count">{byStatus.get('SETTLED') ?? 0}</span>
               cut <span data-testid="person-cut-total">{fig(formatCents(cutCentsById.get(person.id) ?? 0))}</span>
               score <span data-testid="person-score">{String(scoreOf(split.scored, personOverdue.count) || 0)}</span>
               band <span data-testid="person-band">{bandOf(scoreOf(split.scored, personOverdue.count) || 0)}</span>
