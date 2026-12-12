@@ -19,6 +19,7 @@
   import Dashboard from '../components/Dashboard.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import Activity from '../components/Activity.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
   import UserLocale from '../components/UserLocale.svelte';
   import ColumnChooser from '../components/ColumnChooser.svelte';
@@ -231,6 +232,7 @@
     <Summary />
     <TreeSearch />
     <AuditViewer />
+    <Activity />
   {:else}
     <p data-testid="home-empty">No sheet loaded yet.</p>
   {/if}

@@ -63,6 +63,33 @@ public final class AuditController {
     }
 
     /**
+     * GET /api/sheets/{id}/activity — for every user and every event in the sheet's audit file, one
+     * line {@code <user> <EVENT> <count>}, sorted by user then event.
+     */
+    public static void activity(Context ctx) {
+        SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : Audit.linesOf(sheet)) {
+            String[] parts = line.split(" ");
+            String by = null;
+            for (int i = 1; i < parts.length; i++) {
+                if (parts[i].startsWith("by=")) {
+                    by = parts[i].substring(3);
+                    break;
+                }
+            }
+            if (by == null || by.isEmpty() || parts[0].isEmpty()) {
+                continue;
+            }
+            counts.computeIfAbsent(by, k -> new java.util.TreeMap<>()).merge(parts[0], 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        ctx.json(out);
+    }
+
+    /**
      * The lines about the person named {@code key}, newest first; with {@code to}, only those up to
      * (and including) the last line of their transfer to the sheet {@code to}.
      */
