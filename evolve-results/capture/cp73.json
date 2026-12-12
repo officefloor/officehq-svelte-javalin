@@ -1,0 +1,64 @@
+{
+  "checkpoint": 73,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp73_statement-as-of",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "700fee5ede73a410216eddb0404f4a5b7ea77ca5",
+  "reset_sha": "",
+  "preagent_sha": "9c330725fb0e5d598fe7c9db5716861f0ec21d57",
+  "prev_sha": "9c330725fb0e5d598fe7c9db5716861f0ec21d57",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.758894,
+    "input_tokens": 78,
+    "output_tokens": 47031,
+    "cache_read_tokens": 3491050,
+    "cache_creation_tokens": 139969,
+    "num_turns": 40,
+    "duration_ms": 569808,
+    "duration_api_ms": 468390,
+    "model": "claude-opus-5-5",
+    "session_id": "56da3a21-1b59-47fa-b4d6-eb93ffc1b11e",
+    "stop_reason": "success",
+    "result_text": "All 4 tests in the spec pass under `bin/e2e`: the main \"statement as of\" test and its three scenarios.\n\n**How it works**\n- **Change history:** there was no record of what the sheet looked like on a past date, so I added one. A new migration, `V49__history.sql`, adds history tables for:\n  - claims: owner, amount, date, status, fixed due, statement binding, due-by, deferral and the date each one rounds by;\n  - people: added date, retirement, grades and holds;\n  - rates;\n  - settings, including the policy date.\n- **Recording:** a new `History.java` writes a row whenever something has changed, stamped with the sheet's today at that moment. It runs inside each change's own transaction, from `Rollup.before`/`Rollup.audit` and from the settings save (some settings don't trigger a rollup).\n- **Reading back:** the state \"as of\" a date is the latest row made while today was on or before that date. A change made later doesn't count, even if it is backdated.\n- **The statement** (in `PersonController.statement`):\n  - With no date, the existing logic runs unchanged; I only moved it into its own method.\n  - With a date, it rebuilds the person's claims, rates, settings, holds, retirement and grades as of that date, and uses that date as today in every figure.\n  - It binds the claims that counted then and unbinds the rest. That date is saved as the statement date, so cancelling a later statement shows it again. `STATEMENT` gets `asof=<date>` at the end.\n  - A refused statement now rolls back and writes nothing.\n- **Screen:** a \"Statement as of\" date entry (`person-statement-asof`) sits beside the Statement button. Blank takes the statement now, and the entry clears after a statement goes through. Refusals show in `person-error`.\n\n**Decisions for you to check**\n- **Refusing dates before the person existed:** the request only mentions refusing dates after today, but all three scenarios expect a refusal for a date before the person was added. So I refuse that case too, with its own message. If those refusals were meant to have a different cause, this rule is the one to revisit.\n- **Closed periods:** they don't change claim or person figures (only period totals and what can be edited), so the as-of statement has nothing to rebuild for them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.758894,
+        "num_turns": 40,
+        "duration_ms": 569808,
+        "duration_api_ms": 468390,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp73.agent.jsonl",
+  "agent_diff_file": "cp73.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
