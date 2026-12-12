@@ -1,0 +1,108 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 89040fc..37cf49c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -16,8 +16,8 @@ import java.util.Map;
+ import java.util.Objects;
+ 
+ /**
+- * The sheet's figures as the screen shows them — each person's claimed and due-total, and the sheet's
+- * claimed-total and due-total — worked out on the server, so a change can audit the figures it moved.
++ * The sheet's figures as the screen shows them — each person's claimed, due-total and overdue-total,
++ * and the sheet's claimed-total, due-total and overdue-total — worked out on the server, so a change can audit the figures it moved.
+  *
+  * <p>A change takes a {@link #before} snapshot first (which locks the sheet's row, so changes to a
+  * sheet are rolled up one at a time), makes its change and writes its own audit lines, then calls
+@@ -41,11 +41,12 @@ public final class Rollup {
+     }
+ 
+     /** A person's figures: claimed and due-total ("n/a" when it has none; at most the sheet's cap), two decimals. */
+-    record Figures(String name, String claimed, String dueTotal) {
++    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+     }
+ 
+     /** The sheet's figures at one moment. */
+-    public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal) {
++    public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal,
++            String overdueTotal) {
+ 
+         /** Audits the figures that moved between this snapshot and the sheet as it is now. */
+         public void audit(Connection c, String by) throws SQLException {
+@@ -53,14 +54,16 @@ public final class Rollup {
+             for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+                 Figures was = people.get(e.getKey());
+                 Figures now = e.getValue();
+-                if (was == null || !was.claimed().equals(now.claimed()) || !was.dueTotal().equals(now.dueTotal())) {
++                if (was == null || !was.claimed().equals(now.claimed()) || !was.dueTotal().equals(now.dueTotal())
++                        || !was.overdueTotal().equals(now.overdueTotal())) {
+                     Audit.change("ROLLUP", sheet, by, "person=" + now.name(), "claimed=" + now.claimed(),
+-                            "due-total=" + now.dueTotal());
++                            "due-total=" + now.dueTotal(), "overdue-total=" + now.overdueTotal());
+                 }
+             }
+-            if (!claimedTotal.equals(after.claimedTotal()) || !dueTotal.equals(after.dueTotal())) {
++            if (!claimedTotal.equals(after.claimedTotal()) || !dueTotal.equals(after.dueTotal())
++                    || !overdueTotal.equals(after.overdueTotal())) {
+                 Audit.change("TOTALS", sheet, by, "claimed-total=" + after.claimedTotal(),
+-                        "due-total=" + after.dueTotal());
++                        "due-total=" + after.dueTotal(), "overdue-total=" + after.overdueTotal());
+             }
+         }
+     }
+@@ -225,6 +228,7 @@ public final class Rollup {
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
++        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+@@ -234,6 +238,7 @@ public final class Rollup {
+                     List<PersonController.GradeFrom> personGrades = grades.getOrDefault(id, List.of());
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
++                    BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                     String gradeToday = PersonController.gradeOn(personGrades, today);
+                     // A grade whose rate ran out by today: a claim's due at a rate it had before is a
+                     // figure of its own.
+@@ -248,19 +253,24 @@ public final class Rollup {
+                                 && (ended || !Objects.equals(PersonController.gradeOn(personGrades, cl.date()), gradeToday)));
+                         if (figure != null) {
+                             due = due.add(figure);
++                            // Overdue: open and its due-by before today (never capped).
++                            if (ClaimController.isOpen(cl.status()) && cl.dueBy().isBefore(today)) {
++                                overdue = overdue.add(figure);
++                            }
+                         }
+                     }
++                    overdueTotal = overdueTotal.add(overdue);
+                     boolean na = rateOn(rates, gradeToday, today) == null && !kept;
+                     due = SettingController.capped(due, cap);
+                     claimedTotal = claimedTotal.add(claimed);
+                     if (!na) {
+                         dueTotal = dueTotal.add(due);
+                     }
+-                    people.put(id, new Figures(rs.getString(2), money(claimed), na ? NA : money(due)));
++                    people.put(id, new Figures(rs.getString(2), money(claimed), na ? NA : money(due), money(overdue)));
+                 }
+             }
+         }
+-        return new Snapshot(sheet, people, money(claimedTotal), money(dueTotal));
++        return new Snapshot(sheet, people, money(claimedTotal), money(dueTotal), money(overdueTotal));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 90e6583..f251c9f 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -50,7 +50,8 @@ public final class SheetController {
+         }
+         String by = SessionController.user(ctx);
+         Database.transaction(c -> {
+-            // A new today can move dues (rates in force today decide n/a); it has no audit line of
++            // A new today can move dues (rates in force today decide n/a) and overdue-totals (a claim
++            // passing its due-by, or leaving overdue); it has no audit line of
+             // its own, only the rollup of the figures it moved.
+             Rollup.Snapshot before = Rollup.before(c, id); // 404 when the sheet does not exist
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
