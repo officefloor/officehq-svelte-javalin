@@ -4,7 +4,7 @@
     takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, isDeferred, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
@@ -165,6 +165,8 @@
         id: c.id,
         message: isPeriodClosed(e)
           ? 'The claim is dated inside a closed period.'
+          : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(c)
+          ? `The claim is deferred until ${c.deferredUntil}; it cannot be settled before then.`
           : e instanceof HttpError && e.status === 409
           ? `A ${c.status} claim cannot be changed that way.`
           : isClerkLimit(e)
@@ -175,6 +177,40 @@
           ? `The user who opened a claim cannot ${action} it.`
           : `Could not ${action} the claim.`,
       };
+    }
+  }
+
+  // The date typed to defer each claim to, by claim id.
+  let deferDates = $state<Record<number, string>>({});
+  let deferring = false;
+
+  async function defer(c: Claim): Promise<void> {
+    if (deferring) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const until = (deferDates[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      rowError = { id: c.id, message: 'Type the date to defer to as yyyy-mm-dd.' };
+      return;
+    }
+    deferring = true;
+    try {
+      await deferClaim(c.id, until);
+      delete deferDates[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isPeriodClosed(e)
+          ? 'The claim is dated inside a closed period.'
+          : e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim cannot be deferred; only an OPEN one can.`
+          : e instanceof HttpError && e.status === 400
+          ? 'A claim can only be deferred to a date after today.'
+          : 'Could not defer the claim.',
+      };
+    } finally {
+      deferring = false;
     }
   }
 
@@ -347,7 +383,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Period</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Period</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -365,6 +401,8 @@
           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+          <td><span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
+            <span data-testid="claim-deferred-until">{isDeferred(c) ? c.deferredUntil : ''}</span></td>
           <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
           <td>
             <ol class="claim-log">
@@ -378,6 +416,10 @@
             {#each ACTIONS as a (a.action)}
               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
             {/each}
+            <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="Defer until yyyy-mm-dd"
+              value={deferDates[c.id] ?? ''}
+              oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
             <select data-testid="claim-reassign-to" aria-label="Move to"
               value={moveTo[c.id] ?? ''}
               onchange={(e) => { moveTo[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }}>

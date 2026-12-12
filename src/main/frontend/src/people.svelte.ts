@@ -1,6 +1,6 @@
 // The people on the active sheet, in the order they were added. Shared reactive state.
 import { getJson, postJson, HttpError } from './api/http';
-import { claims, loadClaims, type Claim } from './claims.svelte';
+import { claims, loadClaims, isDeferred, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -79,10 +79,11 @@ export async function addPatron(id: number, patronId: number): Promise<Person> {
 }
 
 /** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a
- *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold. */
+ *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold; never a
+ *  claim still deferred. */
 export function liveClaims(person: Person, list: Claim[]): Claim[] {
-  return list.filter((c) => c.status === 'SETTLED' || (c.status === 'OPEN' && c.stated)
-    || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date)));
+  return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || (c.status === 'OPEN' && c.stated)
+    || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date))));
 }
 
 export const people = $state({ sheet: '', list: [] as Person[] });

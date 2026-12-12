@@ -26,14 +26,21 @@ public final class Rollup {
     }
 
     /**
+     * Whether claim {@code cl} is deferred: OPEN and deferred to a date after the sheet's today (the
+     * real date when the sheet has none set). Declared before {@link #COUNTS}, which uses it.
+     */
+    static final String DEFERRED_SQL = "(cl.status = 'OPEN' AND cl.deferred_until IS NOT NULL "
+            + "AND cl.deferred_until > COALESCE((SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id), CURRENT_DATE))";
+
+    /**
      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
      * SETTLED ones, OPEN ones bound by a statement (whatever their date), and other OPEN or PENDING
-     * ones not dated within one of their person's holds.
+     * ones not dated within one of their person's holds; never a claim still deferred ({@link #DEFERRED_SQL}).
      */
-    static final String COUNTS = "(cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND cl.stated) "
+    static final String COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND cl.stated) "
             + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT EXISTS (SELECT 1 FROM person_hold h "
             + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
-            + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date))))";
+            + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
 
     /** One person's figures: the due-total is null when it is n/a. */
     private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {

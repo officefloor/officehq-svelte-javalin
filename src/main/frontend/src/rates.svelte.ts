@@ -2,7 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { gradeOn, gradeOf, type Grade, type Person } from './people.svelte';
-import { claims, counts, isCorrection, type Claim } from './claims.svelte';
+import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
@@ -192,9 +192,9 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Whether a claim is overdue: it is OPEN or PENDING and its due-by is before the sheet's today. */
+/** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
 export function isOverdue(c: Claim): boolean {
-  return (c.status === 'OPEN' || c.status === 'PENDING') && dueBy(c) < session.today;
+  return (c.status === 'OPEN' || c.status === 'PENDING') && !isDeferred(c) && dueBy(c) < session.today;
 }
 
 /** The overdue claims among `list` (the claims that count) and their dues added up (a due that is

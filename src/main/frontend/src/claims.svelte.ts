@@ -7,7 +7,9 @@ import { hundredths, showHundredths } from './rates.svelte';
 /** A claim; `number` is given when it is opened (sheet-wide `1`, `2`, ..., or, while period numbering is on, `<period name>-<n>` / `X-<n>`; none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim); `dueBy` is its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade in force on its date; `log` is its status log, one line per status it has had, oldest first (`<STATUS> by <user> on <date> due=<due>`). */
 /** A PENDING claim is one a clerk settled above the clerk limit, waiting for a steward to approve it (SETTLED) or reject it (back to OPEN); it counts like an OPEN one, at its live figure. */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: string | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null; corrects: string | null; dueBy: string; log: string[] };
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: string | null; due: string | null; openedBy: string | null; stated: boolean; statedDue: string | null; corrects: string | null; dueBy: string; log: string[];
+  /** The date an OPEN claim was deferred to (yyyy-mm-dd); null when it was never deferred. See isDeferred. */
+  deferredUntil: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
@@ -71,6 +73,22 @@ export async function reassignClaim(id: number, personId: number): Promise<Claim
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/reassign`, { personId }, session.user);
   if (session.sheet === sheet) claims.list = [c, ...claims.list.filter((x) => x.id !== c.id)];
+  return c;
+}
+
+/** Whether a claim is deferred: OPEN and deferred to a date after the sheet's today. Until the sheet's
+ *  today reaches that date it counts in no total, is not overdue, cannot be settled and is left unbound
+ *  by a statement; from that day on it is an OPEN claim like any other. */
+export function isDeferred(c: Claim): boolean {
+  return c.status === 'OPEN' && c.deferredUntil !== null && c.deferredUntil > session.today;
+}
+
+/** Defers an OPEN claim to `until` (yyyy-mm-dd), a date after the sheet's today; the store refuses a
+ *  claim that is not OPEN, a date not after today, or a claim in a closed period. */
+export async function deferClaim(id: number, until: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/defer`, { until }, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }
 
