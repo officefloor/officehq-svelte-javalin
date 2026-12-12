@@ -1,0 +1,67 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ab2a52b..9812f96 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
+  * statement binds it. SETTLED and VOID are final, except that a steward can re-settle a SETTLED
+  * claim (freezing its due again at today's figure), and can void a SETTLED claim (not in a closed
+  * period) within 7 days of its settlement: it keeps its frozen figure, which then counts in no total. A steward can move a DRAFT, OPEN or PENDING claim
+- * to another person: it keeps its number and date, loses any figure a statement bound it to and is
++ * to another person: it keeps its date, takes the next number in its sequence (a draft gets none), loses any figure a statement bound it to and is
+  * listed as its new person's newest claim. Only a DRAFT can be edited; a voided claim keeps
+  * its number.
+  */
+@@ -1254,7 +1254,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/reassign — a steward moves a DRAFT, OPEN or PENDING claim
+-     * to another person on the sheet. The claim keeps its number and date, loses any figure a
++     * to another person on the sheet. The claim keeps its date, takes the next number in its sequence
++     * (a draft has none and gets none), loses any figure a
+      * statement bound it to (it is live until its new person's next statement) and is listed as its
+      * new person's newest claim. Refused (400/404/409) before anything is written.
+      */
+@@ -1296,21 +1297,37 @@ public final class ClaimController {
+         PersonController.requireNotRetiredOn(c, sheet, toId, date);
+         requireCorrectable(c, sheet, toId,
+                 new Valid(new BigDecimal(was.amount()), date, was.note(), was.corrects()));
++        // A numbered claim takes the next number in the sequence it would be numbered in now (the
++        // sheet's, or its period's once period numbering is in force); its old one is never reused.
++        // A draft has none and gets none.
++        Integer sheetNumber = null;
++        String number = null;
++        if (was.number() != null) {
++            if (periodNumbering(c, sheet)) {
++                number = nextPeriodNumber(c, sheet, LocalDate.parse(was.dueBy()));
++            } else {
++                sheetNumber = nextNumber(c, sheet);
++                number = sheetNumber.toString();
++            }
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = ?"
++                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = ?,"
++                        + " claim_label = ?, claim_number = ?"
+                         + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status = ?")) {
+             ps.setLong(1, toId);
+             ps.setLong(2, nextListed(c, sheet));
+-            ps.setLong(3, claimId);
+-            ps.setString(4, sheet);
+-            ps.setLong(5, was.personId());
+-            ps.setString(6, was.status());
++            ps.setString(3, number);
++            ps.setObject(4, sheetNumber, java.sql.Types.INTEGER);
++            ps.setLong(5, claimId);
++            ps.setString(6, sheet);
++            ps.setLong(7, was.personId());
++            ps.setString(8, was.status());
+             if (ps.executeUpdate() == 0) {
+                 throw new ConflictResponse("The claim was changed by someone else");
+             }
+         }
+         Claim claim = new Claim(was.id(), toId, was.amount(), was.date(), was.note(), was.status(),
+-                was.number(), was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy(), List.of(),
++                number, was.settledDue(), was.openedBy(), false, null, was.corrects(), was.dueBy(), List.of(),
+                 was.deferredUntil(), was.proofs(), was.splitFrom(), was.lateEntry());
+         List<String> fields = new ArrayList<>(List.of("person=" + to, "amount=" + claim.amount(),
+                 "date=" + claim.date()));
