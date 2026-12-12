@@ -1,0 +1,64 @@
+{
+  "checkpoint": 58,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp58_watch-and-notify",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A user can watch a person (a toggle on the row, per user; PERSON_WATCHED name=<name>,\nPERSON_UNWATCHED name=<name>); show watched yes/no for the signed-in user. When a watched\nperson's claim is settled, approved or re-settled, one line NOTIFY user=<watcher> person=<name>\nnumber=<number> is written per watching user, in the order they started watching, after the\nclaim's own line and before the rollup lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA user can watch a person (a toggle on the row, per user; PERSON_WATCHED name=<name>,\nPERSON_UNWATCHED name=<name>); show watched yes/no for the signed-in user. When a watched\nperson's claim is settled, approved or re-settled, one line NOTIFY user=<watcher> person=<name>\nnumber=<number> is written per watching user, in the order they started watching, after the\nclaim's own line and before the rollup lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d5b206c93b1c921461d049ed5877919714be5e1d",
+  "reset_sha": "",
+  "preagent_sha": "58b316f870c686a6f5221ce0c1adf24ff1b92faa",
+  "prev_sha": "58b316f870c686a6f5221ce0c1adf24ff1b92faa",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7171118000000001,
+    "input_tokens": 36,
+    "output_tokens": 8928,
+    "cache_read_tokens": 730319,
+    "cache_creation_tokens": 49043,
+    "num_turns": 19,
+    "duration_ms": 159002,
+    "duration_api_ms": 76887,
+    "model": "claude-opus-5-5",
+    "session_id": "39c47b7a-a829-481d-a5f0-4a0ee8166a89",
+    "stop_reason": "success",
+    "result_text": "I added watching people with notifications, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Watching:** each person's row now shows a `Watch`/`Unwatch` button and a yes/no \"Watched\" column. The yes/no is for whoever is signed in, so two users looking at the same sheet can see different values.\n- **Audit lines:** starting to watch writes `PERSON_WATCHED name=<name>`, and stopping writes `PERSON_UNWATCHED name=<name>`. Pressing watch when you're already watching (or unwatch when you're not) does nothing and writes nothing.\n- **Notifications:** when a watched person's claim is settled, approved or re-settled, one `NOTIFY user=<watcher> person=<name> number=<number>` line is written per watcher. They come right after the claim's own line and before the rollup lines, in the order people started watching. Someone who stops and then watches again moves to the back of that order.\n- **No notification when a settle goes to pending:** if a clerk settles a claim above the clerk limit, it becomes PENDING instead. No notification is sent then; it is sent when the claim is approved.\n- **Signing in again:** if a different user signs in on a page that's already showing a sheet, the watched values are re-read for that user without reloading the sheet.\n\n**Where the changes are**\n- **New table:** migration `V42__person_watch.sql` stores which user watches which person.\n- **Server:** a new `WatchController` with `POST /api/sheets/{id}/people/{personId}/watch` (sent `{on: true|false}`) and `GET /api/sheets/{id}/watches`. Both routes are registered in `Application`, and `ClaimController` calls it after the settle/approve and re-settle lines are written.\n- **Front end:** the watched list is kept in `people.svelte.ts` and loaded along with the sheet, `session.svelte.ts` re-reads it on sign-in, and `People.svelte` has the new column and button.\n\nWatching isn't limited by role, so any signed-in user can watch anyone, including viewers. The request didn't ask for a restriction.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7171118000000001,
+        "num_turns": 19,
+        "duration_ms": 159002,
+        "duration_api_ms": 76887,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp58.agent.jsonl",
+  "agent_diff_file": "cp58.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
