@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index d998dc7..c59532f 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -196,7 +196,7 @@ function heldClaim(claim: Claim): boolean {
+ 
+ /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
+  *  nor of a person whose retirement date is reached (or bound by a statement whatever their date), count toward claimed, due-total and every total;
+- *  a deferred claim counts in none. */
++ *  a deferred claim counts in none. Claimed further leaves out corrections. */
+ export function counts(claim: Claim): boolean {
+   if (isDeferred(claim)) return false;
+   return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !heldClaim(claim)));
+@@ -215,9 +215,14 @@ export function isActive(personId: number): boolean {
+   return claimsOf(personId).some((c) => isOpen(c) && counts(c) && c.date >= since && c.date <= today);
+ }
+ 
+-/** The whole cents of a person's counted claims. */
++/** Whether a claim adds to claimed: it counts and does not correct another. */
++function claimedClaim(claim: Claim): boolean {
++  return counts(claim) && !isCorrection(claim);
++}
++
++/** The whole cents of a person's claimed: their counted claims, corrections left out. */
+ export function countedCents(personId: number): number {
+-  return claimsOf(personId).reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0);
++  return claimsOf(personId).reduce((sum, c) => (claimedClaim(c) ? sum + cents(c.amount) : sum), 0);
+ }
+ 
+ export function claimedBy(personId: number): string {
+@@ -225,7 +230,7 @@ export function claimedBy(personId: number): string {
+ }
+ 
+ export function claimedTotal(): string {
+-  return money(claims.list.reduce((sum, c) => (counts(c) ? sum + cents(c.amount) : sum), 0));
++  return money(claims.list.reduce((sum, c) => (claimedClaim(c) ? sum + cents(c.amount) : sum), 0));
+ }
+ 
+ export interface ClaimInput {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index eb1e12a..0fb4e9c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -353,7 +353,10 @@ public final class Rollup {
+                     boolean ended = rates.ended(gradeToday, today);
+                     boolean kept = false;
+                     for (Counted cl : claims.getOrDefault(id, List.of())) {
+-                        claimed = claimed.add(cl.amount());
++                        // Claimed leaves out corrections (a negative amount); their due still counts.
++                        if (cl.amount().signum() >= 0) {
++                            claimed = claimed.add(cl.amount());
++                        }
+                         BigDecimal figure = figure(cl, rates, personGrades, late, numbered);
+                         // A figure of its own: settled, stated, or due at another grade (the one in
+                         // force on the claim's date).
