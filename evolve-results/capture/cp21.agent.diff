@@ -1,0 +1,321 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 66eb230..2cdda6a 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -35,3 +35,10 @@ export function isPeriodClosed(e: unknown): boolean {
+   const details = (e.body as { details?: { reason?: string } } | null)?.details;
+   return details?.reason === 'PERIOD_CLOSED';
+ }
++
++/** Whether a failure is the store refusing a claim dated after its person's retirement date. */
++export function isPersonRetired(e: unknown): boolean {
++  if (!(e instanceof HttpError) || e.status !== 409) return false;
++  const details = (e.body as { details?: { reason?: string } } | null)?.details;
++  return details?.reason === 'PERSON_RETIRED';
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cc710bd..80d3966 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,8 +1,8 @@
+ <script lang="ts">
+-  import { HttpError } from '../api/http';
++  import { HttpError, isPersonRetired } from '../api/http';
+   import { session } from '../session.svelte';
+   import {
+-    people, loadPeople, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
++    people, view, loadPeople, addPerson, quickAdd, updatePerson, StalePersonError, GRADES, type Grade, type Person,
+   } from '../people.svelte';
+   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT } from '../claims.svelte';
+   import { loadRates, personDueCents, showDue } from '../rates.svelte';
+@@ -11,6 +11,9 @@
+   import Periods from './Periods.svelte';
+   import { loadPeriods } from '../periods.svelte';
+ 
++  // Retired people have no row unless "show retired" is on; their claims count in every total.
++  const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
++
+   const claimedTotal = $derived(sumAmounts(claims.list));
+ 
+   // Everyone's due-total added up; a person whose due-total is n/a is skipped.
+@@ -72,7 +75,9 @@
+       quickAmount = '';
+     } catch (e) {
+       const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+-      quickError = message ? `${message}.` : 'Could not add the claim.';
++      quickError = isPersonRetired(e)
++        ? 'Could not add the claim: the person is retired before that date.'
++        : message ? `${message}.` : 'Could not add the claim.';
+     } finally {
+       quickSubmitting = false;
+     }
+@@ -159,8 +164,10 @@
+   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+ 
++  <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
++
+   <ul data-testid="people-list">
+-    {#each people.list as p (p.id)}
++    {#each shown as p (p.id)}
+       <PersonRow person={p} claims={claimsOf(p.id)} onEdit={openEditor} />
+     {/each}
+   </ul>
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 50c22a3..f628d9f 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+-  import { HttpError, isPeriodClosed } from '../api/http';
+-  import { takeStatement, type Person } from '../people.svelte';
++  import { HttpError, isPeriodClosed, isPersonRetired } from '../api/http';
++  import { takeStatement, retirePerson, type Person } from '../people.svelte';
+   import {
+     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
+   } from '../claims.svelte';
+@@ -39,6 +39,29 @@
+     }
+   }
+ 
++  let retireDate = $state('');
++  let retiring = false;
++
++  async function retire(): Promise<void> {
++    if (retiring) return;
++    personError = '';
++    rowError = null;
++    const d = retireDate.trim();
++    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
++      personError = 'Type the retirement date as yyyy-mm-dd.';
++      return;
++    }
++    retiring = true;
++    try {
++      await retirePerson(person.id, d);
++      retireDate = '';
++    } catch {
++      personError = 'Could not retire the person.';
++    } finally {
++      retiring = false;
++    }
++  }
++
+   const ACTIONS: { action: ClaimAction; label: string }[] = [
+     { action: 'open', label: 'Open' },
+     { action: 'settle', label: 'Settle' },
+@@ -110,12 +133,14 @@
+       reset();
+     } catch (e) {
+       const what = editingId === null ? 'add' : 'save';
+-      if (editingId !== null && e instanceof HttpError && e.status === 409) {
++      if (editingId !== null && e instanceof HttpError && e.status === 409 && !isPersonRetired(e)) {
+         // Only a DRAFT can be edited: an open claim is voided and added again instead.
+         rowError = { id: editingId, message: 'Only a DRAFT claim can be edited; void it and add a new one.' };
+         return;
+       }
+-      formError = isPeriodClosed(e)
++      formError = isPersonRetired(e)
++        ? `Could not ${what} the claim: the person is retired before that date.`
++        : isPeriodClosed(e)
+         ? `Could not ${what} the claim: it is dated inside a closed period.`
+         : e instanceof HttpError && e.status === 400
+         ? `Could not ${what} the claim: check the amount and date.`
+@@ -135,6 +160,11 @@
+     <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
+     <span>Last stated <span data-testid="person-stated-total">{person.statementCount === 0 ? '' : (person.statedTotal ?? NA)}</span>
+       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
++    <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
++      from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
++    <label>Retire from <input data-testid="person-retire-date" placeholder="yyyy-mm-dd" bind:value={retireDate}
++      oninput={() => (personError = '')} /></label>
++    <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
+     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
+     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
+     {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index d6d3491..a71d1f1 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -11,8 +11,22 @@ export const GRADES: Grade[] = ['A', 'B', 'C'];
+ export type Person = {
+   id: number; name: string; grade: Grade; version: number;
+   statementCount: number; statedTotal: string | null; statementDate: string | null;
++  /** The date the person is retired from (yyyy-mm-dd); null while not retired. A person with a
++   *  date set counts as retired at once, whatever the date. */
++  retiredFrom: string | null;
+ };
+ 
++/** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
++export const view = $state({ showRetired: false });
++
++/** Retires the person from `date` (blank: the sheet's today). */
++export async function retirePerson(id: number, date: string): Promise<Person> {
++  const sheet = session.sheet;
++  const p = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }, session.user);
++  replace(sheet, p);
++  return p;
++}
++
+ export const people = $state({ sheet: '', list: [] as Person[] });
+ 
+ function base(sheet: string): string {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c1bdaa8..d28cd14 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -41,6 +41,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
++            config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 0753571..80f87d4 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -81,6 +81,7 @@ public final class ClaimController {
+             String personName = personName(c, sheet, personId);
+             Fields f = fields(ctx, c, sheet);
+             PeriodController.refuseIfClosed(c, sheet, f.date);
++            PersonController.refuseIfRetired(c, sheet, personId, f.date);
+             Map<String, Object> claim = insert(c, sheet, user, personId, personName, f);
+             Rollup.audit(c, sheet, user, before);
+             c.commit();
+@@ -158,6 +159,7 @@ public final class ClaimController {
+             }
+             Fields f = fields(ctx, c, sheet);
+             PeriodController.refuseIfClosed(c, sheet, f.date);
++            PersonController.refuseIfRetired(c, sheet, personId, f.date);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                 ps.setBigDecimal(1, f.amount);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3ea81a2..701c47e 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -275,6 +275,73 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/retire {date} — retires the person from the date (a
++     * blank date is the sheet's today). A person with a retirement date counts as retired at once.
++     */
++    public static void retire(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        long personId;
++        try {
++            personId = Long.parseLong(ctx.pathParam("personId"));
++        } catch (NumberFormatException e) {
++            throw new NotFoundResponse("No such person");
++        }
++        String user = text(ctx.header("X-User"));
++        String dateText = text(ctx.bodyAsClass(Map.class).get("date"));
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                Map<String, Object> current = find(c, sheet, personId);
++                if (current == null) {
++                    throw new NotFoundResponse("No such person");
++                }
++                LocalDate from;
++                if (dateText.isEmpty()) {
++                    from = SheetController.today(c, sheet);
++                } else {
++                    try {
++                        from = LocalDate.parse(dateText);
++                    } catch (java.time.format.DateTimeParseException e) {
++                        throw new BadRequestResponse("Type the date as yyyy-mm-dd");
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                    ps.setDate(1, Date.valueOf(from));
++                    ps.setLong(2, personId);
++                    ps.setString(3, sheet);
++                    ps.executeUpdate();
++                }
++                Map<String, Object> saved = find(c, sheet, personId);
++                Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.get("name"), "from=" + from);
++                c.commit();
++                ctx.json(saved);
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
++    /** Refuses (409, reason PERSON_RETIRED) a claim dated after the person's retirement date. */
++    static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    Date retired = rs.getDate(1);
++                    if (retired != null && date.isAfter(retired.toLocalDate())) {
++                        throw new ConflictResponse("The person is retired from " + retired.toLocalDate(),
++                                Map.of("reason", "PERSON_RETIRED"));
++                    }
++                }
++            }
++        }
++    }
++
+     private static void stale(Context ctx, Map<String, Object> current) {
+         if (current == null) {
+             throw new NotFoundResponse("No such person");
+@@ -358,12 +425,15 @@ public final class PersonController {
+     }
+ 
+     private static final String COLUMNS =
+-            "id, name, grade, version, statement_count, stated_total, statement_date";
++            "id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
+ 
+     private static Map<String, Object> person(ResultSet rs) throws SQLException {
+         Date date = rs.getDate(7);
+-        return person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
++        Date retired = rs.getDate(8);
++        Map<String, Object> p = person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
+                 rs.getBigDecimal(6), date == null ? null : date.toLocalDate());
++        p.put("retiredFrom", retired == null ? null : retired.toLocalDate().toString());
++        return p;
+     }
+ 
+     /** A person; the stated total and date are those of their last statement (null before the first). */
+@@ -377,6 +447,7 @@ public final class PersonController {
+         p.put("statementCount", statementCount);
+         p.put("statedTotal", statedTotal == null ? null : statedTotal.setScale(2).toPlainString());
+         p.put("statementDate", statementDate == null ? null : statementDate.toString());
++        p.put("retiredFrom", null);
+         return p;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 17d49b0..5ea7f08 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -43,6 +43,9 @@ public final class QuickAddController {
+                 PeriodController.refuseIfClosed(c, sheet, f.date());
+                 Map<String, Object> person = PersonController.findByName(c, sheet, name);
+                 boolean created = person == null;
++                if (!created) {
++                    PersonController.refuseIfRetired(c, sheet, ((Number) person.get("id")).longValue(), f.date());
++                }
+                 if (created) {
+                     person = PersonController.insert(c, sheet, user, name, "A");
+                     Rollup.audit(c, sheet, user, before);
+diff --git a/src/main/resources/db/migration/V16__person_retired.sql b/src/main/resources/db/migration/V16__person_retired.sql
+new file mode 100644
+index 0000000..9c64bd0
+--- /dev/null
++++ b/src/main/resources/db/migration/V16__person_retired.sql
+@@ -0,0 +1,3 @@
++-- The date a person is retired from (null while they are not retired). A person with a date set
++-- counts as retired at once; claims dated after it are refused.
++ALTER TABLE person ADD COLUMN retired_from DATE;
