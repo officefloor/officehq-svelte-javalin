@@ -4,7 +4,7 @@
   import {
     addClaim, updateClaim, changeClaimStatus, sumAmounts, AMOUNT, type Claim, type ClaimAction,
   } from '../claims.svelte';
-  import { rateOf, dueCents, showDue } from '../rates.svelte';
+  import { rateOf, dueCents, claimDueCents, showDue } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -115,7 +115,7 @@
           <td data-testid="claim-amount">{c.amount}</td>
           <td data-testid="claim-date">{c.date}</td>
           <td data-testid="claim-note">{c.note}</td>
-          <td data-testid="claim-due">{showDue(dueCents(c.amount, rate))}</td>
+          <td data-testid="claim-due">{showDue(claimDueCents(c, rate))}</td>
           <td data-testid="claim-status">{c.status}</td>
           <td>
             {#each ACTIONS as a (a.action)}

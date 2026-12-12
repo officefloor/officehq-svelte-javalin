@@ -2,6 +2,7 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import type { Grade } from './people.svelte';
+import type { Claim } from './claims.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals. */
 export type Rate = { grade: Grade; pct: string };
@@ -62,6 +63,11 @@ export function dueCents(amount: string, pct: string | undefined): bigint | null
   const a = neg ? -x : x;
   const r = (a + 5000n) / 10000n;
   return neg ? -r : r;
+}
+
+/** A claim's due: the one fixed when it was settled, otherwise worked out from its grade's rate now. */
+export function claimDueCents(c: Claim, pct: string | undefined): bigint | null {
+  return c.due !== null ? hundredths(c.due) : dueCents(c.amount, pct);
 }
 
 export function showDue(cents: bigint | null): string {
