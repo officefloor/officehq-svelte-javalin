@@ -1,6 +1,7 @@
 // The claims on the active sheet, newest first. Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 import { people, heldOn } from './people.svelte';
+import { session } from './session.svelte';
 
 export interface Claim {
   id: number;
@@ -29,6 +30,9 @@ export interface Claim {
   dueBy: string;
   /** The claim's status log, oldest first: one entry per status it has had. */
   log: ClaimLogEntry[];
+  /** The date (yyyy-mm-dd) the claim was last deferred to; null when never deferred. The claim is
+   *  deferred while this is after the sheet's today (see isDeferred). */
+  deferredUntil: string | null;
 }
 
 /** A line of a claim's status log: the status, who changed it, the sheet's today then (yyyy-mm-dd)
@@ -65,6 +69,12 @@ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 /** Whether a claim counts as open: OPEN, or PENDING a steward's approval. */
 export function isOpen(claim: Claim): boolean {
   return claim.status === 'OPEN' || claim.status === 'PENDING';
+}
+
+/** Whether the claim is deferred: its deferred-until date is after the sheet's today. Until then it
+ *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
+export function isDeferred(claim: Claim): boolean {
+  return claim.deferredUntil !== null && claim.deferredUntil > session.today;
 }
 
 /** Whether the person's last statement binds the claim: stated, and not PENDING (a PENDING claim
@@ -111,8 +121,10 @@ function heldClaim(claim: Claim): boolean {
 }
 
 /** Only SETTLED claims, and OPEN or PENDING claims not dated within one of their person's holds
- *  (or bound by a statement whatever their date), count toward claimed, due-total and every total. */
+ *  (or bound by a statement whatever their date), count toward claimed, due-total and every total;
+ *  a deferred claim counts in none. */
 export function counts(claim: Claim): boolean {
+  if (isDeferred(claim)) return false;
   return claim.status === 'SETTLED' || (isOpen(claim) && (isBound(claim) || !heldClaim(claim)));
 }
 
@@ -170,6 +182,16 @@ export async function changeClaimStatus(id: number, action: ClaimAction, reason?
 export async function resettleClaim(id: number): Promise<void> {
   const sheet = claims.sheet;
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/resettle`, {});
+  if (claims.sheet !== sheet) return;
+  const i = claims.list.findIndex((c) => c.id === id);
+  if (i >= 0) claims.list[i] = saved;
+}
+
+/** Defers an OPEN claim until `until` (a date after the sheet's today). Rejects when the server
+ *  refuses. */
+export async function deferClaim(id: number, until: string): Promise<void> {
+  const sheet = claims.sheet;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/defer`, { until });
   if (claims.sheet !== sheet) return;
   const i = claims.list.findIndex((c) => c.id === id);
   if (i >= 0) claims.list[i] = saved;

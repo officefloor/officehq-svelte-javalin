@@ -2,7 +2,7 @@
 // from-date through its to-date, when it has one), and the dues they give.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
-import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, type Claim } from './claims.svelte';
+import { cents, money, claimsOf, counts, isCorrection, isOpen, isBound, isDeferred, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { gradeOn, gradeNow } from './grades';
 import { session } from './session.svelte';
@@ -222,9 +222,10 @@ export function dueBy(claim: Claim): string {
   return claim.dueBy;
 }
 
-/** A claim is overdue when it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
+/** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by is before the
+ *  sheet's today. */
 export function isOverdue(claim: Claim): boolean {
-  return isOpen(claim) && dueBy(claim) < session.today;
+  return isOpen(claim) && !isDeferred(claim) && dueBy(claim) < session.today;
 }
 
 /** A person's overdue claims that count (not on hold): how many, and their figures added up (a

@@ -5,6 +5,8 @@
     changeClaimStatus,
     reassignClaim,
     resettleClaim,
+    deferClaim,
+    isDeferred,
     claimsOf,
     claimSelection,
     setClaimSelected,
@@ -44,6 +46,8 @@
   let rejectReasons = $state<Record<number, string>>({});
 
   function refusal(claim: Claim, action: ClaimAction): string {
+    if (action === 'settle' && claim.status === 'OPEN' && isDeferred(claim))
+      return `This claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`;
     if (action === 'settle' && claim.status === 'OPEN') return 'The user who opened this claim cannot settle it.';
     if ((action === 'approve' || action === 'reject') && claim.status === 'PENDING')
       return action === 'approve'
@@ -78,6 +82,30 @@
           claim.status === 'SETTLED'
             ? 'Only a steward can re-settle this claim, and not in a closed period.'
             : `A ${claim.status} claim cannot be re-settled.`,
+      };
+    }
+  }
+
+  // The date typed to defer each claim until, by claim id.
+  let deferUntil = $state<Record<number, string>>({});
+
+  async function defer(claim: Claim): Promise<void> {
+    actionError = null;
+    const until = (deferUntil[claim.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      actionError = { id: claim.id, message: 'Type the date to defer the claim until (yyyy-mm-dd).' };
+      return;
+    }
+    try {
+      await deferClaim(claim.id, until);
+      delete deferUntil[claim.id];
+    } catch {
+      actionError = {
+        id: claim.id,
+        message:
+          claim.status !== 'OPEN'
+            ? `A ${claim.status} claim cannot be deferred.`
+            : 'Could not defer the claim: the date must be after today, and the claim not in a closed period.',
       };
     }
   }
@@ -212,6 +240,8 @@
         <td data-testid="claim-period">{periodOf(claim.date)?.name ?? ''}</td>
         <td data-testid="claim-due-by">{dueBy(claim)}</td>
         <td data-testid="claim-overdue">{isOverdue(claim) ? 'yes' : 'no'}</td>
+        <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
+        <td data-testid="claim-deferred-until">{isDeferred(claim) ? claim.deferredUntil : ''}</td>
         <td>
           <ol data-testid="claim-log">
             {#each claim.log as entry, i (i)}
@@ -235,6 +265,17 @@
             }}
           />
           <button type="button" data-testid="claim-reject" onclick={() => act(claim, 'reject')}>Reject</button>
+          <input
+            type="date"
+            data-testid="claim-defer-date"
+            aria-label="Defer until"
+            value={deferUntil[claim.id] ?? ''}
+            oninput={(e) => {
+              deferUntil[claim.id] = e.currentTarget.value;
+              if (actionError?.id === claim.id) actionError = null;
+            }}
+          />
+          <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
           <select
             data-testid="claim-reassign-to"
             aria-label="Move to"

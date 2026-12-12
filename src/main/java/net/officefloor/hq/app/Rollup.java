@@ -32,10 +32,12 @@ public final class Rollup {
     /**
      * The claims (alias {@code cl}, joined to their person {@code p}) that count in the live totals:
      * SETTLED ones, and OPEN or PENDING ones unless dated within one of their person's holds and not
-     * bound by a statement (a stated claim that is not PENDING).
+     * bound by a statement (a stated claim that is not PENDING); a claim deferred past the sheet's
+     * today counts in none.
      */
-    static final String COUNTED_CL = "(cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
-            + "(cl.stated AND cl.status <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + ")))";
+    static final String COUNTED_CL = "((cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND ("
+            + "(cl.stated AND cl.status <> 'PENDING') OR NOT " + PersonController.HELD_ON_CL + "))) AND NOT "
+            + ClaimController.DEFERRED_CL + ")";
 
     private Rollup() {
     }
