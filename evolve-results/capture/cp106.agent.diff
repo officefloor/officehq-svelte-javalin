@@ -1,0 +1,261 @@
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 52022a4..3bb2429 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+-  import { pools, addPool, addPoolMember, poolTotalCents, type Pool, type PoolMember } from '../state/pools.svelte';
++  import { pools, addPool, addPoolMember, poolTotalCents, poolCuts, type Pool, type PoolMember } from '../state/pools.svelte';
+   import { people, isRetired } from '../state/people.svelte';
++  import { settings } from '../state/settings.svelte';
+ 
+   let name = $state('');
+   let formError = $state('');
+@@ -93,6 +94,7 @@
+ 
+   <ul data-testid="pool-list">
+     {#each pools.list as pool (pool.name)}
++      {@const cuts = poolCuts(pool, settings.values['pot'] ?? '', retired)}
+       <li data-testid="pool-row-{pool.name}">
+         <strong>{pool.name}</strong>
+         — total share <span data-testid="pool-total-share">{(total(pool) / 100).toFixed(2)}</span>,
+@@ -101,6 +103,7 @@
+           {#each pool.members as m (m.personId)}
+             <li data-testid="pool-member-{pool.name}-{m.personId}">
+               {memberName(m)}: <span data-testid="pool-share">{m.share}</span>{retired(m) ? ' (retired)' : ''}
++              — cut <span data-testid="pool-cut">{cuts?.get(m.personId) ?? ''}</span>
+             </li>
+           {/each}
+         </ul>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index b9ffa83..2c3ec59 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
++  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, ENTRY_DATE, GRACE_DAYS, POT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, GRADE_TERMS, GRADE_GRACE, GRADE_PROOF_THRESHOLD, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+   import { GRADES, type Grade } from '../state/people.svelte';
+ 
+   let clerkLimit = $state('');
+@@ -10,6 +10,7 @@
+   let periodNumberingFrom = $state('');
+   let entryDate = $state('');
+   let graceDays = $state('');
++  let pot = $state('');
+   let cap = $state('');
+   let proofThreshold = $state('');
+   let noteThreshold = $state('');
+@@ -23,7 +24,7 @@
+   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+   const gradeProofChanged: Record<Grade, boolean> = { A: false, B: false, C: false };
+   // The fields typed in since the last save: only those are saved.
+-  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, cap: false, proofThreshold: false, noteThreshold: false };
++  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false, entryDate: false, graceDays: false, pot: false, cap: false, proofThreshold: false, noteThreshold: false };
+   // The from-date typed for each dated key (blank: the sheet's today).
+   let froms = $state<Record<string, string>>({});
+   // Each action's permission entry (blank: the standing rule), and whether it was typed in.
+@@ -56,6 +57,7 @@
+     const pn = periodNumberingFrom.trim();
+     const ed = entryDate.trim();
+     const gd = graceDays.trim();
++    const pt0 = pot.trim();
+     const cp = cap.trim();
+     const pt = proofThreshold.trim();
+     const nt = noteThreshold.trim();
+@@ -91,6 +93,10 @@
+       settingsError = 'Type grace days as 0 or more whole days, or leave it blank to close periods only by hand.';
+       return;
+     }
++    if (changed.pot && !POT.test(pt0)) {
++      settingsError = 'Type a pot of 0.00 or more, with up to two decimals, or leave it blank for none.';
++      return;
++    }
+     if (changed.cap && !CAP.test(cp)) {
+       settingsError = 'Type a cap of 0.00 or more, with up to two decimals, or leave it blank for no cap.';
+       return;
+@@ -196,6 +202,10 @@
+         await saveSetting('grace-days', gd);
+         changed.graceDays = false;
+       }
++      if (changed.pot) {
++        await saveSetting('pot', pt0);
++        changed.pot = false;
++      }
+       if (changed.cap) {
+         await saveSetting('cap', cp, from('cap'));
+         froms['cap'] = '';
+@@ -553,6 +563,27 @@
+       />
+     </label>
+     <span>In force: <strong data-testid="setting-grace-days-current">{settings.values['grace-days'] ?? ''}</strong></span>
++    <label>
++      Pot
++      <input
++        data-testid="setting-pot"
++        inputmode="decimal"
++        placeholder="none"
++        bind:value={pot}
++        oninput={() => {
++          settingsError = '';
++          changed.pot = true;
++        }}
++        onkeydown={(e) => {
++          // Clearing the field, even one already blank, sets none: no input event fires then.
++          if (e.key === 'Delete' || e.key === 'Backspace') {
++            settingsError = '';
++            changed.pot = true;
++          }
++        }}
++      />
++    </label>
++    <span>In force: <strong data-testid="setting-pot-current">{settings.values['pot'] ?? ''}</strong></span>
+     <label>
+       Cap
+       <input
+diff --git a/src/main/frontend/src/state/pools.svelte.ts b/src/main/frontend/src/state/pools.svelte.ts
+index e99e2c7..b26298c 100644
+--- a/src/main/frontend/src/state/pools.svelte.ts
++++ b/src/main/frontend/src/state/pools.svelte.ts
+@@ -53,3 +53,40 @@ export async function addPoolMember(pool: string, personId: number, share: strin
+ export function poolTotalCents(pool: Pool, retired: (m: PoolMember) => boolean): number {
+   return pool.members.reduce((sum, m) => sum + (retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
+ }
++
++function halfEvenDiv(n: bigint, d: bigint): bigint {
++  const q = n / d;
++  const r2 = (n % d) * 2n;
++  return r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q;
++}
++
++/** Each member's cut of the pot (two decimals), by person id, in a balanced pool; null when the pool
++ *  is unbalanced or there is no pot. A member's cut is the pot times their share / 100, rounded half
++ *  to even; a retired member cuts 0.00. The remainder (the pot minus the cuts) goes to the member with
++ *  the largest share, the earliest added on a tie, so the cuts total exactly the pot. */
++export function poolCuts(pool: Pool, pot: string, retired: (m: PoolMember) => boolean): Map<number, string> | null {
++  if (pot.trim() === '' || poolTotalCents(pool, retired) !== 10000) return null;
++  const potCents = BigInt(Math.round(Number(pot) * 100));
++  const cents = new Map<number, bigint>();
++  let sum = 0n;
++  let top: PoolMember | null = null;
++  for (const m of pool.members) {
++    if (retired(m)) {
++      cents.set(m.personId, 0n);
++      continue;
++    }
++    const share = BigInt(Math.round(Number(m.share) * 100));
++    const cut = halfEvenDiv(potCents * share, 10000n);
++    cents.set(m.personId, cut);
++    sum += cut;
++    if (top === null || Number(m.share) > Number(top.share)) top = m;
++  }
++  if (top !== null) cents.set(top.personId, cents.get(top.personId)! + potCents - sum);
++  const out = new Map<number, string>();
++  for (const [id, c] of cents) {
++    const neg = c < 0n;
++    const a = neg ? -c : c;
++    out.set(id, `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`);
++  }
++  return out;
++}
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index 5e9ef83..3e60568 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -204,3 +204,6 @@ export async function delegate(user: string, from: string, to: string): Promise<
+   if (settings.sheet !== sheet) return;
+   settings.delegations.push(saved);
+ }
++
++/** A pot the server accepts: 0 or more, up to two decimals; blank for none. */
++export const POT = /^(\d{1,10}(\.\d{1,2})?|\.\d{1,2})?$/;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingController.java b/src/main/java/net/officefloor/hq/app/SettingController.java
+index 24cd112..510489a 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingController.java
+@@ -42,7 +42,8 @@ import java.util.regex.Pattern;
+  * in force on that date is overdue only once its due-by plus the grace is before the sheet's today, and
+  * its late charge's 30-day boundaries count from there (the due-by shown is unchanged);
+  * {@code grace-days}, whole days or blank (off): when the sheet's today changes, every open period whose
+- * to-date plus the grace days is before the new today is closed.
++ * to-date plus the grace days is before the new today is closed;
++ * {@code pot}, two decimals or blank (none), not dated: shared out as cuts among a balanced pool's members.
+  * A claim's due-by is fixed when it is created, from the terms of its person's grade on its date.
+  * <p>
+  * The settings that carry a figure (the floor, the late percent, the terms and each grade's, the clerk
+@@ -67,6 +68,9 @@ public final class SettingController {
+     /** The grace days: whole days after a period's to-date before a today change closes it; blank
+      *  (the start) means off. Not dated. */
+     public static final String GRACE_DAYS = "grace-days";
++    /** The pot: two decimals, shared out as cuts among each balanced pool's members; blank (the
++     *  start) means none. Not dated. */
++    public static final String POT = "pot";
+     /** The proof threshold: a claim whose due is above the one in force on its date needs a proof
+      *  before it is settled or approved; blank (the start) means none. */
+     public static final String PROOF_THRESHOLD = "proof-threshold";
+@@ -245,6 +249,8 @@ public final class SettingController {
+             out.put(ENTRY_DATE, entry == null ? "" : entry.toString());
+             Integer grace = graceDays(c, sheet);
+             out.put(GRACE_DAYS, grace == null ? "" : grace.toString());
++            BigDecimal pot = pot(c, sheet);
++            out.put(POT, pot == null ? "" : pot.toPlainString());
+             for (String action : RoleController.STANDING.keySet()) {
+                 out.put(PERM + action, RoleController.permission(c, sheet, action));
+             }
+@@ -311,6 +317,26 @@ public final class SettingController {
+             ctx.json(new Setting(key, shown, null));
+             return;
+         }
++        if (POT.equals(key)) {
++            if (!raw.isEmpty() && !MONEY.matcher(raw).matches()) {
++                throw new BadRequestResponse("The pot must be 0.00 or more, with up to two decimals, or blank");
++            }
++            BigDecimal pot = raw.isEmpty() ? null : new BigDecimal(raw).setScale(2);
++            String shown = pot == null ? "" : pot.toPlainString();
++            Database.transaction(c -> {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
++                    ps.setBigDecimal(1, pot);
++                    ps.setString(2, sheet);
++                    if (ps.executeUpdate() == 0) {
++                        throw new NotFoundResponse("No such sheet");
++                    }
++                }
++                Audit.change("SETTING_CHANGED", sheet, by, "key=" + key, "value=" + shown);
++                return null;
++            });
++            ctx.json(new Setting(key, shown, null));
++            return;
++        }
+         String column;
+         LocalDate stored;
+         if (POLICY_DATE.equals(key)) {
+@@ -531,6 +557,20 @@ public final class SettingController {
+         }
+     }
+ 
++    /** The sheet's pot, two decimals; null when blank (none). */
++    static BigDecimal pot(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++                BigDecimal pot = rs.getBigDecimal(1);
++                return pot == null ? null : pot.setScale(2);
++            }
++        }
++    }
++
+     /** The sheet's clerk limit in force on its today, two decimals; null when there is none. */
+     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+         return values(c, sheet).money(CLERK_LIMIT, SheetController.today(c, sheet));
+diff --git a/src/main/resources/db/migration/V64__sheet_pot.sql b/src/main/resources/db/migration/V64__sheet_pot.sql
+new file mode 100644
+index 0000000..febbc1a
+--- /dev/null
++++ b/src/main/resources/db/migration/V64__sheet_pot.sql
+@@ -0,0 +1,3 @@
++-- The sheet's pot: two decimals, or NULL (none). Not dated. Each member of a balanced pool shows a
++-- cut of it by their share.
++ALTER TABLE sheet ADD COLUMN pot DECIMAL(14, 2) NULL;
