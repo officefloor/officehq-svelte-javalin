@@ -1,0 +1,187 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 5226758..959693b 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -1,18 +1,53 @@
+ <script lang="ts">
+   import { figure } from '../state/locale.svelte';
+-  // The consolidated figures over the loaded sheet and all its descendants: its own figures as the
+-  // screen shows them, plus its descendants' as each of those sheets shows them (while shown as of a
+-  // date, every sheet of the tree as it stood at the end of that day).
++  // The consolidated figures over the loaded sheet and all its descendants (while shown as of a date,
++  // every sheet of the tree as it stood at the end of that day). The due- and overdue-totals trim the
++  // highest and lowest person's figure once over all people of the tree; the people count counts
++  // people whose names or aliases match as one.
+   import { people, isRetired, GRADES } from '../state/people.svelte';
+   import { cents, money, statusCounts } from '../state/claims.svelte';
+-  import { sheetDueTotal, sheetOverdueTotal, dueTotal } from '../state/rates.svelte';
++  import { dueTotal, personDueCents, personOverdueCents, trimmedSum } from '../state/rates.svelte';
+   import { gradeNow } from '../state/grades';
+   import { descendants } from '../state/descendants.svelte';
+ 
+   const below = $derived(descendants.sheet === people.sheet ? descendants.totals : null);
+-  const count = $derived(people.list.length + (below?.people ?? 0));
+-  const due = $derived(money(cents(sheetDueTotal(people.list)) + cents(below?.dueTotal ?? '0.00')));
+-  const overdue = $derived(money(cents(sheetOverdueTotal(people.list)) + cents(below?.overdueTotal ?? '0.00')));
++  const key = (name: string) => name.trim().toLowerCase();
++  // People counted once over the tree: those whose names or aliases match, as names are compared,
++  // are one person (and so are any matching one of them).
++  const count = $derived.by(() => {
++    const groups: string[][] = [
++      ...people.list.map((p) => [p.name, ...p.aliases].map(key)),
++      ...(below?.peopleKeys ?? []),
++    ];
++    const parent = groups.map((_, i) => i);
++    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
++    const owner = new Map<string, number>();
++    groups.forEach((keys, i) => {
++      for (const k of keys) {
++        const j = owner.get(k);
++        if (j === undefined) owner.set(k, i);
++        else parent[find(i)] = find(j);
++      }
++    });
++    return new Set(groups.map((_, i) => find(i))).size;
++  });
++  // The trim rule applied once over every person of the tree.
++  const due = $derived(
++    money(
++      Number(trimmedSum([
++        ...people.list.map(personDueCents).filter((c): c is bigint => c !== null),
++        ...(below?.dueFigures ?? []).map((f) => BigInt(cents(f))),
++      ])),
++    ),
++  );
++  const overdue = $derived(
++    money(
++      Number(trimmedSum([
++        ...people.list.map(personOverdueCents),
++        ...(below?.overdueFigures ?? []).map((f) => BigInt(cents(f))),
++      ])),
++    ),
++  );
+   // Per grade: the due-totals of the people on it today (retired people left out), over the tree.
+   const byGrade = $derived(
+     GRADES.map((grade) => {
+diff --git a/src/main/frontend/src/state/descendants.svelte.ts b/src/main/frontend/src/state/descendants.svelte.ts
+index 0f31da2..00fa495 100644
+--- a/src/main/frontend/src/state/descendants.svelte.ts
++++ b/src/main/frontend/src/state/descendants.svelte.ts
+@@ -14,9 +14,16 @@ export interface DescendantTotals {
+   gradeDueTotals: Record<string, string>;
+   /** Per claim status: how many claims are in it. */
+   statusCounts: Record<string, number>;
++  /** Each descendant person's due-total (n/a left out), two decimals. */
++  dueFigures: string[];
++  /** Each descendant person's overdue-total, two decimals. */
++  overdueFigures: string[];
++  /** Each descendant person's name and aliases, as names are compared. */
++  peopleKeys: string[][];
+ }
+ 
+-const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {} };
++const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {},
++  dueFigures: [], overdueFigures: [], peopleKeys: [] };
+ 
+ export const descendants = $state<{ sheet: string; totals: DescendantTotals }>({
+   sheet: '',
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index 0a59b3b..fcb65bc 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -484,7 +484,7 @@ export function sheetOpenTotal(people: Person[]): string {
+ }
+ 
+ /** Adds up figures, leaving out the single highest and single lowest when there are three or more. */
+-function trimmedSum(figures: bigint[]): bigint {
++export function trimmedSum(figures: bigint[]): bigint {
+   const sum = figures.reduce((a, b) => a + b, 0n);
+   if (figures.length < 3) return sum;
+   let lo = figures[0];
+@@ -508,6 +508,11 @@ export function sheetOverdueTotal(people: Person[]): string {
+   return shown(trimmedSum(people.map((p) => overdueOf(p).cents)));
+ }
+ 
++/** Each person's overdue-total in cents, in list order. */
++export function personOverdueCents(person: Person): bigint {
++  return overdueOf(person).cents;
++}
++
+ /** The age buckets a person's due is split by: the days from a claim's date to the sheet's today. */
+ export type AgeBucket = '0-30' | '31-60' | '61';
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index b82cc2e..e3d91cc 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -460,10 +460,13 @@ public final class Rollup {
+     /**
+      * The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals;
+      * per grade, the due-totals of the people on it today (retired people left out); per status, how
+-     * many claims are in it.
++     * many claims are in it; and each person's own due-total (n/a left out), overdue-total and name and
++     * aliases (as names are compared), for the screen to trim once over the whole tree and count each
++     * person once.
+      */
+     public record Descendants(int people, String dueTotal, String overdueTotal, Map<String, String> gradeDueTotals,
+-            Map<String, Integer> statusCounts) {
++            Map<String, Integer> statusCounts, List<String> dueFigures, List<String> overdueFigures,
++            List<List<String>> peopleKeys) {
+     }
+ 
+     /**
+@@ -482,9 +485,20 @@ public final class Rollup {
+         for (String st : STATUSES) {
+             statusCounts.put(st, 0);
+         }
++        List<String> dueFigures = new ArrayList<>();
++        List<String> overdueFigures = new ArrayList<>();
++        List<List<String>> peopleKeys = new ArrayList<>();
+         for (String d : SheetController.descendants(c, sheet)) {
+             Snapshot s = take(c, d);
+             count += s.people().size();
++            // Each person's own figures, for the screen to trim once over the whole tree.
++            for (Figures f : s.people().values()) {
++                if (!NA.equals(f.dueTotal())) {
++                    dueFigures.add(f.dueTotal());
++                }
++                overdueFigures.add(f.overdueTotal());
++            }
++            peopleKeys.addAll(nameKeys(c, d, s.people().keySet()));
+             due = due.add(new BigDecimal(s.dueTotal()));
+             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+             LocalDate today = SheetController.today(c, d);
+@@ -518,7 +532,32 @@ public final class Rollup {
+         }
+         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
+         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
+-        return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts);
++        return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts, dueFigures,
++                overdueFigures, peopleKeys);
++    }
++
++    /** Each of the people's name and aliases as names are compared, in the people's order. */
++    private static List<List<String>> nameKeys(Connection c, String sheet, java.util.Collection<Long> ids)
++            throws SQLException {
++        Map<Long, List<String>> keys = new LinkedHashMap<>();
++        for (Long id : ids) {
++            keys.put(id, new ArrayList<>());
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name_key FROM person WHERE sheet_id = ?"
++                        + " UNION ALL SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    List<String> k = keys.get(rs.getLong(1));
++                    if (k != null && rs.getString(2) != null) {
++                        k.add(rs.getString(2));
++                    }
++                }
++            }
++        }
++        return new ArrayList<>(keys.values());
+     }
+ 
+     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */

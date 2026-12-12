@@ -1,0 +1,70 @@
+{
+  "checkpoint": 204,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    110,
+    201
+  ],
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "request": {
+    "spec": "The trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5600abb4cca0ce8bb33bdaa0df88edf888107d5f",
+  "reset_sha": "",
+  "preagent_sha": "676b5f90610344aa4866692313f7590165d2081a",
+  "prev_sha": "676b5f90610344aa4866692313f7590165d2081a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6328838,
+    "input_tokens": 30,
+    "output_tokens": 7394,
+    "cache_read_tokens": 569099,
+    "cache_creation_tokens": 46383,
+    "num_turns": 16,
+    "duration_ms": 259231,
+    "duration_api_ms": 64281,
+    "model": "claude-opus-5-5",
+    "session_id": "6bdbdf35-b746-4a3e-b698-c72e1eb90b1c",
+    "stop_reason": "success",
+    "result_text": "I made the change, and `bin/e2e` passes all 4 tests in the spec. I ran it again after the final comment edits and it still passes.\n\n**What changed**\n- **Totals:** the consolidated due-total and overdue-total now pool every person's figure across the whole tree, then drop the single highest and single lowest when three or more people have one. Before, each sheet's already-trimmed total was added up. A person whose due-total is n/a still doesn't count toward the due-total.\n- **People count:** people whose names or aliases match are counted once across the tree. Names are compared ignoring case and surrounding spaces. Matches chain, so if A matches B and B matches C, all three count as one person.\n\n**Where**\n- **Server (`Rollup.java`):** the descendants totals now also return each descendant person's due-total, overdue-total, and name plus aliases. Nothing in the stored data or the audit records changed.\n- **Front end:** `Consolidated.svelte` combines those with the loaded sheet's own people, applies the trim once, and counts the merged groups. I made the existing trim function in `rates.svelte.ts` reusable and added a small helper there for a person's overdue figure.\n\nThe per-grade totals and per-status counts work as before. The old summed due/overdue fields are still returned, but the screen no longer uses them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6328838,
+        "num_turns": 16,
+        "duration_ms": 259231,
+        "duration_api_ms": 64281,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp204.agent.jsonl",
+  "agent_diff_file": "cp204.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
