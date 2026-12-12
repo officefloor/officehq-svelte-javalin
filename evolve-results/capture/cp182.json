@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "12f94806439140bc0010c071159df07fb3ab5d12",
+  "reset_sha": "",
+  "preagent_sha": "068816647201a78c0ae93392dd528c8bc98665cf",
+  "prev_sha": "068816647201a78c0ae93392dd528c8bc98665cf",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8618615999999999,
+    "input_tokens": 38,
+    "output_tokens": 9386,
+    "cache_read_tokens": 937508,
+    "cache_creation_tokens": 60811,
+    "num_turns": 20,
+    "duration_ms": 177063,
+    "duration_api_ms": 85469,
+    "model": "claude-opus-5-5",
+    "session_id": "051cd83a-f77a-4337-9189-9237c0465b4d",
+    "stop_reason": "success",
+    "result_text": "Claims can now be held and released, and all 4 tests in the e2e spec pass on `bin/e2e`.\n\n**How it works**\n- **The toggle:** each claim row has a Hold/Release button (`claim-hold`) and a yes/no cell for whether it's held (`claim-held`).\n  - It works only on OPEN or PENDING claims. Any other status is refused: an error shows on the claim and nothing is stored or audited.\n  - Holding writes a `CLAIM_HELD` audit line and releasing writes `CLAIM_RELEASED`. Both name the claim the same way the other claim lines do.\n- **Totals:** a held claim is left out of the live totals the same way a held person's claims are, in both the server and the front end. That covers the rollup, the period figures and statements.\n  - A claim already bound by a statement keeps its figure in the totals.\n  - The hold only matters while the claim is still OPEN or PENDING. If a held claim is later settled, it counts as settled and still shows held = yes.\n- **Storage:** a new migration, `V103__claim_held.sql`, adds a `held` column to the claim table (default false). The claim record, its reads and the sheet clone copy all include it.\n\n**Where the changes are**\n- Server: `ClaimController` (new `hold` endpoint, registered in `Application`), `Rollup`, `StatementController`, `CloneController`.\n- Front end: `state/claims.svelte.ts` and `components/PersonClaims.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8618615999999999,
+        "num_turns": 20,
+        "duration_ms": 177063,
+        "duration_api_ms": 85469,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
