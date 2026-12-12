@@ -129,14 +129,25 @@ function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
-/** A claim's late charge in cents: an overdue claim gains the sheet's late percent in force on its date of its figure
- *  for every full 30 days it is overdue, rounded as the policy date says. Never bound by a statement: it keeps
- *  following the sheet's today until settling freezes it into the due. A correction gains none. */
+/** `date` (yyyy-mm-dd) plus `days` whole days. */
+function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
+ *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure, each rounded
+ *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
+ *  statement: it keeps following the sheet's today until settling freezes it into the due. A correction
+ *  gains none. */
 function lateCents(c: Claim, figure: bigint): bigint {
   if (!isOverdue(c) || figure <= 0n) return 0n;
-  const periods = BigInt(Math.floor(daysBetween(dueBy(c), session.today) / 30));
-  if (periods === 0n) return 0n;
-  return dueCents(showHundredths(figure * periods), latePctOn(c.date), roundsHalfUp(c)) ?? 0n;
+  const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
+  const amount = showHundredths(figure);
+  let cents = 0n;
+  for (let k = 1; k <= periods; k++) {
+    cents += dueCents(amount, latePctOn(addDays(dueBy(c), 30 * k)), roundsHalfUp(c)) ?? 0n;
+  }
+  return cents;
 }
 
 /** A claim's due: its figure (see figureCents) with its late charge on top. */
