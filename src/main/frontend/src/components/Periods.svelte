@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rollover, undoRollover, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
   import { fiscalYear } from '../state/settings.svelte';
 
@@ -148,6 +148,20 @@
     }
   }
 
+  async function undoYearRollover(): Promise<void> {
+    if (rolling) return;
+    rolloverError = '';
+    rolledOver = null;
+    rolling = true;
+    try {
+      await undoRollover();
+    } catch {
+      rolloverError = 'Could not undo the rollover: only the steward who made the last rollover may, on the day it was made, and only while no claim belongs to a period it made.';
+    } finally {
+      rolling = false;
+    }
+  }
+
   let quarterYear = $state('');
 
   async function generateQuarterPeriods(event: SubmitEvent): Promise<void> {
@@ -263,6 +277,7 @@
       <input data-testid="rollover-year" inputmode="numeric" placeholder="yyyy" bind:value={rolloverYear} oninput={() => (rolloverError = '')} />
     </label>
     <button type="submit" data-testid="rollover">Roll year over</button>
+    <button type="button" data-testid="rollover-undo" onclick={undoYearRollover}>Undo last rollover</button>
     {#if rolledOver !== null}<span>Made <strong data-testid="rollover-made">{rolledOver}</strong></span>{/if}
     {#if rolloverError}<p data-testid="rollover-error" role="alert">{rolloverError}</p>{/if}
   </form>

@@ -166,7 +166,7 @@ public final class RoleController {
         }
         String path = ctx.path();
         if (path.endsWith("/load") || path.contains("/claims-bulk/") || path.contains("/people-bulk/")
-                || path.endsWith("/plans/generate")) {
+                || path.endsWith("/plans/generate") || path.endsWith("/periods/generate")) {
             return;
         }
         if (viewer(ctx)) {
