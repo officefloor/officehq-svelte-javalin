@@ -251,7 +251,9 @@ public final class ClaimController {
             // none when that figure is n/a.
             boolean settling = "SETTLED".equals(t.to());
             if (settling) {
-                due = stated ? statedDue : liveDue(c, sheet, grade, f.amount, f.date);
+                // The late charge is frozen in with it.
+                due = withLate(stated ? statedDue : liveDue(c, sheet, grade, f.amount, f.date), status, f.date,
+                        Late.of(c, sheet));
                 // A clerk settles only a claim whose due is at or below the clerk limit; n/a is within any.
                 if (due != null && SettingsController.CLERK.equals(SettingsController.roleOf(c, sheet, user))) {
                     BigDecimal limit = SettingsController.clerkLimit(c, sheet);
@@ -298,6 +300,36 @@ public final class ClaimController {
         return pct == null ? null
                 : floored(amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN),
                         SettingsController.floor(c, sheet));
+    }
+
+    /** What a late charge needs to know of the sheet: its today, terms and late percent. */
+    record Late(LocalDate today, int terms, BigDecimal pct) {
+        static Late of(Connection c, String sheet) throws SQLException {
+            return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
+                    SettingsController.latePct(c, sheet));
+        }
+    }
+
+    /**
+     * A claim's figure with its late charge on top: an OPEN claim whose due-by (its date plus the
+     * terms) is before today gains the late percent of the figure for every full 30 days it is
+     * overdue, rounded half to even. A figure that is n/a stays n/a.
+     */
+    static BigDecimal withLate(BigDecimal figure, String status, LocalDate date, Late late) {
+        if (figure == null || !"OPEN".equals(status) || late.pct().signum() == 0) {
+            return figure;
+        }
+        LocalDate dueBy = date.plusDays(late.terms());
+        if (!dueBy.isBefore(late.today())) {
+            return figure;
+        }
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
+        if (periods == 0) {
+            return figure;
+        }
+        BigDecimal charge = figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+                .setScale(2, RoundingMode.HALF_EVEN);
+        return figure.add(charge);
     }
 
     /** A live figure raised to the floor; null (n/a) stays null. */

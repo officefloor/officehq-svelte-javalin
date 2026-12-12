@@ -15,19 +15,23 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** A sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit, the floor and the terms. */
+/**
+ * A sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit,
+ * the floor, the terms and the late percent.
+ */
 public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+    private static final Pattern PCT = Pattern.compile("\\d{1,4}(\\.\\d{1,2})?");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
 
     private SettingsController() {
     }
 
-    /** GET /api/sheets/{id}/settings — {clerkLimit, floor, terms, roles: [{user, role}]}. */
+    /** GET /api/sheets/{id}/settings — {clerkLimit, floor, terms, latePct, roles: [{user, role}]}. */
     public static void get(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         try (Connection c = Database.dataSource().getConnection()) {
@@ -46,6 +50,7 @@ public final class SettingsController {
             m.put("clerkLimit", limit == null ? null : limit.setScale(2).toPlainString());
             m.put("floor", floor(c, sheet).setScale(2).toPlainString());
             m.put("terms", terms(c, sheet));
+            m.put("latePct", latePct(c, sheet).setScale(2).toPlainString());
             m.put("roles", roles);
             ctx.json(m);
         }
@@ -81,9 +86,10 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, terms?} — sets the settings the body carries:
-     * the clerk limit (blank: no limit), the floor (blank: the default, 1.00) and the terms in days
-     * (blank: the default, 14). Answers {clerkLimit, floor, terms}.
+     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, terms?, latePct?} — sets the settings the body
+     * carries: the clerk limit (blank: no limit), the floor (blank: the default, 1.00), the terms in
+     * days (blank: the default, 14) and the late percent (blank: the default, 0.00). Answers
+     * {clerkLimit, floor, terms, latePct}.
      */
     public static void save(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
@@ -92,6 +98,7 @@ public final class SettingsController {
         boolean setLimit = body.containsKey("clerkLimit");
         boolean setFloor = body.containsKey("floor");
         boolean setTerms = body.containsKey("terms");
+        boolean setLate = body.containsKey("latePct");
         BigDecimal limit = null;
         if (setLimit) {
             String text = text(body.get("clerkLimit"));
@@ -122,6 +129,16 @@ public final class SettingsController {
                 terms = Integer.parseInt(text);
             }
         }
+        BigDecimal late = DEFAULT_LATE_PCT;
+        if (setLate) {
+            String text = text(body.get("latePct"));
+            if (!text.isEmpty()) {
+                if (!PCT.matcher(text).matches()) {
+                    throw new BadRequestResponse("The late percent must be 0.00 or more, with up to two decimals");
+                }
+                late = new BigDecimal(text).setScale(2);
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
@@ -146,23 +163,52 @@ public final class SettingsController {
                 Rollup.audit(c, sheet, by, before);
             }
             if (setTerms) {
-                // The terms move no due, claimed or due-total figure: only the due-by of each claim.
+                // The terms move the due-by of each claim, and so any late charge: what they move is told after them.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET terms = ? WHERE id = ?")) {
                     ps.setInt(1, terms);
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=terms", "value=" + terms);
+                Rollup.audit(c, sheet, by, before);
+            }
+            if (setLate) {
+                // The late percent moves the due of every overdue claim not settled.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET late_pct = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, late);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=late-pct", "value=" + late.toPlainString());
+                Rollup.audit(c, sheet, by, before);
             }
             BigDecimal nowLimit = clerkLimit(c, sheet);
             BigDecimal nowFloor = floor(c, sheet);
             int nowTerms = terms(c, sheet);
+            BigDecimal nowLate = latePct(c, sheet);
             c.commit();
             Map<String, Object> m = new HashMap<>();
             m.put("clerkLimit", nowLimit == null ? null : nowLimit.setScale(2).toPlainString());
             m.put("floor", nowFloor.setScale(2).toPlainString());
             m.put("terms", nowTerms);
+            m.put("latePct", nowLate.setScale(2).toPlainString());
             ctx.json(m);
+        }
+    }
+
+    /** The late percent of a sheet before it is ever set. */
+    static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+
+    /** The sheet's late percent: charged on an overdue claim's figure for every full 30 days overdue. */
+    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT late_pct FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal pct = rs.next() ? rs.getBigDecimal(1) : null;
+                return pct == null ? DEFAULT_LATE_PCT : pct;
+            }
         }
     }
 

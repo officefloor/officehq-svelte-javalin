@@ -1,15 +1,18 @@
 <script lang="ts">
   import { settings, setRole, saveSettings, ROLES, LIMIT, DAYS, type Role } from '../settings.svelte';
+  import { PCT } from '../rates.svelte';
 
   let roleUser = $state('');
   let roleValue = $state('');
   let roleError = $state('');
-  // The fields show the values in force until edited; only the settings whose field was edited
-  // since the last save are saved.
+  // The fields show the values in force until edited; only the settings whose field was entered
+  // (focused) or edited since the last save are saved — so saving a field cleared to what it
+  // already shows still saves it.
   let limit = $state('');
   let floor = $state('');
   let terms = $state('');
-  let touched = $state({ limit: false, floor: false, terms: false });
+  let latePct = $state('');
+  let touched = $state({ limit: false, floor: false, terms: false, latePct: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -21,6 +24,10 @@
   $effect(() => {
     const inForce = String(settings.terms);
     if (!touched.terms) terms = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.latePct;
+    if (!touched.latePct) latePct = inForce;
   });
   let settingsError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
@@ -56,7 +63,7 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const values: { clerkLimit?: string; floor?: string; terms?: string } = {};
+    const values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string } = {};
     if (touched.limit) {
       const value = limit.trim();
       if (value && !LIMIT.test(value)) {
@@ -81,10 +88,18 @@
       }
       values.terms = value;
     }
+    if (touched.latePct) {
+      const value = latePct.trim();
+      if (value && !PCT.test(value)) {
+        settingsError = 'The late percent must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.latePct = value;
+    }
     pending.settings = true;
     try {
       await saveSettings(values);
-      touched = { limit: false, floor: false, terms: false };
+      touched = { limit: false, floor: false, terms: false, latePct: false };
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -98,19 +113,24 @@
   <form data-testid="settings-form" onsubmit={submitSettings} oninput={() => (settingsError = '')}>
     <label>Clerk limit
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="no limit" bind:value={limit}
-        oninput={() => (touched.limit = true)} />
+        onfocus={() => (touched.limit = true)} oninput={() => (touched.limit = true)} />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></span>
     <label>Floor
       <input data-testid="setting-floor" inputmode="decimal" placeholder="1.00" bind:value={floor}
-        oninput={() => (touched.floor = true)} />
+        onfocus={() => (touched.floor = true)} oninput={() => (touched.floor = true)} />
     </label>
     <span>In force: <strong data-testid="setting-floor-current">{settings.floor}</strong></span>
     <label>Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" placeholder="14" bind:value={terms}
-        oninput={() => (touched.terms = true)} />
+        onfocus={() => (touched.terms = true)} oninput={() => (touched.terms = true)} />
     </label>
     <span>In force: <strong data-testid="setting-terms-current">{settings.terms}</strong></span>
+    <label>Late percent
+      <input data-testid="setting-late-pct" inputmode="decimal" placeholder="0.00" bind:value={latePct}
+        onfocus={() => (touched.latePct = true)} oninput={() => (touched.latePct = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

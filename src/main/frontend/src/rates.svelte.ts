@@ -90,16 +90,37 @@ export function dueCents(amount: string, pct: string | undefined): bigint | null
   return neg ? -r : r;
 }
 
-/** A claim's due: the one fixed when it was settled, otherwise the one its person's last statement
- *  bound it to, otherwise worked out from the rate of `grade` in force on the claim's date and
- *  raised to the sheet's floor (a due that is n/a stays n/a). */
-export function claimDueCents(c: Claim, grade: Grade): bigint | null {
+/** A claim's figure: the due fixed when it was settled, otherwise the one its person's last
+ *  statement bound it to, otherwise worked out from the rate of `grade` in force on the claim's date
+ *  and raised to the sheet's floor (a due that is n/a stays n/a). */
+function figureCents(c: Claim, grade: Grade): bigint | null {
   if (c.due !== null) return hundredths(c.due);
   if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
   const live = dueCents(c.amount, rateOn(grade, c.date));
   if (live === null) return null;
   const floor = hundredths(settings.floor);
   return live < floor ? floor : live;
+}
+
+/** Whole days from `from` to `to` (both yyyy-mm-dd). */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** A claim's late charge in cents: an overdue claim gains the sheet's late percent of its figure
+ *  for every full 30 days it is overdue, rounded half to even. Never bound by a statement: it keeps
+ *  following the sheet's today until settling freezes it into the due. */
+function lateCents(c: Claim, figure: bigint): bigint {
+  if (!isOverdue(c)) return 0n;
+  const periods = BigInt(Math.floor(daysBetween(dueBy(c), session.today) / 30));
+  if (periods === 0n) return 0n;
+  return dueCents(showHundredths(figure * periods), settings.latePct) ?? 0n;
+}
+
+/** A claim's due: its figure (see figureCents) with its late charge on top. */
+export function claimDueCents(c: Claim, grade: Grade): bigint | null {
+  const figure = figureCents(c, grade);
+  return figure === null ? null : figure + lateCents(c, figure);
 }
 
 /** A person's due-total: the figures of their claims that count (OPEN and SETTLED), added up.

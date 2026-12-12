@@ -94,6 +94,7 @@ public final class Rollup {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, String> grades = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -109,7 +110,7 @@ public final class Rollup {
         Map<Long, BigDecimal> due = new LinkedHashMap<>();
         Map<Long, Boolean> anyFixed = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due FROM claim cl "
+                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
@@ -122,8 +123,9 @@ public final class Rollup {
                     BigDecimal figure = fixed != null ? fixed
                             : stated ? rs.getBigDecimal(6)
                             : liveDue(rates, floor, grades.get(person), amount, rs.getDate(3).toLocalDate());
+                    BigDecimal shown = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), late);
                     claimed.merge(person, amount, BigDecimal::add);
-                    due.merge(person, figure == null ? BigDecimal.ZERO : figure, BigDecimal::add);
+                    due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
                     anyFixed.merge(person, figure != null && (fixed != null || stated), Boolean::logicalOr);
                 }
             }
@@ -154,9 +156,10 @@ public final class Rollup {
     public static BigDecimal periodDue(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
         BigDecimal total = BigDecimal.ZERO;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT p.grade, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due FROM claim cl "
+                "SELECT p.grade, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS + " AND cl.claim_date BETWEEN ? AND ?")) {
             ps.setString(1, sheet);
@@ -168,6 +171,7 @@ public final class Rollup {
                     BigDecimal figure = fixed != null ? fixed
                             : rs.getBoolean(5) ? rs.getBigDecimal(6)
                             : liveDue(rates, floor, rs.getString(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate());
+                    figure = ClaimController.withLate(figure, rs.getString(7), rs.getDate(3).toLocalDate(), late);
                     if (figure != null) {
                         total = total.add(figure);
                     }

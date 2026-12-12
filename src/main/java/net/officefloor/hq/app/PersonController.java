@@ -193,6 +193,7 @@ public final class PersonController {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             boolean anyFixed = false;
             int counted = 0;
+            ClaimController.Late late = ClaimController.Late.of(c, sheet);
             Map<Long, BigDecimal> bound = new LinkedHashMap<>();
             List<Long> unbound = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
@@ -218,8 +219,10 @@ public final class PersonController {
                         anyFixed |= figure != null && (due != null || stated);
                         counted++;
                         bound.put(id, figure);
-                        if (figure != null) {
-                            total = total.add(figure);
+                        // The statement binds the figure; the late charge keeps following today.
+                        BigDecimal shown = ClaimController.withLate(figure, status, rs.getDate(3).toLocalDate(), late);
+                        if (shown != null) {
+                            total = total.add(shown);
                         }
                     }
                 }
