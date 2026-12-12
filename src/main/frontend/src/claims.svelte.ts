@@ -26,12 +26,15 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted (empty for none). */
   tags: string[];
   /** The claim's comments, oldest first, each as `<user> on <date>: <text>`. */
-  comments: string[] };
+  comments: string[];
+  /** The number of the settle batch (bulk settle) that settled the claim; null when it was settled one at a time or not settled. */
+  batch: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
 
 /** `tags` is every tag ever used on the sheet, sorted. */
-export const claims = $state({ sheet: '', list: [] as Claim[], tags: [] as string[] });
+/** `lastBatch` is the number of the sheet's last settle batch (0 for none). */
+export const claims = $state({ sheet: '', list: [] as Claim[], tags: [] as string[], lastBatch: 0 });
 
 /** Adds the claim's tags to the sheet's tags used. */
 function noteTags(c: Claim): void {
@@ -63,16 +66,19 @@ export async function loadClaims(sheet: string): Promise<void> {
     claims.sheet = sheet;
     claims.list = [];
     claims.tags = [];
+    claims.lastBatch = 0;
     selectedClaims.clear();
   }
   if (!sheet) return;
-  const [list, tags] = await Promise.all([
+  const [list, tags, batch] = await Promise.all([
     getJson<Claim[]>(`${base(sheet)}/claims`),
     getJson<string[]>(`${base(sheet)}/tags`),
+    getJson<{ lastBatch: number }>(`${base(sheet)}/claims/settle-batch`),
   ]);
   if (session.sheet === sheet) {
     claims.list = list;
     claims.tags = tags;
+    claims.lastBatch = batch.lastBatch;
   }
 }
 

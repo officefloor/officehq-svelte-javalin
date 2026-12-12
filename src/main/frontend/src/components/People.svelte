@@ -409,6 +409,7 @@
 
   <p>
     <button type="button" data-testid="bulk-settle" onclick={settleSelected}>Settle selected ({selectedClaims.size})</button>
+    Last batch <strong data-testid="bulk-settle-batch">{claims.lastBatch || ''}</strong>
     {#if settleResult}
       Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
       refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong>

@@ -55,7 +55,7 @@ public final class ClaimController {
 
     /** The columns {@link #claim(ResultSet)} reads, in its order. */
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by";
+            "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by, settle_batch";
 
     /** A claim read from a row of {@link #COLUMNS}. */
     static Map<String, Object> claim(ResultSet rs) throws SQLException {
@@ -63,6 +63,8 @@ public final class ClaimController {
                 rs.getDate(4).toLocalDate(), rs.getString(5), rs.getString(6),
                 rs.getString(7), rs.getBigDecimal(8), rs.getString(9),
                 rs.getString(12), rs.getDate(13).toLocalDate());
+        long batch = rs.getLong(14);
+        m.put("batch", rs.wasNull() ? null : batch);
         return withStated(m, rs.getBoolean(10), rs.getBigDecimal(11));
     }
 
@@ -453,6 +455,51 @@ public final class ClaimController {
         ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
     }
 
+    /** GET /api/sheets/{id}/claims/settle-batch — the number of the sheet's last settle batch (0 for none). */
+    public static void lastSettleBatch(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long last = 0;
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    last = rs.getLong(1);
+                }
+            }
+        }
+        ctx.json(Map.of("lastBatch", last));
+    }
+
+    /**
+     * Puts a claim just settled by a bulk settle into the batch: the first claim it settles takes the
+     * sheet's next batch number, inside that claim's transaction; answers the batch number.
+     */
+    private static long joinSettleBatch(Connection c, String sheet, long claimId, long batch) throws SQLException {
+        if (batch == 0) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE sheet SET last_settle_batch = last_settle_batch + 1 WHERE id = ?")) {
+                ps.setString(1, sheet);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    batch = rs.getLong(1);
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, batch);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        return batch;
+    }
+
     /**
      * Applies {@code action} to each claim of the body's {@code ids} in list order, each in its own
      * transaction as if taken alone; answers how many went through and how many were refused.
@@ -473,11 +520,15 @@ public final class ClaimController {
         int done = 0;
         int refused = wanted.size() - ordered.size();
         Transition t = TRANSITIONS.get(action);
+        long batch = 0;
         for (long claimId : ordered) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
                     changeStatus(c, sheet, user, claimId, action, t, "");
+                    if ("settle".equals(action)) {
+                        batch = joinSettleBatch(c, sheet, claimId, batch);
+                    }
                     c.commit();
                     done++;
                 } catch (io.javalin.http.HttpResponseException e) {

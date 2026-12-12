@@ -151,6 +151,14 @@ export async function setRole(user: string, role: Role): Promise<void> {
   }
 }
 
+/** Whether the user is a viewer on the sheet's today: a viewer acting as a steward by a delegation in
+ *  force today is not one (as the store decides). */
+export function isViewer(user: string): boolean {
+  const today = session.today;
+  if (settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return false;
+  return settings.roles.some((r) => r.user === user && r.role === 'viewer');
+}
+
 /** Delegates the steward role to `user` from `from` to `to` (blank from: the sheet's today; blank to: the from-date). */
 export async function delegate(user: string, from: string, to: string): Promise<void> {
   const sheet = session.sheet;
