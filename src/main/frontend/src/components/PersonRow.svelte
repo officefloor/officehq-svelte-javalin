@@ -4,7 +4,7 @@
     takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { periodOf } from '../periods.svelte';
@@ -165,6 +165,42 @@
     }
   }
 
+  // The person chosen to move each claim to, by claim id.
+  let moveTo = $state<Record<number, string>>({});
+  let moving = false;
+
+  async function reassign(c: Claim): Promise<void> {
+    if (moving) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const to = moveTo[c.id] ?? '';
+    if (!to) {
+      rowError = { id: c.id, message: 'Choose the person to move the claim to.' };
+      return;
+    }
+    moving = true;
+    try {
+      await reassignClaim(c.id, Number(to));
+      delete moveTo[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isNotSteward(e)
+          ? 'Only a steward can move a claim.'
+          : isPeriodClosed(e)
+          ? 'The claim is dated inside a closed period.'
+          : isPersonRetired(e)
+          ? 'That person is retired before the claim\'s date.'
+          : e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim cannot be moved.`
+          : 'Could not move the claim.',
+      };
+    } finally {
+      moving = false;
+    }
+  }
+
   function reset(): void {
     if (rowError?.id === editingId) rowError = null;
     editingId = null;
@@ -311,6 +347,13 @@
             {#each ACTIONS as a (a.action)}
               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
             {/each}
+            <select data-testid="claim-reassign-to" aria-label="Move to"
+              value={moveTo[c.id] ?? ''}
+              onchange={(e) => { moveTo[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }}>
+              <option value="">Move to…</option>
+              {#each candidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+            </select>
+            <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
             {#if editingId === c.id}
               <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
             {:else}

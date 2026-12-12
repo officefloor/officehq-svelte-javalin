@@ -41,7 +41,7 @@ public final class ClaimController {
         List<Map<String, Object>> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                        "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -247,7 +247,7 @@ public final class ClaimController {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, id DESC")) {
+                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -389,6 +389,93 @@ public final class ClaimController {
         Rollup.audit(c, sheet, user, before);
         return withStated(claim(claimId, personId, f.amount, f.date, f.note, to, newNumber, due, newOpenedBy, f.corrects),
                 stated, statedDue);
+    }
+
+    /** The statuses a claim may be moved to another person from. */
+    private static final Set<String> MOVABLE = Set.of("DRAFT", "OPEN", "PENDING");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} — a steward moves a DRAFT, OPEN or
+     * PENDING claim to another person on the sheet. It keeps its number and date, loses any figure a
+     * statement bound it to, and lists as its new person's newest claim. Answers the moved claim.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long claimId = id(ctx.pathParam("claimId"), "No such claim");
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+        long toId = id(text(body.get("personId")), "No such person");
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ForbiddenResponse("Only a steward can move a claim", Map.of("reason", "NOT_STEWARD"));
+            }
+            long fromId;
+            String fromName;
+            Fields f;
+            String status;
+            String number;
+            BigDecimal due;
+            String openedBy;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.person_id, p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.due, "
+                            + "cl.opened_by, cl.corrects "
+                            + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                            + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    fromId = rs.getLong(1);
+                    fromName = rs.getString(2);
+                    f = new Fields(rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
+                            rs.getString(10));
+                    status = rs.getString(6);
+                    number = rs.getString(7);
+                    due = rs.getBigDecimal(8);
+                    openedBy = rs.getString(9);
+                }
+            }
+            if (!MOVABLE.contains(status)) {
+                throw new ConflictResponse("A " + status + " claim cannot be moved to another person");
+            }
+            if (toId == fromId) {
+                throw new BadRequestResponse("The claim is already that person's");
+            }
+            String toName = personName(c, sheet, toId);
+            PeriodController.refuseIfClosed(c, sheet, f.date);
+            PersonController.refuseIfRetired(c, sheet, toId, f.date);
+            // A correction names a settled claim of its own person; it must do so for the new one too.
+            refuseBadCorrection(c, sheet, toId, f);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                            + "list_seq = NEXT VALUE FOR claim_list_seq "
+                            + "WHERE id = ? AND sheet_id = ? AND status = ? AND person_id = ?")) {
+                ps.setLong(1, toId);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, status);
+                ps.setLong(5, fromId);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
+            }
+            List<String> fields = new ArrayList<>(List.of("person=" + toName,
+                    "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));
+            if (number != null) {
+                fields.add("number=" + number);
+            }
+            fields.add("from=" + fromName);
+            fields.add("to=" + toName);
+            Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
+            Rollup.audit(c, sheet, user, before);
+            c.commit();
+            ctx.json(withStated(claim(claimId, toId, f.amount, f.date, f.note, status, number, due, openedBy, f.corrects),
+                    false, null));
+        }
     }
 
     /**

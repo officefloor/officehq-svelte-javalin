@@ -294,7 +294,7 @@ public final class PersonController {
             Map<String, Object> person = find(c, sheet, personId);
             List<Map<String, Object>> claims = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY id DESC")) {
+                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY list_seq DESC")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {

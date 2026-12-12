@@ -66,6 +66,14 @@ export async function changeClaimStatus(id: number, action: ClaimAction, reason 
   return c;
 }
 
+/** A steward moves a DRAFT, OPEN or PENDING claim to another person; it then lists as that person's newest claim. */
+export async function reassignClaim(id: number, personId: number): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/reassign`, { personId }, session.user);
+  if (session.sheet === sheet) claims.list = [c, ...claims.list.filter((x) => x.id !== c.id)];
+  return c;
+}
+
 /** Only OPEN, PENDING and SETTLED claims count toward the totals. */
 export function counts(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING' || c.status === 'SETTLED';
