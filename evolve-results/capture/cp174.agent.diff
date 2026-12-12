@@ -1,0 +1,407 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 4ad5511..1df89a7 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -11,6 +11,7 @@
+     resettleClaim,
+     deferClaim,
+     remindClaim,
++    waiveClaim,
+     claimTimeline,
+     commentClaim,
+     commentLine,
+@@ -187,6 +188,23 @@
+     }
+   }
+ 
++  async function waive(claim: Claim): Promise<void> {
++    actionError = null;
++    try {
++      await waiveClaim(claim.id);
++    } catch {
++      actionError = {
++        id: claim.id,
++        message:
++          claim.status !== 'OPEN' && claim.status !== 'PENDING'
++            ? `A ${claim.status} claim's late charge cannot be waived.`
++            : claim.waived
++              ? "The claim's late charge is already waived."
++              : "Could not waive the claim's late charge: only a steward can.",
++      };
++    }
++  }
++
+   // The timeline shown for each claim, by claim id: its audit lines, newest first, read on each show.
+   let timelines = $state<Record<number, string[]>>({});
+   // Each show of a claim's timeline replaces the one before: an older answer is dropped.
+@@ -589,6 +607,7 @@
+         <td data-testid="claim-proofs">{claim.proofs}</td>
+         <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
+         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>
++        <td data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</td>
+         <td>
+           <ol data-testid="claim-log">
+             {#each claim.log as entry, i (i)}
+@@ -695,6 +714,7 @@
+           />
+           <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
+           <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
++          <button type="button" data-testid="claim-waive" onclick={() => waive(claim)}>Waive late charge</button>
+           <input
+             type="date"
+             data-testid="claim-date-new"
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index 5ceb5c6..9fc20c9 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -46,6 +46,8 @@ export interface Claim {
+   splitFrom: string | null;
+   /** Whether the claim was added while its period was soft-closed. */
+   lateEntry: boolean;
++  /** Whether a steward waived the claim's late charge: it bears none from then on, overdue or not. */
++  waived: boolean;
+   /** The sheet's today (yyyy-mm-dd) the claim was last reminded on; null when never reminded. */
+   remindedOn: string | null;
+   /** The number of the bulk settle batch that settled the claim (or put it PENDING); null when it
+@@ -369,6 +371,16 @@ export async function remindClaim(id: number): Promise<void> {
+   if (i >= 0) claims.list[i] = saved;
+ }
+ 
++/** Waives an OPEN or PENDING claim's late charge (a steward only, once). Rejects when the server
++ *  refuses. */
++export async function waiveClaim(id: number): Promise<void> {
++  const sheet = claims.sheet;
++  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/waive`, {});
++  if (claims.sheet !== sheet) return;
++  const i = claims.list.findIndex((c) => c.id === id);
++  if (i >= 0) claims.list[i] = saved;
++}
++
+ /** The audit lines about a claim, newest first, as the audit file holds them. */
+ export async function claimTimeline(id: number): Promise<string[]> {
+   return getJson<string[]>(`/api/sheets/${encodeURIComponent(claims.sheet)}/claims/${id}/timeline`);
+diff --git a/src/main/frontend/src/state/rates.svelte.ts b/src/main/frontend/src/state/rates.svelte.ts
+index c361d93..be3e34a 100644
+--- a/src/main/frontend/src/state/rates.svelte.ts
++++ b/src/main/frontend/src/state/rates.svelte.ts
+@@ -239,8 +239,8 @@ function plusDays(date: string, days: number): string {
+  *  charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it
+  *  follows today. */
+ function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
+-  // A correction has no late charge.
+-  const n = isCorrection(claim) ? 0 : latePeriods(claim);
++  // A correction has no late charge, nor has a claim whose late charge was waived.
++  const n = isCorrection(claim) || claim.waived ? 0 : latePeriods(claim);
+   if (figure === null || n === 0) return figure;
+   const rounding = roundingOn(claim.date);
+   let total = figure;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index aa7635d..3902ad7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -94,6 +94,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/comment", ClaimController::addComment);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/line", ClaimController::addLine);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c0ccf69..366cbbe 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -16,6 +16,7 @@ import java.sql.Statement;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+@@ -123,12 +124,13 @@ public final class ClaimController {
+      * {@code tags} are the claim's tags, sorted and comma separated (null when none).
+      * {@code comments} are the claim's comments, oldest first.
+      * {@code lines} are the claim's lines, oldest first; a claim with lines has their total as its amount.
++     * {@code waived} tells whether a steward waived the claim's late charge: it bears none from then on.
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue,
+             String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+             boolean lateEntry, String remindedOn, String ref, String tags, List<Comment> comments, Integer batch,
+-            List<Line> lines) {
++            List<Line> lines, boolean waived) {
+ 
+         /** A claim whose reminded date and reference are not known here; {@link ClaimController#withLog} reads them from the store. */
+         Claim(long id, long personId, String amount, String date, String note, String status,
+@@ -136,15 +138,15 @@ public final class ClaimController {
+                 String corrects, String dueBy, List<LogEntry> log, String deferredUntil, int proofs, String splitFrom,
+                 boolean lateEntry) {
+             this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null, List.of(), null, List.of());
++                    corrects, dueBy, log, deferredUntil, proofs, splitFrom, lateEntry, null, null, null, List.of(), null, List.of(), false);
+         }
+ 
+         /** The claim with its status log, reminded date and reference. */
+         Claim withLog(List<LogEntry> entries, String reminded, String reference, String tagged,
+-                List<Comment> written, Integer settleBatch, List<Line> itemised) {
++                List<Comment> written, Integer settleBatch, List<Line> itemised, boolean isWaived) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, entries, deferredUntil, proofs, splitFrom, lateEntry, reminded,
+-                    reference, tagged, written, settleBatch, itemised);
++                    reference, tagged, written, settleBatch, itemised, isWaived);
+         }
+     }
+ 
+@@ -420,8 +422,9 @@ public final class ClaimController {
+         String reference = null;
+         String tagged = null;
+         Integer settleBatch = null;
++        boolean waived = false;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT reminded_on, ref, tags, settle_batch FROM claim WHERE id = ? AND sheet_id = ?")) {
++                "SELECT reminded_on, ref, tags, settle_batch, waived FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claim.id());
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -430,12 +433,13 @@ public final class ClaimController {
+                     reference = rs.getString(2);
+                     tagged = rs.getString(3);
+                     settleBatch = rs.getObject(4, Integer.class);
++                    waived = rs.getBoolean(5);
+                 }
+             }
+         }
+         return claim.withLog(logs(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), reminded, reference, tagged,
+                 comments(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), settleBatch,
+-                lines(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()));
++                lines(c, sheet, claim.id()).getOrDefault(claim.id(), List.of()), waived);
+     }
+ 
+     /** The claims, each with its status log read from the store. */
+@@ -447,14 +451,14 @@ public final class ClaimController {
+         for (Claim claim : claims) {
+             out.add(claim.withLog(all.getOrDefault(claim.id(), List.of()), claim.remindedOn(), claim.ref(), claim.tags(),
+                     written.getOrDefault(claim.id(), List.of()), claim.batch(),
+-                    itemised.getOrDefault(claim.id(), List.of())));
++                    itemised.getOrDefault(claim.id(), List.of()), claim.waived()));
+         }
+         return out;
+     }
+ 
+     /** The columns {@link #row} reads, in order. */
+     static final String COLUMNS =
+-            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, settle_batch";
++            "id, person_id, amount, claim_date, note, status, claim_label, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, settle_batch, waived";
+ 
+     /** A claim from a row selected with {@link #COLUMNS}. */
+     static Claim row(ResultSet rs) throws SQLException {
+@@ -463,7 +467,7 @@ public final class ClaimController {
+                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                 money(rs.getBigDecimal(11)), rs.getString(12), rs.getDate(13).toLocalDate().toString(), List.of(), date(rs.getDate(14)),
+                 rs.getInt(15), rs.getString(16), rs.getBoolean(17), date(rs.getDate(18)), rs.getString(19), rs.getString(20), List.of(),
+-                rs.getObject(21, Integer.class), List.of());
++                rs.getObject(21, Integer.class), List.of(), rs.getBoolean(22));
+     }
+ 
+     /** A date as yyyy-mm-dd, or null. */
+@@ -1057,7 +1061,7 @@ public final class ClaimController {
+                 BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
+                                 rateOn(c, sheet, was.id(), was.personId(), date),
+                                 late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
+-                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId());
++                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId(), was.id());
+                 toReview = due != null && due.compareTo(threshold) > 0;
+             }
+         }
+@@ -1083,7 +1087,7 @@ public final class ClaimController {
+                                 late.mode(roundingDate(c, sheet, was.personId(), LocalDate.parse(was.date()),
+                                         was.corrects()))),
+                         new BigDecimal(was.amount()), was.status(), LocalDate.parse(was.date()),
+-                        LocalDate.parse(was.dueBy()), was.personId());
++                        LocalDate.parse(was.dueBy()), was.personId(), was.id());
+         // A claim whose due is above the note threshold in force on its date is opened only with a note.
+         if (opening && (was.note() == null || was.note().isBlank())) {
+             LocalDate date = LocalDate.parse(was.date());
+@@ -1092,7 +1096,7 @@ public final class ClaimController {
+                 BigDecimal due = late.withCharge(liveDue(new BigDecimal(was.amount()),
+                                 rateOn(c, sheet, was.id(), was.personId(), date),
+                                 late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
+-                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId());
++                        new BigDecimal(was.amount()), was.status(), date, LocalDate.parse(was.dueBy()), was.personId(), was.id());
+                 if (due != null && due.compareTo(threshold) > 0) {
+                     throw new ConflictResponse("A claim whose due is above the note threshold needs a note to be opened");
+                 }
+@@ -1247,7 +1251,7 @@ public final class ClaimController {
+             BigDecimal settledDue = late.withCharge(
+                     liveDue(amount, rateOn(c, sheet, was.id(), was.personId(), date),
+                             late.mode(roundingDate(c, sheet, was.personId(), date, was.corrects()))),
+-                    amount, "OPEN", date, LocalDate.parse(was.dueBy()), was.personId());
++                    amount, "OPEN", date, LocalDate.parse(was.dueBy()), was.personId(), was.id());
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+                 ps.setBigDecimal(1, settledDue);
+@@ -1434,6 +1438,42 @@ public final class ClaimController {
+         ctx.json(saved);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/waive — a steward waives an OPEN or PENDING claim's late
++     * charge: the claim bears no late charge from then on, whatever its overdue state. CLAIM_WAIVED is
++     * audited, naming the claim like every claim line. Refused (404/409) before anything is written:
++     * by anyone not a steward, for a claim of any other status, or one already waived.
++     */
++    public static void waive(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String by = SessionController.user(ctx);
++        Claim saved = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            Stored stored = stored(c, sheet, claimId);
++            Claim was = stored.claim();
++            if (!RoleController.STEWARD.equals(RoleController.roleOf(c, sheet, by))) {
++                throw new ConflictResponse("Only a steward can waive a claim's late charge");
++            }
++            if (!isOpen(was.status())) {
++                throw new ConflictResponse("A " + was.status() + " claim's late charge cannot be waived");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ? AND status = ? AND NOT waived")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                ps.setString(3, was.status());
++                if (ps.executeUpdate() == 0) {
++                    throw new ConflictResponse("The claim's late charge is already waived");
++                }
++            }
++            audit("CLAIM_WAIVED", sheet, by, stored.person(), was);
++            before.audit(c, by);
++            return withLog(c, sheet, was);
++        });
++        ctx.json(saved);
++    }
++
+     /**
+      * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about the claim, newest first,
+      * each as the audit file holds it: for a numbered claim the lines carrying {@code number=<its
+@@ -2070,13 +2110,27 @@ public final class ClaimController {
+      * the claim's date for the grade its person has on that date (none when blank).
+      */
+     record Late(LocalDate today, SettingController.Values settings, LocalDate policy,
+-            Map<Long, List<PersonController.GradeFrom>> grades) {
++            Map<Long, List<PersonController.GradeFrom>> grades, Set<Long> waived) {
+ 
+         static Late of(Connection c, String sheet) throws SQLException {
+             LocalDate today = SheetController.today(c, sheet);
+             LocalDate policy = SettingController.policyDate(c, sheet);
+             return new Late(today, SettingController.values(c, sheet),
+-                    policy == null ? today : policy, PersonController.grades(c, sheet));
++                    policy == null ? today : policy, PersonController.grades(c, sheet), waivedClaims(c, sheet));
++        }
++
++        /** The ids of the sheet's claims whose late charge was waived. */
++        private static Set<Long> waivedClaims(Connection c, String sheet) throws SQLException {
++            Set<Long> out = new HashSet<>();
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM claim WHERE sheet_id = ? AND waived")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        out.add(rs.getLong(1));
++                    }
++                }
++            }
++            return out;
+         }
+ 
+         /** The date a claim of the person dated {@code date} due by {@code dueBy} is late from: its
+@@ -2121,15 +2175,16 @@ public final class ClaimController {
+          * late percent in force on that boundary date (its due-by plus grace plus 30, 60, 90 ... days) of the
+          * figure plus the charges of the boundaries before it (compounding), each rounded like the claim, added up; a boundary whose percent is 0.00 adds
+          * nothing; then raised to the floor in force on the claim's date {@code date}. A null figure
+-         * stays null; a correction ({@code amount} below zero) has no late charge and no floor.
++         * stays null; a correction ({@code amount} below zero) has no late charge and no floor. A claim
++         * {@code claimId} whose late charge was waived has none, whatever its overdue state.
+          */
+         BigDecimal withCharge(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate shownDueBy,
+-                long personId) {
++                long personId, long claimId) {
+             if (figure == null || isCorrection(amount)) {
+                 return figure;
+             }
+             LocalDate dueBy = graced(personId, date, shownDueBy);
+-            int n = periods(status, dueBy);
++            int n = waived.contains(claimId) ? 0 : periods(status, dueBy);
+             RoundingMode mode = mode(date);
+             BigDecimal total = figure;
+             for (int k = 1; k <= n; k++) {
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 2cc16bd..371828f 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -318,11 +318,11 @@ public final class CloneController {
+                     "INSERT INTO claim (sheet_id, person_id, claim_date, note, claim_number, opened_by, settled_due,"
+                             + " stated, stated_due, corrects, claim_label, status, amount, listed, due_by, deferred_until,"
+                             + " proofs, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
+-                            + " settle_batch, terms_days, escalated)"
++                            + " settle_batch, terms_days, escalated, waived)"
+                             + " SELECT ?, ?, claim_date, note, ?, opened_by, settled_due,"
+                             + " FALSE, NULL, ?, ?, status, amount, ?, due_by, deferred_until,"
+                             + " proofs, ?, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
+-                            + " settle_batch, terms_days, escalated FROM claim WHERE id = ?",
++                            + " settle_batch, terms_days, escalated, waived FROM claim WHERE id = ?",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, to);
+                 ps.setLong(2, people.get(s.personId()));
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d88fd59..0b1198e 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -198,7 +198,7 @@ public final class Rollup {
+         BigDecimal base = ClaimController.bound(cl.status(), cl.stated()) ? cl.statedDue()
+                 : ClaimController.liveDue(cl.amount(), rates.on(PersonController.gradeOn(grades, cl.date()), cl.date(), cl.id()),
+                         late.mode(roundingDate(cl, numbered)));
+-        return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId());
++        return late.withCharge(base, cl.amount(), cl.status(), cl.date(), cl.dueBy(), cl.personId(), cl.id());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 6b90d83..80001b0 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -184,7 +184,7 @@ public final class StatementController {
+             // the claim has today (a settled claim's is frozen into its figure already).
+             BigDecimal shown = claim.settledDue() != null ? figure
+                     : late.withCharge(figure, new BigDecimal(claim.amount()), claim.status(),
+-                            LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()), personId);
++                            LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()), personId, claim.id());
+             if (shown != null) {
+                 total = total.add(shown);
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 8c51d0e..7eb8828 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -270,11 +270,11 @@ public final class TransferController {
+                     "INSERT INTO claim (sheet_id, person_id, claim_date, note, claim_number, opened_by, settled_due,"
+                             + " stated, stated_due, corrects, claim_label, status, amount, listed, due_by, deferred_until,"
+                             + " proofs, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
+-                            + " settle_batch, terms_days, escalated)"
++                            + " settle_batch, terms_days, escalated, waived)"
+                             + " SELECT ?, ?, claim_date, note, ?, opened_by, settled_due,"
+                             + " stated, stated_due, ?, ?, status, amount, ?, due_by, deferred_until,"
+                             + " proofs, ?, late_entry, reminded_on, NULL, tags, void_reason, edited_by,"
+-                            + " NULL, terms_days, escalated FROM claim WHERE id = ?",
++                            + " NULL, terms_days, escalated, waived FROM claim WHERE id = ?",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, to);
+                 ps.setLong(2, newId);
+diff --git a/src/main/resources/db/migration/V97__claim_waived.sql b/src/main/resources/db/migration/V97__claim_waived.sql
+new file mode 100644
+index 0000000..09d6c36
+--- /dev/null
++++ b/src/main/resources/db/migration/V97__claim_waived.sql
+@@ -0,0 +1,3 @@
++-- A steward can waive an OPEN or PENDING claim's late charge: a waived claim bears no late charge
++-- from then on, whatever its overdue state.
++ALTER TABLE claim ADD COLUMN waived BOOLEAN DEFAULT FALSE NOT NULL;
