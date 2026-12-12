@@ -12,23 +12,41 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
 }
 
-/** Everyone's due-total added up; a person whose due-total is n/a is skipped. */
-export function sheetDueTotal(): string {
-  let cents = 0n;
-  for (const p of people.list) {
-    cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
+/** People's figures added up, leaving out the single highest and the single lowest when three or
+ *  more people have a figure. */
+export function trimmedSum(figures: bigint[]): bigint {
+  let sum = 0n;
+  for (const f of figures) sum += f;
+  if (figures.length < 3) return sum;
+  let max = figures[0];
+  let min = figures[0];
+  for (const f of figures) {
+    if (f > max) max = f;
+    if (f < min) min = f;
   }
-  return showDue(cents);
+  return sum - max - min;
 }
 
-/** Everyone's overdue claims that count, and their dues added up. */
+/** Everyone's due-total added up (trimmed, see trimmedSum); a person whose due-total is n/a has no
+ *  figure and is skipped. */
+export function sheetDueTotal(): string {
+  const figures: bigint[] = [];
+  for (const p of people.list) {
+    const due = personDueCents(liveClaims(p, claimsOf(p.id)), p);
+    if (due !== null) figures.push(due);
+  }
+  return showDue(trimmedSum(figures));
+}
+
+/** Everyone's overdue claims that count, and their dues added up (each person's overdue-total is a
+ *  figure; the total is trimmed, see trimmedSum — the count is not). */
 export function sheetOverdue(): { count: number; total: string } {
   let count = 0;
-  let cents = 0n;
+  const figures: bigint[] = [];
   for (const p of people.list) {
     const o = overdueOf(liveClaims(p, claimsOf(p.id)), p);
     count += o.count;
-    cents += o.cents;
+    figures.push(o.cents);
   }
-  return { count, total: showHundredths(cents) };
+  return { count, total: showHundredths(trimmedSum(figures)) };
 }

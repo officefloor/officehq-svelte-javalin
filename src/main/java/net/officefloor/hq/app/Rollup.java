@@ -174,8 +174,8 @@ public final class Rollup {
         }
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO;
-        BigDecimal dueTotal = BigDecimal.ZERO;
-        BigDecimal overdueTotal = BigDecimal.ZERO;
+        List<BigDecimal> dueFigures = new ArrayList<>();
+        List<BigDecimal> overdueFigures = new ArrayList<>();
         for (Map.Entry<Long, String> e : names.entrySet()) {
             long id = e.getKey();
             BigDecimal personClaimed = claimed.getOrDefault(id, BigDecimal.ZERO);
@@ -185,13 +185,27 @@ public final class Rollup {
                     ? null : SettingsController.capped(due.getOrDefault(id, BigDecimal.ZERO), cap);
             BigDecimal personOverdue = overdue.getOrDefault(id, BigDecimal.ZERO);
             people.put(id, new Figures(e.getValue(), personClaimed, personDue, personOverdue));
-            overdueTotal = overdueTotal.add(personOverdue);
+            overdueFigures.add(personOverdue);
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {
-                dueTotal = dueTotal.add(personDue);
+                dueFigures.add(personDue);
             }
         }
-        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
+        return new Snapshot(people, claimedTotal, trimmedSum(dueFigures), trimmedSum(overdueFigures));
+    }
+
+    /**
+     * People's figures added up, leaving out the single highest and the single lowest when three or
+     * more people have a figure.
+     */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (figures.size() < 3) {
+            return sum;
+        }
+        BigDecimal max = figures.stream().max(BigDecimal::compareTo).orElseThrow();
+        BigDecimal min = figures.stream().min(BigDecimal::compareTo).orElseThrow();
+        return sum.subtract(max).subtract(min);
     }
 
     /**
