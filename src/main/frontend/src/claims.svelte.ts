@@ -2,9 +2,9 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
-/** A claim; `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd. */
+/** A claim; `number` is given when it is opened (none for a draft or a voided claim); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd. */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 export type ClaimInput = { amount: string; date: string; note: string };
 

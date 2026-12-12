@@ -107,10 +107,11 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Status</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
+          <td data-testid="claim-number">{c.number ?? ''}</td>
           <td data-testid="claim-amount">{c.amount}</td>
           <td data-testid="claim-date">{c.date}</td>
           <td data-testid="claim-note">{c.note}</td>
