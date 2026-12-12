@@ -103,6 +103,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/rates-import", RateController::importRates);
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
+            config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/descendants/totals", SheetController::descendantTotals);
             config.routes.get("/api/sheet-totals/{id}", SheetController::ownTotals);
             config.routes.get("/api/sheets/{id}/roles", RoleController::list);

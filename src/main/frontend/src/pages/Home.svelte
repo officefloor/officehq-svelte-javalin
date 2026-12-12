@@ -15,6 +15,7 @@
   import Header from '../components/Header.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import TreeSearch from '../components/TreeSearch.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -216,6 +217,7 @@
     <People />
     <Pools />
     <Summary />
+    <TreeSearch />
     <AuditViewer />
   {:else}
     <p data-testid="home-empty">No sheet loaded yet.</p>
