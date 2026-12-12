@@ -134,8 +134,8 @@ public final class CloneController {
         for (long id : old) {
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, retired_from, terms_days, contact, transferred_from)"
-                            + " SELECT ?, name, retired_from, terms_days, contact, transferred_from FROM person WHERE id = ?",
+                    "INSERT INTO person (sheet_id, name, retired_from, terms_days, contact, transferred_from, tags)"
+                            + " SELECT ?, name, retired_from, terms_days, contact, transferred_from, tags FROM person WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, to);
                 ps.setLong(2, id);

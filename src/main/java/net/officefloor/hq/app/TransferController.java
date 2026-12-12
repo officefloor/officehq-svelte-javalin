@@ -200,16 +200,18 @@ public final class TransferController {
             throws SQLException {
         long newId;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, terms_days, contact, transferred_from) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, terms_days, contact, transferred_from, tags) VALUES (?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, to);
             ps.setString(2, person.name());
             ps.setObject(3, person.terms(), java.sql.Types.INTEGER);
             ps.setString(4, person.contact());
             ps.setString(5, sheet);
+            ps.setString(6, person.tags());
             ps.executeUpdate();
             newId = generated(ps);
         }
+        ClaimController.useTags(c, to, person.tags());
         exec(c, "INSERT INTO person_grade (sheet_id, person_id, grade, from_date)"
                 + " SELECT ?, ?, grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?",
                 to, newId, sheet, person.id());

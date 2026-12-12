@@ -29,7 +29,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
+  import { money, claims, claimsOf, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims, personTagsOf } from '../state/claims.svelte';
   import {
     personDue,
     personSettledTotal,
@@ -69,6 +69,8 @@
   let terms = $state('');
   // The person's contact; blank for none. Stored trimmed and lower-cased.
   let contact = $state('');
+  // The person's tags, comma separated; blank for none. Stored trimmed, lower-cased, without repeats.
+  let tags = $state('');
   let editingId = $state<number | null>(null);
   // The version of the person the editor loaded, sent back with the save.
   let editingVersion = 0;
@@ -567,6 +569,7 @@
     gradeFrom = '';
     terms = '';
     contact = '';
+    tags = '';
     editingId = null;
   }
 
@@ -580,6 +583,7 @@
     gradeFrom = '';
     terms = person.terms === null ? '' : String(person.terms);
     contact = person.contact ?? '';
+    tags = personTagsOf(person).join(', ');
   }
 
   function cancel(): void {
@@ -628,8 +632,8 @@
     const ownContact = contact.trim().toLowerCase();
     busy = true;
     try {
-      if (editingId === null) await addPerson(trimmed, grade, ownTerms, ownContact);
-      else await updatePerson(editingId, trimmed, grade, from, ownTerms, ownContact, editingVersion);
+      if (editingId === null) await addPerson(trimmed, grade, ownTerms, ownContact, tags.trim());
+      else await updatePerson(editingId, trimmed, grade, from, ownTerms, ownContact, tags.trim(), editingVersion);
       reset();
     } catch (e) {
       if (e instanceof StaleEdit) {
@@ -639,6 +643,7 @@
         grade = gradeNow(e.current);
         terms = e.current.terms === null ? '' : String(e.current.terms);
         contact = e.current.contact ?? '';
+        tags = personTagsOf(e.current).join(', ');
         error = 'Someone else saved this person meanwhile; the form now shows their values.';
         return;
       }
@@ -678,6 +683,10 @@
     <label>
       Contact
       <input data-testid="person-form-contact" bind:value={contact} oninput={() => (error = '')} />
+    </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" bind:value={tags} oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save'}</button>
     {#if editingId !== null}
@@ -767,7 +776,7 @@
   </div>
 
   <table data-testid="people-list">
-    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
+    <thead><tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>From sheet</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue total</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Held</th><th>Active</th><th>Watched</th><th>Patrons</th><th>Backing</th><th>Settled total</th><th>Open total</th><th>Cut total</th>{#each periods.list as p (p.name)}<th>{p.name} due</th>{/each}<th></th><th>Plans</th><th>Claims</th></tr></thead>
     <tbody>
       {#each shown as person (person.id)}
         <tr data-testid="person-row-{person.id}">
@@ -787,6 +796,7 @@
           <td data-testid="person-grade">{gradeNow(person)}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-contact">{person.contact ?? ''}</td>
+          <td data-testid="person-tags">{personTagsOf(person).join(', ')}</td>
           <td data-testid="person-claimed">{claimedBy(person.id)}</td>
           <td data-testid="person-due-total">{personDue(person)}</td>
           <td data-testid="person-excess">{personExcess(person)}</td>
@@ -935,7 +945,7 @@
     </tbody>
     <tfoot>
       <tr>
-        <th colspan="7">Claimed total</th>
+        <th colspan="8">Claimed total</th>
         <td data-testid="rollup-claimed-total">{claimedTotal()}</td>
         <td data-testid="rollup-due-total">{sheetDueTotal(people.list)}</td>
         <td></td>

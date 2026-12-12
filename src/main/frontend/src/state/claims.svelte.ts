@@ -249,10 +249,16 @@ function keepTags(claim: Claim): void {
   for (const t of tagsOf(claim)) if (!usedTags.list.includes(t)) usedTags.list.push(t);
 }
 
-/** Every tag used on the sheet, sorted: those the store has kept and those on the claims. */
+/** A person's tags, sorted. */
+export function personTagsOf(person: { tags: string | null }): string[] {
+  return person.tags ? person.tags.split(',') : [];
+}
+
+/** Every tag used on the sheet, sorted: those the store has kept and those on the claims and people. */
 export function sheetTags(): string[] {
   const all = new Set(usedTags.list);
   for (const c of claims.list) for (const t of tagsOf(c)) all.add(t);
+  for (const p of people.list) for (const t of personTagsOf(p)) all.add(t);
   return [...all].sort();
 }
 
