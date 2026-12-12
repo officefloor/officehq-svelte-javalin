@@ -1243,7 +1243,7 @@ public final class PersonController {
     static void requireUniqueName(Connection c, String sheet, String name, Long self, Long moving)
             throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?)) AND transferred_to IS NULL"
                         + (self == null ? "" : " AND id <> ?"))) {
             ps.setString(1, sheet);
             ps.setString(2, name);

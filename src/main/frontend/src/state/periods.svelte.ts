@@ -165,3 +165,24 @@ export function classicPeriodDue(period: Period, people: Person[]): string {
   }
   return money(Number(sum));
 }
+
+/** A person's carried figure for a period: the figures (as shown now) of their claims that count,
+ *  which belong to a period ending before this one starts and were still OPEN or PENDING at the end
+ *  of this period's last day (by the status log, as the period figures count). */
+export function personPeriodCarriedCents(period: Period, person: Person): bigint {
+  let sum = 0n;
+  for (const c of claims.list) {
+    if (c.personId !== person.id) continue;
+    const home = periodOf(c.dueBy);
+    if (home === null || home.to >= period.from) continue;
+    const status = statusAsOf(c, period.to);
+    if (status !== 'OPEN' && status !== 'PENDING') continue;
+    if (!countsInPeriod(c, period)) continue;
+    sum += claimDueCents(c, person) ?? 0n;
+  }
+  return sum;
+}
+
+export function personPeriodCarried(period: Period, person: Person): string {
+  return money(Number(personPeriodCarriedCents(period, person)));
+}
