@@ -18,7 +18,9 @@ import java.util.regex.Pattern;
  * only those about one person (carrying {@code name=<name>} or {@code person=<name>}, the name
  * compared as names are compared: case and surrounding spaces ignored). When that person arrived on
  * the sheet by a transfer, the lines about them from the sheet they came from follow, newest first,
- * up to their transfer to this sheet, and so on back through each sheet they came from.
+ * up to their transfer to this sheet, and so on back through each sheet they came from. Filtered by
+ * a name, the lines about that person on the sheet's descendants come between the two: each
+ * sheet's newest first, the sheets in order of id.
  */
 public final class AuditController {
 
@@ -39,6 +41,11 @@ public final class AuditController {
             out.addAll(about(Audit.linesOf(sheet), key, null));
             out.addAll(Database.transaction(c -> {
                 List<String> earlier = new ArrayList<>();
+                List<String> below = new ArrayList<>(SheetController.descendants(c, sheet));
+                Collections.sort(below);
+                for (String child : below) {
+                    earlier.addAll(about(Audit.linesOf(child), key, null));
+                }
                 Set<String> seen = new HashSet<>();
                 seen.add(sheet);
                 String here = sheet;
