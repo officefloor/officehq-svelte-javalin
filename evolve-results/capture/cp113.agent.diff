@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/components/ImportPeople.svelte b/src/main/frontend/src/components/ImportPeople.svelte
+new file mode 100644
+index 0000000..228d85e
+--- /dev/null
++++ b/src/main/frontend/src/components/ImportPeople.svelte
+@@ -0,0 +1,40 @@
++<script lang="ts">
++  import { importPeople } from '../state/people.svelte';
++
++  let text = $state('');
++  let error = $state('');
++  // The last import's count; cleared while the next one runs.
++  let added = $state<number | null>(null);
++  // An import waiting for its answer: another meanwhile is ignored, so it adds its people once.
++  let busy = false;
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (busy) return;
++    error = '';
++    added = null;
++    if (!text.trim()) {
++      error = 'Paste lines of name,grade,terms,contact.';
++      return;
++    }
++    busy = true;
++    try {
++      added = await importPeople(text);
++      text = '';
++    } catch {
++      error = 'Could not import the people: check every line.';
++    } finally {
++      busy = false;
++    }
++  }
++</script>
++
++<form data-testid="import-form" onsubmit={submit}>
++  <label>
++    Import people (name,grade,terms,contact — one per line)
++    <textarea data-testid="import-people" rows="4" bind:value={text} oninput={() => (error = '')}></textarea>
++  </label>
++  <button type="submit" data-testid="import-submit">Import people</button>
++  {#if added !== null}<span>Added <strong data-testid="import-added">{added}</strong></span>{/if}
++  {#if error}<p data-testid="import-error" role="alert">{error}</p>{/if}
++</form>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2322cb5..2a5e59e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -47,6 +47,7 @@
+   import PersonClaims from './PersonClaims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+   import PasteClaims from './PasteClaims.svelte';
++  import ImportPeople from './ImportPeople.svelte';
+ 
+   let name = $state('');
+   let grade = $state<Grade>('A');
+@@ -578,6 +579,7 @@
+   </form>
+ 
+   <QuickAdd />
++  <ImportPeople />
+   <PasteClaims />
+ 
+   <label>
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index 4e7251a..4425f84 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -353,3 +353,15 @@ async function reloadAfterLeaving(sheet: string): Promise<void> {
+   personSelection.ids = personSelection.ids.filter((pid) => list.some((p) => p.id === pid));
+   people.list = list;
+ }
++
++/** Imports pasted lines of name,grade,terms,contact, each added as the person form would, or none;
++ *  resolves to how many were added. */
++export async function importPeople(text: string): Promise<number> {
++  const sheet = people.sheet;
++  const done = await postJson<{ added: number; people: Person[] }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/people-import`,
++    { text },
++  );
++  if (people.sheet === sheet) people.list.push(...done.people);
++  return done.added;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 24e6842..581520b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -53,6 +53,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people-bulk/grade", PersonController::bulkGrade);
++            config.routes.post("/api/sheets/{id}/people-import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::watch);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index b00d0ed..c157a9f 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -165,6 +165,65 @@ public final class PersonController {
+         ctx.status(201).json(added);
+     }
+ 
++    /** The body of a people import: lines of {@code name,grade,terms,contact}. */
++    public record ImportInput(String text) {
++    }
++
++    /** The people an import added, in the order of their lines. */
++    public record Imported(int added, List<Person> people) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people-import — adds a person per pasted line of {@code name,grade,terms,contact}
++     * (terms and contact may be absent or blank), each as the person form adds one. Every line is
++     * checked first with the form's rules, and a name or contact given twice in the paste is refused;
++     * when any line fails nothing is added and nothing is written to the audit file.
++     */
++    public static void importPeople(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        ImportInput body = ctx.bodyAsClass(ImportInput.class);
++        String text = body == null || body.text() == null ? "" : body.text();
++        List<PersonInput> inputs = new ArrayList<>();
++        for (String raw : text.split("\\r?\\n")) {
++            if (raw.isBlank()) {
++                continue;
++            }
++            String[] parts = raw.split(",", 4);
++            if (parts.length < 2) {
++                throw new BadRequestResponse("Each line must be name,grade,terms,contact");
++            }
++            inputs.add(valid(new PersonInput(parts[0], parts[1], "", parts.length > 2 ? parts[2] : "",
++                    parts.length > 3 ? parts[3] : "", null)));
++        }
++        if (inputs.isEmpty()) {
++            throw new BadRequestResponse("Paste at least one line of name,grade,terms,contact");
++        }
++        Imported imported = Audit.held(() -> Database.transaction(c -> {
++            Rollup.before(c, sheet); // 404 when the sheet does not exist; locks it for the whole import
++            Set<String> names = new HashSet<>();
++            Set<String> contacts = new HashSet<>();
++            for (PersonInput in : inputs) {
++                if (!names.add(key(c, in.name()))) {
++                    throw new BadRequestResponse("The name " + in.name() + " is given twice in the paste");
++                }
++                if (!in.contact().isEmpty() && !contacts.add(in.contact())) {
++                    throw new BadRequestResponse("The contact " + in.contact() + " is given twice in the paste");
++                }
++                requireUniqueName(c, sheet, in.name(), null);
++                requireUniqueContact(c, sheet, in.contact().isEmpty() ? null : in.contact(), null);
++            }
++            List<Person> people = new ArrayList<>();
++            for (PersonInput in : inputs) {
++                people.add(insert(c, sheet, by, in.name(), in.grade(),
++                        in.terms().isEmpty() ? null : Integer.valueOf(in.terms()),
++                        in.contact().isEmpty() ? null : in.contact()));
++            }
++            return new Imported(people.size(), people);
++        }));
++        ctx.status(201).json(imported);
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId} — saves a person's name and grade. The body carries the
+      * version the editor loaded; when the person has been saved since, the save is refused (409) with
