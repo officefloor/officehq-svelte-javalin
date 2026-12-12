@@ -59,6 +59,8 @@ public final class SheetController {
                 ps.setString(2, id);
                 ps.executeUpdate();
             }
+            // A delegation of the steward role is judged by the new today.
+            RoleController.act(c, id, by);
             // Periods past their grace days close now, before the rollup of the figures moved.
             PeriodController.autoClose(c, id, by, date);
             before.audit(c, by);

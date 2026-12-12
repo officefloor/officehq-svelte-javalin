@@ -11,6 +11,15 @@ export interface Role {
   role: RoleName;
 }
 
+/** A steward's delegation of the steward role to `user`, from `from` to `to` inclusive. */
+export interface Delegation {
+  id: number;
+  user: string;
+  from: string;
+  to: string;
+  by: string;
+}
+
 export const ROLES: RoleName[] = ['clerk', 'steward', 'viewer'];
 
 /** The roles a permission entry may list: a viewer takes no action. */
@@ -37,6 +46,7 @@ export const settings = $state({
   starting: {} as Record<string, string>,
   dated: {} as Record<string, Dated[]>,
   roles: [] as Role[],
+  delegations: [] as Delegation[],
 });
 
 /** The settings that carry a figure, and so are dated. */
@@ -160,4 +170,17 @@ export async function setRole(user: string, role: string): Promise<void> {
   const i = settings.roles.findIndex((r) => r.user === saved.user);
   if (i >= 0) settings.roles[i] = saved;
   else settings.roles.push(saved);
+}
+
+export function fetchDelegations(sheet: string): Promise<Delegation[]> {
+  return getJson<Delegation[]>(`${base(sheet)}/delegations`);
+}
+
+/** Delegates the steward role to `user` from `from` to `to` (blank from: the sheet's today; blank
+ *  to: the from-date). Rejects when the server refuses it. */
+export async function delegate(user: string, from: string, to: string): Promise<void> {
+  const sheet = settings.sheet;
+  const saved = await postJson<Delegation>(`${base(sheet)}/delegations`, { user, from, to });
+  if (settings.sheet !== sheet) return;
+  settings.delegations.push(saved);
 }

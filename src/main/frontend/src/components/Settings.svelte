@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, GRACE_DAYS, CAP, PROOF_THRESHOLD, GRADE_TERMS, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, delegate, settingNow, FROM, LIMIT, FLOOR, TERMS, LATE_PCT, POLICY_DATE, PERIOD_NUMBERING_FROM, GRACE_DAYS, CAP, PROOF_THRESHOLD, GRADE_TERMS, ROLES, PERM_ACTIONS, validRoles } from '../state/settings.svelte';
   import { GRADES, type Grade } from '../state/people.svelte';
 
   let clerkLimit = $state('');
@@ -28,6 +28,11 @@
   // A submit waiting for its answer, per form: another submit meanwhile is ignored.
   let settingsBusy = false;
   let roleBusy = false;
+  let delegateUser = $state('');
+  let delegateFrom = $state('');
+  let delegateTo = $state('');
+  let delegateError = $state('');
+  let delegateBusy = false;
 
   const sortedRoles = $derived([...settings.roles].sort((a, b) => a.user.localeCompare(b.user)));
 
@@ -195,6 +200,38 @@
       roleError = 'Could not set the role.';
     } finally {
       roleBusy = false;
+    }
+  }
+
+  async function submitDelegate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (delegateBusy) return;
+    delegateError = '';
+    const u = delegateUser.trim();
+    const f = delegateFrom.trim();
+    const t = delegateTo.trim();
+    if (!u) {
+      delegateError = 'Type a user name.';
+      return;
+    }
+    if (!FROM.test(f) || !FROM.test(t)) {
+      delegateError = 'Type the dates as yyyy-mm-dd, or leave them blank.';
+      return;
+    }
+    if (f && t && t < f) {
+      delegateError = 'The to-date cannot be before the from-date.';
+      return;
+    }
+    delegateBusy = true;
+    try {
+      await delegate(u, f, t);
+      delegateUser = '';
+      delegateFrom = '';
+      delegateTo = '';
+    } catch {
+      delegateError = 'Could not delegate: only a steward can delegate the steward role, for a to-date on or after the from-date.';
+    } finally {
+      delegateBusy = false;
     }
   }
 </script>
@@ -534,4 +571,27 @@
       {/each}
     </tbody>
   </table>
+
+  <h3>Delegations</h3>
+  <form data-testid="delegate-form" onsubmit={submitDelegate}>
+    <label>
+      User
+      <input data-testid="delegate-user" bind:value={delegateUser} oninput={() => (delegateError = '')} />
+    </label>
+    <label>
+      From
+      <input data-testid="delegate-from" placeholder="yyyy-mm-dd (blank: today)" bind:value={delegateFrom} oninput={() => (delegateError = '')} />
+    </label>
+    <label>
+      To
+      <input data-testid="delegate-to" placeholder="yyyy-mm-dd" bind:value={delegateTo} oninput={() => (delegateError = '')} />
+    </label>
+    <button type="submit" data-testid="delegate-submit">Delegate steward role</button>
+    {#if delegateError}<p data-testid="delegate-error" role="alert">{delegateError}</p>{/if}
+  </form>
+  <ul data-testid="delegate-list">
+    {#each settings.delegations as d (d.id)}
+      <li data-testid="delegate-line">{d.user} acts as steward for {d.by} from {d.from} to {d.to}</li>
+    {/each}
+  </ul>
 </section>

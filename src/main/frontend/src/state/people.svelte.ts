@@ -3,7 +3,7 @@ import { getJson, postJson, HttpError } from '../api/http';
 import { claims, claimSelection, fetchClaims, type Claim } from './claims.svelte';
 import { rates, fetchRates } from './rates.svelte';
 import { periods, fetchPeriods } from './periods.svelte';
-import { settings, fetchSettings, fetchRoles } from './settings.svelte';
+import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -112,9 +112,10 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.starting = {};
   settings.dated = {};
   settings.roles = [];
+  settings.delegations = [];
   watches.sheet = '';
   watches.ids = [];
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -122,6 +123,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchSettings(sheet),
     fetchRoles(sheet),
     getJson<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`),
+    fetchDelegations(sheet),
   ]);
   if (people.sheet !== sheet) return;
   claims.list = claimList;
@@ -131,6 +133,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   settings.starting = settingValues.starting;
   settings.dated = settingValues.dated;
   settings.roles = roleList;
+  settings.delegations = delegationList;
   watches.sheet = sheet;
   watches.ids = watchIds;
   people.list = list;

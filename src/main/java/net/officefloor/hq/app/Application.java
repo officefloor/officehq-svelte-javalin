@@ -35,6 +35,9 @@ public class Application {
 
             // A viewer changes nothing on a sheet.
             config.routes.before("/api/sheets/{id}/*", RoleController::refuseViewer);
+            // Who the signed-in user acts for under a delegation of the steward role (audit for=).
+            config.routes.before("/api/sheets/{id}/*", RoleController::actingBefore);
+            config.routes.after("/api/*", RoleController::actingAfter);
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);
@@ -66,6 +69,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.get("/api/sheets/{id}/roles", RoleController::list);
             config.routes.post("/api/sheets/{id}/roles", RoleController::set);
+            config.routes.get("/api/sheets/{id}/delegations", RoleController::delegations);
+            config.routes.post("/api/sheets/{id}/delegations", RoleController::delegate);
             config.routes.get("/api/sheets/{id}/settings", SettingController::list);
             config.routes.post("/api/sheets/{id}/settings", SettingController::set);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);

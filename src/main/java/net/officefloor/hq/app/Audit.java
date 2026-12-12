@@ -25,6 +25,33 @@ public final class Audit {
     private Audit() {
     }
 
+    /** Lines that only report figures: they never carry the {@code for=} of a delegation. */
+    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    /** Who the request's user acts for on a sheet, under a delegation of the steward role. */
+    private record Acting(String sheet, String user, String forUser) {
+    }
+
+    private static final ThreadLocal<Acting> ACTING = new ThreadLocal<>();
+
+    /**
+     * Records, for the current request, that {@code user} acts on {@code sheet} for the steward
+     * {@code forUser} who delegated the role ({@code null}: on their own account). Each change line
+     * that user writes on the sheet then ends with {@code for=<forUser>}.
+     */
+    static void actingFor(String sheet, String user, String forUser) {
+        if (forUser == null) {
+            ACTING.remove();
+        } else {
+            ACTING.set(new Acting(sheet, user, forUser));
+        }
+    }
+
+    /** Ends the current request's delegation context. */
+    static void endActing() {
+        ACTING.remove();
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static synchronized void record(String entry) {
         try {
@@ -47,6 +74,10 @@ public final class Audit {
         StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheet).append(" by=").append(by);
         for (String field : fields) {
             line.append(' ').append(field);
+        }
+        Acting acting = ACTING.get();
+        if (acting != null && !FIGURES.contains(event) && acting.sheet().equals(sheet) && acting.user().equals(by)) {
+            line.append(" for=").append(acting.forUser());
         }
         record(line.toString());
     }
