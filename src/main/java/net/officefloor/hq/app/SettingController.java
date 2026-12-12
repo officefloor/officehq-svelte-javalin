@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * {@code policy-date}, yyyy-mm-dd or blank (the sheet's today): a claim dated before it rounds its live
  * figures half up, one dated on or after it half to even (a correction by the claim it corrects' date);
  * {@code period-numbering-from}, yyyy-mm-dd or blank (off): while the sheet's today is on or after it, a
- * claim opened is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period);
+ * claim settled is numbered within its period ({@code <period>-<n>}, or {@code X-<n>} in no period);
  * {@code terms-<grade>}, whole days or blank (the sheet's terms), the terms of that grade's claims;
  * {@code cap}, two decimals or blank (no cap), the most a person's due-total can be;
  * {@code proof-threshold}, two decimals or blank (none): a claim whose due is above the one in force on
