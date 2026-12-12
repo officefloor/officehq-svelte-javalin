@@ -5,7 +5,7 @@ import { getJson, postJson } from '../api/http';
 import { cents, money, claimsOf, counts, type Claim } from './claims.svelte';
 import type { Grade, Person } from './people.svelte';
 import { session } from './session.svelte';
-import { settings, termsDays } from './settings.svelte';
+import { settings, termsDays, latePct } from './settings.svelte';
 
 export interface Rate {
   grade: Grade;
@@ -85,13 +85,35 @@ function floored(due: bigint | null): bigint | null {
   return due < floor ? floor : due;
 }
 
-/** A claim's figure in whole cents: its settled due, the figure its person's last statement bound it
- *  to, or its live due at the rate in force on the claim's date, at least the sheet's floor; null
- *  when it has none. */
+/** The full 30 days an OPEN claim is overdue on the sheet's today; 0 when it is not overdue. */
+function latePeriods(claim: Claim): number {
+  if (!isOverdue(claim)) return 0;
+  const days = (Date.parse(`${session.today}T00:00:00Z`) - Date.parse(`${dueBy(claim)}T00:00:00Z`)) / 86_400_000;
+  return Math.floor(days / 30);
+}
+
+/** A figure with its late charge on top: the sheet's late percent of the figure for every full 30
+ *  days the claim is overdue, rounded like a due. Never bound by a statement: it follows today. */
+function withLateCharge(claim: Claim, figure: bigint | null): bigint | null {
+  const n = latePeriods(claim);
+  if (figure === null || n === 0) return figure;
+  const pct = BigInt(cents(latePct())) * BigInt(n);
+  const product = figure * pct;
+  const whole = product / 10000n;
+  const rest = product % 10000n;
+  const charge = rest > 5000n || (rest === 5000n && whole % 2n === 1n) ? whole + 1n : whole;
+  return figure + charge;
+}
+
+/** A claim's figure in whole cents: its settled due (late charge frozen in), or the figure its
+ *  person's last statement bound it to or its live due at the rate in force on the claim's date (at
+ *  least the sheet's floor), with its late charge on top when overdue; null when it has none. */
 export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
-  if (claim.stated) return claim.statedDue === null ? null : BigInt(cents(claim.statedDue));
-  return floored(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
+  const base = claim.stated
+    ? claim.statedDue === null ? null : BigInt(cents(claim.statedDue))
+    : floored(dueCents(cents(claim.amount), rateOn(grade, claim.date)));
+  return withLateCharge(claim, base);
 }
 
 /** A claim's kept figure (settled or stated), or its due at the rate in force on the claim's date. */

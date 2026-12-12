@@ -1,4 +1,4 @@
-// The active sheet's settings (the clerk limit, the floor and the terms) and the roles it assigns to user names.
+// The active sheet's settings (the clerk limit, the floor, the terms and the late percent) and the roles it assigns to user names.
 // Loaded with the sheet's people (people.svelte.ts).
 import { getJson, postJson } from '../api/http';
 
@@ -27,6 +27,14 @@ export const TERMS = /^\d{1,4}$/;
 export function termsDays(): number {
   const t = settings.values['terms'];
   return t ? Number(t) : 14;
+}
+
+/** A late percent the server accepts: 0 or more, up to two decimals. */
+export const LATE_PCT = /^(\d{1,7}(\.\d{1,2})?|\.\d{1,2})$/;
+
+/** The percent of an overdue claim's figure added per full 30 days overdue: 0.00 unless changed. */
+export function latePct(): string {
+  return settings.values['late-pct'] || '0.00';
 }
 
 function base(sheet: string): string {

@@ -15,14 +15,17 @@ import java.util.regex.Pattern;
 /**
  * The sheet's settings: {@code clerk-limit}, two decimals or blank (no limit); {@code floor}, two
  * decimals (1.00 to start), the least a claim's live due can be; {@code terms}, whole days (14 to
- * start), added to a claim's date to give its due-by.
+ * start), added to a claim's date to give its due-by; {@code late-pct}, two decimals (0.00 to start),
+ * the percent of an overdue claim's figure added for every full 30 days it is overdue.
  */
 public final class SettingController {
 
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
+    public static final String LATE_PCT = "late-pct";
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
+    private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?|\\.\\d{1,2}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?|\\.\\d{1,2}");
 
     private SettingController() {
@@ -40,6 +43,7 @@ public final class SettingController {
             out.put(CLERK_LIMIT, limit == null ? "" : limit.toPlainString());
             out.put(FLOOR, floor(c, sheet).toPlainString());
             out.put(TERMS, Integer.toString(terms(c, sheet)));
+            out.put(LATE_PCT, latePct(c, sheet).toPlainString());
         }
         ctx.json(out);
     }
@@ -71,13 +75,19 @@ public final class SettingController {
             }
             column = "floor_due";
             stored = new BigDecimal(raw).setScale(2);
+        } else if (LATE_PCT.equals(key)) {
+            if (!PCT.matcher(raw).matches()) {
+                throw new BadRequestResponse("The late percent must be 0.00 or more, with up to two decimals");
+            }
+            column = "late_pct";
+            stored = new BigDecimal(raw).setScale(2);
         } else {
             throw new BadRequestResponse("No such setting");
         }
         String value = stored == null ? ""
                 : stored instanceof BigDecimal d ? d.toPlainString() : stored.toString();
         Database.transaction(c -> {
-            // The floor moves live dues, so the change audits the figures it moved.
+            // The floor and the late percent move dues, so the change audits the figures it moved.
             Rollup.Snapshot before = Rollup.before(c, sheet);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
                 ps.setObject(1, stored);
@@ -115,6 +125,19 @@ public final class SettingController {
                     throw new NotFoundResponse("No such sheet");
                 }
                 return rs.getInt(1);
+            }
+        }
+    }
+
+    /** The sheet's late percent, two decimals: added per full 30 days a claim is overdue. */
+    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT late_pct FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                return rs.getBigDecimal(1).setScale(2);
             }
         }
     }

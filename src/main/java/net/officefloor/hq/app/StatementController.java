@@ -41,6 +41,7 @@ public final class StatementController {
             PersonController.Person person = PersonController.person(c, sheet, personId);
             BigDecimal todayRate = rateOn(c, sheet, person.grade(), today);
             BigDecimal floor = SettingController.floor(c, sheet);
+            ClaimController.Late late = ClaimController.Late.of(c, sheet);
 
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             boolean kept = false; // a counted claim keeps a figure of its own
@@ -65,8 +66,12 @@ public final class StatementController {
                     figure = ClaimController.floored(ClaimController.due(new BigDecimal(claim.amount()),
                             rateOn(c, sheet, person.grade(), LocalDate.parse(claim.date()))), floor);
                 }
-                if (figure != null) {
-                    total = total.add(figure);
+                // The statement binds the figure under any late charge; its due-total counts the charge
+                // the claim has today (a settled claim's is frozen into its figure already).
+                BigDecimal shown = claim.settledDue() != null ? figure
+                        : late.withCharge(figure, claim.status(), LocalDate.parse(claim.date()));
+                if (shown != null) {
+                    total = total.add(shown);
                 }
                 bind.add(new Object[] {claim.id(), figure});
             }

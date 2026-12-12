@@ -203,11 +203,14 @@ public final class ClaimController {
             // Settling fixes the due at the rate its person's grade has on the claim's date (at least
             // the sheet's floor); none when
             // there is no such rate. A claim bound by a statement keeps the figure it was bound to.
+            // Settling freezes in the late charge the claim has on the sheet's today.
             BigDecimal settledDue = !"SETTLED".equals(t.to()) ? null
-                    : was.stated() && was.statedDue() != null ? new BigDecimal(was.statedDue())
-                    : floored(due(new BigDecimal(was.amount()),
-                            rateOn(c, sheet, was.personId(), LocalDate.parse(was.date()))),
-                            SettingController.floor(c, sheet));
+                    : Late.of(c, sheet).withCharge(was.stated() && was.statedDue() != null
+                            ? new BigDecimal(was.statedDue())
+                            : floored(due(new BigDecimal(was.amount()),
+                                    rateOn(c, sheet, was.personId(), LocalDate.parse(was.date()))),
+                                    SettingController.floor(c, sheet)),
+                            was.status(), LocalDate.parse(was.date()));
             // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
             // n/a is within any limit); a steward settles anything.
             if ("SETTLED".equals(t.to()) && settledDue != null
@@ -323,6 +326,39 @@ public final class ClaimController {
     /** amount × pct / 100, rounded half to even to the cent (as the screen works it); null without a rate. */
     static BigDecimal due(BigDecimal amount, BigDecimal pct) {
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * What a sheet's late charge works from: its today, its terms and its late percent. A claim is
+     * overdue when it is OPEN and its due-by (its date plus the terms) is before today.
+     */
+    record Late(LocalDate today, int terms, BigDecimal pct) {
+
+        static Late of(Connection c, String sheet) throws SQLException {
+            return new Late(SheetController.today(c, sheet), SettingController.terms(c, sheet),
+                    SettingController.latePct(c, sheet));
+        }
+
+        /** The full 30 days an OPEN claim dated {@code date} is overdue on today; 0 when it is not. */
+        int periods(String status, LocalDate date) {
+            if (!"OPEN".equals(status)) {
+                return 0;
+            }
+            long days = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(terms), today);
+            return days <= 0 ? 0 : (int) (days / 30);
+        }
+
+        /**
+         * The figure with its late charge on top: the late percent of the figure for every full 30
+         * days the claim is overdue, rounded like a due. A null figure stays null.
+         */
+        BigDecimal withCharge(BigDecimal figure, String status, LocalDate date) {
+            int n = periods(status, date);
+            if (figure == null || n == 0 || pct.signum() == 0) {
+                return figure;
+            }
+            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(n))));
+        }
     }
 
     /** A live due raised to the sheet's floor; null (no rate) stays null. */

@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, ROLES } from '../state/settings.svelte';
+  import { settings, saveSetting, setRole, LIMIT, FLOOR, TERMS, LATE_PCT, ROLES } from '../state/settings.svelte';
 
   let clerkLimit = $state('');
   let floor = $state('');
   let terms = $state('');
+  let latePct = $state('');
   // The fields typed in since the last save: only those are saved.
-  let changed = { clerkLimit: false, floor: false, terms: false };
+  let changed = { clerkLimit: false, floor: false, terms: false, latePct: false };
   let settingsError = $state('');
   let user = $state('');
   let role = $state('');
@@ -23,6 +24,7 @@
     const limit = clerkLimit.trim();
     const f = floor.trim();
     const t = terms.trim();
+    const lp = latePct.trim();
     if (changed.clerkLimit && !LIMIT.test(limit)) {
       settingsError = 'Type a clerk limit of 0.00 or more, with up to two decimals, or leave it blank for no limit.';
       return;
@@ -33,6 +35,10 @@
     }
     if (changed.terms && !TERMS.test(t)) {
       settingsError = 'Type terms of 0 or more whole days.';
+      return;
+    }
+    if (changed.latePct && !LATE_PCT.test(lp)) {
+      settingsError = 'Type a late percent of 0.00 or more, with up to two decimals.';
       return;
     }
     settingsBusy = true;
@@ -48,6 +54,10 @@
       if (changed.terms) {
         await saveSetting('terms', t);
         changed.terms = false;
+      }
+      if (changed.latePct) {
+        await saveSetting('late-pct', lp);
+        changed.latePct = false;
       }
     } catch {
       settingsError = 'Could not save the settings.';
@@ -98,6 +108,13 @@
           settingsError = '';
           changed.clerkLimit = true;
         }}
+        onkeydown={(e) => {
+          // Clearing the field, even one already blank, sets no limit: no input event fires then.
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            settingsError = '';
+            changed.clerkLimit = true;
+          }
+        }}
       />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.values['clerk-limit'] ?? ''}</strong></span>
@@ -127,6 +144,19 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-terms-current">{settings.values['terms'] ?? ''}</strong></span>
+    <label>
+      Late percent
+      <input
+        data-testid="setting-late-pct"
+        inputmode="decimal"
+        bind:value={latePct}
+        oninput={() => {
+          settingsError = '';
+          changed.latePct = true;
+        }}
+      />
+    </label>
+    <span>In force: <strong data-testid="setting-late-pct-current">{settings.values['late-pct'] ?? ''}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

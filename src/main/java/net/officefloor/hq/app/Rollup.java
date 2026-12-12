@@ -79,22 +79,22 @@ public final class Rollup {
     private record Rate(String grade, BigDecimal pct, LocalDate from) {
     }
 
-    private record Counted(long personId, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
+    private record Counted(long personId, String status, BigDecimal amount, LocalDate date, BigDecimal settledDue, boolean stated,
             BigDecimal statedDue) {
     }
 
     /**
-     * A counted claim's figure: its settled due, its stated due, or its due at the rate on its date
-     * raised to the sheet's floor.
+     * A counted claim's figure: its settled due (late charge frozen in), or its stated due or its due
+     * at the rate on its date raised to the sheet's floor, with its late charge on top when overdue.
      */
-    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade, BigDecimal floor) {
+    private static BigDecimal figure(Counted cl, List<Rate> rates, String grade, BigDecimal floor,
+            ClaimController.Late late) {
         if (cl.settledDue() != null) {
             return cl.settledDue();
         }
-        if (cl.stated()) {
-            return cl.statedDue();
-        }
-        return ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date())), floor);
+        BigDecimal base = cl.stated() ? cl.statedDue()
+                : ClaimController.floored(ClaimController.due(cl.amount(), rateOn(rates, grade, cl.date())), floor);
+        return late.withCharge(base, cl.status(), cl.date());
     }
 
     /**
@@ -104,9 +104,10 @@ public final class Rollup {
     static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingController.floor(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, p.grade"
+                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due, p.grade"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.sheet_id = ? AND " + COUNTED_CL
                         + " AND cl.claim_date >= ? AND cl.claim_date <= ?")) {
@@ -115,9 +116,9 @@ public final class Rollup {
             ps.setDate(3, Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Counted cl = new Counted(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
-                    BigDecimal f = figure(cl, rates, rs.getString(7), floor);
+                    Counted cl = new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3),
+                            rs.getDate(4).toLocalDate(), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7));
+                    BigDecimal f = figure(cl, rates, rs.getString(8), floor, late);
                     if (f != null) {
                         sum = sum.add(f);
                     }
@@ -146,16 +147,17 @@ public final class Rollup {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
         BigDecimal floor = SettingController.floor(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
         Map<Long, List<Counted>> claims = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT cl.person_id, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
+                "SELECT cl.person_id, cl.status, cl.amount, cl.claim_date, cl.settled_due, cl.stated, cl.stated_due"
                         + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                         + " WHERE cl.sheet_id = ? AND " + COUNTED_CL)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Counted cl = new Counted(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
-                            rs.getBigDecimal(4), rs.getBoolean(5), rs.getBigDecimal(6));
+                    Counted cl = new Counted(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3),
+                            rs.getDate(4).toLocalDate(), rs.getBigDecimal(5), rs.getBoolean(6), rs.getBigDecimal(7));
                     claims.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
                 }
             }
@@ -175,7 +177,7 @@ public final class Rollup {
                     boolean kept = false;
                     for (Counted cl : claims.getOrDefault(id, List.of())) {
                         claimed = claimed.add(cl.amount());
-                        BigDecimal figure = figure(cl, rates, grade, floor);
+                        BigDecimal figure = figure(cl, rates, grade, floor, late);
                         kept |= cl.settledDue() != null || (cl.stated() && figure != null);
                         if (figure != null) {
                             due = due.add(figure);
