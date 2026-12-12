@@ -460,10 +460,13 @@ public final class Rollup {
     /**
      * The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals;
      * per grade, the due-totals of the people on it today (retired people left out); per status, how
-     * many claims are in it.
+     * many claims are in it; and each person's own due-total (n/a left out), overdue-total and name and
+     * aliases (as names are compared), for the screen to trim once over the whole tree and count each
+     * person once.
      */
     public record Descendants(int people, String dueTotal, String overdueTotal, Map<String, String> gradeDueTotals,
-            Map<String, Integer> statusCounts) {
+            Map<String, Integer> statusCounts, List<String> dueFigures, List<String> overdueFigures,
+            List<List<String>> peopleKeys) {
     }
 
     /**
@@ -482,9 +485,20 @@ public final class Rollup {
         for (String st : STATUSES) {
             statusCounts.put(st, 0);
         }
+        List<String> dueFigures = new ArrayList<>();
+        List<String> overdueFigures = new ArrayList<>();
+        List<List<String>> peopleKeys = new ArrayList<>();
         for (String d : SheetController.descendants(c, sheet)) {
             Snapshot s = take(c, d);
             count += s.people().size();
+            // Each person's own figures, for the screen to trim once over the whole tree.
+            for (Figures f : s.people().values()) {
+                if (!NA.equals(f.dueTotal())) {
+                    dueFigures.add(f.dueTotal());
+                }
+                overdueFigures.add(f.overdueTotal());
+            }
+            peopleKeys.addAll(nameKeys(c, d, s.people().keySet()));
             due = due.add(new BigDecimal(s.dueTotal()));
             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
             LocalDate today = SheetController.today(c, d);
@@ -518,7 +532,32 @@ public final class Rollup {
         }
         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
-        return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts);
+        return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts, dueFigures,
+                overdueFigures, peopleKeys);
+    }
+
+    /** Each of the people's name and aliases as names are compared, in the people's order. */
+    private static List<List<String>> nameKeys(Connection c, String sheet, java.util.Collection<Long> ids)
+            throws SQLException {
+        Map<Long, List<String>> keys = new LinkedHashMap<>();
+        for (Long id : ids) {
+            keys.put(id, new ArrayList<>());
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name_key FROM person WHERE sheet_id = ?"
+                        + " UNION ALL SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    List<String> k = keys.get(rs.getLong(1));
+                    if (k != null && rs.getString(2) != null) {
+                        k.add(rs.getString(2));
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(keys.values());
     }
 
     /** Figures added up, leaving out the single highest and single lowest when there are three or more. */

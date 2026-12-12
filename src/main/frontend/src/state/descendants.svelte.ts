@@ -14,9 +14,16 @@ export interface DescendantTotals {
   gradeDueTotals: Record<string, string>;
   /** Per claim status: how many claims are in it. */
   statusCounts: Record<string, number>;
+  /** Each descendant person's due-total (n/a left out), two decimals. */
+  dueFigures: string[];
+  /** Each descendant person's overdue-total, two decimals. */
+  overdueFigures: string[];
+  /** Each descendant person's name and aliases, as names are compared. */
+  peopleKeys: string[][];
 }
 
-const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {} };
+const NONE: DescendantTotals = { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDueTotals: {}, statusCounts: {},
+  dueFigures: [], overdueFigures: [], peopleKeys: [] };
 
 export const descendants = $state<{ sheet: string; totals: DescendantTotals }>({
   sheet: '',

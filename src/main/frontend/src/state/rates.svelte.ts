@@ -484,7 +484,7 @@ export function sheetOpenTotal(people: Person[]): string {
 }
 
 /** Adds up figures, leaving out the single highest and single lowest when there are three or more. */
-function trimmedSum(figures: bigint[]): bigint {
+export function trimmedSum(figures: bigint[]): bigint {
   const sum = figures.reduce((a, b) => a + b, 0n);
   if (figures.length < 3) return sum;
   let lo = figures[0];
@@ -506,6 +506,11 @@ export function sheetDueTotal(people: Person[]): string {
  *  lowest when there are three or more people. */
 export function sheetOverdueTotal(people: Person[]): string {
   return shown(trimmedSum(people.map((p) => overdueOf(p).cents)));
+}
+
+/** Each person's overdue-total in cents, in list order. */
+export function personOverdueCents(person: Person): bigint {
+  return overdueOf(person).cents;
 }
 
 /** The age buckets a person's due is split by: the days from a claim's date to the sheet's today. */
