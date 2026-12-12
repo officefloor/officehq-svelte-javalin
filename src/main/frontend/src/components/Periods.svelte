@@ -1,6 +1,6 @@
 <script lang="ts">
   import { figure } from '../state/locale.svelte';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
+  import { periods, addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDue } from '../state/periods.svelte';
   import { people } from '../state/people.svelte';
   import { fiscalYear } from '../state/settings.svelte';
 
@@ -122,6 +122,28 @@
     }
   }
 
+  let quarterYear = $state('');
+
+  async function generateQuarterPeriods(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = quarterYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Type the year as yyyy.';
+      return;
+    }
+    generating = true;
+    try {
+      generated = await generateQuarters(y);
+    } catch {
+      genError = 'Could not generate the year\'s quarters.';
+    } finally {
+      generating = false;
+    }
+  }
+
   const sorted = $derived([...periods.list].sort((a, b) => a.from.localeCompare(b.from)));
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -207,6 +229,14 @@
       <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="yyyy" bind:value={fyYear} oninput={() => (genError = '')} />
     </label>
     <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
+  <form data-testid="period-generate-quarters-form" onsubmit={generateQuarterPeriods}>
+    <label>
+      Year
+      <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="yyyy" bind:value={quarterYear} oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate-quarters">Generate quarters</button>
   </form>
 
   <table data-testid="period-list">

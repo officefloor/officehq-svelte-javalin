@@ -63,6 +63,15 @@ export async function generateFiscalYear(year: string): Promise<number> {
   return res.made;
 }
 
+/** Generate the four calendar quarters of `year` (yyyy) as periods named yyyy-Q1 to yyyy-Q4, leaving out
+ *  a quarter whose name is taken or that overlaps a period; resolves to how many were made; rejects when refused. */
+export async function generateQuarters(year: string): Promise<number> {
+  const sheet = periods.sheet;
+  const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-quarters`, { year });
+  if (periods.sheet === sheet) periods.list.push(...res.periods);
+  return res.made;
+}
+
 /** Paste opening balances as lines of name,period,amount; resolves to how many lines went through;
  *  rejects (nothing stored) when any line is refused. */
 export async function importOpenings(text: string): Promise<number> {

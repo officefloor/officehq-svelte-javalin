@@ -246,6 +246,33 @@ public final class PeriodController {
     }
 
     /**
+     * POST /api/sheets/{id}/periods/generate-quarters — makes the four calendar quarters of {@code year}
+     * as periods named yyyy-Q1 to yyyy-Q4, each as the period form would add it; a quarter whose name is
+     * taken or whose days overlap a period on the sheet is left out. A year that is not four digits is
+     * refused (400).
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        GenerateFyInput body = ctx.bodyAsClass(GenerateFyInput.class);
+        String raw = body == null || body.year() == null ? "" : body.year().trim();
+        if (!raw.matches("\\d{4}")) {
+            throw new BadRequestResponse("The year must be yyyy");
+        }
+        int year = Integer.parseInt(raw);
+        Generated out = Database.transaction(c -> {
+            Rollup.before(c, sheet);
+            List<Period> made = new ArrayList<>();
+            for (int q = 1; q <= 4; q++) {
+                YearMonth first = YearMonth.of(year, q * 3 - 2);
+                makeIfFree(c, sheet, by, year + "-Q" + q, first.atDay(1), first.plusMonths(2).atEndOfMonth(), made);
+            }
+            return new Generated(made.size(), made);
+        });
+        ctx.json(out);
+    }
+
+    /**
      * Makes one period per calendar month from {@code from}'s month to {@code to}'s month, each from the
      * first to the last day of its month and named yyyy-mm, leaving out a month whose name is taken or
      * whose days overlap a period on the sheet.
@@ -254,33 +281,40 @@ public final class PeriodController {
             throws SQLException {
         List<Period> made = new ArrayList<>();
         for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
-            String name = m.toString();
-            LocalDate first = m.atDay(1);
-            LocalDate last = m.atEndOfMonth();
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM period WHERE sheet_id = ? AND (name = ? OR (from_date <= ? AND to_date >= ?))")) {
-                ps.setString(1, sheet);
-                ps.setString(2, name);
-                ps.setDate(3, Date.valueOf(last));
-                ps.setDate(4, Date.valueOf(first));
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        continue;
-                    }
-                }
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
-                ps.setString(1, sheet);
-                ps.setString(2, name);
-                ps.setDate(3, Date.valueOf(first));
-                ps.setDate(4, Date.valueOf(last));
-                ps.executeUpdate();
-            }
-            Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + first, "to=" + last);
-            made.add(new Period(name, first.toString(), last.toString(), false, null, null, false, null, null, Map.of()));
+            makeIfFree(c, sheet, by, m.toString(), m.atDay(1), m.atEndOfMonth(), made);
         }
         return new Generated(made.size(), made);
+    }
+
+    /**
+     * Adds the period {@code name} from {@code first} to {@code last} as the period form would (no cap),
+     * appending it to {@code made}; leaves it out when its name is taken or its days overlap a period
+     * on the sheet.
+     */
+    private static void makeIfFree(Connection c, String sheet, String by, String name, LocalDate first,
+            LocalDate last, List<Period> made) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM period WHERE sheet_id = ? AND (name = ? OR (from_date <= ? AND to_date >= ?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setDate(3, Date.valueOf(last));
+            ps.setDate(4, Date.valueOf(first));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return;
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setDate(3, Date.valueOf(first));
+            ps.setDate(4, Date.valueOf(last));
+            ps.executeUpdate();
+        }
+        Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + first, "to=" + last);
+        made.add(new Period(name, first.toString(), last.toString(), false, null, null, false, null, null, Map.of()));
     }
 
     /**
