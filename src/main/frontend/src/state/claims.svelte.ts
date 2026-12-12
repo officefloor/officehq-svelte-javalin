@@ -47,6 +47,9 @@ export interface Claim {
   lateEntry: boolean;
   /** The sheet's today (yyyy-mm-dd) the claim was last reminded on; null when never reminded. */
   remindedOn: string | null;
+  /** The number of the bulk settle batch that settled the claim (or put it PENDING); null when it
+   *  was not settled by a batch. */
+  batch: number | null;
   /** The claim's comments, oldest first. */
   comments: ClaimComment[];
 }
@@ -114,6 +117,8 @@ export function isBound(claim: Claim): boolean {
 export const claims = $state({
   sheet: '',
   list: [] as Claim[],
+  /** The number of the sheet's last bulk settle batch; 0 when there has been none. */
+  lastBatch: 0,
   /** The claims whose editor a user holds open, by claim id: the user holding each lock. */
   locks: {} as Record<number, string>,
 });
@@ -417,6 +422,8 @@ export async function bulkSettleClaims(ids: number[]): Promise<BulkSettleResult>
       const i = claims.list.findIndex((c) => c.id === saved.id);
       if (i >= 0) claims.list[i] = saved;
     }
+    const batch = result.claims[0]?.batch;
+    if (batch != null) claims.lastBatch = batch;
   }
   return result;
 }

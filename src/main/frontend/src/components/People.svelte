@@ -21,7 +21,7 @@
     type Grade,
     type Person,
   } from '../state/people.svelte';
-  import { claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
+  import { claims, claimedBy, claimedTotal, isActive, claimSelection, bulkOpenClaims, bulkSettleClaims, bulkReassignClaims } from '../state/claims.svelte';
   import {
     personDue,
     personSettledTotal,
@@ -476,6 +476,7 @@
 
   <div data-testid="bulk-settle-bar">
     <button type="button" data-testid="bulk-settle" onclick={bulkSettle}>Settle selected claims</button>
+    <span>Last batch <strong data-testid="bulk-settle-batch">{claims.lastBatch || ''}</strong></span>
     {#if settleResult}
       <span>Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
         refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>

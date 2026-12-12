@@ -455,6 +455,7 @@
         <td data-testid="claim-deferred">{isDeferred(claim) ? 'yes' : 'no'}</td>
         <td data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</td>
         <td data-testid="claim-reminded">{claim.remindedOn ?? ''}</td>
+        <td data-testid="claim-batch">{claim.batch ?? ''}</td>
         <td data-testid="claim-proofs">{claim.proofs}</td>
         <td data-testid="claim-split-from">{claim.splitFrom ?? ''}</td>
         <td data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</td>

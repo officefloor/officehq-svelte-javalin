@@ -28,7 +28,7 @@ export async function signIn(name: string): Promise<void> {
 }
 
 export async function loadSheet(id: string): Promise<void> {
-  const res = await postJson<{ id: string; today: string; archived: boolean }>(
+  const res = await postJson<{ id: string; today: string; archived: boolean; lastBatch: number }>(
     `/api/sheets/${encodeURIComponent(id)}/load`,
     {},
   );
@@ -36,6 +36,7 @@ export async function loadSheet(id: string): Promise<void> {
   session.loaded = '';
   session.today = res.today;
   session.archived = res.archived;
+  claims.lastBatch = res.lastBatch;
   try {
     await loadPeople(res.id);
   } finally {

@@ -50,7 +50,7 @@ public final class SessionController {
             ps.setString(1, id);
             ps.executeUpdate();
             ctx.json(Map.of("id", id, "today", SheetController.today(c, id).toString(),
-                    "archived", SheetController.archived(c, id)));
+                    "archived", SheetController.archived(c, id), "lastBatch", ClaimController.lastBatch(c, id)));
         }
     }
 }
