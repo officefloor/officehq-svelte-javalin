@@ -1,0 +1,85 @@
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 92626e5..bea0689 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -25,7 +25,7 @@
+   }
+ 
+   function total(pool: Pool): number {
+-    return poolTotalCents(pool, retired);
++    return poolTotalCents(pool);
+   }
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+diff --git a/src/main/frontend/src/state/pools.svelte.ts b/src/main/frontend/src/state/pools.svelte.ts
+index 25bd946..a3b8dc7 100644
+--- a/src/main/frontend/src/state/pools.svelte.ts
++++ b/src/main/frontend/src/state/pools.svelte.ts
+@@ -116,13 +116,10 @@ export function personCutCents(list: Pool[], pot: string, retired: (m: PoolMembe
+   return out;
+ }
+ 
+-/** The pool's total share in hundredths: a retired member's share counts as 0.00, and a member whose
+- *  dates do not include the sheet's today is left out. `retired` tells whether a member is retired now. */
+-export function poolTotalCents(pool: Pool, retired: (m: PoolMember) => boolean): number {
+-  return pool.members.reduce(
+-    (sum, m) => sum + ((m.pool === null && retired(m)) || !memberCurrent(m) ? 0 : Math.round(Number(m.share) * 100)),
+-    0,
+-  );
++/** The pool's total share in hundredths: every member's share counts as given (a retired member's
++ *  too), and a member whose dates do not include the sheet's today is left out. */
++export function poolTotalCents(pool: Pool): number {
++  return pool.members.reduce((sum, m) => sum + (memberCurrent(m) ? Math.round(Number(m.share) * 100) : 0), 0);
+ }
+ 
+ function halfEvenDiv(n: bigint, d: bigint): bigint {
+@@ -133,21 +130,24 @@ function halfEvenDiv(n: bigint, d: bigint): bigint {
+ 
+ /** Each member's cut of the pot (two decimals), by member key (memberKey), in a balanced pool; null when the pool
+  *  is unbalanced or there is no pot. A member whose dates do not include the sheet's today has no cut. A retired member, and a person with a hold in force on the sheet's
+- *  today (`held`), cuts 0.00. Every other member has a cut: the pot times their share divided by the
++ *  today (`held`), cuts 0.00: their share is spread over the other members in proportion to those
++ *  members' shares. Every other member has a cut: the pot times their share divided by the
+  *  shares of the members with a cut, added up, rounded half to even. The remainder (the pot minus the
+  *  cuts) goes to the member with a cut with the largest share, the earliest added on a tie, so the cuts
+- *  total exactly the pot; when no member has a cut, each cuts 0.00. */
++ *  total exactly the pot. When no member has a cut: a pool whose every member is retired has no cuts
++ *  (null); otherwise (members held, or held and retired) each cuts 0.00. */
+ export function poolCuts(
+   pool: Pool,
+   pot: string,
+   retired: (m: PoolMember) => boolean,
+   held: (m: PoolMember) => boolean = () => false,
+ ): Map<string, string> | null {
+-  if (pot.trim() === '' || poolTotalCents(pool, retired) !== 10000) return null;
++  if (pot.trim() === '' || poolTotalCents(pool) !== 10000) return null;
+   const potCents = BigInt(Math.round(Number(pot) * 100));
+   const shareOf = (m: PoolMember): bigint => BigInt(Math.round(Number(m.share) * 100));
+   const members = pool.members.filter((m) => memberCurrent(m));
+   const cutting = members.filter((m) => m.pool !== null || (!retired(m) && !held(m)));
++  if (cutting.length === 0 && members.every((m) => m.pool === null && retired(m))) return null;
+   const denom = cutting.reduce((sum, m) => sum + shareOf(m), 0n);
+   const cents = new Map<string, bigint>();
+   for (const m of members) cents.set(memberKey(m), 0n);
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 36a57dc..37eac81 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
+ /**
+  * The sheet's pools: each a name with members, people of the sheet each with a share percent. A
+  * pool is balanced when its members' shares total exactly 100.00; a retired member's share counts
+- * as 0.00 toward the total. A member may also be another pool of the sheet, with a share like a
++ * as given toward the total (its cut is spread over the other members). A member may also be another pool of the sheet, with a share like a
+  * person's: a pool is a member of at most one pool, never contains itself through any chain, and a
+  * chain of pools is at most {@value #MAX_DEPTH} deep.
+  */
+@@ -314,7 +314,7 @@ public final class PoolController {
+             List<Member> list = members.get(e.getKey());
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+             for (Member m : list) {
+-                if (!m.retired() && m.current()) {
++                if (m.current()) {
+                     total = total.add(new BigDecimal(m.share()));
+                 }
+             }
