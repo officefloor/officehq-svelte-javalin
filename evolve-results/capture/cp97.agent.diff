@@ -1,0 +1,56 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 57b4f3d..b99038e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -14,7 +14,7 @@
+   import Holidays from './Holidays.svelte';
+   import VoidReasons from './VoidReasons.svelte';
+   import Summary from './Summary.svelte';
+-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals } from '../totals.svelte';
++  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals } from '../totals.svelte';
+   import { loadSettings } from '../settings.svelte';
+ 
+   // Retired people have no row unless "show retired" is on; once their retirement date is reached
+@@ -29,6 +29,7 @@
+   const overdue = $derived(sheetOverdue());
+   const settledOpen = $derived(sheetSettledOpen());
+   const tagTotals = $derived(tagDueTotals());
++  const monthTotals = $derived(monthDueTotals());
+ 
+   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
+   // a quote or a line break.
+@@ -387,6 +388,13 @@
+       {/each}
+     </p>
+   {/if}
++  {#if monthTotals.length > 0}
++    <p>Due by month:
++      {#each monthTotals as m (m.month)}
++        <span>{m.month} <strong data-testid="month-{m.month}-due-total">{m.total}</strong></span>
++      {/each}
++    </p>
++  {/if}
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+ 
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 2e374fa..22135aa 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -77,3 +77,16 @@ export function tagDueTotals(): { tag: string; total: string }[] {
+   }
+   return [...totals.keys()].sort().map((tag) => ({ tag, total: showHundredths(totals.get(tag)!) }));
+ }
++
++/** Per calendar month (yyyy-mm) any claim on the sheet is dated in, sorted: the dues of the claims
++ *  that count (see liveClaims) dated in that month, added up (0.00 for a month none counts in). */
++export function monthDueTotals(): { month: string; total: string }[] {
++  const totals = new Map<string, bigint>(claims.list.map((c) => [c.date.slice(0, 7), 0n]));
++  for (const p of people.list) {
++    for (const c of liveClaims(p, claimsOf(p.id)).filter(counts)) {
++      const month = c.date.slice(0, 7);
++      totals.set(month, (totals.get(month) ?? 0n) + (claimDueCents(c, p) ?? 0n));
++    }
++  }
++  return [...totals.keys()].sort().map((month) => ({ month, total: showHundredths(totals.get(month)!) }));
++}
