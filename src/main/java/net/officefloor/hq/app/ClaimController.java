@@ -695,7 +695,7 @@ public final class ClaimController {
                 throw new ConflictResponse("The claim's amount is the total of its lines (" + lined.toPlainString() + ")");
             }
             PersonController.requireNotRetiredOn(c, sheet, stored.claim().personId(), in.date());
-            requireCorrectable(c, sheet, stored.claim().personId(), in);
+            requireCorrectable(c, sheet, stored.claim().personId(), in, claimId);
             String ref = requireUniqueRef(c, sheet, body == null ? null : body.ref(), claimId);
             String tags = tags(body == null ? null : body.tags());
             try (PreparedStatement ps = c.prepareStatement(
@@ -749,7 +749,7 @@ public final class ClaimController {
         if (lined != null && lined.compareTo(in.amount()) != 0) {
             throw new ConflictResponse("The claim's amount is the total of its lines (" + lined.toPlainString() + ")");
         }
-        requireCorrectable(c, sheet, was.personId(), in);
+        requireCorrectable(c, sheet, was.personId(), in, claimId);
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
             ps.setBigDecimal(1, in.amount());
@@ -1626,7 +1626,7 @@ public final class ClaimController {
         PeriodController.requireOpen(c, sheet, LocalDate.parse(was.dueBy()));
         PersonController.requireNotRetiredOn(c, sheet, toId, date);
         requireCorrectable(c, sheet, toId,
-                new Valid(new BigDecimal(was.amount()), date, was.note(), was.corrects()));
+                new Valid(new BigDecimal(was.amount()), date, was.note(), was.corrects()), claimId);
         // A numbered claim takes the next number in the sequence it would be numbered in now (the
         // sheet's, or its period's once period numbering is in force); its old one is never reused.
         // A draft has none and gets none.
@@ -2181,11 +2181,22 @@ public final class ClaimController {
      * any other claim passes.
      */
     private static void requireCorrectable(Connection c, String sheet, long personId, Valid in) throws SQLException {
+        requireCorrectable(c, sheet, personId, in, null);
+    }
+
+    /**
+     * As {@link #requireCorrectable(Connection, String, long, Valid)}, and refuses (409) a correction
+     * larger than what remains of the claim it corrects: its amount less the corrections already made
+     * against it (VOID and DELETED ones, and the claim {@code selfId} itself, left out).
+     */
+    private static void requireCorrectable(Connection c, String sheet, long personId, Valid in, Long selfId)
+            throws SQLException {
         if (in.corrects() == null) {
             return;
         }
+        BigDecimal target;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_label = ? AND status = 'SETTLED'")) {
+                "SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_label = ? AND status = 'SETTLED'")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             ps.setString(3, in.corrects());
@@ -2193,7 +2204,26 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new ConflictResponse("A correction must name a settled claim of the same person");
                 }
+                target = rs.getBigDecimal(1);
             }
+        }
+        BigDecimal corrected;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ? AND corrects = ?"
+                        + " AND status NOT IN ('VOID', 'DELETED') AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setString(3, in.corrects());
+            ps.setLong(4, selfId == null ? -1L : selfId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                corrected = rs.getBigDecimal(1);
+            }
+        }
+        BigDecimal remaining = target.add(corrected).setScale(2);
+        if (in.amount().negate().compareTo(remaining) > 0) {
+            throw new ConflictResponse("A correction may not exceed what remains of the claim it corrects ("
+                    + remaining.max(BigDecimal.ZERO.setScale(2)).toPlainString() + ")");
         }
     }
 
