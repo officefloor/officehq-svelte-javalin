@@ -1,0 +1,123 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 1634000..b52042f 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,7 +1,14 @@
+ <script lang="ts">
+   import { figure } from '../state/locale.svelte';
+-  import { rates, setRate, importRates, rateOf, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
++  import { rates, setRate, importRates, rateOf, rateOn, previewRate, PCT, NA, type RatePreview } from '../state/rates.svelte';
+   import { GRADES, type Grade } from '../state/people.svelte';
++  import { sheetToday } from '../state/session.svelte';
++
++  // The rate calendar: the months (yyyy-mm) of the sheet's today's calendar year.
++  const calendarMonths = $derived.by(() => {
++    const year = sheetToday().slice(0, 4);
++    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
++  });
+ 
+   let grade = $state<Grade>('A');
+   let pct = $state('');
+@@ -176,6 +183,23 @@
+     {/each}
+   </p>
+ 
++  <table data-testid="rate-calendar">
++    <caption>Rate on the first of each month</caption>
++    <thead>
++      <tr><th>Grade</th>{#each calendarMonths as m (m)}<th>{m}</th>{/each}</tr>
++    </thead>
++    <tbody>
++      {#each GRADES as g (g)}
++        <tr>
++          <th>{g}</th>
++          {#each calendarMonths as m (m)}
++            <td data-testid="rate-month-{g}-{m}">{figure(rateOn(g, `${m}-01`) ?? NA)}</td>
++          {/each}
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++
+   <table data-testid="rate-list">
+     <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th></tr></thead>
+     <tbody>
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+index 63a0a4c..858c80c 100644
+--- a/src/main/java/net/officefloor/hq/app/CrewController.java
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -146,6 +146,14 @@ public final class CrewController {
+         exec(c, "UPDATE crew_member SET person_id = ? WHERE person_id = ?", intoId, fromId);
+     }
+ 
++    /**
++     * Takes a person transferred off the sheet out of its crews: their memberships go; a crew they
++     * lead stays, with no lead on the sheet (its lead is shown blank and is no part of its pool).
++     */
++    static void transferOut(Connection c, long personId) throws SQLException {
++        exec(c, "DELETE FROM crew_member WHERE person_id = ?", personId);
++    }
++
+     /** Takes a person leaving the sheet out of its crews: their memberships, and the crews they lead. */
+     static void leave(Connection c, long personId) throws SQLException {
+         exec(c, "DELETE FROM crew_member WHERE person_id = ?"
+@@ -234,7 +242,9 @@ public final class CrewController {
+         Map<Long, String> names = new LinkedHashMap<>();
+         Map<Long, Member> leads = new LinkedHashMap<>();
+         Map<Long, List<Member>> members = new LinkedHashMap<>();
+-        try (PreparedStatement ps = c.prepareStatement("SELECT k.id, k.name, p.id, p.name FROM crew k"
++        // A lead transferred off the sheet is no longer on it: their name is blank.
++        try (PreparedStatement ps = c.prepareStatement("SELECT k.id, k.name, p.id,"
++                + " CASE WHEN p.transferred_to IS NULL THEN p.name ELSE '' END FROM crew k"
+                 + " JOIN person p ON p.id = k.lead_person_id WHERE k.sheet_id = ? ORDER BY k.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index cd59e13..6aff349 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -333,6 +333,16 @@ public final class PoolController {
+         return out;
+     }
+ 
++    /** Whether a person is still on their sheet (not transferred off it). */
++    private static boolean onSheet(Connection c, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT transferred_to IS NULL FROM person WHERE id = ?")) {
++            ps.setLong(1, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBoolean(1);
++            }
++        }
++    }
++
+     /** Whether a person is retired now. */
+     private static boolean retired(Connection c, long personId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT retired_from IS NOT NULL FROM person WHERE id = ?")) {
+@@ -350,8 +360,13 @@ public final class PoolController {
+      */
+     private static Pool crewPool(Connection c, CrewController.Crew crew) throws SQLException {
+         List<CrewController.Member> people = new ArrayList<>();
+-        people.add(crew.lead());
++        if (onSheet(c, crew.lead().personId())) {
++            people.add(crew.lead());
++        }
+         people.addAll(crew.members());
++        if (people.isEmpty()) {
++            return new Pool(crew.name(), List.of(), BigDecimal.ZERO.setScale(2).toPlainString(), false, true);
++        }
+         BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(people.size()), 2, java.math.RoundingMode.HALF_EVEN);
+         BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(people.size() - 1)));
+         List<Member> members = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 3e3b9cb..8c51d0e 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -315,7 +315,7 @@ public final class TransferController {
+         exec(c, "DELETE FROM person_alias WHERE person_id = ?", personId);
+         exec(c, "DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
+         exec(c, "DELETE FROM pool_member WHERE person_id = ?", personId);
+-        CrewController.leave(c, personId);
++        CrewController.transferOut(c, personId);
+         exec(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
+         exec(c, "DELETE FROM person_retirement WHERE person_id = ?", personId);
+         exec(c, "DELETE FROM person_snapshot WHERE person_id = ?", personId);
