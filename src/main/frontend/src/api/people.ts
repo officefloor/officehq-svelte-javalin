@@ -1,8 +1,10 @@
 import type { Claim } from './claims';
 import { HttpError, getJson, postJson, putJson } from './http';
 
-export const GRADES = ['A', 'B', 'C'] as const;
-export type Grade = (typeof GRADES)[number];
+/** The grades every sheet has; a sheet's own list (session.grades) adds those added to it. */
+export const GRADES: readonly string[] = ['A', 'B', 'C'];
+/** A grade: a code of one to three capital letters, one of the sheet's grades. */
+export type Grade = string;
 
 /** The orders a user's screen can list the people in; added is the list order itself. */
 export const PEOPLE_SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;

@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The sheet's grades (A, B and C) and which of them are retired. A retired grade cannot be chosen
+ * The sheet's grades (A, B and C, then those added to it) and which of them are retired. A retired grade cannot be chosen
  * for a new person or in an edit (by the person form, the inline grade, a bulk grade, the quick-add
  * bar's default grade or an import); the people already on it keep it. Retiring a grade already
  * retired, or one that is not a grade, is refused.
@@ -44,14 +44,15 @@ public final class GradeController {
         String sheet = sheetId(ctx);
         RetireRequest body = ctx.bodyAsClass(RetireRequest.class);
         String grade = body == null || body.grade() == null ? "" : body.grade().trim();
-        if (!ConsolidatedController.GRADES.contains(grade)) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (!Grades.isCode(grade)) {
+            throw new BadRequestResponse("A grade is one to three capital letters");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
                 Rollup.lockSheet(c, sheet);
                 SheetController.today(c, sheet); // refuses an unknown sheet
+                Grades.refuseUnknown(c, sheet, grade);
                 if (Grades.isRetired(c, sheet, grade)) {
                     throw new ConflictResponse("The grade " + grade + " is already retired");
                 }
@@ -63,6 +64,47 @@ public final class GradeController {
                 }
                 List<Grade> now = grades(c, sheet);
                 Audit.commitAndRecord(c, Audit.entry("GRADE_RETIRED", sheet, user, "grade=" + grade));
+                ctx.json(now);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** Body of POST /api/sheets/{id}/grades. */
+    public record AddRequest(String grade) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades — add a grade to the sheet: a code of one to three capital letters
+     * (surrounding spaces dropped) that is not yet one of its grades; anything else is refused.
+     * Answers every grade as it now is.
+     */
+    public static void add(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = sheetId(ctx);
+        AddRequest body = ctx.bodyAsClass(AddRequest.class);
+        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
+        if (!Grades.isCode(grade)) {
+            throw new BadRequestResponse("A grade is a code of one to three capital letters");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.lockSheet(c, sheet);
+                SheetController.today(c, sheet); // refuses an unknown sheet
+                if (Grades.exists(c, sheet, grade)) {
+                    throw new ConflictResponse("The grade " + grade + " is already a grade");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO grade_added (sheet_id, grade) VALUES (?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.executeUpdate();
+                }
+                List<Grade> now = grades(c, sheet);
+                Audit.commitAndRecord(c, Audit.entry("GRADE_ADDED", sheet, user, "grade=" + grade));
                 ctx.json(now);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -93,8 +135,8 @@ public final class GradeController {
         MergeRequest body = ctx.bodyAsClass(MergeRequest.class);
         String from = body == null || body.from() == null ? "" : body.from().trim();
         String into = body == null || body.into() == null ? "" : body.into().trim();
-        if (!ConsolidatedController.GRADES.contains(from) || !ConsolidatedController.GRADES.contains(into)) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (!Grades.isCode(from) || !Grades.isCode(into)) {
+            throw new BadRequestResponse("A grade is one to three capital letters");
         }
         if (from.equals(into)) {
             throw new BadRequestResponse("A grade cannot be merged into itself");
@@ -113,6 +155,8 @@ public final class GradeController {
                 if (SheetController.isArchived(c, sheet)) {
                     throw new ConflictResponse("The sheet is archived");
                 }
+                Grades.refuseUnknown(c, sheet, from);
+                Grades.refuseUnknown(c, sheet, into);
                 if (Grades.isRetired(c, sheet, into)) {
                     throw new ConflictResponse("The grade " + into + " is retired");
                 }
@@ -163,7 +207,7 @@ public final class GradeController {
     private static List<Grade> grades(Connection c, String sheet) throws SQLException {
         Set<String> retired = Grades.retired(c, sheet);
         List<Grade> list = new ArrayList<>();
-        for (String g : ConsolidatedController.GRADES) {
+        for (String g : Grades.all(c, sheet)) {
             list.add(new Grade(g, retired.contains(g)));
         }
         return list;

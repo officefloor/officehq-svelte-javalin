@@ -3,7 +3,7 @@
   import { CLAIM_STATUSES, countByStatus, formatCents, toCents, type Claim } from '../api/claims';
   import { loadDescendantFigures } from '../api/sheets';
   import { session } from '../session.svelte';
-  import { GRADES, type Grade } from '../api/people';
+  import { type Grade } from '../api/people';
 
   // The sheet's header counters, kept in view at all times: everyone on the sheet (retired people
   // included), the claims in each status (as the summary counts them), and the sheet's due-total and
@@ -119,7 +119,7 @@
   <span>People <strong data-testid="consolidated-people-count">{shownTree.peopleCount}</strong></span>
   <span>Due <strong data-testid="consolidated-due-total">{fig(formatCents(shownTree.dueTotal))}</strong></span>
   <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(formatCents(shownTree.overdueTotal))}</strong></span>
-  {#each GRADES as g (g)}
+  {#each session.grades as g (g)}
     <span>Grade {g} due <strong data-testid="consolidated-grade-{g}-due-total">{fig(formatCents((gradeDue.get(g) ?? 0) + (below.gradeDue[g] ?? 0)))}</strong></span>
   {/each}
   {#each CLAIM_STATUSES as s (s)}

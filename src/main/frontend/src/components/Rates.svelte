@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { session } from '../session.svelte';
   import { fig } from '../locale.svelte';
-  import { GRADES, type Grade } from '../api/people';
+  import { type Grade } from '../api/people';
   import { importRates, isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
 
   // The sheet's rates — each grade's rate in force on the sheet's today, and every rate set, by
@@ -78,7 +79,7 @@
       importText = '';
     } catch {
       importError =
-        'Nothing was set: check every line is grade,rate,from,to (grade A, B or C; a rate of 0.00 or more with at most two decimals; dates as YYYY-MM-DD, the to-date not before the from-date).';
+        'Nothing was set: check every line is grade,rate,from,to (grade one of the sheet\'s grades; a rate of 0.00 or more with at most two decimals; dates as YYYY-MM-DD, the to-date not before the from-date).';
     } finally {
       importing = false;
     }
@@ -131,7 +132,7 @@
     <label>
       Grade
       <select data-testid="rate-form-grade" bind:value={grade} onchange={() => (formError = '')}>
-        {#each GRADES as g (g)}
+        {#each session.grades as g (g)}
           <option value={g}>{g}</option>
         {/each}
       </select>
@@ -172,7 +173,7 @@
     <label>
       Grade
       <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
-        {#each GRADES as g (g)}
+        {#each session.grades as g (g)}
           <option value={g}>{g}</option>
         {/each}
       </select>
@@ -198,7 +199,7 @@
       <tr><th>Grade</th><th>Rate on {today} (%)</th></tr>
     </thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each session.grades as g (g)}
         <tr>
           <td>{g}</td>
           <td data-testid="rate-current-{g}">{fig(rateIn([rates, ...inherited], g, today)?.pct ?? 'n/a')}</td>
@@ -215,7 +216,7 @@
       </tr>
     </thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each session.grades as g (g)}
         <tr>
           <td>{g}</td>
           {#each months as m (m)}

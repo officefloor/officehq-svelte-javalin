@@ -39,7 +39,7 @@ final class CompareController {
                 return;
             }
             Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-            for (String g : ConsolidatedController.GRADES) {
+            for (String g : Grades.all(c, sheet)) {
                 gradeDue.put(g, BigDecimal.ZERO.setScale(2));
             }
             ConsolidatedController.addGradeDues(c, sheet, Rollup.take(c, sheet), gradeDue);

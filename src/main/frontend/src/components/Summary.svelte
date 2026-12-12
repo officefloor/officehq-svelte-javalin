@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { CLAIM_STATUSES, countByStatus, formatCents, isReviewLate, type Claim } from '../api/claims';
   import { session } from '../session.svelte';
-  import { GRADES, gradeOn, type Grade, type Person } from '../api/people';
+  import { gradeOn, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
   import type { VoidReason } from '../api/voidReasons';
   import { loadGradeDues } from '../api/sheets';
@@ -42,7 +42,7 @@
 
   const byGrade = $derived.by(() => {
     const by = new Map<Grade, { count: number; cents: number; active: number }>(
-      GRADES.map((g) => [g, { count: 0, cents: 0, active: 0 }]),
+      session.grades.map((g) => [g, { count: 0, cents: 0, active: 0 }]),
     );
     for (const person of people) {
       if (person.retiredFrom !== null) continue;
@@ -82,7 +82,7 @@
   const compareLines = $derived(
     otherDues === null
       ? []
-      : GRADES.map(
+      : session.grades.map(
           (g) => `${g} ${fig(formatCents(byGrade.get(g)?.cents ?? 0))} ${fig(otherDues?.[g] ?? '0.00')}`,
         ),
   );
@@ -106,7 +106,7 @@
   <table>
     <thead><tr><th>Grade</th><th>People</th><th>Due</th><th>Active</th></tr></thead>
     <tbody>
-      {#each GRADES as g (g)}
+      {#each session.grades as g (g)}
         <tr>
           <td>{g}</td>
           <td data-testid="summary-grade-{g}-count">{byGrade.get(g)?.count ?? 0}</td>

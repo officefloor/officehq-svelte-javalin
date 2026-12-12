@@ -104,6 +104,54 @@ final class Grades {
         }
     }
 
+    /** The grades every sheet has. */
+    static final List<String> BUILT_IN = List.of("A", "B", "C");
+
+    /** Whether the text has the form of a grade: one to three capital letters. */
+    static boolean isCode(String grade) {
+        return grade != null && grade.matches("[A-Z]{1,3}");
+    }
+
+    /** The sheet's grades, in order: A, B and C, then each grade added to it, in the order added. */
+    static List<String> all(Connection c, String sheet) throws SQLException {
+        List<String> list = new ArrayList<>(BUILT_IN);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade FROM grade_added WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(rs.getString(1));
+                }
+            }
+        }
+        return list;
+    }
+
+    /** Whether the grade is one of the sheet's grades. */
+    static boolean exists(Connection c, String sheet, String grade) throws SQLException {
+        if (grade == null) {
+            return false;
+        }
+        if (BUILT_IN.contains(grade)) {
+            return true;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM grade_added WHERE sheet_id = ? AND grade = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** Refuses a grade that is not one of the sheet's grades (a 400). */
+    static void refuseUnknown(Connection c, String sheet, String grade) throws SQLException {
+        if (!exists(c, sheet, grade)) {
+            throw new io.javalin.http.BadRequestResponse("The grade " + grade + " is not a grade of the sheet");
+        }
+    }
+
     /** The sheet's retired grades. */
     static java.util.Set<String> retired(Connection c, String sheet) throws SQLException {
         java.util.Set<String> set = new java.util.TreeSet<>();
@@ -132,6 +180,9 @@ final class Grades {
 
     /** Refuses a choice of a retired grade (a 409, so the caller's transaction must be rolled back). */
     static void refuseRetired(Connection c, String sheet, String grade) throws SQLException {
+        if (grade != null) {
+            refuseUnknown(c, sheet, grade);
+        }
         if (grade != null && isRetired(c, sheet, grade)) {
             throw new io.javalin.http.ConflictResponse("The grade " + grade + " is retired");
         }

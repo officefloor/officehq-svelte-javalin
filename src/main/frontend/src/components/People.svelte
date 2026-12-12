@@ -29,7 +29,7 @@
   import { downloadCsv, toCsv } from '../csv';
   import { addPatron, listPatrons, type Patron } from '../api/patrons';
   import { listWatches, setWatch } from '../api/watches';
-  import { GRADES, StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
+  import { StaleEditError, addAlias, addPerson, bulkGradePeople, bulkRetirePeople, gradeOn, nameWithGrade, holdPerson, importPeople, listPeople, mergePerson, movePerson, transferPerson, undoTransfer, quickAdd, retirePerson, unretirePerson, flagPerson, setPersonApprover, takeStatement, cancelStatement, updatePerson, type Grade, type Person, type PeopleSortKey } from '../api/people';
 
   // Every plan on the sheet, in the order added.
   let plans = $state<Plan[]>([]);
@@ -556,7 +556,7 @@
   // Everyone's due-total simply added up (not trimmed), skipping those with no rate (n/a).
   // Per grade, the due-totals of the people on it today (retired people left out), as the summary has them.
   const gradeDueCents = $derived.by(() => {
-    const by = new Map<Grade, number>(GRADES.map((g) => [g, 0]));
+    const by = new Map<Grade, number>(session.grades.map((g) => [g, 0]));
     for (const person of people) {
       if (person.retiredFrom !== null) continue;
       const g = gradeOn(person, session.today);
@@ -1290,7 +1290,7 @@
    *  ignored), today's grade, or the due-total in cents (null for n/a, which goes last). */
   function sortKeyOf(person: Person): string | number | null {
     if (sortKey === 'name') return person.name.trim().toLowerCase();
-    if (sortKey === 'grade') return GRADES.indexOf(gradeOn(person, session.today));
+    if (sortKey === 'grade') return session.grades.indexOf(gradeOn(person, session.today));
     return personDueCents(person) ?? null;
   }
 
@@ -1984,7 +1984,7 @@
         e instanceof HttpError && e.status === 409
           ? 'Nothing was imported: a name or contact is already in use, or a name, person or contact is given twice in the paste.'
           : e instanceof HttpError && e.status === 400
-            ? 'Nothing was imported: check every line is name,grade,terms,contact (grade A, B or C, or blank for the default grade; terms a whole number of days or blank).'
+            ? 'Nothing was imported: check every line is name,grade,terms,contact (grade one of the sheet\'s grades, or blank for the default grade; terms a whole number of days or blank).'
             : 'Could not import these people.';
     } finally {
       importing = false;
@@ -2118,7 +2118,7 @@
     <label>
       Grade
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (formError = '')}>
-        {#each GRADES as g (g)}
+        {#each session.grades as g (g)}
           <option value={g}>{g}</option>
         {/each}
       </select>
@@ -2315,7 +2315,7 @@
     <label>
       Grade selected people
       <select data-testid="bulk-grade" bind:value={bulkGradeChoice} onchange={() => (bulkGradeError = '')}>
-        {#each GRADES as g (g)}
+        {#each session.grades as g (g)}
           <option value={g}>{g}</option>
         {/each}
       </select>
@@ -2413,7 +2413,7 @@
                   inlineGrades[person.id] = e.currentTarget.value as Grade;
                   delete personErrors[person.id];
                 }}>
-                {#each GRADES as g (g)}
+                {#each session.grades as g (g)}
                   <option value={g}>{g}</option>
                 {/each}
               </select>

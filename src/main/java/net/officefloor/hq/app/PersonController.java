@@ -24,7 +24,6 @@ import java.util.Set;
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,4}");
 
     private PersonController() {
@@ -391,8 +390,8 @@ public final class PersonController {
         if (body == null || body.ids() == null || body.ids().isEmpty()) {
             throw new BadRequestResponse("Select at least one person");
         }
-        if (body.grade() == null || !GRADES.contains(body.grade())) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (body.grade() == null || !Grades.isCode(body.grade())) {
+            throw new BadRequestResponse("A grade is one to three capital letters");
         }
         LocalDate given = gradeFrom(new PersonRequest("-", body.grade(), null, body.from(), null, null));
         List<Long> ids = new ArrayList<>(new java.util.TreeSet<>(body.ids()));
@@ -418,6 +417,10 @@ public final class PersonController {
                 if (current == null) {
                     c.rollback();
                     throw new NotFoundResponse("No such person");
+                }
+                if (!Grades.exists(c, sheet, body.grade())) {
+                    c.rollback();
+                    throw new BadRequestResponse("The grade " + body.grade() + " is not a grade of the sheet");
                 }
                 if ((given != null || !body.grade().equals(current.grade()))
                         && Grades.isRetired(c, sheet, body.grade())) {
@@ -1432,8 +1435,8 @@ public final class PersonController {
         if (body.name().length() > 200) {
             throw new BadRequestResponse("A name is at most 200 characters");
         }
-        if (body.grade() == null || !GRADES.contains(body.grade())) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (body.grade() == null || !Grades.isCode(body.grade())) {
+            throw new BadRequestResponse("A grade is one to three capital letters");
         }
         gradeFrom(body);
         termsFrom(body);

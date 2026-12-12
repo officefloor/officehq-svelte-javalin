@@ -54,9 +54,6 @@ final class ConsolidatedController {
     record Tree(int peopleCount, String dueTotal, String overdueTotal) {
     }
 
-    /** The grades a person can be on. */
-    static final List<String> GRADES = List.of("A", "B", "C");
-
     /** The statuses a claim can be in. */
     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
@@ -73,7 +70,7 @@ final class ConsolidatedController {
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
-            for (String g : GRADES) {
+            for (String g : Grades.all(c, sheet)) {
                 gradeDue.put(g, BigDecimal.ZERO.setScale(2));
             }
             Map<String, Integer> statusCounts = new LinkedHashMap<>();
@@ -128,7 +125,7 @@ final class ConsolidatedController {
                         continue;
                     }
                     String grade = Grades.on(rs.getString(2), grades.get(id), today);
-                    gradeDue.computeIfPresent(grade, (g, v) -> v.add(figures.dueTotal()));
+                    gradeDue.merge(grade, figures.dueTotal(), BigDecimal::add);
                 }
             }
         }

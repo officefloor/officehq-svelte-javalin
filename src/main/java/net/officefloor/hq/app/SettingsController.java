@@ -77,7 +77,6 @@ public final class SettingsController {
     private static final Pattern LIMIT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final int NAME_MAX = 200;
 
     private SettingsController() {
@@ -170,8 +169,8 @@ public final class SettingsController {
         }
         if (body != null && body.gradeClerkLimit() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeClerkLimit()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("A grade is A, B or C");
+                if (!Grades.isCode(e.getKey())) {
+                    throw new BadRequestResponse("A grade is one to three capital letters");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
@@ -197,8 +196,8 @@ public final class SettingsController {
         }
         if (body != null && body.gradeTerms() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeTerms()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("A grade is A, B or C");
+                if (!Grades.isCode(e.getKey())) {
+                    throw new BadRequestResponse("A grade is one to three capital letters");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !TERMS.matcher(text).matches()) {
@@ -210,8 +209,8 @@ public final class SettingsController {
         }
         if (body != null && body.gradeGrace() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeGrace()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("A grade is A, B or C");
+                if (!Grades.isCode(e.getKey())) {
+                    throw new BadRequestResponse("A grade is one to three capital letters");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !TERMS.matcher(text).matches()) {
@@ -269,8 +268,8 @@ public final class SettingsController {
         }
         if (body != null && body.gradeProofThreshold() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeProofThreshold()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("A grade is A, B or C");
+                if (!Grades.isCode(e.getKey())) {
+                    throw new BadRequestResponse("A grade is one to three capital letters");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
@@ -373,8 +372,8 @@ public final class SettingsController {
         if (setDefaultGrade) {
             String text = body.defaultGrade().trim();
             if (!text.isEmpty()) {
-                if (!GRADES.contains(text)) {
-                    throw new BadRequestResponse("The default grade is one of A, B or C, or blank for A");
+                if (!Grades.isCode(text)) {
+                    throw new BadRequestResponse("The default grade is one of the sheet's grades, or blank for A");
                 }
                 defaultGrade = text;
             }
@@ -464,6 +463,10 @@ public final class SettingsController {
             c.setAutoCommit(false);
             Rollup.lockSheet(c, sheet);
             java.time.LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+            if (setDefaultGrade && defaultGrade != null && !Grades.exists(c, sheet, defaultGrade)) {
+                c.rollback();
+                throw new BadRequestResponse("The default grade is one of the sheet's grades, or blank for A");
+            }
             if (parent != null) {
                 String refused = parent.equals(sheet) ? "A sheet can not be its own parent"
                         : !Parents.exists(c, parent) ? "The parent must be a sheet that has been loaded"
@@ -1021,14 +1024,14 @@ public final class SettingsController {
         BigDecimal noteThreshold = dated.noteThresholdOn(today);
         BigDecimal reviewThreshold = dated.reviewThresholdOn(today);
         Map<String, Integer> gradeTerms = new TreeMap<>();
-        for (String g : GRADES) {
+        for (String g : Grades.all(c, sheet)) {
             Integer own = dated.gradeTermsOn(g, today);
             if (own != null) {
                 gradeTerms.put(g, own);
             }
         }
         Map<String, Integer> gradeGrace = new TreeMap<>();
-        for (String g : GRADES) {
+        for (String g : Grades.all(c, sheet)) {
             Integer grace = dated.graceOn(g, today);
             if (grace != null) {
                 gradeGrace.put(g, grace);

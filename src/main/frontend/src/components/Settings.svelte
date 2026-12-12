@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { isPct } from '../api/rates';
   import { getSettings, isLimit, isRounding, isMonth, isPermRoles, isPolicyDate, isScoreThreshold, isTerms, isRole, PERM_ACTIONS, saveSettings, setRole, delegate, type Delegation, settingOn, type DatedKey, type PermAction, type Role } from '../api/settings';
-  import { GRADES, type Grade } from '../api/people';
+  import { type Grade } from '../api/people';
   import { PROOF_KINDS } from '../api/claims';
   import { session } from '../session.svelte';
 
@@ -111,7 +111,7 @@
   // session.proofKinds. Not dated.
   let proofKindsInput = $state('');
   let proofKindsTyped = $state(false);
-  // The default grade (A, B or C; blank: A), as typed and as in force; not dated.
+  // The default grade (one of the sheet's grades; blank: A), as typed and as in force; not dated.
   let defaultGradeInput = $state('');
   let defaultGradeNow = $state('');
   let defaultGradeTyped = $state(false);
@@ -224,10 +224,10 @@
       roundingInput = s.rounding;
       showPerms(s.permissions);
       for (const a of PERM_ACTIONS) permInput[a] = s.permissions[a] ?? '';
-      for (const g of GRADES) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
-      for (const g of GRADES) gradeGraceInput[g] = s.gradeGrace?.[g] === undefined ? '' : String(s.gradeGrace[g]);
-      for (const g of GRADES) gradeProofInput[g] = settingOn(s.dated, `proof-threshold-${g}`, session.today) ?? '';
-      for (const g of GRADES) gradeLimitInput[g] = settingOn(s.dated, `clerk-limit-${g}`, session.today) ?? '';
+      for (const g of session.grades) gradeTermsInput[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
+      for (const g of session.grades) gradeGraceInput[g] = s.gradeGrace?.[g] === undefined ? '' : String(s.gradeGrace[g]);
+      for (const g of session.grades) gradeProofInput[g] = settingOn(s.dated, `proof-threshold-${g}`, session.today) ?? '';
+      for (const g of session.grades) gradeLimitInput[g] = settingOn(s.dated, `clerk-limit-${g}`, session.today) ?? '';
     } catch {
       loadError = 'Could not load the settings.';
     }
@@ -241,7 +241,7 @@
     const floor = floorInput.trim();
     const terms = termsInput.trim();
     const anyTyped = limitTyped || floorTyped || termsTyped || lateTyped || policyTyped || numberingTyped || graceTyped || escalateTyped || maxOpenTyped || reviewSlaTyped || scoreMidTyped || scoreHighTyped || scoreLogTyped || proofKindsTyped || defaultGradeTyped || entryTyped || potTyped || alertTyped || parentTyped || fiscalTyped || capTyped
-      || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || GRADES.some((g) => gradeTermsTyped[g]) || GRADES.some((g) => gradeGraceTyped[g]) || GRADES.some((g) => gradeProofTyped[g]) || GRADES.some((g) => gradeLimitTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
+      || proofThresholdTyped || noteThresholdTyped || reviewThresholdTyped || roundingTyped || session.grades.some((g) => gradeTermsTyped[g]) || session.grades.some((g) => gradeGraceTyped[g]) || session.grades.some((g) => gradeProofTyped[g]) || session.grades.some((g) => gradeLimitTyped[g]) || PERM_ACTIONS.some((a) => permTyped[a]);
     const touched = (key: SettingKey): boolean => !anyTyped && lastFocused === key;
     const sendFloor = floorTyped || touched('floor');
     const sendTerms = termsTyped || touched('terms');
@@ -289,10 +289,10 @@
     const sendReviewThreshold = reviewThresholdTyped || touched('review-threshold');
     const rounding = roundingInput.trim();
     const sendRounding = roundingTyped || touched('rounding');
-    const sendGrades = GRADES.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
-    const sendGraces = GRADES.filter((g) => gradeGraceTyped[g] || touched(`grace-${g}`));
-    const sendGradeProofs = GRADES.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
-    const sendGradeLimits = GRADES.filter((g) => gradeLimitTyped[g] || touched(`clerk-limit-${g}`));
+    const sendGrades = session.grades.filter((g) => gradeTermsTyped[g] || touched(`terms-${g}`));
+    const sendGraces = session.grades.filter((g) => gradeGraceTyped[g] || touched(`grace-${g}`));
+    const sendGradeProofs = session.grades.filter((g) => gradeProofTyped[g] || touched(`proof-threshold-${g}`));
+    const sendGradeLimits = session.grades.filter((g) => gradeLimitTyped[g] || touched(`clerk-limit-${g}`));
     const sendPerms = PERM_ACTIONS.filter((a) => permTyped[a] || touched(`perm-${a}`));
     const sendLimit = limitTyped
       || (!sendFloor && !sendTerms && !sendLate && !sendPolicy && !sendNumbering && !sendGrace && !sendEscalate && !sendMaxOpen && !sendReviewSla && !sendScoreMid && !sendScoreHigh && !sendScoreLog && !sendProofKinds && !sendDefaultGrade && !sendEntry && !sendPot && !sendAlert && !sendParent && !sendFiscal && !sendCap && !sendProofThreshold && !sendNoteThreshold && !sendReviewThreshold && !sendRounding && sendGrades.length === 0
@@ -407,8 +407,8 @@
       settingsError = 'Proof kinds are a comma separated list of receipt and photo, or blank for none.';
       return;
     }
-    if (sendDefaultGrade && defaultGrade !== '' && !(GRADES as readonly string[]).includes(defaultGrade)) {
-      settingsError = 'The default grade is one of A, B or C, or blank for A.';
+    if (sendDefaultGrade && defaultGrade !== '' && !session.grades.includes(defaultGrade)) {
+      settingsError = "The default grade is one of the sheet's grades, or blank for A.";
       return;
     }
     if (sendEntry && !isPolicyDate(entry)) {
@@ -666,7 +666,7 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-clerk-limit-current">{fig(clerkLimit ?? '')}</strong></span>
-    {#each GRADES as g (g)}
+    {#each session.grades as g (g)}
       <label>
         Clerk limit of grade {g}
         <input
@@ -741,7 +741,7 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-terms-current">{termsNow}</strong></span>
-    {#each GRADES as g (g)}
+    {#each session.grades as g (g)}
       <label>
         Terms of grade {g} (days)
         <input
@@ -768,7 +768,7 @@
       </label>
       <span>In force: <strong data-testid="setting-terms-{g}-current">{gradeTermsNow(g)}</strong></span>
     {/each}
-    {#each GRADES as g (g)}
+    {#each session.grades as g (g)}
       <label>
         Grace days of grade {g}
         <input
@@ -1102,7 +1102,7 @@
       />
     </label>
     <span>In force: <strong data-testid="setting-proof-threshold-current">{fig(proofThresholdNow)}</strong></span>
-    {#each GRADES as g (g)}
+    {#each session.grades as g (g)}
       <label>
         Proof threshold of grade {g}
         <input

@@ -121,6 +121,8 @@ public final class CloneController {
                         + "ORDER BY grade, from_key, version",
                 "INSERT INTO holiday (sheet_id, holiday_date) "
                         + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id",
+                "INSERT INTO grade_added (sheet_id, grade) "
+                        + "SELECT ?, grade FROM grade_added WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO grade_retired (sheet_id, grade) "
                         + "SELECT ?, grade FROM grade_retired WHERE sheet_id = ? ORDER BY grade",
                 "INSERT INTO void_reason (sheet_id, reason) "

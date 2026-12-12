@@ -22,7 +22,7 @@ public class Application {
         Flyway.configure()
                 .dataSource(Database.dataSource())
                 .locations("classpath:db/migration")
-                .javaMigrations(new V52__Claim_due_by_business_days(), new V58__Claim_terms())
+                .javaMigrations(new V52__Claim_due_by_business_days(), new V58__Claim_terms(), new V122__Grade_added())
                 .load()
                 .migrate();
 
@@ -122,6 +122,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
+            config.routes.post("/api/sheets/{id}/grades", GradeController::add);
             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
             config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);

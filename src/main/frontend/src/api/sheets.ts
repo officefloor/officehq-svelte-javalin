@@ -33,6 +33,8 @@ export interface Sheet {
   scoreHigh: string;
   /** The sheet's real today (YYYY-MM-DD): `today` is the preview date while the screen sets one. */
   sheetToday: string;
+  /** The sheet's grades, in order: A, B and C, then each grade added to it, in the order added. */
+  grades: string[];
 }
 
 /**

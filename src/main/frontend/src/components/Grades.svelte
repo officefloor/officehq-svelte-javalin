@@ -1,13 +1,17 @@
 <script lang="ts">
-  import { listGrades, mergeGrade, retireGrade, type GradeState } from '../api/grades';
-  import { GRADES, type Grade } from '../api/people';
+  import { session } from '../session.svelte';
+  import { addGrade, listGrades, mergeGrade, retireGrade, type GradeState } from '../api/grades';
+  import { type Grade } from '../api/people';
 
-  // The sheet's grades and which are retired, with the select and button that retire one. A retired
+  // The sheet's grades and which are retired, with the entry and button that add one and the select
+  // and button that retire one. A grade added shows in every grade select, the summary and the rates
+  // (session.grades). A retired
   // grade cannot be chosen for a new person or in an edit; the people already on it keep it. The
   // list is read when the sheet is shown.
   let { sheetId }: { sheetId: string } = $props();
 
-  let grades = $state<GradeState[]>(GRADES.map((g) => ({ grade: g, retired: false })));
+  let grades = $state<GradeState[]>(session.grades.map((g) => ({ grade: g, retired: false })));
+  let code = $state('');
   let selected = $state<Grade>('A');
   let error = $state('');
   let saving = $state(false);
@@ -17,7 +21,7 @@
     merged = '';
     listGrades(id).then(
       (list) => {
-        if (id === sheetId) grades = list;
+        if (id === sheetId) show(list);
       },
       () => {},
     );
@@ -50,6 +54,36 @@
     }
   }
 
+  /** Shows the grades as the store answered them, and makes them the sheet's grades everywhere. */
+  function show(list: GradeState[]): void {
+    grades = list;
+    session.grades = list.map((g) => g.grade);
+  }
+
+  // A grade is a code of one to three capital letters not yet a grade of the sheet.
+  async function add(): Promise<void> {
+    if (saving) return;
+    error = '';
+    const g = code.trim();
+    if (!/^[A-Z]{1,3}$/.test(g)) {
+      error = 'A grade is a code of one to three capital letters.';
+      return;
+    }
+    if (grades.some((x) => x.grade === g)) {
+      error = `The grade ${g} is already a grade.`;
+      return;
+    }
+    saving = true;
+    try {
+      show(await addGrade(sheetId, g));
+      code = '';
+    } catch {
+      error = `Could not add the grade ${g}.`;
+    } finally {
+      saving = false;
+    }
+  }
+
   async function retire(): Promise<void> {
     if (saving) return;
     error = '';
@@ -60,7 +94,7 @@
     }
     saving = true;
     try {
-      grades = await retireGrade(sheetId, g);
+      show(await retireGrade(sheetId, g));
     } catch {
       error = `Could not retire the grade ${g}.`;
     } finally {
@@ -72,10 +106,18 @@
 <section data-testid="grades">
   <h3>Grades</h3>
 
+  <form onsubmit={(e) => { e.preventDefault(); void add(); }}>
+    <label>
+      New grade
+      <input data-testid="grade-add-code" bind:value={code} oninput={() => (error = '')} />
+    </label>
+    <button type="submit" data-testid="grade-add" disabled={saving}>Add grade</button>
+  </form>
+
   <label>
     Grade
     <select data-testid="grade-retire-select" bind:value={selected} onchange={() => (error = '')}>
-      {#each GRADES as g (g)}
+      {#each session.grades as g (g)}
         <option value={g}>{g}</option>
       {/each}
     </select>
@@ -85,7 +127,7 @@
   <label>
     Merge
     <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
-      {#each GRADES as g (g)}
+      {#each session.grades as g (g)}
         <option value={g}>{g}</option>
       {/each}
     </select>
@@ -93,7 +135,7 @@
   <label>
     into
     <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
-      {#each GRADES as g (g)}
+      {#each session.grades as g (g)}
         <option value={g}>{g}</option>
       {/each}
     </select>

@@ -40,7 +40,7 @@ public final class SheetController {
      */
     public record Sheet(String id, String today, String floor, int terms, String latePct, String policyDate, String cap,
             Map<String, List<DatedSettings.Value>> dated, boolean archived, int lastBatch, String parent, int fiscalStartMonth,
-            String reviewSla, String scoreMid, String scoreHigh, String sheetToday) {
+            String reviewSla, String scoreMid, String scoreHigh, String sheetToday, List<String> grades) {
     }
 
     /**
@@ -66,7 +66,7 @@ public final class SheetController {
                 SettingsController.fiscalStartMonth(c, id),
                 SettingsController.reviewSla(c, id) == null ? "" : String.valueOf(SettingsController.reviewSla(c, id)),
                 SettingsController.scoreThreshold(c, id, "score_mid"), SettingsController.scoreThreshold(c, id, "score_high"),
-                (sheetToday == null ? today : sheetToday).toString());
+                (sheetToday == null ? today : sheetToday).toString(), Grades.all(c, id));
     }
 
     /** Body of POST /api/sheets/{id}/today. */

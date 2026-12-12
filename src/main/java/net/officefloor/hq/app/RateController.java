@@ -34,7 +34,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
 
     private RateController() {
@@ -136,7 +135,7 @@ public final class RateController {
         String sheet = sheetId(ctx);
         RateRequest body = ctx.bodyAsClass(RateRequest.class);
         if (body == null) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+            throw new BadRequestResponse("A grade is one to three capital letters");
         }
         Checked rate = check(body.grade(), body.pct(), body.from(), body.to());
         ctx.json(apply(sheet, user, rate));
@@ -182,6 +181,9 @@ public final class RateController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses an unknown sheet before anything is set
+            for (Checked rate : checked) {
+                Grades.refuseUnknown(c, sheet, rate.grade());
+            }
         }
         List<Rate> set = new ArrayList<>();
         for (Checked rate : checked) {
@@ -192,8 +194,8 @@ public final class RateController {
 
     /** Checks a rate by the rate form's rules, refusing it with a 400 when one fails. */
     private static Checked check(String grade, String pctText, String fromText, String toText) {
-        if (grade == null || !GRADES.contains(grade)) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (grade == null || !Grades.isCode(grade)) {
+            throw new BadRequestResponse("A grade is one to three capital letters");
         }
         String text = pctText == null ? "" : pctText.trim();
         if (!PCT.matcher(text).matches()) {
@@ -236,6 +238,10 @@ public final class RateController {
             Rollup.lockSheet(c, sheet);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             LocalDate today = SheetController.today(c, sheet); // refuses an unknown sheet
+            if (!Grades.exists(c, sheet, grade)) {
+                c.rollback();
+                throw new BadRequestResponse("The grade " + grade + " is not a grade of the sheet");
+            }
             // A from-date on or after today makes the rate forward-only: it applies to the claims
             // added from now on, each of which takes a later value of claim_added_seq than this.
             Long forwardAfter = null;
@@ -341,8 +347,8 @@ public final class RateController {
         SheetController.user(ctx);
         String sheet = sheetId(ctx);
         PreviewRequest body = ctx.bodyAsClass(PreviewRequest.class);
-        if (body == null || body.grade() == null || !GRADES.contains(body.grade())) {
-            throw new BadRequestResponse("A grade is one of A, B or C");
+        if (body == null || body.grade() == null || !Grades.isCode(body.grade())) {
+            throw new BadRequestResponse("A grade is one to three capital letters");
         }
         String text = body.pct() == null ? "" : body.pct().trim();
         if (!PCT.matcher(text).matches()) {

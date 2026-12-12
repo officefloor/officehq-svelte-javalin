@@ -16,6 +16,11 @@ export function listGrades(sheetId: string): Promise<GradeState[]> {
   return getJson<GradeState[]>(base(sheetId));
 }
 
+/** Add a grade: a code of one to three capital letters not yet a grade. Answers every grade as it now is. */
+export function addGrade(sheetId: string, grade: Grade): Promise<GradeState[]> {
+  return postJson<GradeState[]>(base(sheetId), { grade });
+}
+
 /** Retire a grade; refused when it is already retired. Answers every grade as it now is. */
 export function retireGrade(sheetId: string, grade: Grade): Promise<GradeState[]> {
   return postJson<GradeState[]>(`${base(sheetId)}/retire`, { grade });

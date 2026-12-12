@@ -332,6 +332,20 @@ public final class TransferController {
             ps.setLong(2, who.id());
             ps.executeUpdate();
         }
+        // a grade the person was given that the other sheet does not have is added to it
+        java.util.LinkedHashSet<String> given = new java.util.LinkedHashSet<>();
+        given.add(who.grade());
+        given.addAll(Grades.history(c, newId, who.grade()).stream().map(Grades.GradeFrom::grade).toList());
+        for (String g : given) {
+            if (!Grades.exists(c, target, g)) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO grade_added (sheet_id, grade) VALUES (?, ?)")) {
+                    ps.setString(1, target);
+                    ps.setString(2, g);
+                    ps.executeUpdate();
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO person_terms (person_id, from_date, terms) "
                         + "SELECT ?, from_date, terms FROM person_terms WHERE person_id = ? ORDER BY from_date")) {
