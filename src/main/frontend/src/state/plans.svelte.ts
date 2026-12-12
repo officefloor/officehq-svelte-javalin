@@ -1,0 +1,56 @@
+// The active sheet's plans: each makes DRAFT claims for its person (an amount, from a start date,
+// every N days, to an end date) when the screen's generate button is pressed. Loaded with the
+// sheet's people (people.svelte.ts).
+import { getJson, postJson } from '../api/http';
+import { claims, type Claim } from './claims.svelte';
+
+export interface Plan {
+  id: number;
+  personId: number;
+  amount: string; // two decimals
+  start: string;
+  every: number;
+  end: string;
+  generated: number; // claims made so far
+}
+
+export interface PlanInput {
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
+}
+
+export const plans = $state({ sheet: '', list: [] as Plan[] });
+
+function base(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}`;
+}
+
+export function fetchPlans(sheet: string): Promise<Plan[]> {
+  return getJson<Plan[]>(`${base(sheet)}/plans`);
+}
+
+export function plansOf(personId: number): Plan[] {
+  return plans.list.filter((p) => p.personId === personId);
+}
+
+/** Add a plan for the person; rejects when refused. */
+export async function addPlan(personId: number, input: PlanInput): Promise<void> {
+  const sheet = plans.sheet;
+  const added = await postJson<Plan>(`${base(sheet)}/people/${personId}/plans`, input);
+  if (plans.sheet !== sheet) return;
+  plans.list.push(added);
+}
+
+/** Generate the plans' due claims: how many were made; rejects when refused. */
+export async function generatePlans(): Promise<number> {
+  const sheet = plans.sheet;
+  const res = await postJson<{ made: number; claims: Claim[]; plans: Plan[] }>(`${base(sheet)}/plans/generate`, {});
+  if (plans.sheet !== sheet) return res.made;
+  plans.list = res.plans;
+  if (claims.sheet === sheet) {
+    for (const c of res.claims) claims.list.unshift(c);
+  }
+  return res.made;
+}

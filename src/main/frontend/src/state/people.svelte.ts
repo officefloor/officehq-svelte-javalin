@@ -6,6 +6,7 @@ import { periods, fetchPeriods } from './periods.svelte';
 import { holidays, fetchHolidays } from './holidays.svelte';
 import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
 import { templates, fetchTemplates } from './templates.svelte';
+import { plans, fetchPlans } from './plans.svelte';
 import { pools, fetchPools, type PoolMember } from './pools.svelte';
 import { settings, fetchSettings, fetchRoles, fetchDelegations } from './settings.svelte';
 import { descendants, clearDescendants, fetchDescendants, fetchOwnTotals } from './descendants.svelte';
@@ -159,6 +160,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   voidReasons.list = [];
   templates.sheet = sheet;
   templates.list = [];
+  plans.sheet = sheet;
+  plans.list = [];
   pools.sheet = sheet;
   pools.list = [];
   settings.sheet = sheet;
@@ -170,7 +173,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   watches.sheet = '';
   watches.ids = [];
   clearDescendants(sheet);
-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, poolList, inheritedList, descendantTotals, ownTotals] = await Promise.all([
+  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, inheritedList, descendantTotals, ownTotals] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
@@ -184,6 +187,7 @@ export async function loadPeople(sheet: string): Promise<void> {
     fetchUsedTags(sheet),
     fetchVoidReasons(sheet),
     fetchTemplates(sheet),
+    fetchPlans(sheet),
     fetchPools(sheet),
     fetchInherited(sheet),
     fetchDescendants(sheet),
@@ -199,6 +203,7 @@ export async function loadPeople(sheet: string): Promise<void> {
   holidays.list = holidayList;
   voidReasons.list = voidReasonList;
   templates.list = templateList;
+  plans.list = planList;
   pools.list = poolList;
   settings.values = settingValues.values;
   settings.starting = settingValues.starting;

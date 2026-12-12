@@ -76,6 +76,9 @@ public class Application {
             config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
             config.routes.post("/api/sheets/{id}/claims-paste", PasteController::paste);
+            config.routes.get("/api/sheets/{id}/plans", PlanController::list);
+            config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
+            config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
             config.routes.post("/api/sheets/{id}/claims-bulk/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims-bulk/settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/claims-bulk/reassign", ClaimController::bulkReassign);

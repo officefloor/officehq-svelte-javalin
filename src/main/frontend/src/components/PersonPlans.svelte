@@ -1,0 +1,83 @@
+<script lang="ts">
+  import { HttpError } from '../api/http';
+  import { plansOf, addPlan } from '../state/plans.svelte';
+  import type { Person } from '../state/people.svelte';
+
+  let { person }: { person: Person } = $props();
+
+  const AMOUNT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+  let amount = $state('');
+  let start = $state('');
+  let every = $state('');
+  let end = $state('');
+  let error = $state('');
+  // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one plan.
+  let busy = false;
+
+  const list = $derived(plansOf(person.id));
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (busy) return;
+    error = '';
+    const a = amount.trim();
+    const s = start.trim();
+    const n = every.trim();
+    const e = end.trim();
+    if (!AMOUNT.test(a)) {
+      error = 'Type an amount of 0 or more with up to two decimals.';
+      return;
+    }
+    if (!/^\d+$/.test(n) || Number(n) < 1) {
+      error = 'Every must be a whole number of days, at least 1.';
+      return;
+    }
+    if ((s && !DATE.test(s)) || (e && !DATE.test(e))) {
+      error = 'Type dates as yyyy-mm-dd.';
+      return;
+    }
+    if (s && e && e < s) {
+      error = 'The end must not be before the start.';
+      return;
+    }
+    busy = true;
+    try {
+      await addPlan(person.id, { amount: a, start: s, every: n, end: e });
+      amount = '';
+      start = '';
+      every = '';
+      end = '';
+    } catch (err) {
+      const title = err instanceof HttpError ? (err.body as { title?: string } | null)?.title : undefined;
+      error = `Could not add the plan${title ? `: ${title}` : '.'}`;
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div data-testid="person-plans">
+  <table>
+    <tbody>
+      {#each list as plan (plan.id)}
+        <tr data-testid="plan-row-{plan.id}">
+          <td data-testid="plan-amount-shown">{plan.amount}</td>
+          <td>from <span data-testid="plan-start">{plan.start}</span></td>
+          <td>every <span data-testid="plan-every">{plan.every}</span> days</td>
+          <td>to <span data-testid="plan-end">{plan.end}</span></td>
+          <td>made <span data-testid="plan-generated">{plan.generated}</span></td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <form data-testid="plan-form" onsubmit={submit}>
+    <input data-testid="plan-form-amount" aria-label="Plan amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} />
+    <input type="date" data-testid="plan-form-start" aria-label="Plan start" bind:value={start} oninput={() => (error = '')} />
+    <input data-testid="plan-form-every" aria-label="Every N days" inputmode="numeric" bind:value={every} oninput={() => (error = '')} />
+    <input type="date" data-testid="plan-form-end" aria-label="Plan end" bind:value={end} oninput={() => (error = '')} />
+    <button type="submit" data-testid="plan-form-submit">Add plan</button>
+    {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
+  </form>
+</div>

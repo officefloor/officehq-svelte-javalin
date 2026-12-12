@@ -8,6 +8,7 @@
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
+  import GeneratePlans from '../components/GeneratePlans.svelte';
   import Pools from '../components/Pools.svelte';
   import Settings from '../components/Settings.svelte';
   import Summary from '../components/Summary.svelte';
@@ -211,6 +212,7 @@
     <Holidays />
     <VoidReasons />
     <Templates />
+    <GeneratePlans />
     <People />
     <Pools />
     <Summary />
