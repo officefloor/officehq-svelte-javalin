@@ -88,7 +88,7 @@ public final class Rollup {
 
     /** The sheet's figures at one moment. */
     public record Snapshot(String sheet, Map<Long, Figures> people, String claimedTotal, String dueTotal,
-            String overdueTotal) {
+            String overdueTotal, int overdueCount) {
 
         /**
          * Audits each person's due-total as this snapshot holds it, one SNAPSHOT line per person in list
@@ -477,6 +477,7 @@ public final class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dueFigures = new ArrayList<>();
         List<BigDecimal> overdueFigures = new ArrayList<>();
+        int sheetOverdueCount = 0;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? AND merged_into IS NULL AND transferred_to IS NULL ORDER BY list_pos, id")) {
             ps.setString(1, sheet);
@@ -531,6 +532,7 @@ public final class Rollup {
                         kept = true;
                     }
                     overdueFigures.add(overdue);
+                    sheetOverdueCount += overdueCount;
                     boolean na = rates.on(gradeToday, today) == null && !kept;
                     due = SettingController.capped(due, cap);
                     claimedTotal = claimedTotal.add(claimed);
@@ -543,7 +545,7 @@ public final class Rollup {
             }
         }
         return new Snapshot(sheet, people, money(claimedTotal), money(trimmedSum(dueFigures)),
-                money(trimmedSum(overdueFigures)));
+                money(trimmedSum(overdueFigures)), sheetOverdueCount);
     }
 
     /** The grades and claim statuses the consolidated figures are given per. */
@@ -553,13 +555,13 @@ public final class Rollup {
     /**
      * The figures of a sheet's descendants added up: how many people, and their due- and overdue-totals;
      * per grade, the due-totals of the people on it today (retired people left out); per status, how
-     * many claims are in it; and each person's own due-total (n/a left out), overdue-total and name and
+     * many claims are in it; how many overdue claims count; and each person's own due-total (n/a left out), overdue-total and name and
      * aliases (as names are compared), for the screen to trim once over the whole tree and count each
      * person once.
      */
     public record Descendants(int people, String dueTotal, String overdueTotal, Map<String, String> gradeDueTotals,
             Map<String, Integer> statusCounts, List<String> dueFigures, List<String> overdueFigures,
-            List<List<String>> peopleKeys) {
+            List<List<String>> peopleKeys, int overdueCount) {
     }
 
     /**
@@ -568,6 +570,7 @@ public final class Rollup {
      */
     static Descendants descendants(Connection c, String sheet) throws SQLException {
         int count = 0;
+        int overdueCount = 0;
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
@@ -584,6 +587,7 @@ public final class Rollup {
         for (String d : SheetController.descendants(c, sheet)) {
             Snapshot s = take(c, d);
             count += s.people().size();
+            overdueCount += s.overdueCount();
             // Each person's own figures, for the screen to trim once over the whole tree.
             for (Figures f : s.people().values()) {
                 if (!NA.equals(f.dueTotal())) {
@@ -608,7 +612,7 @@ public final class Rollup {
         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
         gradeDue.forEach((g, v) -> gradeDueTotals.put(g, money(v)));
         return new Descendants(count, money(due), money(overdue), gradeDueTotals, statusCounts, dueFigures,
-                overdueFigures, peopleKeys);
+                overdueFigures, peopleKeys, overdueCount);
     }
 
     /**
