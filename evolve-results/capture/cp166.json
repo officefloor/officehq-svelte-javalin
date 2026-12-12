@@ -1,0 +1,64 @@
+{
+  "checkpoint": 166,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp166_crews",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has crews: a name (unique, not blank) and a lead chosen from the people, from a form\n(CREW_ADDED name=<name> lead=<person>); members added from the crew's row (CREW_MEMBER_ADDED\ncrew=<crew> name=<person>; the lead, or a person already in the crew, is refused with an error on\nthe crew). Show for each crew its lead and its due-total: the lead's and the members' due-totals\nadded up, n/a skipped.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has crews: a name (unique, not blank) and a lead chosen from the people, from a form\n(CREW_ADDED name=<name> lead=<person>); members added from the crew's row (CREW_MEMBER_ADDED\ncrew=<crew> name=<person>; the lead, or a person already in the crew, is refused with an error on\nthe crew). Show for each crew its lead and its due-total: the lead's and the members' due-totals\nadded up, n/a skipped.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "eee9593a500291afe8d7b170faf2c88b2eabe042",
+  "reset_sha": "",
+  "preagent_sha": "8d2c3a3b03d48d5336a672de785cce56e49bb4d0",
+  "prev_sha": "8d2c3a3b03d48d5336a672de785cce56e49bb4d0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9725584000000004,
+    "input_tokens": 40,
+    "output_tokens": 13541,
+    "cache_read_tokens": 894852,
+    "cache_creation_tokens": 65326,
+    "num_turns": 21,
+    "duration_ms": 222923,
+    "duration_api_ms": 110721,
+    "model": "claude-opus-5-5",
+    "session_id": "5a18d037-f62b-4bb4-a593-4d94ab14bf4f",
+    "stop_reason": "success",
+    "result_text": "Crews are in. `bin/e2e` passes all 4 tests: the main \"crews\" test and the three larger scenario tests.\n\n**What it does**\n- **Adding a crew:** a form takes a name and a lead picked from the sheet's people. It's refused with `crew-form-error` if the name is blank, already taken, or no lead is chosen. A successful add writes `CREW_ADDED name=<name> lead=<person>` to the audit file.\n- **Adding members:** each crew's row has a person picker and an \"Add member\" button. Picking the lead or someone already in the crew is refused with `crew-error` on that row. A successful add writes `CREW_MEMBER_ADDED crew=<crew> name=<person>`.\n- **Each crew's row shows** its lead and its due-total. The total is the lead's and members' due-totals added up, skipping n/a. It reuses the same function the sheet total already uses, so it follows rates, holds and the cap the same way people's totals do. If everyone in a crew is n/a, the total shows 0.00, which matches how the sheet total behaves.\n\n**Where the changes are**\n- **Stored data:** a new migration, `V93__crews.sql`, adds a `crew` table (name and lead) and a `crew_member` table.\n- **Server:** a new `CrewController.java` handles listing crews, adding a crew and adding a member. Its three routes are registered in `Application.java`.\n- **Front end:** a new `state/crews.svelte.ts` holds the crews and loads them with the sheet. A new `components/Crews.svelte` is placed on the home page after Pools.\n\n**Beyond the request:** other features that move or remove people now take crews into account. This code isn't covered by the test.\n- **Merging two people:** the remaining person takes over the merged one's crews, as lead or member, without creating duplicates.\n- **Transferring a person away, or rebuilding a past view of the sheet:** the person comes out of their crews, and any crew they lead is deleted.\n- **Cloning a sheet:** crews are copied along with everything else.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9725584000000004,
+        "num_turns": 21,
+        "duration_ms": 222923,
+        "duration_api_ms": 110721,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp166.agent.jsonl",
+  "agent_diff_file": "cp166.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
