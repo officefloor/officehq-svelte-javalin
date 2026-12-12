@@ -1,0 +1,157 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index ddb7e07..0ef9fe6 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -803,11 +803,13 @@ public final class PersonController {
+     /**
+      * POST /api/sheets/{id}/people/{personId}/merge — a steward merges the person into another on the
+      * sheet. The merged person's claims move to the other (numbers and dates kept, listed after the
+-     * other's claims in the order they were added, each losing any figure a statement bound); their
++     * other's claims in the order they were added, each keeping any figure a statement bound); their
+      * name and aliases become aliases of the other; their patrons are added to the other's (never the
+      * other themself, no repeats); anyone naming them as patron names the other instead (no repeats);
+      * their pool memberships move to the other (shares added where the other is already a member).
+-     * Their statements, holds, watchers and contact are dropped, and they leave the sheet. Refused
++     * Their statements count with the other's (the other's last statement stays their last; having
++     * none, the merged person's last becomes it). Their holds, watchers and contact are dropped, and
++     * they leave the sheet. Refused
+      * (409) for anyone but a steward, the same person, or when either of them is retired (or a pool
+      * share would pass 100.00); 404 when either is not on the sheet. A refusal writes nothing.
+      */
+@@ -870,7 +872,7 @@ public final class PersonController {
+                 update(c, "DELETE FROM pool_member WHERE id = ?", a[0]);
+             }
+ 
+-            // Claims: listed after the other's, in the order they were added, unbound from any statement.
++            // Claims: listed after the other's, in the order they were added, keeping any figure a statement bound.
+             List<Long> claimIds = new ArrayList<>();
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed")) {
+@@ -883,7 +885,7 @@ public final class PersonController {
+                 }
+             }
+             for (long claimId : claimIds) {
+-                update(c, "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
++                update(c, "UPDATE claim SET person_id = ?,"
+                         + " listed = (SELECT COALESCE(MAX(listed), 0) + 1 FROM claim WHERE sheet_id = ?)"
+                         + " WHERE id = ?", intoId, sheet, claimId);
+             }
+@@ -905,7 +907,8 @@ public final class PersonController {
+                     + " (SELECT person_id FROM person_patron WHERE patron_id = ?))", personId, intoId, intoId);
+             update(c, "UPDATE person_patron SET patron_id = ? WHERE patron_id = ?", intoId, personId);
+ 
+-            // Statements, holds, watchers and contact are dropped; the merged person leaves the sheet.
++            // Statements join the other's (whose last stays last); holds, watchers and contact are dropped.
++            StatementController.carry(c, sheet, personId, sheet, intoId);
+             update(c, "DELETE FROM statement WHERE person_id = ?", personId);
+             update(c, "DELETE FROM person_hold WHERE person_id = ?", personId);
+             update(c, "DELETE FROM person_watch WHERE person_id = ?", personId);
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 84dd9e7..fdc924e 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -263,4 +263,47 @@ public final class StatementController {
+         }
+         return out;
+     }
++
++    /**
++     * Gives the person {@code intoId} on the sheet {@code to} copies of the statements of the person
++     * {@code fromId} on the sheet {@code from}, so they count with their own. Statements are ordered
++     * by id, the last being the person's last: the copies go first and the person's own statements
++     * are put back after them, so their last stays theirs (having none, the other's last becomes
++     * theirs). The caller removes the other's statements.
++     */
++    static void carry(Connection c, String from, long fromId, String to, long intoId) throws SQLException {
++        List<Long> own = new java.util.ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY id")) {
++            ps.setString(1, to);
++            ps.setLong(2, intoId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    own.add(rs.getLong(1));
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on)"
++                        + " SELECT ?, ?, due_total, claims, taken_on FROM statement"
++                        + " WHERE sheet_id = ? AND person_id = ? ORDER BY id")) {
++            ps.setString(1, to);
++            ps.setLong(2, intoId);
++            ps.setString(3, from);
++            ps.setLong(4, fromId);
++            ps.executeUpdate();
++        }
++        for (long id : own) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on)"
++                            + " SELECT sheet_id, person_id, due_total, claims, taken_on FROM statement WHERE id = ?")) {
++                ps.setLong(1, id);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
++                ps.setLong(1, id);
++                ps.executeUpdate();
++            }
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index b9dd825..169019e 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -48,8 +48,9 @@ public final class TransferController {
+      * POST /api/sheets/{id}/people/{personId}/transfer — a steward transfers the person to the sheet
+      * {@code to} (started empty when that id was never used). Each claim that had a number takes the
+      * next number of the other sheet, in the order the claims were opened (by the sheet's today when
+-     * each was opened, then by the order they were added); a figure a statement bound is lost, the
+-     * statement count starts at 0, and references are not carried. Patron links, pool memberships,
++     * each was opened, then by the order they were added); a figure a statement bound is kept, their
++     * statements come with them (counted with those of whoever they merge into, whose last statement
++     * stays last), and references are not carried. Patron links, pool memberships,
+      * holds and watches are dropped. Refused (409) for anyone but a steward, a retired person, this
+      * sheet's own id, an archived other sheet, or a contact already on the other sheet; a name or
+      * alias already on the other sheet merges the person into whoever has it there (refused when
+@@ -181,8 +182,8 @@ public final class TransferController {
+ 
+     /**
+      * Merges the arriving person into the person {@code intoId} on the sheet {@code to}, as a merge
+-     * does: their claims are listed after the other's (taking the other sheet's numbers, each losing
+-     * any figure a statement bound), their aliases and name become the other's aliases; their grades,
++     * does: their claims are listed after the other's (taking the other sheet's numbers, each keeping
++     * any figure a statement bound), their statements join the other's, their aliases and name become the other's aliases; their grades,
+      * terms and contact are not carried.
+      */
+     private static void mergeInto(Connection c, String sheet, String to, PersonController.Person person, long intoId)
+@@ -192,10 +193,11 @@ public final class TransferController {
+                 to, intoId, sheet, person.id());
+         exec(c, "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", to, intoId, person.name());
+         moveClaims(c, sheet, to, person.id(), intoId);
++        StatementController.carry(c, sheet, person.id(), to, intoId);
+         exec(c, "UPDATE person SET version = version + 1 WHERE id = ?", intoId);
+     }
+ 
+-    /** Adds the person, with their grades, aliases and claims, to the sheet {@code to}: their id there. */
++    /** Adds the person, with their grades, aliases, claims and statements, to the sheet {@code to}: their id there. */
+     private static long arrive(Connection c, String sheet, String to, PersonController.Person person)
+             throws SQLException {
+         long newId;
+@@ -219,6 +221,7 @@ public final class TransferController {
+                 + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                 to, newId, sheet, person.id());
+         moveClaims(c, sheet, to, person.id(), newId);
++        StatementController.carry(c, sheet, person.id(), to, newId);
+         return newId;
+     }
+ 
+@@ -263,7 +266,7 @@ public final class TransferController {
+                             + " proofs, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
+                             + " settle_batch, terms_days)"
+                             + " SELECT ?, ?, claim_date, note, ?, opened_by, settled_due,"
+-                            + " FALSE, NULL, ?, ?, status, amount, ?, due_by, deferred_until,"
++                            + " stated, stated_due, ?, ?, status, amount, ?, due_by, deferred_until,"
+                             + " proofs, ?, late_entry, reminded_on, NULL, tags, void_reason, edited_by,"
+                             + " NULL, terms_days FROM claim WHERE id = ?",
+                     Statement.RETURN_GENERATED_KEYS)) {

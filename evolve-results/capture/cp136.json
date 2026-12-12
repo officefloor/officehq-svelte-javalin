@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b77f4fcf5cb3c0e536adca7eb562c0a4876b7693",
+  "reset_sha": "",
+  "preagent_sha": "ee050c51011347d16e6db5d6b34f491b462e19f5",
+  "prev_sha": "ee050c51011347d16e6db5d6b34f491b462e19f5",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5837054,
+    "input_tokens": 24,
+    "output_tokens": 6822,
+    "cache_read_tokens": 432847,
+    "cache_creation_tokens": 45075,
+    "num_turns": 13,
+    "duration_ms": 155943,
+    "duration_api_ms": 62483,
+    "model": "claude-opus-5-5",
+    "session_id": "1c6b23d5-caf3-4765-8035-5452d04bf38b",
+    "stop_reason": "success",
+    "result_text": "I made the change and all 4 acceptance tests pass under `bin/e2e`.\n\n**What now happens on a merge or transfer:**\n- **Claims keep their bound figure.** Moved claims no longer lose it. In `PersonController.merge` the claims keep their `stated`/`stated_due` values. In `TransferController.moveClaims` those two values are copied to the other sheet instead of being reset.\n- **Statements come with the person.** I added `StatementController.carry`, which both merge and transfer call. It copies the incoming person's statements onto the receiving person, so the receiver's count becomes their own plus the other's. A person's last statement is simply their newest by id, so after the copy the helper re-inserts the receiver's own statements. That keeps their last statement theirs; a receiver with no statements of their own gets the other's last. The incoming person's own statement rows are then deleted as before.\n- **A transfer to a new person** (no one on the other sheet to merge into) now also brings the statements along. Before, the count started at 0 there.\n\nNo schema migration or front-end change was needed. I updated the Javadoc on merge and transfer to describe the new behaviour.\n\n**One thing to decide:** cancelling a statement assumes that every claim still bound was bound by the person's last statement, and unbinds them all. After a merge, the bound claims can come from the other person's statements. So if the receiver's last statement is then cancelled, those claims become live again too. The tests don't cover this, and I left it as it is.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5837054,
+        "num_turns": 13,
+        "duration_ms": 155943,
+        "duration_api_ms": 62483,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
