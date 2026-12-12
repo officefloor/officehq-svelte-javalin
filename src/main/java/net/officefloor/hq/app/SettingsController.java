@@ -21,7 +21,7 @@ import java.time.format.ResolverStyle;
 
 /**
  * A sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit,
- * the floor, the terms, the late percent and the policy date.
+ * the floor, the terms, the late percent, the policy date and the period numbering from-date.
  */
 public final class SettingsController {
 
@@ -57,6 +57,8 @@ public final class SettingsController {
             m.put("latePct", latePct(c, sheet).setScale(2).toPlainString());
             LocalDate policy = policyDateSet(c, sheet);
             m.put("policyDate", policy == null ? "" : policy.toString());
+            LocalDate numbering = periodNumberingFrom(c, sheet);
+            m.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
             m.put("roles", roles);
             ctx.json(m);
         }
@@ -92,7 +94,7 @@ public final class SettingsController {
     }
 
     /**
-     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, terms?, latePct?, policyDate?} — sets the settings the body
+     * POST /api/sheets/{id}/settings {clerkLimit?, floor?, terms?, latePct?, policyDate?, periodNumberingFrom?} — sets the settings the body
      * carries: the clerk limit (blank: no limit), the floor (blank: the default, 1.00), the terms in
      * days (blank: the default, 14), the late percent (blank: the default, 0.00) and the policy date
      * (blank: the sheet's today). Answers {clerkLimit, floor, terms, latePct, policyDate}.
@@ -106,6 +108,7 @@ public final class SettingsController {
         boolean setTerms = body.containsKey("terms");
         boolean setLate = body.containsKey("latePct");
         boolean setPolicy = body.containsKey("policyDate");
+        boolean setNumbering = body.containsKey("periodNumberingFrom");
         BigDecimal limit = null;
         if (setLimit) {
             String text = text(body.get("clerkLimit"));
@@ -154,6 +157,17 @@ public final class SettingsController {
                     policy = LocalDate.parse(text, ISO_DATE);
                 } catch (DateTimeParseException e) {
                     throw new BadRequestResponse("The policy date must be a date (yyyy-mm-dd)");
+                }
+            }
+        }
+        LocalDate numbering = null;
+        if (setNumbering) {
+            String text = text(body.get("periodNumberingFrom"));
+            if (!text.isEmpty()) {
+                try {
+                    numbering = LocalDate.parse(text, ISO_DATE);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("The period numbering from-date must be a date (yyyy-mm-dd)");
                 }
             }
         }
@@ -214,7 +228,18 @@ public final class SettingsController {
                         "value=" + (policy == null ? "" : policy.toString()));
                 Rollup.audit(c, sheet, by, before);
             }
+            if (setNumbering) {
+                // Numbers already given are kept; only claims opened from now on follow it.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET period_numbering_from = ? WHERE id = ?")) {
+                    ps.setDate(1, numbering == null ? null : java.sql.Date.valueOf(numbering));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=period-numbering-from",
+                        "value=" + (numbering == null ? "" : numbering.toString()));
+            }
             BigDecimal nowLimit = clerkLimit(c, sheet);
+            LocalDate nowNumbering = periodNumberingFrom(c, sheet);
             LocalDate nowPolicy = policyDateSet(c, sheet);
             BigDecimal nowFloor = floor(c, sheet);
             int nowTerms = terms(c, sheet);
@@ -226,12 +251,27 @@ public final class SettingsController {
             m.put("terms", nowTerms);
             m.put("latePct", nowLate.setScale(2).toPlainString());
             m.put("policyDate", nowPolicy == null ? "" : nowPolicy.toString());
+            m.put("periodNumberingFrom", nowNumbering == null ? "" : nowNumbering.toString());
             ctx.json(m);
         }
     }
 
     private static final DateTimeFormatter ISO_DATE =
             DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
+
+    /**
+     * The sheet's period numbering from-date, or null when it is blank (off). While the sheet's today
+     * is on or after it, a claim opened is numbered within its period.
+     */
+    static LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
 
     /** The policy date set on a sheet, or null when it is blank. */
     static LocalDate policyDateSet(Connection c, String sheet) throws SQLException {

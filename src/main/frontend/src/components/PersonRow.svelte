@@ -169,7 +169,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
-    corrects = c.corrects === null ? '' : String(c.corrects);
+    corrects = c.corrects ?? '';
     formError = '';
   }
 
@@ -191,10 +191,6 @@
     const negative = input.amount.startsWith('-') && /[1-9]/.test(input.amount);
     if (negative && !input.corrects) {
       formError = 'A negative amount is a correction: give the number of the settled claim it corrects.';
-      return;
-    }
-    if (input.corrects && !/^\d+$/.test(input.corrects)) {
-      formError = 'Give the number of the claim it corrects.';
       return;
     }
     if (!negative && input.corrects) {
@@ -270,7 +266,7 @@
     <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} /></label>
     <label>Date <input data-testid="claim-form-date" placeholder="yyyy-mm-dd" bind:value={date} /></label>
     <label>Note <input data-testid="claim-form-note" bind:value={note} /></label>
-    <label>Corrects no. <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} /></label>
+    <label>Corrects no. <input data-testid="claim-form-corrects" bind:value={corrects} /></label>
     <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
     {#if formError}<p data-testid="claim-form-error" role="alert">{formError}</p>{/if}
   </form>

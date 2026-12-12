@@ -13,7 +13,8 @@
   let terms = $state('');
   let latePct = $state('');
   let policyDate = $state('');
-  let touched = $state({ limit: false, floor: false, terms: false, latePct: false, policyDate: false });
+  let periodNumberingFrom = $state('');
+  let touched = $state({ limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -33,6 +34,10 @@
   $effect(() => {
     const inForce = settings.policyDate;
     if (!touched.policyDate) policyDate = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.periodNumberingFrom;
+    if (!touched.periodNumberingFrom) periodNumberingFrom = inForce;
   });
   let settingsError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
@@ -68,7 +73,7 @@
     event.preventDefault();
     if (pending.settings) return;
     settingsError = '';
-    const values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
+    const values: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
     if (touched.limit) {
       const value = limit.trim();
       if (value && !LIMIT.test(value)) {
@@ -109,10 +114,18 @@
       }
       values.policyDate = value;
     }
+    if (touched.periodNumberingFrom) {
+      const value = periodNumberingFrom.trim();
+      if (value && !DATE.test(value)) {
+        settingsError = 'The period numbering from-date must be a date (yyyy-mm-dd).';
+        return;
+      }
+      values.periodNumberingFrom = value;
+    }
     pending.settings = true;
     try {
       await saveSettings(values);
-      touched = { limit: false, floor: false, terms: false, latePct: false, policyDate: false };
+      touched = { limit: false, floor: false, terms: false, latePct: false, policyDate: false, periodNumberingFrom: false };
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -149,6 +162,11 @@
         onfocus={() => (touched.policyDate = true)} oninput={() => (touched.policyDate = true)} />
     </label>
     <span>In force: <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></span>
+    <label>Period numbering from
+      <input data-testid="setting-period-numbering-from" placeholder="off" bind:value={periodNumberingFrom}
+        onfocus={() => (touched.periodNumberingFrom = true)} oninput={() => (touched.periodNumberingFrom = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></span>
     <button type="submit" data-testid="settings-save">Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
