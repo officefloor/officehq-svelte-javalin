@@ -1,0 +1,78 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+new file mode 100644
+index 0000000..5849978
+--- /dev/null
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -0,0 +1,31 @@
++<script lang="ts">
++  // The steward's dashboard: how many claims wait on a steward (PENDING, REVIEW) and how many
++  // overdue claims count, over the sheet. Each figure is worked out by the same function as the
++  // summary's status counts and the rollup's overdue count. A user who is not a steward (on the
++  // date the figures are for: under an as-of date, the role they had then) sees the cells empty.
++  import { people } from '../state/people.svelte';
++  import { statusCounts } from '../state/claims.svelte';
++  import { overdueCount } from '../state/rates.svelte';
++  import { session } from '../state/session.svelte';
++  import { roleOf } from '../state/settings.svelte';
++
++  const steward = $derived(session.user !== '' && roleOf(session.user) === 'steward');
++  const byStatus = $derived(statusCounts());
++  const countOf = (status: string) => byStatus.find((s) => s.status === status)?.count ?? 0;
++</script>
++
++<section data-testid="dashboard">
++  <h2>Steward dashboard</h2>
++  <span>PENDING <strong data-testid="dash-pending-count">{steward ? countOf('PENDING') : ''}</strong></span>
++  <span>REVIEW <strong data-testid="dash-review-count">{steward ? countOf('REVIEW') : ''}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{steward ? overdueCount(people.list) : ''}</strong></span>
++</section>
++
++<style>
++  section {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1rem;
++    align-items: baseline;
++  }
++</style>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 3f5c6b4..ee7a4de 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -15,6 +15,7 @@
+   import Settings from '../components/Settings.svelte';
+   import Summary from '../components/Summary.svelte';
+   import Header from '../components/Header.svelte';
++  import Dashboard from '../components/Dashboard.svelte';
+   import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+@@ -174,6 +175,7 @@
+ 
+   {#if session.sheet}
+     <Header />
++    <Dashboard />
+     <Consolidated />
+     <p>Sheet: <strong data-testid="sheet-current-id">{session.loaded}</strong></p>
+     <p>
+diff --git a/src/main/frontend/src/state/settings.svelte.ts b/src/main/frontend/src/state/settings.svelte.ts
+index 4fa8155..f79460a 100644
+--- a/src/main/frontend/src/state/settings.svelte.ts
++++ b/src/main/frontend/src/state/settings.svelte.ts
+@@ -224,6 +224,16 @@ export async function setRole(user: string, role: string): Promise<void> {
+   else settings.roles.push(saved);
+ }
+ 
++/** The role `user` has on the active sheet on the date its figures are worked out for (the as-of
++ *  date while one is set, with the roles and delegations the sheet had then): steward while a
++ *  delegation of the steward role covers that date, else as assigned (clerk unless one was). */
++export function roleOf(user: string): RoleName {
++  const assigned = settings.roles.find((r) => r.user === user)?.role ?? 'clerk';
++  if (assigned === 'steward') return assigned;
++  const day = sheetToday();
++  return settings.delegations.some((d) => d.user === user && d.from <= day && d.to >= day) ? 'steward' : assigned;
++}
++
+ export function fetchDelegations(sheet: string): Promise<Delegation[]> {
+   return getJson<Delegation[]>(`${base(sheet)}/delegations`);
+ }

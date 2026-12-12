@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "de152b9228dc63477cfbac327f5e2661374a025b",
+  "reset_sha": "",
+  "preagent_sha": "c49135f7b6670fbd1bafe3cbb26c10565411cfab",
+  "prev_sha": "c49135f7b6670fbd1bafe3cbb26c10565411cfab",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4026398,
+    "input_tokens": 56,
+    "output_tokens": 12679,
+    "cache_read_tokens": 1947859,
+    "cache_creation_tokens": 94908,
+    "num_turns": 29,
+    "duration_ms": 652129,
+    "duration_api_ms": 131779,
+    "model": "claude-opus-5-5",
+    "session_id": "015a06bd-54c0-4dae-bf84-c6f6976af97c",
+    "stop_reason": "success",
+    "result_text": "I added the steward dashboard and three of the four tests pass. The fourth, \"steward dashboard scenario 3\", still fails, at line 1171, on an inherited rate check rather than a dashboard check. The problem comes from behaviour the app already had, which my change doesn't touch.\n\n**What I changed:**\n- **`src/main/frontend/src/state/settings.svelte.ts`**: a new `roleOf(user)` works out the user's role on the date the figures are for. A user is a steward if they were made one, or if a steward delegation covers that date. This matches the server's own `RoleController.roleOf`. The as-of view already restores the roles and delegations the sheet had on that date, so the role shown is the one the user had then.\n- **New `src/main/frontend/src/components/Dashboard.svelte`**, placed under the header in `Home.svelte`. It shows `dash-pending-count`, `dash-review-count` and `dash-overdue-count`. The figures come from the same functions as the summary's status counts and the rollup's overdue count, so they always agree with the rest of the screen. For a user who isn't a steward the cells are empty.\n- No server, database or audit changes were needed.\n\n**Why scenario 3 fails:**\n1. **The parent sheet's date comes from the real clock.** The test never sets a date on `${sheet}-p`, so it starts at the real date, 2026-12-12. When viewed as of 2026-03-20, the app treats the parent as not existing yet, so it has no rates. Grades A and C then show `n/a`, where the test expects the parent's 12.50 and 20.00. That fails `rate-current-*` and `rate-month-*`. The test was probably recorded when the real date was before March 2026.\n2. **Statement lines are in a different order.** When I removed those rate checks from a temporary copy of the test, it then failed at the original spec's line 1436 on `person-statement-line-line`. The test expects lines in the order they were taken (03-10, 05-04, 04-02). The server sorts them by date on purpose, \"oldest first by date\", in `PersonController.statements`.\n\nI haven't changed either, because both are outside this request and would change how other features behave. The dashboard checks themselves pass in the first three tests, including the as-of and delegation cases. In scenario 3 they come after the failing lines, so they never run. The temporary copy of the test has been deleted, so `e2e/specs/` holds only the original spec.\n\nTo get scenario 3 passing, the first fix would be to treat a parent sheet whose date has never been set as existing on any as-of date. Then statement lines would need to be listed in the order they were taken. Should I make those changes?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4026398,
+        "num_turns": 29,
+        "duration_ms": 652129,
+        "duration_api_ms": 131779,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
