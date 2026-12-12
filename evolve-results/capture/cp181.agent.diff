@@ -1,0 +1,272 @@
+diff --git a/src/main/frontend/src/components/Notes.svelte b/src/main/frontend/src/components/Notes.svelte
+new file mode 100644
+index 0000000..8227799
+--- /dev/null
++++ b/src/main/frontend/src/components/Notes.svelte
+@@ -0,0 +1,47 @@
++<script lang="ts">
++  import { notes, addNote } from '../state/notes.svelte';
++
++  let text = $state('');
++  let error = $state('');
++  // A submit waiting for its answer: another submit meanwhile is ignored, so it stores one record.
++  let busy = false;
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (busy) return;
++    error = '';
++    const note = text.trim();
++    if (!note) {
++      error = 'Type the note.';
++      return;
++    }
++    busy = true;
++    try {
++      await addNote(note);
++      text = '';
++    } catch {
++      error = 'Could not add the note.';
++    } finally {
++      busy = false;
++    }
++  }
++</script>
++
++<section data-testid="notes">
++  <h2>Notes</h2>
++
++  <form data-testid="note-form" onsubmit={submit}>
++    <label>
++      Note
++      <input type="text" data-testid="note-text" bind:value={text} oninput={() => (error = '')} />
++    </label>
++    <button type="submit" data-testid="note-add">Add note</button>
++    {#if error}<p data-testid="note-error" role="alert">{error}</p>{/if}
++  </form>
++
++  <ul data-testid="note-list">
++    {#each notes.list as n (n.id)}
++      <li data-testid="note-line">{n.date} {n.user}: {n.text}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index ee7a4de..a2da1c4 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -7,6 +7,7 @@
+   import Periods from '../components/Periods.svelte';
+   import ImportOpenings from '../components/ImportOpenings.svelte';
+   import Holidays from '../components/Holidays.svelte';
++  import Notes from '../components/Notes.svelte';
+   import VoidReasons from '../components/VoidReasons.svelte';
+   import Templates from '../components/Templates.svelte';
+   import GeneratePlans from '../components/GeneratePlans.svelte';
+@@ -221,6 +222,7 @@
+     <ImportOpenings />
+     <Holidays />
+     <VoidReasons />
++    <Notes />
+     <Templates />
+     <GeneratePlans />
+     <People />
+diff --git a/src/main/frontend/src/state/notes.svelte.ts b/src/main/frontend/src/state/notes.svelte.ts
+new file mode 100644
+index 0000000..ecf0082
+--- /dev/null
++++ b/src/main/frontend/src/state/notes.svelte.ts
+@@ -0,0 +1,28 @@
++// The active sheet's notes, newest first: each with the sheet's today when it was added and who
++// added it. Under an as-of date, only those added while the sheet's today was on or before it.
++// Loaded with the sheet's people (people.svelte.ts).
++import { getJson, postJson } from '../api/http';
++
++export interface Note {
++  id: number;
++  date: string;
++  user: string;
++  text: string;
++}
++
++export const notes = $state({ sheet: '', list: [] as Note[] });
++
++function base(sheet: string): string {
++  return `/api/sheets/${encodeURIComponent(sheet)}/notes`;
++}
++
++export function fetchNotes(sheet: string): Promise<Note[]> {
++  return getJson<Note[]>(base(sheet));
++}
++
++/** Add a note; rejects when refused (blank, a viewer, an archived sheet, or as of a date). */
++export async function addNote(text: string): Promise<void> {
++  const sheet = notes.sheet;
++  const added = await postJson<Note>(base(sheet), { text });
++  if (notes.sheet === sheet && !notes.list.some((n) => n.id === added.id)) notes.list.unshift(added);
++}
+diff --git a/src/main/frontend/src/state/people.svelte.ts b/src/main/frontend/src/state/people.svelte.ts
+index e12a9ff..978f7a4 100644
+--- a/src/main/frontend/src/state/people.svelte.ts
++++ b/src/main/frontend/src/state/people.svelte.ts
+@@ -5,6 +5,7 @@ import { rates, fetchRates, fetchInherited } from './rates.svelte';
+ import { periods, fetchPeriods } from './periods.svelte';
+ import { holidays, fetchHolidays } from './holidays.svelte';
+ import { voidReasons, fetchVoidReasons } from './voidReasons.svelte';
++import { notes, fetchNotes } from './notes.svelte';
+ import { templates, fetchTemplates } from './templates.svelte';
+ import { plans, fetchPlans } from './plans.svelte';
+ import { pools, fetchPools, type PoolMember } from './pools.svelte';
+@@ -208,6 +209,8 @@ export async function loadPeople(sheet: string): Promise<void> {
+   holidays.list = [];
+   voidReasons.sheet = sheet;
+   voidReasons.list = [];
++  notes.sheet = sheet;
++  notes.list = [];
+   templates.sheet = sheet;
+   templates.list = [];
+   plans.sheet = sheet;
+@@ -227,7 +230,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   flags.sheet = '';
+   flags.list = [];
+   clearDescendants(sheet);
+-  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList] = await Promise.all([
++  const [list, claimList, rateList, periodList, settingValues, roleList, watchIds, delegationList, lockList, holidayList, tagList, voidReasonList, templateList, planList, poolList, crewList, inheritedList, descendantTotals, flagList, noteList] = await Promise.all([
+     getJson<Person[]>(base(sheet)),
+     fetchClaims(sheet),
+     fetchRates(sheet),
+@@ -247,6 +250,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+     fetchInherited(sheet),
+     fetchDescendants(sheet),
+     getJson<Flag[]>(`/api/sheets/${encodeURIComponent(sheet)}/flags`),
++    fetchNotes(sheet),
+   ]);
+   if (people.sheet !== sheet || load !== loads) return;
+   claims.list = claimList;
+@@ -257,6 +261,7 @@ export async function loadPeople(sheet: string): Promise<void> {
+   periods.list = periodList;
+   holidays.list = holidayList;
+   voidReasons.list = voidReasonList;
++  notes.list = noteList;
+   templates.list = templateList;
+   plans.list = planList;
+   pools.list = poolList;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 23e6a00..ab3b2dd 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -125,6 +125,8 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
++            config.routes.get("/api/sheets/{id}/notes", NoteController::list);
++            config.routes.post("/api/sheets/{id}/notes", NoteController::add);
+             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
+             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
+             config.routes.post("/api/sheets/{id}/pools/{name}/members", PoolController::addMember);
+diff --git a/src/main/java/net/officefloor/hq/app/NoteController.java b/src/main/java/net/officefloor/hq/app/NoteController.java
+new file mode 100644
+index 0000000..050b913
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/NoteController.java
+@@ -0,0 +1,84 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * The sheet's notes: a text added by a user, dated with the sheet's today when added. Listed newest
++ * first; under an as-of date, only the notes added while the sheet's today was on or before it.
++ */
++public final class NoteController {
++
++    private NoteController() {
++    }
++
++    public record NoteInput(String text) {
++    }
++
++    public record Note(long id, String date, String user, String text) {
++    }
++
++    /** GET /api/sheets/{id}/notes — the sheet's notes, newest first (as of the screen's date, if any). */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        LocalDate asOf = AsOfController.asOf(ctx);
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, added_on, added_by, text FROM sheet_note WHERE sheet_id = ?"
++                                + (asOf == null ? "" : " AND added_on <= ?") + " ORDER BY id DESC")) {
++            ps.setString(1, sheet);
++            if (asOf != null) {
++                ps.setDate(2, Date.valueOf(asOf));
++            }
++            List<Note> out = new ArrayList<>();
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new Note(rs.getLong(1), rs.getDate(2).toLocalDate().toString(), rs.getString(3), rs.getString(4)));
++                }
++            }
++            ctx.json(out);
++        }
++    }
++
++    /** POST /api/sheets/{id}/notes — adds a note; refused (400) when blank. */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String by = SessionController.user(ctx);
++        NoteInput body = ctx.bodyAsClass(NoteInput.class);
++        String text = body == null || body.text() == null ? "" : body.text().trim();
++        if (text.isEmpty()) {
++            throw new BadRequestResponse("A note needs a text");
++        }
++        Note note = Database.transaction(c -> {
++            // Locks the sheet's row (404 when there is none).
++            Rollup.before(c, sheet);
++            LocalDate today = SheetController.today(c, sheet);
++            long id;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO sheet_note (sheet_id, text, added_by, added_on) VALUES (?, ?, ?, ?)",
++                    Statement.RETURN_GENERATED_KEYS)) {
++                ps.setString(1, sheet);
++                ps.setString(2, text);
++                ps.setString(3, by);
++                ps.setDate(4, Date.valueOf(today));
++                ps.executeUpdate();
++                try (ResultSet keys = ps.getGeneratedKeys()) {
++                    keys.next();
++                    id = keys.getLong(1);
++                }
++            }
++            Audit.change("NOTE_ADDED", sheet, by, "text=" + text);
++            return new Note(id, today.toString(), by, text);
++        });
++        ctx.status(201).json(note);
++    }
++}
+diff --git a/src/main/resources/db/migration/V102__sheet_note.sql b/src/main/resources/db/migration/V102__sheet_note.sql
+new file mode 100644
+index 0000000..3958f48
+--- /dev/null
++++ b/src/main/resources/db/migration/V102__sheet_note.sql
+@@ -0,0 +1,10 @@
++-- The sheet's notes: a text, who added it and the sheet's today when it was added. Listed newest
++-- first; as of a date, only those added while the sheet's today was on or before it.
++CREATE TABLE sheet_note (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id   VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    text       VARCHAR(2000) NOT NULL,
++    added_by   VARCHAR(200)  NOT NULL,
++    added_on   DATE          NOT NULL
++);
++CREATE INDEX sheet_note_sheet ON sheet_note (sheet_id);
