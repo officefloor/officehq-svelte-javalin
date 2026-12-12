@@ -1,0 +1,354 @@
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index be0316d..d69c73f 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -49,6 +49,18 @@ export function setRate(sheetId: string, input: RateInput): Promise<Rate> {
+   return postJson<Rate>(base(sheetId), input);
+ }
+ 
++/** What withdrawing a rate answers: the version that applies again, or null when the rate is gone. */
++export interface RateWithdrawn {
++  grade: Grade;
++  from: string | null;
++  rate: Rate | null;
++}
++
++/** Withdraw a rate's newest version (a steward only); `from` null for the rate with no from-date. */
++export function withdrawRate(sheetId: string, grade: Grade, from: string | null): Promise<RateWithdrawn> {
++  return postJson<RateWithdrawn>(`${base(sheetId)}/withdraw`, { grade, from });
++}
++
+ /** What a candidate rate would do: how many claims' dues would differ, and the sum of the differences. */
+ export interface RatePreview {
+   count: number;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 83eaf55..27a6c09 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -22,7 +22,7 @@
+   import Header from './Header.svelte';
+   import Dashboard from './Dashboard.svelte';
+   import { listPeriods, pasteOpenings, periodOn, rolloverYear, undoRollover, type Period } from '../api/periods';
+-  import { applyRate, listInheritedRates, listRates, rateIn, type Rate } from '../api/rates';
++  import { applyRate, listInheritedRates, listRates, rateIn, type Rate, type RateWithdrawn } from '../api/rates';
+   import { session } from '../session.svelte';
+   import { shows } from '../columns.svelte';
+   import { loadMyRole, settingOn, type RoleName } from '../api/settings';
+@@ -224,6 +224,13 @@
+     else rates.push(saved);
+   }
+ 
++  function rateWithdrawn(withdrawn: RateWithdrawn): void {
++    const i = rates.findIndex((r) => r.grade === withdrawn.grade && r.from === withdrawn.from);
++    if (i < 0) return;
++    if (withdrawn.rate) rates[i] = withdrawn.rate;
++    else rates.splice(i, 1);
++  }
++
+   /** The policy date in force: the one set, else the sheet's today. */
+   const policyDate = $derived(session.policyDate || session.today);
+ 
+@@ -2266,7 +2273,7 @@
+ <Header {sheetId} peopleCount={people.length} {claims} dueTotal={dueTotal} overdueTotal={sheetOverdue.cents} mine={myFigures} myCrewTotal={myCrewTotal} {watchedDueTotal} gradeDue={gradeDueCents} settledTotal={splitTotal.settled} openTotal={splitTotal.open} {cutTotal} />
+ <Dashboard {sheetId} {claims} overdueCount={sheetOverdue.count} />
+ 
+-<Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} />
++<Rates {sheetId} {rates} {inherited} today={session.today} onsaved={rateSaved} onwithdrawn={rateWithdrawn} />
+ 
+ <Periods {sheetId} {periods} dueTotal={(p) => formatCents(periodDueCents(p))} claimsCount={periodClaimsCount} onsaved={periodSaved} />
+ 
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index fbc5c0a..1a26457 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -2,18 +2,36 @@
+   import { session } from '../session.svelte';
+   import { fig } from '../locale.svelte';
+   import { type Grade } from '../api/people';
+-  import { importRates, isPct, previewRate, rateIn, setRate, type Rate, type RatePreview } from '../api/rates';
++  import {
++    importRates,
++    isPct,
++    previewRate,
++    rateIn,
++    setRate,
++    withdrawRate,
++    type Rate,
++    type RatePreview,
++    type RateWithdrawn,
++  } from '../api/rates';
+ 
+   // The sheet's rates — each grade's rate in force on the sheet's today, and every rate set, by
+   // grade and from-date — with the form that sets one. Every rate the store returns goes to
+-  // `onsaved`, which keeps the sheet's rates.
++  // `onsaved`, which keeps the sheet's rates; a withdrawn rate goes to `onwithdrawn`.
+   let {
+     sheetId,
+     rates,
+     inherited,
+     today,
+     onsaved,
+-  }: { sheetId: string; rates: Rate[]; inherited: Rate[][]; today: string; onsaved: (rate: Rate) => void } = $props();
++    onwithdrawn,
++  }: {
++    sheetId: string;
++    rates: Rate[];
++    inherited: Rate[][];
++    today: string;
++    onsaved: (rate: Rate) => void;
++    onwithdrawn: (withdrawn: RateWithdrawn) => void;
++  } = $props();
+ 
+   const sorted = $derived(
+     [...rates].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
+@@ -91,6 +109,23 @@
+ 
+   }
+ 
++  // Withdrawing a rate (a steward only): its newest version goes, the one before it applies again.
++  // A refusal shows in the rate form's error.
++  let withdrawing = $state(false);
++
++  async function withdraw(rate: Rate): Promise<void> {
++    if (withdrawing) return;
++    formError = '';
++    withdrawing = true;
++    try {
++      onwithdrawn(await withdrawRate(sheetId, rate.grade, rate.from));
++    } catch {
++      formError = 'Could not withdraw this rate: only a steward can withdraw a rate.';
++    } finally {
++      withdrawing = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return; // a second submit before the first has answered
+@@ -229,7 +264,7 @@
+ 
+   <table data-testid="rate-list">
+     <thead>
+-      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th></tr>
++      <tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th><th></th></tr>
+     </thead>
+     <tbody>
+       {#each sorted as r (`${r.grade}-${r.from ?? 'start'}`)}
+@@ -239,6 +274,11 @@
+           <td data-testid="rate-to">{r.to ?? ''}</td>
+           <td data-testid="rate-pct">{fig(r.pct)}</td>
+           <td data-testid="rate-version">{r.version}</td>
++          <td>
++            <button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>
++              Withdraw
++            </button>
++          </td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index fc781cd..255c3ba 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -134,6 +134,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
++            config.routes.post("/api/sheets/{id}/rates/withdraw", RateController::withdraw);
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 7833cef..70b5af5 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -116,8 +116,8 @@ public final class CloneController {
+                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ? ORDER BY action",
+                 "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, forward_after) "
+                         + "SELECT ?, grade, pct, from_date, to_date, version, forward_after FROM rate WHERE sheet_id = ? ORDER BY grade, from_key",
+-                "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date) "
+-                        + "SELECT ?, grade, from_key, version, pct, from_date, to_date FROM rate_version WHERE sheet_id = ? "
++                "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date, forward_after) "
++                        + "SELECT ?, grade, from_key, version, pct, from_date, to_date, forward_after FROM rate_version WHERE sheet_id = ? "
+                         + "ORDER BY grade, from_key, version",
+                 "INSERT INTO holiday (sheet_id, holiday_date) "
+                         + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id",
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index dcb46dc..53d1050 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -257,8 +257,9 @@ public final class RateController {
+             int version = 0;
+             BigDecimal oldPct = null;
+             Date oldTo = null;
++            Long oldForwardAfter = null;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT version, pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                    "SELECT version, pct, to_date, forward_after FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, grade);
+                 ps.setDate(3, from == null ? null : Date.valueOf(from));
+@@ -267,13 +268,14 @@ public final class RateController {
+                         version = rs.getInt(1);
+                         oldPct = rs.getBigDecimal(2);
+                         oldTo = rs.getDate(3);
++                        oldForwardAfter = rs.getObject(4, Long.class);
+                     }
+                 }
+             }
+             if (oldPct != null) {
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date) "
+-                                + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
++                        "INSERT INTO rate_version (sheet_id, grade, from_key, version, pct, from_date, to_date, forward_after) "
++                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                     ps.setString(1, sheet);
+                     ps.setString(2, grade);
+                     ps.setString(3, from == null ? "start" : from.toString());
+@@ -281,6 +283,7 @@ public final class RateController {
+                     ps.setBigDecimal(5, oldPct);
+                     ps.setDate(6, from == null ? null : Date.valueOf(from));
+                     ps.setDate(7, oldTo);
++                    ps.setObject(8, oldForwardAfter, java.sql.Types.BIGINT);
+                     ps.executeUpdate();
+                 }
+                 try (PreparedStatement ps = c.prepareStatement(
+@@ -330,6 +333,128 @@ public final class RateController {
+         }
+     }
+ 
++    /** Body of POST /api/sheets/{id}/rates/withdraw; a blank or absent {@code from} means no from-date. */
++    public record WithdrawRequest(String grade, String from) {
++    }
++
++    /**
++     * What POST /api/sheets/{id}/rates/withdraw answers: the grade and from-date withdrawn, and the
++     * version that applies again, or null when the rate is gone.
++     */
++    public record WithdrawResult(String grade, String from, Rate rate) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/rates/withdraw — a steward withdraws a rate: the newest version of the
++     * grade's rate with that from-date is removed and the version before it, when there is one,
++     * applies again; with none the rate is gone. Writes RATE_WITHDRAWN with the rollup lines it
++     * changes. Anyone else is refused (403), as is a grade and from-date with no rate (404).
++     */
++    public static void withdraw(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = sheetId(ctx);
++        WithdrawRequest body = ctx.bodyAsClass(WithdrawRequest.class);
++        if (body == null || body.grade() == null || !Grades.isCode(body.grade())) {
++            throw new BadRequestResponse("A grade is one to three capital letters");
++        }
++        String grade = body.grade();
++        LocalDate from = null;
++        if (body.from() != null && !body.from().isBlank() && !"start".equals(body.from().trim())) {
++            try {
++                from = LocalDate.parse(body.from().trim());
++            } catch (DateTimeParseException e) {
++                throw new BadRequestResponse("A from-date is a date as YYYY-MM-DD");
++            }
++        }
++        String fromKey = from == null ? "start" : from.toString();
++        Date fromDate = from == null ? null : Date.valueOf(from);
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup.lockSheet(c, sheet);
++            SheetController.today(c, sheet); // refuses an unknown sheet
++            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                c.rollback();
++                throw new io.javalin.http.ForbiddenResponse("Only a steward can withdraw a rate");
++            }
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            int version;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? FOR UPDATE")) {
++                ps.setString(1, sheet);
++                ps.setString(2, grade);
++                ps.setDate(3, fromDate);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        c.rollback();
++                        throw new io.javalin.http.NotFoundResponse("No such rate");
++                    }
++                    version = rs.getInt(1);
++                }
++            }
++            // The version before the newest, when there is one.
++            BigDecimal oldPct = null;
++            Date oldTo = null;
++            Long oldForwardAfter = null;
++            int oldVersion = 0;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT version, pct, to_date, forward_after FROM rate_version "
++                            + "WHERE sheet_id = ? AND grade = ? AND from_key = ? ORDER BY version DESC LIMIT 1")) {
++                ps.setString(1, sheet);
++                ps.setString(2, grade);
++                ps.setString(3, fromKey);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        oldVersion = rs.getInt(1);
++                        oldPct = rs.getBigDecimal(2);
++                        oldTo = rs.getDate(3);
++                        oldForwardAfter = rs.getObject(4, Long.class);
++                    }
++                }
++            }
++            Rate restored = null;
++            if (oldPct != null) {
++                try (PreparedStatement ps = c.prepareStatement(
++                        "DELETE FROM rate_version WHERE sheet_id = ? AND grade = ? AND from_key = ? AND version = ?")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, grade);
++                    ps.setString(3, fromKey);
++                    ps.setInt(4, oldVersion);
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE rate SET pct = ?, to_date = ?, version = ?, forward_after = ? "
++                                + "WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                    ps.setBigDecimal(1, oldPct);
++                    ps.setDate(2, oldTo);
++                    ps.setInt(3, version - 1);
++                    ps.setObject(4, oldForwardAfter, java.sql.Types.BIGINT);
++                    ps.setString(5, sheet);
++                    ps.setString(6, grade);
++                    ps.setDate(7, fromDate);
++                    ps.executeUpdate();
++                }
++                restored = new Rate(grade, oldPct.toPlainString(), from == null ? null : from.toString(),
++                        oldTo == null ? null : oldTo.toLocalDate().toString(), version - 1,
++                        exempt(c, sheet, oldForwardAfter));
++            } else {
++                try (PreparedStatement ps = c.prepareStatement(
++                        "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, grade);
++                    ps.setDate(3, fromDate);
++                    ps.executeUpdate();
++                }
++            }
++            String entry = Audit.entry("RATE_WITHDRAWN", sheet, user, "grade=" + grade);
++            if (from != null) {
++                entry += " from=" + from;
++            }
++            Audit.commitAndRecord(c, entry,
++                    Rollup.lines(before, Rollup.take(c, sheet), sheet, user));
++            ctx.json(new WithdrawResult(grade, from == null ? null : from.toString(), restored));
++        }
++    }
++
+     /** Body of POST /api/sheets/{id}/rates/preview. */
+     public record PreviewRequest(String grade, String pct) {
+     }
+diff --git a/src/main/resources/db/migration/V127__rate_version_forward_after.sql b/src/main/resources/db/migration/V127__rate_version_forward_after.sql
+new file mode 100644
+index 0000000..ed60d91
+--- /dev/null
++++ b/src/main/resources/db/migration/V127__rate_version_forward_after.sql
+@@ -0,0 +1,4 @@
++-- A rate can be withdrawn: its newest version is removed and the version before it applies again.
++-- Each older version keeps whether it was forward-only (the value claim_added_seq stood at when it
++-- was saved), so the one restored applies to the same claims it did. NULL: it applies to every claim.
++ALTER TABLE rate_version ADD COLUMN forward_after BIGINT;
