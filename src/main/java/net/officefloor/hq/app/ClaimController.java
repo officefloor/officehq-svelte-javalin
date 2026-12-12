@@ -333,6 +333,15 @@ public final class ClaimController {
             }
             return;
         }
+        if ("remind".equals(ctx.pathParam("action"))) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                Map<String, Object> claim = remind(c, sheet, text(ctx.header("X-User")), claimId);
+                c.commit();
+                ctx.json(claim);
+            }
+            return;
+        }
         if ("resettle".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
@@ -842,6 +851,60 @@ public final class ClaimController {
                 openedBy, f.corrects, dueBy), stated, statedDue));
     }
 
+    /** The statuses a claim may be reminded in. */
+    private static final Set<String> REMINDABLE = Set.of("OPEN", "PENDING");
+
+    /**
+     * Reminds an OPEN or PENDING claim inside the caller's transaction, once per sheet-today: its
+     * reminded date becomes the sheet's today. Writes REMIND naming the claim.
+     */
+    private static Map<String, Object> remind(Connection c, String sheet, String user, long claimId)
+            throws SQLException {
+        String personName;
+        Fields f;
+        String status;
+        String number;
+        Date remindedOn;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.reminded_on "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personName = rs.getString(1);
+                f = new Fields(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getString(7));
+                status = rs.getString(5);
+                number = rs.getString(6);
+                remindedOn = rs.getDate(8);
+            }
+        }
+        if (!REMINDABLE.contains(status)) {
+            throw new ConflictResponse("A " + status + " claim cannot be reminded");
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        if (remindedOn != null && remindedOn.toLocalDate().equals(today)) {
+            throw new ConflictResponse("The claim was already reminded today");
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status = ? "
+                        + "AND (reminded_on IS NULL OR reminded_on <> ?)")) {
+            ps.setDate(1, Date.valueOf(today));
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.setString(4, status);
+            ps.setDate(5, Date.valueOf(today));
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        audit("REMIND", sheet, user, personName, f, number);
+        return read(c, sheet, claimId);
+    }
+
     /** The statuses whose claims take no more proofs. */
     private static final Set<String> NO_PROOFS = Set.of("SETTLED", "VOID");
 
@@ -990,8 +1053,9 @@ public final class ClaimController {
         Map<Long, String> splitFrom = new java.util.HashMap<>();
         Map<Long, String> lockedBy = new java.util.HashMap<>();
         java.util.Set<Long> late = new java.util.HashSet<>();
+        Map<Long, String> reminded = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1009,6 +1073,10 @@ public final class ClaimController {
                     if (rs.getBoolean(6)) {
                         late.add(rs.getLong(1));
                     }
+                    java.sql.Date remindedOn = rs.getDate(7);
+                    if (remindedOn != null) {
+                        reminded.put(rs.getLong(1), remindedOn.toLocalDate().toString());
+                    }
                 }
             }
         }
@@ -1019,6 +1087,7 @@ public final class ClaimController {
             claim.put("splitFrom", splitFrom.get((Long) claim.get("id")));
             claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
             claim.put("lateEntry", late.contains((Long) claim.get("id")));
+            claim.put("reminded", reminded.get((Long) claim.get("id")));
         }
     }
 

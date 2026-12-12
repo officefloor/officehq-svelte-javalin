@@ -17,7 +17,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The user whose open editor locks the claim for everyone else (null when it is not locked). */
   lockedBy: string | null;
   /** Whether the claim was added while its period was soft-closed. */
-  lateEntry: boolean };
+  lateEntry: boolean;
+  /** The last sheet's today a reminder was written for the claim (yyyy-mm-dd); null when never reminded. */
+  reminded: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
@@ -159,6 +161,14 @@ export async function redateClaim(id: number, date: string): Promise<Claim> {
 export async function addProof(id: number): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/proof`, {}, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** Reminds an OPEN or PENDING claim; the store refuses one in any other status, or one already reminded on the sheet's today. */
+export async function remindClaim(id: number): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/remind`, {}, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }

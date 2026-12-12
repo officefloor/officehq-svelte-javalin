@@ -5,7 +5,7 @@
     takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
@@ -277,6 +277,32 @@
       };
     } finally {
       proving = false;
+    }
+  }
+
+  let reminding = false;
+
+  async function remind(c: Claim): Promise<void> {
+    if (reminding) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    reminding = true;
+    try {
+      await remindClaim(c.id);
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? (c.status === 'OPEN' || c.status === 'PENDING'
+            ? 'The claim was already reminded today.'
+            : `A ${c.status} claim cannot be reminded.`)
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not remind a claim.'
+          : 'Could not remind the claim.',
+      };
+    } finally {
+      reminding = false;
     }
   }
 
@@ -641,7 +667,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -666,6 +692,8 @@
           <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
           <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
           <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
+          <td><span data-testid="claim-reminded">{c.reminded ?? ''}</span>
+            <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button></td>
           <td>
             <ol class="claim-log">
               {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
