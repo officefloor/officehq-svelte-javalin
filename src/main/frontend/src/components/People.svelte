@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { HttpError } from '../api/http';
   import { people, addPerson, updatePerson, GRADES, type Grade, type Person } from '../state/people.svelte';
 
   let name = $state('');
@@ -27,16 +28,24 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     error = '';
-    if (!name.trim()) {
+    const trimmed = name.trim();
+    if (!trimmed) {
       error = 'Type a name for the person.';
       return;
     }
+    const key = trimmed.toLowerCase();
+    if (people.list.some((p) => p.id !== editingId && p.name.trim().toLowerCase() === key)) {
+      error = 'That name is already in use on this sheet.';
+      return;
+    }
     try {
-      if (editingId === null) await addPerson(name, grade);
-      else await updatePerson(editingId, name, grade);
+      if (editingId === null) await addPerson(trimmed, grade);
+      else await updatePerson(editingId, trimmed, grade);
       reset();
-    } catch {
-      error = editingId === null ? 'Could not add the person.' : 'Could not save the person.';
+    } catch (e) {
+      error = e instanceof HttpError && e.status === 409
+        ? 'That name is already in use on this sheet.'
+        : editingId === null ? 'Could not add the person.' : 'Could not save the person.';
     }
   }
 </script>
