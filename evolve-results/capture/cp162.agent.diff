@@ -1,0 +1,142 @@
+diff --git a/src/main/frontend/src/components/PersonClaims.svelte b/src/main/frontend/src/components/PersonClaims.svelte
+index 300e0a1..ce98f3d 100644
+--- a/src/main/frontend/src/components/PersonClaims.svelte
++++ b/src/main/frontend/src/components/PersonClaims.svelte
+@@ -11,6 +11,7 @@
+     resettleClaim,
+     deferClaim,
+     remindClaim,
++    claimTimeline,
+     commentClaim,
+     commentLine,
+     addClaimLine,
+@@ -185,6 +186,26 @@
+     }
+   }
+ 
++  // The timeline shown for each claim, by claim id: its audit lines, newest first, read on each show.
++  let timelines = $state<Record<number, string[]>>({});
++  // Each show of a claim's timeline replaces the one before: an older answer is dropped.
++  const timelineRequests: Record<number, number> = {};
++
++  async function showTimeline(claim: Claim): Promise<void> {
++    actionError = null;
++    const mine = (timelineRequests[claim.id] ?? 0) + 1;
++    timelineRequests[claim.id] = mine;
++    delete timelines[claim.id];
++    try {
++      const lines = await claimTimeline(claim.id);
++      if (timelineRequests[claim.id] === mine) timelines[claim.id] = lines;
++    } catch {
++      if (timelineRequests[claim.id] === mine) {
++        actionError = { id: claim.id, message: 'Could not read the claim timeline.' };
++      }
++    }
++  }
++
+   // The comment typed for each claim, by claim id.
+   let commentText = $state<Record<number, string>>({});
+ 
+@@ -573,6 +594,14 @@
+             {/each}
+           </ol>
+         </td>
++        <td>
++          <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(claim)}>Timeline</button>
++          <ol data-testid="claim-timeline-lines">
++            {#each timelines[claim.id] ?? [] as line, i (i)}
++              <li data-testid="claim-timeline-line">{line}</li>
++            {/each}
++          </ol>
++        </td>
+         <td>
+           <ol data-testid="claim-comments">
+             {#each claim.comments as c, i (i)}
+diff --git a/src/main/frontend/src/state/claims.svelte.ts b/src/main/frontend/src/state/claims.svelte.ts
+index fd9b0ae..81a02fa 100644
+--- a/src/main/frontend/src/state/claims.svelte.ts
++++ b/src/main/frontend/src/state/claims.svelte.ts
+@@ -351,6 +351,11 @@ export async function remindClaim(id: number): Promise<void> {
+   if (i >= 0) claims.list[i] = saved;
+ }
+ 
++/** The audit lines about a claim, newest first, as the audit file holds them. */
++export async function claimTimeline(id: number): Promise<string[]> {
++  return getJson<string[]>(`/api/sheets/${encodeURIComponent(claims.sheet)}/claims/${id}/timeline`);
++}
++
+ /** Adds a comment to a claim, kept with the signed-in user and the sheet's today. Rejects when the
+  *  server refuses. */
+ export async function commentClaim(id: number, text: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3707a76..423fbc7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -89,6 +89,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims-bulk/reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/claims-bulk/redate", ClaimController::bulkRedate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
++            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", ClaimController::timeline);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2db53d0..c4adafd 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1410,6 +1410,55 @@ public final class ClaimController {
+         ctx.json(saved);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about the claim, newest first,
++     * each as the audit file holds it: for a numbered claim the lines carrying {@code number=<its
++     * number>}; for a claim with no number the lines without a number that name its person, amount and
++     * date together ({@code person=}, {@code amount=}, {@code date=}; the name compared as names are
++     * compared, case ignored). 404 when the sheet has no such claim.
++     */
++    public static void timeline(Context ctx) throws SQLException {
++        SessionController.user(ctx);
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        Stored stored = Database.transaction(c -> stored(c, sheet, claimId));
++        Claim claim = stored.claim();
++        String number = claim.number();
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.linesOf(sheet)) {
++            if (aboutClaim(line, number, stored.person(), claim.amount(), claim.date())) {
++                out.add(line);
++            }
++        }
++        java.util.Collections.reverse(out);
++        ctx.json(out);
++    }
++
++    /** Whether the audit {@code line} is about the claim (see {@link #timeline}). */
++    private static boolean aboutClaim(String line, String number, String person, String amount, String date) {
++        String[] fields = line.split(" ");
++        boolean numbered = false;
++        boolean personSeen = false;
++        boolean amountSeen = false;
++        boolean dateSeen = false;
++        for (int i = 1; i < fields.length; i++) {
++            String f = fields[i];
++            if (f.startsWith("number=")) {
++                if (number != null && f.equals("number=" + number)) {
++                    return true;
++                }
++                numbered = true;
++            } else if (f.startsWith("person=")) {
++                personSeen |= f.substring(7).equalsIgnoreCase(person.trim());
++            } else if (f.equals("amount=" + amount)) {
++                amountSeen = true;
++            } else if (f.equals("date=" + date)) {
++                dateSeen = true;
++            }
++        }
++        return number == null && !numbered && personSeen && amountSeen && dateSeen;
++    }
++
+     /** The new date of a claim (yyyy-mm-dd). */
+     public record RedateInput(String date) {
+     }
