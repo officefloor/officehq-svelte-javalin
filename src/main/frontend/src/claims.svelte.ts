@@ -11,7 +11,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The date an OPEN claim was deferred to (yyyy-mm-dd); null when it was never deferred. See isDeferred. */
   deferredUntil: string | null;
   /** How many proofs the claim has (0 until one is added). One due above the proof threshold in force on its date cannot be settled or approved without one. */
-  proofs: number };
+  proofs: number;
+  /** The number of the claim this one was split off (null for one that was not split off another). */
+  splitFrom: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string };
 
@@ -76,6 +78,19 @@ export async function reassignClaim(id: number, personId: number): Promise<Claim
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/reassign`, { personId }, session.user);
   if (session.sheet === sheet) claims.list = [c, ...claims.list.filter((x) => x.id !== c.id)];
   return c;
+}
+
+/** Splits `amount` off an OPEN claim into a new OPEN claim of the same person (listed as their newest);
+ *  the original keeps the rest and loses any figure a statement bound it to. The store refuses a claim
+ *  that is not OPEN, deferred or in a closed period, an amount not above 0.00 and below the claim's, or
+ *  a user whose role may not open a claim. */
+export async function splitClaim(id: number, amount: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const res = await postJson<{ original: Claim; split: Claim }>(`${base(sheet)}/claims/${id}/split`, { amount }, session.user);
+  if (session.sheet === sheet) {
+    claims.list = [res.split, ...claims.list.filter((x) => x.id !== res.split.id).map((x) => (x.id === res.original.id ? res.original : x))];
+  }
+  return res.split;
 }
 
 /** Whether a claim is deferred: OPEN and deferred to a date after the sheet's today. Until the sheet's

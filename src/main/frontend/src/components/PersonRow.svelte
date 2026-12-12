@@ -4,7 +4,7 @@
     takeStatement, retirePerson, holdPerson, addPatron, liveClaims, people, gradeOf, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, addProof, isDeferred, sumAmounts, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, splitClaim, addProof, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
@@ -278,6 +278,42 @@
     }
   }
 
+  // The amount typed to split off each claim, by claim id.
+  let splitAmounts = $state<Record<number, string>>({});
+  let splitting = false;
+
+  async function split(c: Claim): Promise<void> {
+    if (splitting) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const part = (splitAmounts[c.id] ?? '').trim();
+    if (!AMOUNT.test(part) || !/[1-9]/.test(part)) {
+      rowError = { id: c.id, message: 'Type an amount above 0.00, with up to two decimals, to split off.' };
+      return;
+    }
+    splitting = true;
+    try {
+      await splitClaim(c.id, part);
+      delete splitAmounts[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isPeriodClosed(e)
+          ? 'The claim is dated inside a closed period.'
+          : isNotAllowed(e)
+          ? 'Your role may not open a claim, so it may not split one.'
+          : e instanceof HttpError && e.status === 409
+          ? isDeferred(c) ? 'A deferred claim cannot be split.' : `A ${c.status} claim cannot be split; only an OPEN one can.`
+          : e instanceof HttpError && e.status === 400
+          ? 'The amount to split off must be above 0.00 and below the claim\'s amount.'
+          : 'Could not split the claim.',
+      };
+    } finally {
+      splitting = false;
+    }
+  }
+
   function reset(): void {
     if (rowError?.id === editingId) rowError = null;
     editingId = null;
@@ -411,7 +447,7 @@
   </form>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Period</th><th>Log</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Corrects</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Log</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -433,6 +469,7 @@
             <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></td>
           <td><span data-testid="claim-proofs">{c.proofs}</span>
             <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button></td>
+          <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
           <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
           <td>
             <ol class="claim-log">
@@ -450,6 +487,10 @@
               value={deferDates[c.id] ?? ''}
               oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+            <input data-testid="claim-split-amount" aria-label="Amount to split off" placeholder="Split off"
+              inputmode="decimal" value={splitAmounts[c.id] ?? ''}
+              oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
             <select data-testid="claim-reassign-to" aria-label="Move to"
               value={moveTo[c.id] ?? ''}
               onchange={(e) => { moveTo[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }}>
