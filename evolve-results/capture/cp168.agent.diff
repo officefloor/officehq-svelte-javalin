@@ -1,0 +1,260 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 3688519..d6f9b51 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -2,6 +2,7 @@
+   import { figure } from '../state/locale.svelte';
+   import { crews, addCrew, addCrewMember, type Crew, type CrewPerson } from '../state/crews.svelte';
+   import { people } from '../state/people.svelte';
++  import { pools } from '../state/pools.svelte';
+   import { crewDueTotal } from '../state/rates.svelte';
+ 
+   let name = $state('');
+@@ -35,12 +36,16 @@
+       formError = 'That crew is already on the sheet.';
+       return;
+     }
++    if (pools.list.some((p) => p.name === n)) {
++      formError = 'A pool of the sheet has that name.';
++      return;
++    }
+     busy = true;
+     try {
+       await addCrew(n, Number(lead));
+       name = '';
+     } catch {
+-      formError = 'Could not add the crew: it is blank, already on the sheet, or the lead is not on it.';
++      formError = 'Could not add the crew: it is blank, already on the sheet, a pool\'s name, or the lead is not on it.';
+     } finally {
+       busy = false;
+     }
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index a686225..a638f61 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -53,7 +53,9 @@
+       return;
+     }
+     if (pools.list.some((p) => p.name === n)) {
+-      formError = 'That pool is already on the sheet.';
++      formError = pools.list.some((p) => p.name === n && p.crew)
++        ? 'A crew of the sheet has that name.'
++        : 'That pool is already on the sheet.';
+       return;
+     }
+     busy = true;
+@@ -61,7 +63,7 @@
+       await addPool(n);
+       name = '';
+     } catch {
+-      formError = 'Could not add the pool: it is blank or already on the sheet.';
++      formError = 'Could not add the pool: it is blank, already on the sheet, or a crew\'s name.';
+     } finally {
+       busy = false;
+     }
+@@ -150,6 +152,9 @@
+             </li>
+           {/each}
+         </ul>
++        {#if pool.crew}
++          <p>A crew: its lead and members at equal shares.</p>
++        {:else}
+         <label>
+           Member
+           <select
+@@ -161,7 +166,7 @@
+             {#each people.list as p (p.id)}
+               <option value={String(p.id)}>{p.name}</option>
+             {/each}
+-            {#each pools.list as q (q.name)}
++            {#each pools.list.filter((q) => !q.crew) as q (q.name)}
+               <option value="pool:{q.name}">pool:{q.name}</option>
+             {/each}
+           </select>
+@@ -197,6 +202,7 @@
+         </label>
+         <button type="button" data-testid="pool-member-add" onclick={() => addMember(pool)}>Add member</button>
+         {#if errors[pool.name]}<p data-testid="pool-error" role="alert">{errors[pool.name]}</p>{/if}
++        {/if}
+       </li>
+     {/each}
+   </ul>
+diff --git a/src/main/frontend/src/state/crews.svelte.ts b/src/main/frontend/src/state/crews.svelte.ts
+index f2cc0cc..9b7107d 100644
+--- a/src/main/frontend/src/state/crews.svelte.ts
++++ b/src/main/frontend/src/state/crews.svelte.ts
+@@ -1,7 +1,8 @@
+ // The active sheet's crews, in the order added: each a name, a lead (a person of the sheet) and its
+ // members (other people of the sheet) in the order added. Loaded with the sheet's people
+-// (people.svelte.ts).
++// (people.svelte.ts). A crew is also a pool under its name (pools.svelte.ts).
+ import { getJson, postJson } from '../api/http';
++import { reloadPools } from './pools.svelte';
+ 
+ export interface CrewPerson {
+   personId: number;
+@@ -36,10 +37,12 @@ function put(sheet: string, crew: Crew): void {
+ export async function addCrew(name: string, leadId: number): Promise<void> {
+   const sheet = crews.sheet;
+   put(sheet, await postJson<Crew>(base(sheet), { name, leadId }));
++  await reloadPools();
+ }
+ 
+ /** Add a person to a crew; rejects when refused (the lead, or already in the crew). */
+ export async function addCrewMember(crew: string, personId: number): Promise<void> {
+   const sheet = crews.sheet;
+   put(sheet, await postJson<Crew>(`${base(sheet)}/${encodeURIComponent(crew)}/members`, { personId }));
++  await reloadPools();
+ }
+diff --git a/src/main/frontend/src/state/pools.svelte.ts b/src/main/frontend/src/state/pools.svelte.ts
+index 4854d7a..2fcd1dc 100644
+--- a/src/main/frontend/src/state/pools.svelte.ts
++++ b/src/main/frontend/src/state/pools.svelte.ts
+@@ -25,6 +25,9 @@ export interface Pool {
+   members: PoolMember[];
+   total: string;
+   balanced: boolean;
++  /** Whether the pool is a crew of the sheet: its members are the crew's lead and members at equal
++   *  shares, set by the crew (none are added to it as a pool). */
++  crew: boolean;
+ }
+ 
+ export const pools = $state({ sheet: '', list: [] as Pool[] });
+@@ -44,6 +47,13 @@ function put(sheet: string, pool: Pool): void {
+   else pools.list.push(pool);
+ }
+ 
++/** Re-reads the sheet's pools (a crew's change changes the pool it is). */
++export async function reloadPools(): Promise<void> {
++  const sheet = pools.sheet;
++  const list = await fetchPools(sheet);
++  if (pools.sheet === sheet) pools.list = list;
++}
++
+ /** Add a pool; rejects when refused (blank, or the name is taken). */
+ export async function addPool(name: string): Promise<void> {
+   const sheet = pools.sheet;
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+index 2d727f3..63a0a4c 100644
+--- a/src/main/java/net/officefloor/hq/app/CrewController.java
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -16,7 +16,8 @@ import java.util.Map;
+ /**
+  * The sheet's crews: each a name (unique on the sheet, not blank) with a lead, a person of the sheet,
+  * and members, other people of the sheet. The lead is never also a member, and a person is a member
+- * of a crew at most once. A crew's due-total (its lead's and members' due-totals added up) is worked
++ * of a crew at most once. A crew is also a pool of the sheet under its name (see
++ * {@link PoolController#pools}), so a crew cannot take a pool's name. A crew's due-total (its lead's and members' due-totals added up) is worked
+  * out by the screen from the people's figures.
+  */
+ public final class CrewController {
+@@ -67,6 +68,9 @@ public final class CrewController {
+             if (crewId(c, sheet, name) != null) {
+                 throw new ConflictResponse("That crew is already on the sheet");
+             }
++            if (poolNamed(c, sheet, name)) {
++                throw new ConflictResponse("A pool of the sheet has that name");
++            }
+             String lead = livePerson(c, sheet, leadId);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO crew (sheet_id, name, lead_person_id) VALUES (?, ?, ?)")) {
+@@ -201,7 +205,17 @@ public final class CrewController {
+         }
+     }
+ 
+-    private static Long crewId(Connection c, String sheet, String name) throws SQLException {
++    private static boolean poolNamed(Connection c, String sheet, String name) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++
++    static Long crewId(Connection c, String sheet, String name) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM crew WHERE sheet_id = ? AND name = ?")) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 37eac81..cd59e13 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -53,8 +53,12 @@ public final class PoolController {
+             String from, String to, boolean current) {
+     }
+ 
+-    /** A pool with its members in the order added, its total share and whether it is balanced. */
+-    public record Pool(String name, List<Member> members, String total, boolean balanced) {
++    /**
++     * A pool with its members in the order added, its total share and whether it is balanced.
++     * {@code crew}: the pool is a crew of the sheet, its members the crew's lead and members (see
++     * {@link #crewPool}); its members come from the crew, not added to it as a pool.
++     */
++    public record Pool(String name, List<Member> members, String total, boolean balanced, boolean crew) {
+     }
+ 
+     /** GET /api/sheets/{id}/pools — the sheet's pools, in the order added. */
+@@ -79,6 +83,9 @@ public final class PoolController {
+             if (poolId(c, sheet, name) != null) {
+                 throw new ConflictResponse("That pool is already on the sheet");
+             }
++            if (CrewController.crewId(c, sheet, name) != null) {
++                throw new ConflictResponse("A crew of the sheet has that name");
++            }
+             try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, name);
+@@ -87,7 +94,7 @@ public final class PoolController {
+             Audit.change("POOL_ADDED", sheet, by, "name=" + name);
+             return null;
+         });
+-        ctx.status(201).json(new Pool(name, List.of(), "0.00", false));
++        ctx.status(201).json(new Pool(name, List.of(), "0.00", false, false));
+     }
+ 
+     /**
+@@ -318,8 +325,41 @@ public final class PoolController {
+                     total = total.add(new BigDecimal(m.share()));
+                 }
+             }
+-            out.add(new Pool(e.getValue(), list, total.toPlainString(), total.compareTo(HUNDRED) == 0));
++            out.add(new Pool(e.getValue(), list, total.toPlainString(), total.compareTo(HUNDRED) == 0, false));
++        }
++        for (CrewController.Crew crew : CrewController.crews(c, sheet)) {
++            out.add(crewPool(c, crew));
+         }
+         return out;
+     }
++
++    /** Whether a person is retired now. */
++    private static boolean retired(Connection c, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT retired_from IS NOT NULL FROM person WHERE id = ?")) {
++            ps.setLong(1, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBoolean(1);
++            }
++        }
++    }
++
++    /**
++     * A crew as a pool under its name: the lead then the members, in the order added, at equal shares
++     * of 100.00 as patrons' shares are split (each 100.00 divided by how many, rounded half to even to
++     * two decimals), the remainder on the lead; so it is always balanced.
++     */
++    private static Pool crewPool(Connection c, CrewController.Crew crew) throws SQLException {
++        List<CrewController.Member> people = new ArrayList<>();
++        people.add(crew.lead());
++        people.addAll(crew.members());
++        BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(people.size()), 2, java.math.RoundingMode.HALF_EVEN);
++        BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(people.size() - 1)));
++        List<Member> members = new ArrayList<>();
++        for (int i = 0; i < people.size(); i++) {
++            CrewController.Member p = people.get(i);
++            String share = (i == 0 ? first : each).setScale(2).toPlainString();
++            members.add(new Member(p.personId(), null, p.name(), share, retired(c, p.personId()), null, null, true));
++        }
++        return new Pool(crew.name(), members, HUNDRED.toPlainString(), true, true);
++    }
+ }
