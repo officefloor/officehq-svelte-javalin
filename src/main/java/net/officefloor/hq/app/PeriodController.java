@@ -1,0 +1,102 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
+import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive. No two
+ * periods on a sheet overlap. A claim belongs to the period whose dates contain its date, or to none.
+ */
+public final class PeriodController {
+
+    private PeriodController() {
+    }
+
+    public record PeriodInput(String name, String from, String to) {
+    }
+
+    /** A period as sent to the screen; {@code from} and {@code to} are yyyy-mm-dd. */
+    public record Period(String name, String from, String to) {
+    }
+
+    /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
+    public static void list(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        List<Period> out = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
+                            rs.getDate(3).toLocalDate().toString()));
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** POST /api/sheets/{id}/periods — adds a period; refused when its name is taken or it overlaps another. */
+    public static void add(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = SessionController.user(ctx);
+        PeriodInput body = ctx.bodyAsClass(PeriodInput.class);
+        String name = body == null || body.name() == null ? "" : body.name().trim();
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("Type the period's name");
+        }
+        LocalDate from = date(body.from(), "from");
+        LocalDate to = date(body.to(), "to");
+        if (to.isBefore(from)) {
+            throw new BadRequestResponse("The to-date must be on or after the from-date");
+        }
+        Period added = Database.transaction(c -> {
+            // Locks the sheet's row (404 when there is none), so periods are added one at a time.
+            Rollup.before(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name FROM period WHERE sheet_id = ? AND (name = ? OR (from_date <= ? AND to_date >= ?))")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setDate(3, Date.valueOf(to));
+                ps.setDate(4, Date.valueOf(from));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        throw new ConflictResponse(rs.getString(1).equals(name)
+                                ? "A period with that name is already on the sheet"
+                                : "The period overlaps " + rs.getString(1));
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setDate(3, Date.valueOf(from));
+                ps.setDate(4, Date.valueOf(to));
+                ps.executeUpdate();
+            }
+            Audit.change("PERIOD_ADDED", sheet, by, "period=" + name, "from=" + from, "to=" + to);
+            return new Period(name, from.toString(), to.toString());
+        });
+        ctx.status(201).json(added);
+    }
+
+    private static LocalDate date(String raw, String which) {
+        try {
+            return LocalDate.parse(raw == null ? "" : raw.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The " + which + "-date must be yyyy-mm-dd");
+        }
+    }
+}

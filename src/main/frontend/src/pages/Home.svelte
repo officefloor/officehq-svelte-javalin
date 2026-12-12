@@ -2,6 +2,7 @@
   import { session, signIn, loadSheet, setToday } from '../state/session.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
+  import Periods from '../components/Periods.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -102,6 +103,7 @@
     </form>
 
     <Rates />
+    <Periods />
     <People />
   {:else}
     <p data-testid="home-empty">No sheet loaded yet.</p>

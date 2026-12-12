@@ -2,6 +2,7 @@
 import { getJson, postJson, HttpError } from '../api/http';
 import { claims, fetchClaims, type Claim } from './claims.svelte';
 import { rates, fetchRates } from './rates.svelte';
+import { periods, fetchPeriods } from './periods.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -34,7 +35,7 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }
 
-/** Re-read the sheet's people, their claims and the rates from the store; a reply for a sheet no longer
+/** Re-read the sheet's people, their claims, the rates and the periods from the store; a reply for a sheet no longer
  *  active is dropped. */
 export async function loadPeople(sheet: string): Promise<void> {
   people.sheet = sheet;
@@ -43,14 +44,18 @@ export async function loadPeople(sheet: string): Promise<void> {
   claims.list = [];
   rates.sheet = sheet;
   rates.list = [];
-  const [list, claimList, rateList] = await Promise.all([
+  periods.sheet = sheet;
+  periods.list = [];
+  const [list, claimList, rateList, periodList] = await Promise.all([
     getJson<Person[]>(base(sheet)),
     fetchClaims(sheet),
     fetchRates(sheet),
+    fetchPeriods(sheet),
   ]);
   if (people.sheet !== sheet) return;
   claims.list = claimList;
   rates.list = rateList;
+  periods.list = periodList;
   people.list = list;
 }
 

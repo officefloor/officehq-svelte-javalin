@@ -79,7 +79,7 @@ function keepsFigure(claim: Claim): boolean {
 
 /** A claim's figure in whole cents: its settled due, the figure its person's last statement bound it
  *  to, or its live due at the rate in force on the claim's date; null when it has none. */
-function claimDueCents(claim: Claim, grade: Grade): bigint | null {
+export function claimDueCents(claim: Claim, grade: Grade): bigint | null {
   if (claim.settledDue !== null) return BigInt(cents(claim.settledDue));
   if (claim.stated) return claim.statedDue === null ? null : BigInt(cents(claim.statedDue));
   return dueCents(cents(claim.amount), rateOn(grade, claim.date));
