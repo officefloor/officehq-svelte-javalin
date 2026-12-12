@@ -77,7 +77,7 @@ public final class Rollup {
     }
 
     /**
-     * A person's score: their settled figures (the figures of their SETTLED claims that count) divided
+     * A person's score: their settled figures (the figures of their SETTLED claims that count and correct nothing) divided
      * by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number.
      */
     private static String score(BigDecimal settled, int overdueCount) {
@@ -497,7 +497,8 @@ public final class Rollup {
                             if (isOverdue) {
                                 overdue = overdue.add(figure);
                             }
-                            if ("SETTLED".equals(cl.status())) {
+                            // The score's settled figures leave out corrections.
+                            if ("SETTLED".equals(cl.status()) && cl.corrects() == null) {
                                 settled = settled.add(figure);
                             }
                         }
