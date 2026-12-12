@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4f509a1d7bf777cc6ba0743fa2f053ae0bb6838c",
+  "reset_sha": "",
+  "preagent_sha": "74d61f49ff2955884771d935bcde2336fdcf5826",
+  "prev_sha": "74d61f49ff2955884771d935bcde2336fdcf5826",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8503260000000001,
+    "input_tokens": 36,
+    "output_tokens": 9006,
+    "cache_read_tokens": 781550,
+    "cache_creation_tokens": 64219,
+    "num_turns": 21,
+    "duration_ms": 210282,
+    "duration_api_ms": 82500,
+    "model": "claude-opus-5-5",
+    "session_id": "4f3deca8-f0e5-43c3-8afe-d36e0fa584ea",
+    "stop_reason": "success",
+    "result_text": "Bulk grading is in and working: all 4 tests in the acceptance spec pass when run with `bin/e2e`.\n\n**What you can do now:** each person row has a checkbox (`person-select`). Above the people list there's a new bar with a grade picker (`bulk-grade`), a from-date (`bulk-grade-from`, blank means the sheet's today) and a button (`bulk-grade-apply`). Once it finishes, the bar shows how many people were changed (`bulk-graded`) and clears the ticks. That count disappears while the next press is running, so two presses with the same result can still be told apart.\n\n**How each person is changed:** a new endpoint, `POST /api/sheets/{id}/people-bulk/grade`, handles the ticked people in list order rather than the order you ticked them. For each person it does what saving the person form does: it records the grade from that date and bumps the person's version. It writes the same audit lines in the same order: `PERSON_EDITED`, then that person's `ROLLUP`/`TOTALS` lines, before moving to the next person. Everything happens in one database transaction.\n\n**When it's refused:** a `person-error` message appears in the bar and nothing is saved or written to the audit file. This happens when:\n- no one is ticked,\n- the grade isn't A, B or C, or the date isn't yyyy-mm-dd,\n- a ticked person isn't on the sheet,\n- the user is a viewer or the sheet is archived (the existing server checks block it).\n\n**One small difference from the person form:** the form records nothing when you leave the date blank and the grade unchanged, but bulk grading always records the grade (from today if the date is blank). It still writes the same audit lines, and the person's grade and totals come out the same either way.\n\nThe changes are in `PersonController.java` (the endpoint), `Application.java` (its route), `state/people.svelte.ts` (the ticked people and the call to the server) and `components/People.svelte` (the checkboxes and the bar).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8503260000000001,
+        "num_turns": 21,
+        "duration_ms": 210282,
+        "duration_api_ms": 82500,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
