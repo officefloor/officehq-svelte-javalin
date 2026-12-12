@@ -9,6 +9,8 @@ export const ROLES: Role[] = ['clerk', 'steward'];
 /** The roles a user name may be assigned: a viewer sees everything and may change nothing. */
 export const ASSIGNABLE_ROLES: Role[] = ['clerk', 'steward', 'viewer'];
 export type RoleEntry = { user: string; role: Role };
+/** A delegation of the steward role to `user` by the steward `by`, from `from` to `to` (yyyy-mm-dd, inclusive). */
+export type Delegation = { id: number; user: string; from: string; to: string; by: string };
 
 export const DEFAULT_FLOOR = '1.00';
 export const DEFAULT_TERMS = 14;
@@ -44,7 +46,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
  *  which (while the sheet's today is on or after it) a claim opened is numbered within its period, or
  *  '' when off; `proofThreshold` is the two-decimal figure above which a claim's due needs a proof before
  *  it is settled or approved (the one in force on the claim's date counts), or null when there is none. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
 
 /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
 function inForceOn(values: DatedValues, date: string, start: string): string {
@@ -93,9 +95,10 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.dated = { ...NO_DATED };
     settings.permissions = { ...NO_PERMISSIONS };
     settings.roles = [];
+    settings.delegations = [];
   }
   if (!sheet) return;
-  const s = await getJson<Saved & { roles: RoleEntry[] }>(`${base(sheet)}/settings`);
+  const s = await getJson<Saved & { roles: RoleEntry[]; delegations: Delegation[] }>(`${base(sheet)}/settings`);
   if (session.sheet === sheet) {
     settings.clerkLimit = s.clerkLimit;
     settings.proofThreshold = s.proofThreshold;
@@ -110,6 +113,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.dated = s.dated;
     settings.permissions = s.permissions;
     settings.roles = s.roles;
+    settings.delegations = s.delegations;
   }
 }
 
@@ -119,6 +123,13 @@ export async function setRole(user: string, role: Role): Promise<void> {
   if (session.sheet === sheet) {
     settings.roles = [...settings.roles.filter((x) => x.user !== r.user), r].sort((a, b) => a.user.localeCompare(b.user));
   }
+}
+
+/** Delegates the steward role to `user` from `from` to `to` (blank from: the sheet's today; blank to: the from-date). */
+export async function delegate(user: string, from: string, to: string): Promise<void> {
+  const sheet = session.sheet;
+  const list = await postJson<Delegation[]>(`${base(sheet)}/delegations`, { user, from, to }, session.user);
+  if (session.sheet === sheet) settings.delegations = list;
 }
 
 /** The settings that carry a figure: each is recorded from a from-date (`<key>From`, blank: the sheet's today). */

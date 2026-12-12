@@ -36,6 +36,10 @@ public class Application {
             // A viewer may change nothing: every POST to a sheet by a viewer is refused, except
             // loading it and the bulk actions, which refuse each selected item themselves.
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
+            // A change by a user acting as a steward by delegation names, on its audit lines, the
+            // steward who delegated.
+            config.routes.before("/api/sheets/{id}/*", Application::actingFor);
+            config.routes.after("/api/sheets/{id}/*", ctx -> Audit.clearActor());
 
             // REST endpoints.
             config.routes.post("/api/signin", SheetController::signIn);
@@ -64,6 +68,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+            config.routes.post("/api/sheets/{id}/delegations", DelegationController::delegate);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
@@ -89,6 +94,12 @@ public class Application {
         try (java.sql.Connection c = Database.dataSource().getConnection()) {
             SettingsController.refuseViewer(c, sheet, user);
         }
+    }
+
+    private static void actingFor(Context ctx) {
+        Audit.clearActor();
+        String user = ctx.header("X-User") == null ? "" : ctx.header("X-User").trim();
+        Audit.setActor(ctx.pathParam("id").trim(), user);
     }
 
     private static void health(Context ctx) {

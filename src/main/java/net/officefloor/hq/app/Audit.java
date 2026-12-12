@@ -25,6 +25,24 @@ public final class Audit {
     private Audit() {
     }
 
+    /** The sheet and user of the request being handled, set per request thread. */
+    private record Actor(String sheet, String user) {
+    }
+
+    private static final ThreadLocal<Actor> ACTOR = new ThreadLocal<>();
+
+    /** Lines that only report figures: they never name the steward a change was made for. */
+    private static final java.util.Set<String> REPORTS = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    /** Sets the sheet and user whose changes this thread's request makes. */
+    static void setActor(String sheet, String user) {
+        ACTOR.set(new Actor(sheet, user));
+    }
+
+    static void clearActor() {
+        ACTOR.remove();
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static synchronized void record(String entry) {
         try {
@@ -50,7 +68,28 @@ public final class Audit {
         for (String field : fields) {
             line.append(' ').append(field);
         }
+        String delegator = delegatorFor(event, sheet, user);
+        if (delegator != null) {
+            line.append(" for=").append(delegator);
+        }
         record(line.toString());
+    }
+
+    /**
+     * The steward a change line is made for: the one who delegated the steward role to the user
+     * making the request, while the sheet's today is inside that delegation. Null otherwise, and
+     * for a line that only reports figures.
+     */
+    private static String delegatorFor(String event, String sheet, String user) {
+        Actor actor = ACTOR.get();
+        if (REPORTS.contains(event) || actor == null || !actor.sheet().equals(sheet) || !actor.user().equals(user)) {
+            return null;
+        }
+        try (java.sql.Connection c = Database.dataSource().getConnection()) {
+            return DelegationController.delegator(c, sheet, user);
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Remove the audit file. */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, setRole, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
+  import { settings, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
   import { GRADES, type Grade } from '../people.svelte';
@@ -7,6 +7,10 @@
   let roleUser = $state('');
   let roleValue = $state('');
   let roleError = $state('');
+  let delegateUser = $state('');
+  let delegateFrom = $state('');
+  let delegateTo = $state('');
+  let delegateError = $state('');
   // The fields show the values in force until edited; only the settings whose field was entered
   // (focused) or edited since the last save are saved — so saving a field cleared to what it
   // already shows still saves it.
@@ -91,7 +95,7 @@
   });
   let settingsError = $state('');
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
-  const pending = { role: false, settings: false };
+  const pending = { role: false, settings: false, delegate: false };
 
   async function submitRole(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -116,6 +120,38 @@
       roleError = 'Could not set the role.';
     } finally {
       pending.role = false;
+    }
+  }
+
+  async function submitDelegate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pending.delegate) return;
+    delegateError = '';
+    const user = delegateUser.trim();
+    const from = delegateFrom.trim();
+    const to = delegateTo.trim();
+    if (!user) {
+      delegateError = 'A user name is required.';
+      return;
+    }
+    if ((from && !DATE.test(from)) || (to && !DATE.test(to))) {
+      delegateError = 'The dates must be yyyy-mm-dd.';
+      return;
+    }
+    if (from && to && to < from) {
+      delegateError = 'The to-date must not be before the from-date.';
+      return;
+    }
+    pending.delegate = true;
+    try {
+      await delegate(user, from, to);
+      delegateUser = '';
+      delegateFrom = '';
+      delegateTo = '';
+    } catch {
+      delegateError = 'Could not delegate: only a steward can delegate the steward role.';
+    } finally {
+      pending.delegate = false;
     }
   }
 
@@ -363,4 +399,18 @@
       {/each}
     </tbody>
   </table>
+
+  <h3>Delegation</h3>
+  <form data-testid="delegate-form" onsubmit={submitDelegate} oninput={() => (delegateError = '')}>
+    <label>User <input data-testid="delegate-user" bind:value={delegateUser} /></label>
+    <label>From <input data-testid="delegate-from" placeholder="yyyy-mm-dd" bind:value={delegateFrom} /></label>
+    <label>To <input data-testid="delegate-to" placeholder="yyyy-mm-dd" bind:value={delegateTo} /></label>
+    <button type="submit" data-testid="delegate-submit">Delegate steward role</button>
+    {#if delegateError}<p data-testid="delegate-error" role="alert">{delegateError}</p>{/if}
+  </form>
+  <ul data-testid="delegations-list">
+    {#each settings.delegations as d (d.id)}
+      <li data-testid="delegate-line">{d.user} acts as a steward for {d.by} from {d.from} to {d.to}</li>
+    {/each}
+  </ul>
 </section>

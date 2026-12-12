@@ -59,6 +59,7 @@ public final class SettingsController {
             }
             Map<String, Object> m = inForce(c, sheet);
             m.put("roles", roles);
+            m.put("delegations", DelegationController.list(c, sheet));
             ctx.json(m);
         }
     }
@@ -507,6 +508,14 @@ public final class SettingsController {
 
     /** The role of a user name on a sheet: clerk unless set otherwise. */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+        if (DelegationController.delegator(c, sheet, user) != null) {
+            return STEWARD;
+        }
+        return storedRoleOf(c, sheet, user);
+    }
+
+    /** The role set for a user name on a sheet (clerk unless set otherwise), not counting delegation. */
+    static String storedRoleOf(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
             ps.setString(1, sheet);
