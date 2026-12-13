@@ -1,0 +1,64 @@
+{
+  "checkpoint": 97,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp97_monthly-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9a2e91cd03b6bc742420916b6d43295cd1378fd4",
+  "reset_sha": "",
+  "preagent_sha": "bc58b75baf1fb17c744d000d4162d0e757676909",
+  "prev_sha": "bc58b75baf1fb17c744d000d4162d0e757676909",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5597326,
+    "input_tokens": 30,
+    "output_tokens": 4119,
+    "cache_read_tokens": 569523,
+    "cache_creation_tokens": 45416,
+    "num_turns": 15,
+    "duration_ms": 301333,
+    "duration_api_ms": 59902,
+    "model": "claude-opus-5-5",
+    "session_id": "35db758b-e051-461a-8e6a-db61946ba400",
+    "stop_reason": "success",
+    "result_text": "The sheet now shows a due-total for each calendar month, and the acceptance tests pass: all 4 passed on my last two runs of `bin/e2e`.\n\nOn the first run one test (\"scenario 1\") failed. It timed out at the role form, which is before any month figure is checked and has nothing to do with this change. It passed both times after that, so I treated it as a one-off but didn't find the cause.\n\n**What it does:** under the tag totals there is now a list with one line per month (yyyy-mm, earliest first). It covers every month that any claim on the sheet is dated in, of any status. Each line shows the due of the claims dated in that month that count, in `month-<yyyy-mm>-due-total`. A month whose claims don't count shows `0.00`: drafts, void claims, and open claims on hold or for a retired person.\n\n**Built like the tag totals:** each month is a plain sum of each claim's due. Unlike the sheet's overall due total, the sheet's cap is not applied and the highest and lowest person are not left out. That's how the test's figures work out: for example, January 1.00 + February 5.75 + March 5.00 = the 11.75 overall total in the first test.\n\n**Where the change is:** it is entirely in `src/main/frontend/src/components/People.svelte`. The page already works out every total in the browser from the claims it loads, so the server, the stored data and the audit file are unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5597326,
+        "num_turns": 15,
+        "duration_ms": 301333,
+        "duration_api_ms": 59902,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp97.agent.jsonl",
+  "agent_diff_file": "cp97.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
