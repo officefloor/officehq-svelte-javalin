@@ -50,6 +50,7 @@
 
   async function saveToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (savingToday) return;
     sheetError = '';
     if (!session.sheet) return;
     savingToday = true;

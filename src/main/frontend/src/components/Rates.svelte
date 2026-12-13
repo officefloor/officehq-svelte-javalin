@@ -38,6 +38,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return;
     error = '';
     if (!validRate(pct)) {
       error = 'A rate is a percent of 0.00 or more with up to two decimals.';

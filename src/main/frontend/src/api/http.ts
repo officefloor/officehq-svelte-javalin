@@ -4,7 +4,8 @@ import { session } from '../session.svelte';
 
 /** A non-2xx response; `status` lets a caller tell one refusal from another. */
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** `body` is the response's JSON, when it sent any (a refused save may send what is stored now). */
+  constructor(message: string, readonly status: number, readonly body: unknown = null) {
     super(message);
   }
 }
@@ -14,7 +15,8 @@ async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (session.user) headers.set('X-User', session.user);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
-    throw new HttpError(`${init.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+    const body = (res.headers.get('Content-Type') ?? '').includes('json') ? await res.json().catch(() => null) : null;
+    throw new HttpError(`${init.method ?? 'GET'} ${path} -> ${res.status}`, res.status, body);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

@@ -61,6 +61,7 @@
   let changing = $state<number | null>(null);
 
   async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void'): Promise<void> {
+    if (changing === claim.id) return;
     delete rowErrors[claim.id];
     changing = claim.id;
     try {
@@ -102,6 +103,8 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    // a second submit before the first has answered is dropped, so it stores one claim, not two
+    if (saving) return;
     error = '';
     if (!validAmount(amount)) {
       error = 'An amount is a number of 0.00 or more with up to two decimals.';

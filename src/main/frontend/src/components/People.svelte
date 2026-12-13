@@ -5,7 +5,8 @@
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import { session } from '../session.svelte';
 
-  type Person = { id: number; name: string; grade: string; claims: Claim[] };
+  /** `version` goes up with every save; an editor saves against the version it loaded. */
+  type Person = { id: number; name: string; grade: string; version: number; claims: Claim[] };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -15,6 +16,8 @@
   let rates = $state<Rate[]>([]);
   let loadError = $state('');
   let editingId = $state<number | null>(null);
+  /** The version of the person the editor loaded. */
+  let editingVersion = 0;
   let formName = $state('');
   let formGrade = $state('A');
   let formError = $state('');
@@ -82,11 +85,14 @@
     editingId = person.id;
     formName = person.name;
     formGrade = person.grade;
+    editingVersion = person.version;
     formError = '';
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    // a second submit before the first has answered is dropped, so it stores nothing twice
+    if (saving) return;
     formError = '';
     if (formName.trim() === '') {
       formError = 'A name is required.';
@@ -99,11 +105,23 @@
         const added = await postJson<Person>(base, body);
         people.push(added);
       } else {
-        const saved = await putJson<Person>(`${base}/${editingId}`, body);
+        const saved = await putJson<Person>(`${base}/${editingId}`, { ...body, version: editingVersion });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       resetForm();
     } catch (err) {
+      if (err instanceof HttpError && err.status === 412 && err.body) {
+        // saved by someone else since the editor opened: show what is stored now
+        const current = err.body as Person;
+        people = people.map((p) => (p.id === current.id ? current : p));
+        if (editingId === current.id) {
+          formName = current.name;
+          formGrade = current.grade;
+          editingVersion = current.version;
+        }
+        formError = 'Someone else saved this person since you opened it; these are the current values.';
+        return;
+      }
       formError =
         err instanceof HttpError && err.status === 409
           ? 'That name is already in use on this sheet.'
