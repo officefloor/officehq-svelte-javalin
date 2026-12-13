@@ -49,6 +49,9 @@
   // Claimed counts held claims too, and leaves out corrections (claims that correct another).
   const claimed = $derived(sumAmounts(claimedClaims(person, claims).filter((c) => c.corrects === null)));
   const dueTotal = $derived(showDue(personDueCents(live, person)));
+  // How many of their claims are OPEN, and how many SETTLED.
+  const openCount = $derived(claims.filter((c) => c.status === 'OPEN').length);
+  const settledCount = $derived(claims.filter((c) => c.status === 'SETTLED').length);
   // How far the sum of their figures is above the sheet's cap (0.00 when it is not).
   const excess = $derived(showHundredths(personExcessCents(live, person)));
   // The counting claims that are OPEN past their due-by.
@@ -1446,6 +1449,8 @@
     <span>Tags <span data-testid="person-tags">{(person.tags ?? []).join(', ')}</span></span>
     <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
     {#if shows('claimed')}<span>Claimed <span data-testid="person-claimed">{fig(claimed)}</span></span>{/if}
+    <span>Open claims <span data-testid="person-claims-OPEN-count">{openCount}</span></span>
+    <span>Settled claims <span data-testid="person-claims-SETTLED-count">{settledCount}</span></span>
     {#if shows('due-total')}<span>Due <span data-testid="person-due-total">{fig(dueTotal)}</span></span>{/if}
     <span>Snapshots
       {#each person.snapshots ?? [] as line, i (i)}
