@@ -16,6 +16,7 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,7 +26,8 @@ import java.util.Map;
  * date, or to none; the screen works that out, and each open period's due-total, from these dates.
  * A closed period keeps the due-total it had when it was closed, and no claim dated in it can be
  * added, edited, opened, settled or voided (refused with 423 Locked). A steward can reopen a closed
- * period, which makes its due-total live again.
+ * period, which makes its due-total live again. Closing also fixes each person's due-total for the
+ * period (a person added later has none: 0.00), and the period's fixed due-total is their sum.
  */
 public final class PeriodController {
 
@@ -37,9 +39,11 @@ public final class PeriodController {
 
     /**
      * A period as the screen shows it: its name and its from and to dates (YYYY-MM-DD), whether it is
-     * closed, and the due-total fixed when it was closed (null while open).
+     * closed, the due-total fixed when it was closed (null while open), and the due-total fixed for
+     * each person then, by person id (empty while open).
      */
-    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal) {
+    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+            Map<Long, String> personTotals) {
     }
 
     public static void list(Context ctx) throws SQLException {
@@ -118,7 +122,19 @@ public final class PeriodController {
                     to = rs.getDate(3).toLocalDate();
                 }
             }
-            BigDecimal total = dueTotal(c, sheet, from, to);
+            Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+                    total = total.add(e.getValue());
+                    ps.setLong(1, id);
+                    ps.setLong(2, e.getKey());
+                    ps.setBigDecimal(3, e.getValue());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, total);
@@ -158,6 +174,10 @@ public final class PeriodController {
                     }
                     name = rs.getString(1);
                 }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                ps.setLong(1, id);
+                ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ?")) {
@@ -204,16 +224,20 @@ public final class PeriodController {
         }
     }
 
-    /** A period's due-total as the screen shows it: the due figures of the counting claims dated in it. */
-    private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+    /**
+     * Each person's due-total for a period as the screen shows it, by person id: the due figures of
+     * their counting claims dated in it.
+     */
+    private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
         Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
         Map<Long, List<PersonHolds.Hold>> holds = PersonHolds.bySheet(c, sheet);
-        BigDecimal total = BigDecimal.ZERO.setScale(2);
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ?")) {
+        Map<Long, BigDecimal> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    BigDecimal total = BigDecimal.ZERO.setScale(2);
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
                         LocalDate date = LocalDate.parse(claim.date());
                         if (!claim.countsLive(holds.getOrDefault(rs.getLong(1), List.of())) || date.isBefore(from) || date.isAfter(to)) {
@@ -224,10 +248,11 @@ public final class PeriodController {
                             total = total.add(figure);
                         }
                     }
+                    out.put(rs.getLong(1), total.setScale(2));
                 }
             }
         }
-        return total.setScale(2);
+        return out;
     }
 
     private static LocalDate date(String text, String which) {
@@ -247,7 +272,22 @@ public final class PeriodController {
                 while (rs.next()) {
                     out.add(new Period(rs.getLong(1), rs.getString(2),
                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
-                            rs.getBigDecimal(6) == null ? null : rs.getBigDecimal(6).setScale(2).toPlainString()));
+                            rs.getBigDecimal(6) == null ? null : rs.getBigDecimal(6).setScale(2).toPlainString(),
+                            new LinkedHashMap<>()));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT t.period_id, t.person_id, t.total FROM period_person_total t JOIN period p ON p.id = t.period_id"
+                        + " WHERE p.sheet_id = ? ORDER BY t.person_id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    for (Period p : out) {
+                        if (p.id() == rs.getLong(1)) {
+                            p.personTotals().put(rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString());
+                        }
+                    }
                 }
             }
         }

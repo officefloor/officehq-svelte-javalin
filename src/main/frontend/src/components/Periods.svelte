@@ -3,7 +3,8 @@
 
   /**
    * A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive;
-   * whether it is closed, and the due-total fixed when it was closed (null while open).
+   * whether it is closed, the due-total fixed when it was closed (null while open), and each
+   * person's due-total fixed then, by person id (empty while open; a person added later has none).
    */
   export type Period = {
     id: number;
@@ -12,6 +13,7 @@
     to: string;
     closed: boolean;
     closedTotal: string | null;
+    personTotals: Record<string, string>;
   };
 
   /** The period whose dates contain a date, or null (periods never overlap, so at most one does). */
@@ -19,9 +21,14 @@
     return periods.find((p) => p.from <= date && date <= p.to) ?? null;
   }
 
-  /** A period's due-total as shown, in cents: a closed one's fixed total, an open one's live figure. */
-  export function periodShownCents(period: Period, live: (period: Period) => number): number {
-    return period.closed && period.closedTotal !== null ? cents(period.closedTotal) : live(period);
+  /**
+   * A person's due-total for a period as shown, in cents: when the period is closed, the figure fixed
+   * for them then (0 for a person added later); while it is open, their live figure.
+   */
+  export function personPeriodShownCents(period: Period, personId: number, live: () => number): number {
+    if (!period.closed) return live();
+    const fixed = period.personTotals?.[String(personId)];
+    return fixed === undefined ? 0 : cents(fixed);
   }
 </script>
 
@@ -37,7 +44,7 @@
   }: {
     sheet: string;
     periods: Period[];
-    /** A period's due-total in cents: the due of the claims that count whose date falls in it. */
+    /** A period's due-total as shown, in cents: the sum of the people's figures for it. */
     dueTotal: (period: Period) => number;
     onsaved: (periods: Period[]) => void;
   } = $props();
@@ -51,11 +58,6 @@
   /** The error shown on a period's row after a refused action, by period id. */
   let rowErrors = $state<Record<number, string>>({});
   let closing = $state<number | null>(null);
-
-  /** A closed period shows the due-total fixed when it was closed; an open one its live figure. */
-  function shownTotal(period: Period): number {
-    return periodShownCents(period, dueTotal);
-  }
 
   async function close(period: Period): Promise<void> {
     if (closing === period.id) return;
@@ -144,7 +146,7 @@
       <li data-testid="period-row-{p.name}">
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
-        Due <strong data-testid="period-due-total">{formatCents(shownTotal(p))}</strong>
+        Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
         Closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span>
         {#if !p.closed}
           <button type="button" data-testid="period-close" disabled={closing === p.id} onclick={() => close(p)}>Close</button>

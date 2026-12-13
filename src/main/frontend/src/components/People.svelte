@@ -3,7 +3,7 @@
   import { cents, formatCents } from '../money';
   import Claims, { claimDueNowCents, counts, isOpen, overdue, roundingOf, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
-  import Periods, { periodOf, periodShownCents, type Period } from './Periods.svelte';
+  import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Settings from './Settings.svelte';
@@ -152,16 +152,24 @@
   const overdueCountAll = $derived(people.reduce((sum, p) => sum + overdueClaims(p).length, 0));
   const overdueTotalAll = $derived(people.reduce((sum, p) => sum + overdueTotal(p), 0));
 
-  /** A period's due-total in cents: the due of everyone's counting claims dated in it. */
-  function periodDueTotal(period: Period): number {
+  /** A person's live due-total for a period in cents: the due of their counting claims dated in it. */
+  function personPeriodLive(p: Person, period: Period): number {
     let sum = 0;
-    for (const p of people) {
-      for (const c of p.claims) {
-        if (!countsLive(p, c) || c.date < period.from || c.date > period.to) continue;
-        sum += claimDue(p, c) ?? 0;
-      }
+    for (const c of p.claims) {
+      if (!countsLive(p, c) || c.date < period.from || c.date > period.to) continue;
+      sum += claimDue(p, c) ?? 0;
     }
     return sum;
+  }
+
+  /** A person's due-total for a period as shown: fixed while the period is closed, live while open. */
+  function personPeriodDue(p: Person, period: Period): number {
+    return personPeriodShownCents(period, p.id, () => personPeriodLive(p, period));
+  }
+
+  /** A period's due-total in cents: the sum of everyone's figures for it. */
+  function periodDueTotal(period: Period): number {
+    return people.reduce((sum, p) => sum + personPeriodDue(p, period), 0);
   }
 
   /** Per grade: the people on it today (retired people left out) and their due-totals added up, skipping n/a. */
@@ -174,7 +182,7 @@
 
   /** Per period: its due-total as its row shows it. */
   const periodSummary = $derived(
-    periods.map((period) => ({ name: period.name, dueTotal: periodShownCents(period, periodDueTotal) })),
+    periods.map((period) => ({ name: period.name, dueTotal: periodDueTotal(period) })),
   );
 
   /** Per status: how many of the sheet's claims have it. */
@@ -617,6 +625,9 @@
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
+          {#each periods as period (period.id)}
+            <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDue(person, period))}</strong></span>
+          {/each}
           <span>Excess <strong data-testid="person-excess">{formatCents(excess(person))}</strong></span>
           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
           <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
