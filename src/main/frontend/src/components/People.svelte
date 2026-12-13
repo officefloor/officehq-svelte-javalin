@@ -1201,10 +1201,10 @@
   let pasteText = $state('');
   let pasteError = $state('');
   let pasting = $state(false);
-  /** How many claims the last paste added; null while one runs or before any. */
+  /** How many lines the last paste put through; null while one runs or before any. */
   let pasteAdded = $state<number | null>(null);
 
-  /** Paste lines of name,amount,date,note: a DRAFT claim per line, all or none. */
+  /** Paste lines of name,amount,date,note: each adds (or updates a matching DRAFT) and opens a claim, all or none. */
   async function pasteClaims(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (pasting) return;
@@ -1222,7 +1222,11 @@
           ? 'A reference (" #<reference>" at the end of a note) is already used on the sheet or repeated in the paste; nothing was added.'
           : err instanceof HttpError && err.status === 400
           ? 'Every line must be name,amount,date,note for a person on the sheet, by the claim form\'s rules; nothing was added.'
-          : 'The claims could not be added.';
+          : err instanceof HttpError && err.status === 403
+          ? 'Your role may not open these claims; nothing was added.'
+          : err instanceof HttpError && err.status === 422
+          ? 'A claim needs a note to be opened; nothing was added.'
+          : 'The claims could not be added and opened (a capped or closed period, a flag or a lock); nothing was added.';
     } finally {
       pasting = false;
     }
@@ -1382,8 +1386,8 @@
       Paste claims (name,amount,date,note per line; end a note with " #ref" for a reference)
       <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
     </label>
-    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
-    {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
+    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add and open claims</button>
+    {#if pasteAdded !== null}<p>Lines through <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 
