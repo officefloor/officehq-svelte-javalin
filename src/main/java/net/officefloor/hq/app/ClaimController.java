@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 /** A person's claims: added from the person's row and edited through the same form. */
 public final class ClaimController {
 
-    private static final Pattern NUMBER = Pattern.compile("\\d{1,9}");
+    private static final Pattern NUMBER = Pattern.compile("[^\\s]{1,600}");
 
     private static final Pattern AMOUNT = Pattern.compile("-?\\d+(\\.\\d{1,2})?");
 
@@ -48,8 +48,8 @@ public final class ClaimController {
      * of the settled claim it corrects (null unless it is a correction: a negative amount).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Integer number, String settledDue, String openedBy, boolean stated, String statedDue,
-            Integer corrects) {
+            String number, String settledDue, String openedBy, boolean stated, String statedDue,
+            String corrects) {
 
         /** A claim with a negative amount is a correction of the settled claim it names. */
         boolean correction() {
@@ -84,7 +84,7 @@ public final class ClaimController {
         }
     }
 
-    record Valid(BigDecimal amount, LocalDate date, String note, Integer corrects) {
+    record Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
     }
 
     /**
@@ -106,7 +106,7 @@ public final class ClaimController {
                 "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = 'SETTLED'")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
-            ps.setInt(3, v.corrects());
+            ps.setString(3, v.corrects());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new BadRequestResponse("A correction names a SETTLED claim of the same person");
@@ -169,7 +169,7 @@ public final class ClaimController {
             long personId;
             String person;
             String status;
-            Integer number;
+            String number;
             String settledDue;
             String openedBy;
             boolean stated;
@@ -188,7 +188,7 @@ public final class ClaimController {
                     personId = rs.getLong(1);
                     person = rs.getString(2);
                     status = rs.getString(3);
-                    number = rs.getObject(4, Integer.class);
+                    number = rs.getString(4);
                     settledDue = money(rs.getBigDecimal(5));
                     openedBy = rs.getString(6);
                     stated = rs.getBoolean(7);
@@ -305,8 +305,8 @@ public final class ClaimController {
                     }
                     current = new Claim(id, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                             rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
-                            rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)), rs.getString(10),
-                            rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getObject(13, Integer.class));
+                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(10),
+                            rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getString(13));
                     person = rs.getString(6);
                     grades = PersonGrades.of(c, sheet, rs.getLong(9));
                 }
@@ -337,8 +337,8 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim's status was changed meanwhile");
                 }
             }
-            Integer number = switch (action) {
-                case OPEN -> nextNumber(c, sheet);
+            String number = switch (action) {
+                case OPEN -> nextNumber(c, sheet, LocalDate.parse(current.date()));
                 case VOID, SETTLE -> current.number();
             };
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
@@ -374,11 +374,39 @@ public final class ClaimController {
     }
 
     /**
-     * The sheet's next claim number. The counter's row stays locked until the transaction ends, so
-     * claims opened at the same moment are numbered one after the other; a rolled-back open gives
-     * its number back, so there are no gaps.
+     * The next number for a claim opened now and dated on a date. While the sheet's period numbering
+     * is on (set, and the sheet's today on or after it) it is the next of the claim's period
+     * sequence, <period name>-<n> (X-<n> for a claim in no period); otherwise the sheet's next
+     * sheet-wide number. A counter's row stays locked until the transaction ends, so claims opened
+     * at the same moment are numbered one after the other; a rolled-back open gives its number
+     * back, so there are no gaps.
      */
-    private static int nextNumber(Connection c, String sheet) throws SQLException {
+    private static String nextNumber(Connection c, String sheet, LocalDate claimDate) throws SQLException {
+        LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
+        if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
+            String prefix = PeriodController.periodName(c, sheet, claimDate);
+            if (prefix == null) {
+                prefix = "X";
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "MERGE INTO period_number p USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(500)))) v (sheet_id, prefix)"
+                            + " ON p.sheet_id = v.sheet_id AND p.prefix = v.prefix"
+                            + " WHEN MATCHED THEN UPDATE SET p.last = p.last + 1"
+                            + " WHEN NOT MATCHED THEN INSERT (sheet_id, prefix, last) VALUES (v.sheet_id, v.prefix, 1)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, prefix);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last FROM period_number WHERE sheet_id = ? AND prefix = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, prefix);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    return prefix + "-" + rs.getInt(1);
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
             ps.setString(1, sheet);
@@ -388,7 +416,7 @@ public final class ClaimController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return rs.getInt(1);
+                return String.valueOf(rs.getInt(1));
             }
         }
     }
@@ -420,8 +448,8 @@ public final class ClaimController {
                 while (rs.next()) {
                     Claim cl = new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)), rs.getString(9),
-                            rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getObject(12, Integer.class));
+                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12));
                     out.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
                 }
             }
@@ -429,7 +457,7 @@ public final class ClaimController {
         return out;
     }
 
-    private static Claim claim(long id, long personId, Valid v, String status, Integer number,
+    private static Claim claim(long id, long personId, Valid v, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue) {
         return new Claim(id, personId, v.amount().toPlainString(), v.date().toString(), v.note(), status, number,
                 settledDue, openedBy, stated, statedDue, v.corrects());
@@ -509,7 +537,7 @@ public final class ClaimController {
                     "SELECT claim_date FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ?")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, claim.personId());
-                ps.setInt(3, claim.corrects());
+                ps.setString(3, claim.corrects());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         date = rs.getDate(1).toLocalDate();
@@ -547,12 +575,12 @@ public final class ClaimController {
         }
         String note = form.note() == null ? "" : form.note().trim();
         String correctsText = form.corrects() == null ? "" : form.corrects().trim();
-        Integer corrects = null;
+        String corrects = null;
         if (!correctsText.isEmpty()) {
             if (!NUMBER.matcher(correctsText).matches()) {
                 throw new BadRequestResponse("A correction names the number of the claim it corrects");
             }
-            corrects = Integer.valueOf(correctsText);
+            corrects = correctsText;
         }
         return new Valid(new BigDecimal(amount).setScale(2), date, note, corrects);
     }

@@ -43,7 +43,8 @@ public final class SettingsController {
     }
 
     /** The settings to save; a key left null is not saved (and not recorded). */
-    public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+    public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+            String periodNumberingFrom) {
     }
 
     public record Role(String user, String role) {
@@ -51,7 +52,7 @@ public final class SettingsController {
 
     /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms, the late percent. */
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
-            String policyDate) {
+            String policyDate, String periodNumberingFrom) {
     }
 
     public static void get(Context ctx) throws SQLException {
@@ -119,6 +120,16 @@ public final class SettingsController {
             }
         }
         LocalDate policy = policyDate;
+        String numberingText = form == null || form.periodNumberingFrom() == null ? null : form.periodNumberingFrom().trim();
+        LocalDate numberingDate = null;
+        if (numberingText != null && !numberingText.isEmpty()) {
+            try {
+                numberingDate = LocalDate.parse(numberingText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("Period numbering from is a date (YYYY-MM-DD), or blank for off");
+            }
+        }
+        LocalDate numberingFrom = numberingDate;
         // a blank late percent takes its default
         BigDecimal latePct = lateText == null ? null
                 : lateText.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(lateText).setScale(2);
@@ -174,6 +185,15 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=policy-date",
                         "value=" + (policy == null ? "" : policy.toString()));
             }
+            if (numberingText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET period_numbering_from = ? WHERE id = ?")) {
+                    ps.setDate(1, numberingFrom == null ? null : Date.valueOf(numberingFrom));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=period-numbering-from",
+                        "value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
+            }
             // the floor moves every live due, and with them the figures
             Rollup.audit(c, sheet, user, before);
             ctx.json(settings(c, sheet));
@@ -203,6 +223,16 @@ public final class SettingsController {
     /** The sheet's policy date as set, or null when it is blank (then the sheet's today is used). */
     static LocalDate policyDateSet(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
+
+    /** The sheet's period numbering from-date, or null when it is off. */
+    static LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
@@ -266,9 +296,11 @@ public final class SettingsController {
         }
         BigDecimal limit = clerkLimit(c, sheet);
         LocalDate policy = policyDateSet(c, sheet);
+        LocalDate numbering = periodNumberingFrom(c, sheet);
         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
                 floor(c, sheet).toPlainString(), terms(c, sheet),
-                latePct(c, sheet).toPlainString(), policy == null ? "" : policy.toString());
+                latePct(c, sheet).toPlainString(), policy == null ? "" : policy.toString(),
+                numbering == null ? "" : numbering.toString());
     }
 
     private static String sheetId(Context ctx) {

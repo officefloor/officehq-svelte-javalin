@@ -4,7 +4,7 @@
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     /** Given when the claim is opened; null for a draft or a voided claim. */
-    number: number | null;
+    number: string | null;
     /** The due fixed when the claim was settled; null otherwise (and when settled with no rate). */
     settledDue: string | null;
     /** The user who opened the claim; null until it is opened. They may not settle it. */
@@ -14,7 +14,7 @@
     /** The figure the last statement bound this claim to (null when that was n/a). */
     statedDue: string | null;
     /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
-    corrects: number | null };
+    corrects: string | null };
 
   /** Only open and settled claims count toward claimed, due-total and every total. */
   export function counts(claim: Claim): boolean {
@@ -55,7 +55,7 @@
    * (`correctedDate`), not its own.
    */
   export function roundingOf(claim: Claim, policyDate: string, today: string | null,
-      correctedDate: (number: number) => string | null): Rounding {
+      correctedDate: (number: string) => string | null): Rounding {
     const policy = policyDate !== '' ? policyDate : today;
     const date = claim.corrects !== null ? (correctedDate(claim.corrects) ?? claim.date) : claim.date;
     return policy !== null && date < policy ? 'half-up' : 'half-even';
@@ -138,7 +138,7 @@
   }
 
   /** The date of the person's claim with a number, or null when there is none. */
-  function correctedDate(number: number): string | null {
+  function correctedDate(number: string): string | null {
     return claims.find((c) => c.number === number)?.date ?? null;
   }
 
@@ -196,7 +196,7 @@
     amount = claim.amount;
     date = claim.date;
     note = claim.note;
-    corrects = claim.corrects === null ? '' : String(claim.corrects);
+    corrects = claim.corrects === null ? '' : claim.corrects;
     error = '';
     delete rowErrors[claim.id];
   }
@@ -218,7 +218,7 @@
       return;
     }
     const negative = amount.trim().startsWith('-') && cents(amount) < 0;
-    if (negative && !/^\d+$/.test(corrects.trim())) {
+    if (negative && !/^\S+$/.test(corrects.trim())) {
       error = 'A negative amount is a correction: give the number of the settled claim it corrects.';
       return;
     }

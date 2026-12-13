@@ -9,7 +9,10 @@
     latePct: string;
     /** The policy date (YYYY-MM-DD; '' when blank: the sheet's today). A claim dated before it
      *  rounds half up, on or after it half to even. */
-    policyDate: string };
+    policyDate: string;
+    /** Period numbering from (YYYY-MM-DD; '' when off). While set and the sheet's today is on or
+     *  after it, a claim opened is numbered within its period (P2-1; X-1 for no period). */
+    periodNumberingFrom: string };
 </script>
 
 <script lang="ts">
@@ -32,7 +35,8 @@
     onsettings: (settings: SheetSettings) => void;
   } = $props();
 
-  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '' });
+  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+    periodNumberingFrom: '' });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -52,6 +56,8 @@
   let latePctTyped = $state(false);
   let policyDate = $state('');
   let policyDateTyped = $state(false);
+  let periodNumberingFrom = $state('');
+  let periodNumberingFromTyped = $state(false);
   let settingsError = $state('');
   let settingsSaving = $state(false);
 
@@ -71,6 +77,8 @@
         latePctTyped = false;
         policyDate = loaded.policyDate;
         policyDateTyped = false;
+        periodNumberingFrom = loaded.periodNumberingFrom;
+        periodNumberingFromTyped = false;
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
@@ -132,6 +140,11 @@
       settingsError = "A policy date is a date (YYYY-MM-DD), or blank for the sheet's today.";
       return;
     }
+    const numberingValue = periodNumberingFrom.trim();
+    if (periodNumberingFromTyped && numberingValue !== '' && !validDate(numberingValue)) {
+      settingsError = 'Period numbering from is a date (YYYY-MM-DD), or blank for off.';
+      return;
+    }
     settingsSaving = true;
     try {
       settings = await putJson<SheetSettings>(url, {
@@ -140,9 +153,12 @@
         terms: termsTyped ? termsValue : null,
         latePct: latePctTyped ? lateValue : null,
         policyDate: policyDateTyped ? policyValue : null,
+        periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
       });
       policyDate = settings.policyDate;
       policyDateTyped = false;
+      periodNumberingFrom = settings.periodNumberingFrom;
+      periodNumberingFromTyped = false;
       latePct = settings.latePct;
       latePctTyped = false;
       clerkLimit = settings.clerkLimit ?? '';
@@ -229,6 +245,19 @@
         }}
       />
     </label>
+    <label>
+      Period numbering from
+      <input
+        data-testid="setting-period-numbering-from"
+        placeholder="blank: off"
+        bind:value={periodNumberingFrom}
+        onfocus={() => (periodNumberingFromTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          periodNumberingFromTyped = true;
+        }}
+      />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -237,6 +266,7 @@
   <p>Terms now <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
   <p>Late percent now <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
+  <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>
