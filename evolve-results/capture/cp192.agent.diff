@@ -1,0 +1,112 @@
+diff --git a/src/main/frontend/src/components/CrewRow.svelte b/src/main/frontend/src/components/CrewRow.svelte
+index b7c7769..c18b3be 100644
+--- a/src/main/frontend/src/components/CrewRow.svelte
++++ b/src/main/frontend/src/components/CrewRow.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { HttpError } from '../api/http';
+-  import { people } from '../people.svelte';
++  import { people, displayName } from '../people.svelte';
+   import { addCrewMember, crewDueTotal, type Crew } from '../crews.svelte';
+ 
+   let { crew }: { crew: Crew } = $props();
+@@ -11,6 +11,9 @@
+   let submitting = false;
+ 
+   const dueTotal = $derived(crewDueTotal(crew));
++  // The lead as the screen shows a name: with their grade in force on the sheet's today.
++  const leadPerson = $derived(people.list.find((p) => p.id === crew.leadId));
++  const leadShown = $derived(leadPerson ? displayName(leadPerson) : crew.lead);
+ 
+   async function add(): Promise<void> {
+     if (submitting) return;
+@@ -43,7 +46,7 @@
+ 
+ <li data-testid="crew-row-{crew.name}">
+   <span data-testid="crew-name">{crew.name}</span>
+-  Lead <span data-testid="crew-lead">{crew.lead}</span>
++  Lead <span data-testid="crew-lead">{leadShown}</span>
+   Due <span data-testid="crew-due-total">{fig(dueTotal)}</span>
+   <ul>
+     {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index cefff68..6541e50 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -4,7 +4,7 @@
+   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
+   import { untrack } from 'svelte';
+   import {
+-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, selectedPeople, type Person,
++    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
+   } from '../people.svelte';
+   import {
+     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+@@ -53,9 +53,9 @@
+   });
+   const patronNames = $derived(
+     patrons
+-      .map((p, i) => ({ name: p.name, share: shares[i] }))
++      .map((p, i) => ({ name: p.name, shown: displayName(p), share: shares[i] }))
+       .sort((a, b) => a.name.localeCompare(b.name))
+-      .map((x) => `${x.name} ${showHundredths(x.share)}`)
++      .map((x) => `${x.shown} ${showHundredths(x.share)}`)
+       .join(', '),
+   );
+   // Backing: over the patrons, the frozen figures of their SETTLED claims dated within the
+@@ -1185,7 +1185,7 @@
+     <input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+       checked={selectedPeople.has(person.id)}
+       onchange={(e) => (e.currentTarget.checked ? selectedPeople.add(person.id) : selectedPeople.delete(person.id))} />
+-    <span data-testid="person-name">{person.name}</span>
++    <span data-testid="person-name">{displayName(person)}</span>
+     <button type="button" data-testid="person-move-up" aria-label="Move up" onclick={() => move('up')}>↑</button>
+     <button type="button" data-testid="person-move-down" aria-label="Move down" onclick={() => move('down')}>↓</button>
+     {#if shows('aliases')}<span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>{/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index af6e6b5..be42fed 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -93,6 +93,13 @@ export function gradeOf(person: Person): Grade | undefined {
+   return gradeOn(person, session.today);
+ }
+ 
++/** The person's name as the screen shows it: "name (grade in force on the sheet's today)", or
++ *  the plain name while no grade is in force. Selects, exports and audit lines use the plain name. */
++export function displayName(person: Person): string {
++  const grade = gradeOf(person);
++  return grade ? `${person.name} (${grade})` : person.name;
++}
++
+ /** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
+ export const view = $state({ showRetired: false, sortBy: 'added' as SortKey });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 1ea00cf..eb70f71 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -20,7 +20,7 @@ public final class SearchController {
+ 
+     /**
+      * GET /api/sheets/{id}/tree-search?q=text — every person of the sheet's tree whose name or an
+-     * alias contains the text (case ignored), as "sheet name due-total" lines: this sheet's people
++     * alias contains the text (case ignored), as "sheet name (grade) due-total" lines, the grade being the one in force on that sheet's today,: this sheet's people
+      * first in list order, then the other sheets' by sheet id.
+      */
+     public static void treeSearch(Context ctx) throws SQLException {
+@@ -38,9 +38,13 @@ public final class SearchController {
+             }
+             for (String s : order) {
+                 Set<Long> byAlias = aliasMatches(c, s, needle);
++                java.time.LocalDate today = SheetController.today(c, s);
++                Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, s);
+                 for (Rollup.PersonDue p : Rollup.personDues(c, s)) {
+                     if (p.name().toLowerCase(Locale.ROOT).contains(needle) || byAlias.contains(p.id())) {
+-                        lines.add(s + " " + p.name() + " " + (p.due() == null ? "n/a" : p.due().setScale(2).toPlainString()));
++                        String grade = PersonController.gradeOn(grades.getOrDefault(p.id(), List.of()), today);
++                        String shown = grade == null ? p.name() : p.name() + " (" + grade + ")";
++                        lines.add(s + " " + shown + " " + (p.due() == null ? "n/a" : p.due().setScale(2).toPlainString()));
+                     }
+                 }
+             }
