@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
@@ -1037,27 +1038,27 @@
     <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
     <span>Tags <span data-testid="person-tags">{(person.tags ?? []).join(', ')}</span></span>
     <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
-    <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
-    <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+    <span>Claimed <span data-testid="person-claimed">{fig(claimed)}</span></span>
+    <span>Due <span data-testid="person-due-total">{fig(dueTotal)}</span></span>
     <span>Snapshots
       {#each person.snapshots ?? [] as line, i (i)}
         <span data-testid="person-snapshot-line">{line}</span>
       {/each}
     </span>
-    <span>Settled <span data-testid="person-settled-total">{showHundredths(settledOpen.settled)}</span></span>
-    <span>Open <span data-testid="person-open-total">{showHundredths(settledOpen.open)}</span></span>
+    <span>Settled <span data-testid="person-settled-total">{fig(showHundredths(settledOpen.settled))}</span></span>
+    <span>Open <span data-testid="person-open-total">{fig(showHundredths(settledOpen.open))}</span></span>
     {#each periods.list as period (period.id)}
-      <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{showHundredths(personPeriodDueCents(period, person))}</span></span>
+      <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(showHundredths(personPeriodDueCents(period, person)))}</span></span>
     {/each}
-    <span>Excess <span data-testid="person-excess">{excess}</span></span>
-    <span>Cut total <span data-testid="person-cut-total">{showHundredths(personCutCents(person.id))}</span></span>
+    <span>Excess <span data-testid="person-excess">{fig(excess)}</span></span>
+    <span>Cut total <span data-testid="person-cut-total">{fig(showHundredths(personCutCents(person.id)))}</span></span>
     <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
-      totalling <span data-testid="person-overdue-total">{showHundredths(overdue.cents)}</span></span>
-    <span>Aged 0–30 <span data-testid="person-aged-0-30">{showHundredths(aged.upTo30)}</span>,
-      31–60 <span data-testid="person-aged-31-60">{showHundredths(aged.upTo60)}</span>,
-      61+ <span data-testid="person-aged-61">{showHundredths(aged.over60)}</span></span>
+      totalling <span data-testid="person-overdue-total">{fig(showHundredths(overdue.cents))}</span></span>
+    <span>Aged 0–30 <span data-testid="person-aged-0-30">{fig(showHundredths(aged.upTo30))}</span>,
+      31–60 <span data-testid="person-aged-31-60">{fig(showHundredths(aged.upTo60))}</span>,
+      61+ <span data-testid="person-aged-61">{fig(showHundredths(aged.over60))}</span></span>
     <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
-    <span>Last stated <span data-testid="person-stated-total">{person.statementCount === 0 ? '' : (person.statedTotal ?? NA)}</span>
+    <span>Last stated <span data-testid="person-stated-total">{fig(person.statementCount === 0 ? '' : (person.statedTotal ?? NA))}</span>
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
     <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
       from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
@@ -1090,7 +1091,7 @@
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
     <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
     <span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>
-    <span>Backing <span data-testid="person-backing">{backing}</span></span>
+    <span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>
     <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
       <option value="">Choose a patron…</option>
       {#each candidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
@@ -1135,10 +1136,10 @@
             checked={selectedClaims.has(c.id)}
             onchange={(e) => (e.currentTarget.checked ? selectedClaims.add(c.id) : selectedClaims.delete(c.id))} /></td>
           <td data-testid="claim-number">{c.number ?? ''}</td>
-          <td data-testid="claim-amount">{c.amount}</td>
+          <td data-testid="claim-amount">{fig(c.amount)}</td>
           <td data-testid="claim-date">{c.date}</td>
           <td data-testid="claim-note">{c.note}</td>
-          <td data-testid="claim-due">{showDue(claimDueCents(c, person))}</td>
+          <td data-testid="claim-due">{fig(showDue(claimDueCents(c, person)))}</td>
           <td data-testid="claim-due-by">{dueBy(c)}</td>
           <td data-testid="claim-overdue">{isOverdue(c, person) ? 'yes' : 'no'}</td>
           <td data-testid="claim-status">{c.status}</td>

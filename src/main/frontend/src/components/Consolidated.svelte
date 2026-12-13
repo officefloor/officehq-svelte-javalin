@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { people } from '../people.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals.svelte';
@@ -26,7 +27,7 @@
   <p>
     Consolidated (this sheet and its descendants):
     people <strong data-testid="consolidated-people-count">{peopleCount}</strong>,
-    due total <strong data-testid="consolidated-due-total">{dueTotal}</strong>,
-    overdue total <strong data-testid="consolidated-overdue-total">{overdueTotal}</strong>
+    due total <strong data-testid="consolidated-due-total">{fig(dueTotal)}</strong>,
+    overdue total <strong data-testid="consolidated-overdue-total">{fig(overdueTotal)}</strong>
   </p>
 </section>

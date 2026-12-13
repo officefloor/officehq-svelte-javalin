@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
   import { addPlan, plansOf } from '../plans.svelte';
   import { session } from '../session.svelte';
@@ -63,7 +64,7 @@
   <ul data-testid="plans-list">
     {#each list as plan (plan.id)}
       <li data-testid="plan-row-{plan.id}">
-        Plan <span data-testid="plan-amount-shown">{plan.amount}</span>
+        Plan <span data-testid="plan-amount-shown">{fig(plan.amount)}</span>
         from <span data-testid="plan-start">{plan.start}</span>
         {#if plan.day != null}
           monthly on day <span data-testid="plan-day">{plan.day}</span>

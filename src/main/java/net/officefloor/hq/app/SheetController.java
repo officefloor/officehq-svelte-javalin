@@ -28,12 +28,12 @@ public final class SheetController {
     }
 
     /** POST /api/signin {name} — there is no password; the trimmed name is the user. */
-    public static void signIn(Context ctx) {
+    public static void signIn(Context ctx) throws SQLException {
         String name = text(ctx.bodyAsClass(Map.class).get("name"));
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
-        ctx.json(Map.of("user", name));
+        ctx.json(Map.of("user", name, "locale", LocaleController.of(name)));
     }
 
     /** POST /api/sheets/{id}/load — loads a sheet, starting an empty one if never used. */

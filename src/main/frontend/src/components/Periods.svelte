@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
   import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
@@ -181,10 +182,10 @@
           <td data-testid="period-name">{p.name}</td>
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
-          <td data-testid="period-due-total">{showDue(periodDueCents(p))}</td>
+          <td data-testid="period-due-total">{fig(showDue(periodDueCents(p)))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
-          <td data-testid="period-cap">{p.cap ?? ''}</td>
+          <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>

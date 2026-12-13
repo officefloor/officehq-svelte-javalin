@@ -238,6 +238,8 @@ public final class PlanController {
                         } catch (HttpResponseException e) {
                             continue;       // refused by the claim form's rules: tried again next time
                         }
+                        // A viewer may generate only when there is nothing to make: making a claim is refused.
+                        SettingsController.refuseViewer(c, sheet, user);
                         Map<String, Object> claim = ClaimController.insert(c, sheet, user, p.personId(), name, f);
                         try (PreparedStatement ps = c.prepareStatement(
                                 "INSERT INTO plan_claim (sheet_id, plan_id, plan_date, claim_id) VALUES (?, ?, ?, ?)")) {

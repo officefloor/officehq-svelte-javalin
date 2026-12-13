@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { people, liveClaims, isActive, gradeOf, GRADES } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
   import { statusCounts, classicSheetDueCents } from '../totals.svelte';
@@ -56,7 +57,7 @@
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
-          <td data-testid="summary-grade-{g.grade}-due-total">{g.total}</td>
+          <td data-testid="summary-grade-{g.grade}-due-total">{fig(g.total)}</td>
           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
@@ -68,8 +69,8 @@
       {#each byPeriod as { p, total, change } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{total}</td>
-          <td data-testid="summary-period-{p.name}-change">{change}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{fig(total)}</td>
+          <td data-testid="summary-period-{p.name}-change">{fig(change)}</td>
         </tr>
       {/each}
     </tbody>
@@ -106,10 +107,10 @@
       {#each classicPeriods as { p, total } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="classic-period-{p.name}-due-total">{total}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{fig(total)}</td>
         </tr>
       {/each}
     </tbody>
   </table>
-  <p>Sheet due total: <span data-testid="classic-due-total">{classicTotal}</span></p>
+  <p>Sheet due total: <span data-testid="classic-due-total">{fig(classicTotal)}</span></p>
 </section>

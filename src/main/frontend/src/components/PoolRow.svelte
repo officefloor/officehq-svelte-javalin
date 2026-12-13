@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
   import { people } from '../people.svelte';
   import { pools, addPoolMember, memberKey, SHARE, type Pool } from '../pools.svelte';
@@ -68,14 +69,14 @@
 
 <li data-testid="pool-row-{pool.name}">
   <span data-testid="pool-name">{pool.name}</span>
-  Total <span data-testid="pool-total-share">{pool.totalShare}</span>
+  Total <span data-testid="pool-total-share">{fig(pool.totalShare)}</span>
   Balanced <span data-testid="pool-balanced">{pool.balanced ? 'yes' : 'no'}</span>
   <ul>
     {#each pool.members as m (memberKey(m))}
       <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
         <span data-testid="pool-member-name">{m.name}</span>
-        <span data-testid="pool-share">{m.share}</span>
-        <span data-testid="pool-cut">{m.cut ?? ''}</span>
+        <span data-testid="pool-share">{fig(m.share)}</span>
+        <span data-testid="pool-cut">{fig(m.cut ?? '')}</span>
         {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
         {#if !m.active}<span data-testid="pool-member-inactive">not in force</span>{/if}
         {#if m.retired}<span data-testid="pool-member-retired">retired</span>{/if}

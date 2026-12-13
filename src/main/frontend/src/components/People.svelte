@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
@@ -574,24 +575,24 @@
     {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 
-  <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
-  <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
-  <p>Settled total: <strong data-testid="rollup-settled-total">{settledOpen.settled}</strong></p>
-  <p>Open total: <strong data-testid="rollup-open-total">{settledOpen.open}</strong></p>
-  <p>Cut total: <strong data-testid="rollup-cut-total">{sheetCutTotal()}</strong></p>
+  <p>Claimed total: <strong data-testid="rollup-claimed-total">{fig(claimedTotal)}</strong></p>
+  <p>Due total: <strong data-testid="rollup-due-total">{fig(dueTotal)}</strong></p>
+  <p>Settled total: <strong data-testid="rollup-settled-total">{fig(settledOpen.settled)}</strong></p>
+  <p>Open total: <strong data-testid="rollup-open-total">{fig(settledOpen.open)}</strong></p>
+  <p>Cut total: <strong data-testid="rollup-cut-total">{fig(sheetCutTotal())}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
-    totalling <strong data-testid="rollup-overdue-total">{overdue.total}</strong></p>
+    totalling <strong data-testid="rollup-overdue-total">{fig(overdue.total)}</strong></p>
   {#if tagTotals.length > 0}
     <p>Due by tag:
       {#each tagTotals as t (t.tag)}
-        <span>{t.tag} <strong data-testid="tag-{t.tag}-due-total">{t.total}</strong></span>
+        <span>{t.tag} <strong data-testid="tag-{t.tag}-due-total">{fig(t.total)}</strong></span>
       {/each}
     </p>
   {/if}
   {#if monthTotals.length > 0}
     <p>Due by month:
       {#each monthTotals as m (m.month)}
-        <span>{m.month} <strong data-testid="month-{m.month}-due-total">{m.total}</strong></span>
+        <span>{m.month} <strong data-testid="month-{m.month}-due-total">{fig(m.total)}</strong></span>
       {/each}
     </p>
   {/if}

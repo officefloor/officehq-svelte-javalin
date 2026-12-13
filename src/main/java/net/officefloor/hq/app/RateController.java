@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 public final class RateController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
-    private static final Pattern PCT = Pattern.compile("\\d{1,4}(\\.\\d{1,2})?");
+    private static final Pattern PCT = Pattern.compile("\\d{1,8}(\\.\\d{1,2})?");
 
     private static final DateTimeFormatter ISO_DATE =
             DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);

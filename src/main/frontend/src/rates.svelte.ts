@@ -26,7 +26,7 @@ export type RateVersion = { pct: string; to: string | null; after: number | null
 export const rates = $state({ sheet: '', list: [] as Rate[], inherited: [] as Rate[][] });
 
 /** A rate as entered: a percent, 0.00 or more, with up to two decimals. */
-export const PCT = /^\d{1,4}(\.\d{1,2})?$/;
+export const PCT = /^\d{1,8}(\.\d{1,2})?$/;
 
 /** Shown for a due or rate that cannot be worked out (no rate of the grade applies). */
 export const NA = 'n/a';

@@ -2,13 +2,15 @@
 import { postJson, setAsOfHeader } from './api/http';
 import { loadPeriods } from './periods.svelte';
 import { loadPlans } from './plans.svelte';
+import { locale, DEFAULT_LOCALE, type Locale } from './locale.svelte';
 
 // asOf: the date this screen shows the sheet as of ('' for none); it belongs to this screen only.
 export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '' });
 
 export async function signIn(name: string): Promise<void> {
-  const res = await postJson<{ user: string }>('/api/signin', { name });
+  const res = await postJson<{ user: string; locale?: Locale }>('/api/signin', { name });
   session.user = res.user;
+  locale.current = res.locale ?? DEFAULT_LOCALE;
   session.sheet = '';
   session.today = '';
 }

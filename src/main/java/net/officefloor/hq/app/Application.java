@@ -40,7 +40,8 @@ public class Application {
             config.routes.get("/actuator/health", Application::health);
 
             // A viewer may change nothing: every POST to a sheet by a viewer is refused, except
-            // loading it and the bulk actions, which refuse each selected item themselves.
+            // loading it, the bulk actions, which refuse each selected item themselves, and generating
+            // the plans' claims, which is refused only when it would make one.
             // A screen showing the sheet as of a date may change nothing: every POST sent with an as-of
             // date is refused, except loading the sheet.
             config.routes.before("/api/sheets/{id}/*", AsOf::refuse);
@@ -57,6 +58,7 @@ public class Application {
 
             // REST endpoints.
             config.routes.post("/api/signin", SheetController::signIn);
+            config.routes.post("/api/locale", LocaleController::save);
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
@@ -130,7 +132,7 @@ public class Application {
         }).start(port);
     }
 
-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "claims/redate", "people/grade", "people/retire");
+    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate");
 
     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {

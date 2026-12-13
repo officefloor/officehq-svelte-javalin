@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { HttpError } from '../api/http';
@@ -131,7 +132,7 @@
     <button type="submit" data-testid="rate-preview">Preview</button>
     {#if preview}
       <p>Claims changed: <strong data-testid="rate-preview-count">{preview.count}</strong>,
-        difference: <strong data-testid="rate-preview-diff">{preview.diff}</strong></p>
+        difference: <strong data-testid="rate-preview-diff">{fig(preview.diff)}</strong></p>
     {/if}
     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
   </form>
@@ -154,7 +155,7 @@
             <td data-testid="rate-grade">{g}</td>
             <td data-testid="rate-from">{r.from ?? 'start'}</td>
             <td data-testid="rate-to">{r.to ?? ''}</td>
-            <td data-testid="rate-pct">{r.pct}</td>
+            <td data-testid="rate-pct">{fig(r.pct)}</td>
             <td data-testid="rate-version">{r.version ?? 1}</td>
           </tr>
         {/each}
@@ -164,7 +165,7 @@
 
   <p>In force on {session.today}:
     {#each GRADES as g (g)}
-      <span>Grade {g}: <strong data-testid="rate-current-{g}">{rateOf(g) ?? NA}</strong></span>{' '}
+      <span>Grade {g}: <strong data-testid="rate-current-{g}">{fig(rateOf(g) ?? NA)}</strong></span>{' '}
     {/each}
   </p>
 </section>

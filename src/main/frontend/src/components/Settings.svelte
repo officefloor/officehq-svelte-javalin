@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { settings, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, ROUNDING_MODES, type RoundingMode, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
@@ -442,7 +443,7 @@
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="no limit" bind:value={limit}
         onfocus={() => (touched.limit = true)} oninput={() => (touched.limit = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-clerk-limit-current">{fig(settings.clerkLimit ?? '')}</strong></span>
     <label>From
       <input data-testid="setting-clerk-limit-from" placeholder="the sheet's today" bind:value={from['clerkLimit']}
         oninput={() => (touched.limit = true)} />
@@ -451,7 +452,7 @@
       <input data-testid="setting-floor" inputmode="decimal" placeholder="1.00" bind:value={floor}
         onfocus={() => (touched.floor = true)} oninput={() => (touched.floor = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-floor-current">{settings.floor}</strong></span>
+    <span>In force: <strong data-testid="setting-floor-current">{fig(settings.floor)}</strong></span>
     <label>From
       <input data-testid="setting-floor-from" placeholder="the sheet's today" bind:value={from['floor']}
         oninput={() => (touched.floor = true)} />
@@ -460,7 +461,7 @@
       <input data-testid="setting-cap" inputmode="decimal" placeholder="no cap" bind:value={cap}
         onfocus={() => (touched.cap = true)} oninput={() => (touched.cap = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-cap-current">{settings.cap ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-cap-current">{fig(settings.cap ?? '')}</strong></span>
     <label>From
       <input data-testid="setting-cap-from" placeholder="the sheet's today" bind:value={from['cap']}
         oninput={() => (touched.cap = true)} />
@@ -500,7 +501,7 @@
       <input data-testid="setting-late-pct" inputmode="decimal" placeholder="0.00" bind:value={latePct}
         onfocus={() => (touched.latePct = true)} oninput={() => (touched.latePct = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></span>
+    <span>In force: <strong data-testid="setting-late-pct-current">{fig(settings.latePct)}</strong></span>
     <label>From
       <input data-testid="setting-late-pct-from" placeholder="the sheet's today" bind:value={from['latePct']}
         oninput={() => (touched.latePct = true)} />
@@ -509,7 +510,7 @@
       <input data-testid="setting-proof-threshold" inputmode="decimal" placeholder="none" bind:value={proofThreshold}
         onfocus={() => (touched.proofThreshold = true)} oninput={() => (touched.proofThreshold = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-proof-threshold-current">{fig(settings.proofThreshold ?? '')}</strong></span>
     <label>From
       <input data-testid="setting-proof-threshold-from" placeholder="the sheet's today" bind:value={from['proofThreshold']}
         oninput={() => (touched.proofThreshold = true)} />
@@ -519,7 +520,7 @@
         <input data-testid="setting-proof-threshold-{g}" inputmode="decimal" placeholder="the sheet's" bind:value={gradeProofThreshold[g]}
           onfocus={() => (gradeProofThresholdTouched[g] = true)} oninput={() => (gradeProofThresholdTouched[g] = true)} />
       </label>
-      <span>Own threshold: <strong data-testid="setting-proof-threshold-{g}-current">{settings.gradeProofThreshold[g] ?? ''}</strong></span>
+      <span>Own threshold: <strong data-testid="setting-proof-threshold-{g}-current">{fig(settings.gradeProofThreshold[g] ?? '')}</strong></span>
       <label>From
         <input data-testid="setting-proof-threshold-{g}-from" placeholder="the sheet's today" bind:value={from[`proof-threshold-${g}`]}
           oninput={() => (gradeProofThresholdTouched[g] = true)} />
@@ -529,7 +530,7 @@
       <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="none" bind:value={noteThreshold}
         onfocus={() => (touched.noteThreshold = true)} oninput={() => (touched.noteThreshold = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-note-threshold-current">{fig(settings.noteThreshold ?? '')}</strong></span>
     <label>From
       <input data-testid="setting-note-threshold-from" placeholder="the sheet's today" bind:value={from['noteThreshold']}
         oninput={() => (touched.noteThreshold = true)} />
@@ -538,7 +539,7 @@
       <input data-testid="setting-review-threshold" inputmode="decimal" placeholder="none" bind:value={reviewThreshold}
         onfocus={() => (touched.reviewThreshold = true)} oninput={() => (touched.reviewThreshold = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-review-threshold-current">{settings.reviewThreshold ?? ''}</strong></span>
+    <span>In force: <strong data-testid="setting-review-threshold-current">{fig(settings.reviewThreshold ?? '')}</strong></span>
     <label>From
       <input data-testid="setting-review-threshold-from" placeholder="the sheet's today" bind:value={from['reviewThreshold']}
         oninput={() => (touched.reviewThreshold = true)} />
@@ -581,12 +582,12 @@
       <input data-testid="setting-pot" inputmode="decimal" placeholder="none" bind:value={pot}
         onfocus={() => (touched.pot = true)} oninput={() => (touched.pot = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-pot-current">{settings.pot}</strong></span>
+    <span>In force: <strong data-testid="setting-pot-current">{fig(settings.pot)}</strong></span>
     <label>Alert threshold
       <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="off" bind:value={alertThreshold}
         onfocus={() => (touched.alertThreshold = true)} oninput={() => (touched.alertThreshold = true)} />
     </label>
-    <span>In force: <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold}</strong></span>
+    <span>In force: <strong data-testid="setting-alert-threshold-current">{fig(settings.alertThreshold)}</strong></span>
     <label>Parent sheet
       <input data-testid="setting-parent" placeholder="none" bind:value={parent}
         onfocus={() => (touched.parent = true)} oninput={() => (touched.parent = true)} />

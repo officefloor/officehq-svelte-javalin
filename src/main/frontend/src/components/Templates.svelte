@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { AMOUNT } from '../claims.svelte';
   import { templates, saveTemplate, loadTemplates } from '../templates.svelte';
@@ -65,7 +66,7 @@
     {#each templates.list as t (t.name)}
       <li data-testid="template-row-{t.name}">
         <span data-testid="template-name">{t.name}</span>
-        <span data-testid="template-amount">{t.amount}</span>
+        <span data-testid="template-amount">{fig(t.amount)}</span>
         <span data-testid="template-note">{t.note}</span>
       </li>
     {/each}

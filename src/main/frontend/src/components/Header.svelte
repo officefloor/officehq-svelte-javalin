@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { people } from '../people.svelte';
   import { statusCounts, sheetDueTotal, sheetOverdue, myFigures } from '../totals.svelte';
   import { session } from '../session.svelte';
@@ -17,10 +18,10 @@
   {#each byStatus as s (s.status)}
     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
   {/each}
-  <span>Due total <strong data-testid="header-due-total">{dueTotal}</strong></span>
-  <span>Overdue total <strong data-testid="header-overdue-total">{overdueTotal}</strong></span>
-  <span>My due <strong data-testid="my-due-total">{mine?.due ?? ''}</strong></span>
-  <span>My overdue <strong data-testid="my-overdue-total">{mine?.overdue ?? ''}</strong></span>
+  <span>Due total <strong data-testid="header-due-total">{fig(dueTotal)}</strong></span>
+  <span>Overdue total <strong data-testid="header-overdue-total">{fig(overdueTotal)}</strong></span>
+  <span>My due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong></span>
+  <span>My overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
 </header>
 
 <style>
