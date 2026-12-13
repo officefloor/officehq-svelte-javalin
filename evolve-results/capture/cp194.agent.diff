@@ -1,0 +1,223 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index d63fdb6..5443710 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -89,6 +89,13 @@ export function isVoidWindow(e: unknown): boolean {
+   return details?.reason === 'VOID_WINDOW';
+ }
+ 
++/** Whether a failure is the store refusing a settle as of a date after today or before the claim existed. */
++export function settleOnReason(e: unknown): string | null {
++  if (!(e instanceof HttpError) || e.status !== 409) return null;
++  const reason = (e.body as { details?: { reason?: string } } | null)?.details?.reason;
++  return reason === 'SETTLE_AFTER_TODAY' || reason === 'SETTLE_BEFORE_CLAIM' ? reason : null;
++}
++
+ /** Whether a failure is the store refusing an approval or rejection by a user who is not a steward. */
+ export function isNotSteward(e: unknown): boolean {
+   if (!(e instanceof HttpError) || e.status !== 403) return false;
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 79dbe9c..b9d8c90 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -151,9 +151,11 @@ export function releaseLocks(): void {
+   claims.list = claims.list.map((x) => (x.lockedBy === null ? x : { ...x, lockedBy: null }));
+ }
+ 
++/** Changes a claim's status; `reason` is a reject's or void's reason, or the date (yyyy-mm-dd) a
++ *  settle is made as of ('' for the sheet's today). */
+ export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
+   const sheet = session.sheet;
+-  const body = action === 'reject' || action === 'void' ? { reason } : {};
++  const body = action === 'reject' || action === 'void' ? { reason } : action === 'settle' && reason ? { on: reason } : {};
+   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/${action}`, body, session.user);
+   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+   // A void counts towards its reason in the summary.
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 6541e50..22b0667 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { shows } from '../columns.svelte';
+   import { fig } from '../locale.svelte';
+-  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
++  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason, settleOnReason } from '../api/http';
+   import { untrack } from 'svelte';
+   import {
+     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
+@@ -459,12 +459,20 @@
+   let rejectReasons = $state<Record<number, string>>({});
+   // The void reason chosen for each claim, by claim id.
+   let voidChoices = $state<Record<number, string>>({});
++  // The date each claim is to be settled as of, by claim id ('': the sheet's today).
++  let settleDates = $state<Record<number, string>>({});
+ 
+   async function act(c: Claim, action: ClaimAction): Promise<void> {
+     rowError = null;
+     personError = '';
+     patronError = '';
+-    const reason = action === 'void' ? (voidChoices[c.id] ?? '') : (rejectReasons[c.id] ?? '').trim();
++    const reason = action === 'void' ? (voidChoices[c.id] ?? '')
++      : action === 'settle' ? (settleDates[c.id] ?? '').trim()
++      : (rejectReasons[c.id] ?? '').trim();
++    if (action === 'settle' && reason && !/^\d{4}-\d{2}-\d{2}$/.test(reason)) {
++      rowError = { id: c.id, message: 'Type the date to settle as of as yyyy-mm-dd.' };
++      return;
++    }
+     if (action === 'reject' && !reason) {
+       rowError = { id: c.id, message: 'Give a reason to reject the claim.' };
+       return;
+@@ -477,10 +485,17 @@
+       await changeClaimStatus(c.id, action, reason);
+       if (action === 'reject') rejectReasons[c.id] = '';
+       if (action === 'void') voidChoices[c.id] = '';
++      if (action === 'settle') delete settleDates[c.id];
+     } catch (e) {
+       rowError = {
+         id: c.id,
+-        message: isPeriodClosed(e)
++        message: settleOnReason(e) === 'SETTLE_AFTER_TODAY'
++          ? 'A claim cannot be settled as of a date after today.'
++          : settleOnReason(e) === 'SETTLE_BEFORE_CLAIM'
++          ? 'The claim did not exist on that date.'
++          : e instanceof HttpError && e.status === 400 && action === 'settle'
++          ? 'Type the date to settle as of as yyyy-mm-dd.'
++          : isPeriodClosed(e)
+           ? 'The claim is due inside a closed period.'
+           : isPeriodCap(e)
+           ? 'The person already has as many open claims in this period as its cap allows.'
+@@ -1397,6 +1412,9 @@
+                 {#each voidReasons.list as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
+               </select>
+             {/if}
++            <input data-testid="claim-settle-date" aria-label="Settle as of" placeholder="Settle as of yyyy-mm-dd"
++              value={settleDates[c.id] ?? ''}
++              oninput={(e) => { settleDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+             {#each ACTIONS as a (a.action)}
+               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
+             {/each}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6acc783..40aa4d6 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -147,7 +147,7 @@ public class Application {
+         }).start(port);
+     }
+ 
+-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate");
++    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate");
+ 
+     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 002dee4..36b5ee7 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -588,7 +588,21 @@ public final class ClaimController {
+                 Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+                 reason = text(body.get("reason"));
+             }
+-            Map<String, Object> claim = changeStatus(c, sheet, user, claimId, ctx.pathParam("action"), t, reason);
++            // A settle may be made as of a date: {on}, yyyy-mm-dd (blank for the sheet's today).
++            LocalDate on = null;
++            if ("settle".equals(ctx.pathParam("action"))) {
++                Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
++                String onText = text(body.get("on"));
++                if (!onText.isEmpty()) {
++                    try {
++                        on = LocalDate.parse(onText, ISO_DATE);
++                    } catch (DateTimeParseException e) {
++                        throw new BadRequestResponse("The date to settle as of must be yyyy-mm-dd");
++                    }
++                }
++            }
++            Map<String, Object> claim = changeStatus(c, sheet, user, claimId, ctx.pathParam("action"), t, reason,
++                    false, on);
+             c.commit();
+             ctx.json(claim);
+         }
+@@ -797,7 +811,22 @@ public final class ClaimController {
+      */
+     private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
+             String action, Transition t, String reason, boolean judgedElsewhere) throws SQLException {
++        return changeStatus(c, sheet, user, claimId, action, t, reason, judgedElsewhere, null);
++    }
++
++    /**
++     * As {@link #changeStatus(Connection, String, String, long, String, Transition, String, boolean)};
++     * a settle with {@code on} (a date on or before the sheet's today) freezes the claim's due as it
++     * stood at the end of that date, as the as-of view works it out, and its CLAIM_SETTLED line ends
++     * with {@code on=<date>}. A date after today, or a claim that did not exist then, is refused.
++     */
++    private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
++            String action, Transition t, String reason, boolean judgedElsewhere, LocalDate on) throws SQLException {
+         SheetController.refuseArchived(c, sheet);
++        if (on != null && on.isAfter(SheetController.today(c, sheet))) {
++            throw new ConflictResponse("A claim cannot be settled as of a date after today",
++                    Map.of("reason", "SETTLE_AFTER_TODAY"));
++        }
+         Rollup.Snapshot before = Rollup.before(c, sheet);
+         long personId;
+         String personName;
+@@ -944,7 +973,7 @@ public final class ClaimController {
+             boolean bound = stated;
+             Late late = Late.of(c, sheet);
+             // A statement binds the due as shown, late charge included: it is frozen as it is.
+-            due = bound ? statedDue : dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
++            due = on != null ? dueAsOf(sheet, claimId, on) : bound ? statedDue : dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
+                     lateStatus(status, waived(c, sheet, claimId)), f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
+             // A claim due above the proof threshold in force on its date needs a proof to be settled
+             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
+@@ -982,9 +1011,14 @@ public final class ClaimController {
+             }
+         }
+         if (settling) {
+-            Audit.change(event, sheet, user, "person=" + personName,
++            List<String> fields = new ArrayList<>(List.of("person=" + personName,
+                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
+-                    "due=" + (due == null ? "n/a" : due.toPlainString()));
++                    "due=" + (due == null ? "n/a" : due.toPlainString())));
++            // A settle made as of a date ends with that date.
++            if (on != null) {
++                fields.add("on=" + on);
++            }
++            Audit.change(event, sheet, user, fields.toArray(new String[0]));
+             PersonController.notifyWatchers(c, sheet, user, personId, personName, auditNumber);
+         } else if (reversing || ("void".equals(action) && voidReason != null)) {
+             // A void's line ends with the reason it was given, when one was.
+@@ -1016,6 +1050,34 @@ public final class ClaimController {
+                 newOpenedBy, f.corrects, dueBy), stated, statedDue));
+     }
+ 
++    /**
++     * A claim's due as the screen showed it at the end of {@code on}, worked out from the sheet as it
++     * stood then (the as-of view); refuses a claim that did not exist then. Null when it is n/a.
++     */
++    private static BigDecimal dueAsOf(String sheet, long claimId, LocalDate on) throws SQLException {
++        Object[] found = AsOf.read(sheet, on, ac -> {
++            Database.readAsOf(true);
++            try {
++                try (PreparedStatement ps = ac.prepareStatement("SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, claimId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            return null;
++                        }
++                    }
++                }
++                return new Object[] {shownDue(ac, sheet, claimId)};
++            } finally {
++                Database.readAsOf(false);
++            }
++        });
++        if (found == null) {
++            throw new ConflictResponse("The claim did not exist on " + on, Map.of("reason", "SETTLE_BEFORE_CLAIM"));
++        }
++        return (BigDecimal) found[0];
++    }
++
+     /** How many days after its settlement a steward may still void a SETTLED claim. */
+     private static final int VOID_SETTLED_DAYS = 7;
+ 
