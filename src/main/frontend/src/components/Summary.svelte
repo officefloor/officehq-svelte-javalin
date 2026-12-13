@@ -3,7 +3,7 @@
   import { claimsOf } from '../claims.svelte';
   import { statusCounts } from '../totals.svelte';
   import { periods, periodDueCents } from '../periods.svelte';
-  import { personDueCents, showDue } from '../rates.svelte';
+  import { personDueCents, showDue, showHundredths } from '../rates.svelte';
   import { voidReasons } from '../voidReasons.svelte';
 
 
@@ -23,6 +23,20 @@
       return { grade, count, total: showDue(cents), active };
     }),
   );
+
+  // Per period: its due-total, and the change from the period before it by start date
+  // (null for the earliest).
+  const byPeriod = $derived.by(() => {
+    const due = new Map(periods.list.map((p) => [p.id, periodDueCents(p)]));
+    const prev = new Map<number, bigint | null>();
+    const sorted = [...periods.list].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+    sorted.forEach((p, i) => prev.set(p.id, i === 0 ? null : due.get(sorted[i - 1].id)!));
+    return periods.list.map((p) => {
+      const cents = due.get(p.id)!;
+      const before = prev.get(p.id) ?? null;
+      return { p, total: showDue(cents), change: before === null ? '' : showHundredths(cents - before) };
+    });
+  });
 
   // Per status: how many claims on the sheet have it.
   const byStatus = $derived(statusCounts());
@@ -44,12 +58,13 @@
     </tbody>
   </table>
   <table data-testid="summary-periods">
-    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due total</th><th>Change</th></tr></thead>
     <tbody>
-      {#each periods.list as p (p.id)}
+      {#each byPeriod as { p, total, change } (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{showDue(periodDueCents(p))}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{total}</td>
+          <td data-testid="summary-period-{p.name}-change">{change}</td>
         </tr>
       {/each}
     </tbody>
