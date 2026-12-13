@@ -62,11 +62,13 @@ export async function setPlanPaused(planId: number, on: boolean): Promise<void> 
   if (i >= 0) plans.list[i] = p;
 }
 
-/** Changes a plan's amount from the sheet's today; the store refuses a bad amount. */
+/** Changes a plan's amount from the sheet's today; the store refuses a bad amount. The claims it
+ *  generated that are still DRAFT take the new amount too, so the claims are re-read. */
 export async function changePlanAmount(planId: number, amount: string): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount }, session.user);
   if (session.sheet !== sheet) return;
   const i = plans.list.findIndex((x) => x.id === p.id);
   if (i >= 0) plans.list[i] = p;
+  await loadClaims(sheet);
 }

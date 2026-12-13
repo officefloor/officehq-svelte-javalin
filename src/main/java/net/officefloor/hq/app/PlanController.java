@@ -398,7 +398,8 @@ public final class PlanController {
 
     /**
      * POST /api/sheets/{id}/plans/{planId}/amount {amount} — changes the plan's amount from the sheet's
-     * today: claims generated from then on take the new amount; claims already generated keep theirs.
+     * today: claims generated from then on take the new amount, and those already generated that are
+     * still DRAFT are edited to it; claims in any other status keep theirs.
      */
     public static void changeAmount(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
@@ -449,6 +450,7 @@ public final class PlanController {
                 }
                 Audit.change("PLAN_CHANGED", sheet, user, "name=" + name, "start=" + p.start(),
                         "amount=" + amount.toPlainString());
+                editDrafts(c, planId, user, amount);
                 c.commit();
                 Map<String, Object> m = plan(p, generated, today);
                 m.put("changes", changes(c, planId));
@@ -457,6 +459,40 @@ public final class PlanController {
                 c.rollback();
                 throw e;
             }
+        }
+    }
+
+    /**
+     * Sets the amount of every claim the plan generated that is still DRAFT, in the order they were made,
+     * each as the claim editor would (writing CLAIM_EDITED), then the rollup of each sheet touched. A draft
+     * the editor would refuse (its period closed, its person retired, its editor open by another user, its
+     * amount from its lines) keeps its amount; claims in any other status keep theirs.
+     */
+    private static void editDrafts(Connection c, long planId, String user, BigDecimal amount) throws SQLException {
+        List<Map.Entry<String, Long>> drafts = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT cl.sheet_id, cl.id FROM plan_claim pc JOIN claim cl ON cl.id = pc.claim_id "
+                        + "WHERE pc.plan_id = ? AND cl.status = 'DRAFT' ORDER BY cl.id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    drafts.add(Map.entry(rs.getString(1), rs.getLong(2)));
+                }
+            }
+        }
+        Map<String, Rollup.Snapshot> befores = new LinkedHashMap<>();
+        for (Map.Entry<String, Long> d : drafts) {
+            if (!befores.containsKey(d.getKey())) {
+                befores.put(d.getKey(), Rollup.before(c, d.getKey()));
+            }
+            try {
+                ClaimController.editAmount(c, d.getKey(), user, d.getValue(), amount, null);
+            } catch (HttpResponseException e) {
+                // refused by the claim editor's rules (before it writes anything): the draft keeps its amount
+            }
+        }
+        for (Map.Entry<String, Rollup.Snapshot> e : befores.entrySet()) {
+            Rollup.audit(c, e.getKey(), user, e.getValue());
         }
     }
 
