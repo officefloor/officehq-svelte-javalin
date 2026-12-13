@@ -13,6 +13,9 @@
     /** Period numbering from (YYYY-MM-DD; '' when off). While set and the sheet's today is on or
      *  after it, a claim opened is numbered within its period (P2-1; X-1 for no period). */
     periodNumberingFrom: string;
+    /** The grace days (whole days; '' when off). When the sheet's today is changed, every open
+     *  period whose to-date plus these is before the new today is closed. */
+    graceDays: string;
     /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
     gradeTerms: Record<string, string>;
     /** The cap ("8.00"; '' when blank: none): a person's due-total is at most it. */
@@ -80,7 +83,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -102,6 +105,8 @@
   let policyDateTyped = $state(false);
   let periodNumberingFrom = $state('');
   let periodNumberingFromTyped = $state(false);
+  let graceDays = $state('');
+  let graceDaysTyped = $state(false);
   let cap = $state('');
   let capTyped = $state(false);
   let proofThreshold = $state('');
@@ -147,6 +152,8 @@
         policyDateTyped = false;
         periodNumberingFrom = loaded.periodNumberingFrom;
         periodNumberingFromTyped = false;
+        graceDays = loaded.graceDays;
+        graceDaysTyped = false;
         cap = loaded.cap;
         capTyped = false;
         proofThreshold = loaded.proofThreshold;
@@ -242,6 +249,11 @@
       settingsError = 'Period numbering from is a date (YYYY-MM-DD), or blank for off.';
       return;
     }
+    const graceValue = graceDays.trim();
+    if (graceDaysTyped && graceValue !== '' && !/^\d{1,4}$/.test(graceValue)) {
+      settingsError = 'Grace days are a whole number of days, 0 or more, or blank for off.';
+      return;
+    }
     const capValue = cap.trim();
     if (capTyped && capValue !== '' && !/^\d+(\.\d{1,2})?$/.test(capValue)) {
       settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
@@ -277,6 +289,7 @@
         latePct: latePctTyped ? lateValue : null,
         policyDate: policyDateTyped ? policyValue : null,
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
+        graceDays: graceDaysTyped ? graceValue : null,
         gradeTerms: gradeValues,
         cap: capTyped ? capValue : null,
         proofThreshold: proofThresholdTyped ? thresholdValue : null,
@@ -296,6 +309,8 @@
       policyDateTyped = false;
       periodNumberingFrom = settings.periodNumberingFrom;
       periodNumberingFromTyped = false;
+      graceDays = settings.graceDays;
+      graceDaysTyped = false;
       latePct = settings.latePct;
       latePctTyped = false;
       clerkLimit = settings.clerkLimit ?? '';
@@ -471,6 +486,19 @@
       />
     </label>
     <label>
+      Grace days
+      <input
+        data-testid="setting-grace-days"
+        placeholder="blank: off"
+        bind:value={graceDays}
+        onfocus={() => (graceDaysTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          graceDaysTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Cap
       <input
         data-testid="setting-cap"
@@ -548,6 +576,7 @@
   <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
+  <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
   {#each PERMISSIONS as p (p.action)}

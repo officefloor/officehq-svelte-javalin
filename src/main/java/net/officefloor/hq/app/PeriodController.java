@@ -125,29 +125,73 @@ public final class PeriodController {
                     to = rs.getDate(3).toLocalDate();
                 }
             }
-            Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
-            BigDecimal total = BigDecimal.ZERO.setScale(2);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
-                for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
-                    total = total.add(e.getValue());
-                    ps.setLong(1, id);
-                    ps.setLong(2, e.getKey());
-                    ps.setBigDecimal(3, e.getValue());
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
-                ps.setBigDecimal(1, total);
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
-                ps.executeUpdate();
-            }
-            Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
+            fix(c, sheet, user, id, name, from, to, false);
             ctx.json(periods(c, sheet));
         });
+    }
+
+    /**
+     * Close an open period as a close by hand does: fix each person's due-total for it and its own,
+     * with its PERIOD_CLOSED record ({@code auto=yes} at its end when closed by a today change).
+     */
+    private static void fix(Connection c, String sheet, String user, long id, String name, LocalDate from,
+            LocalDate to, boolean auto) throws SQLException {
+        Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+                total = total.add(e.getValue());
+                ps.setLong(1, id);
+                ps.setLong(2, e.getKey());
+                ps.setBigDecimal(3, e.getValue());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setBigDecimal(1, total);
+            ps.setLong(2, id);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        if (auto) {
+            Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString(), "auto=yes");
+        } else {
+            Audit.change("PERIOD_CLOSED", sheet, user, "period=" + name, "total=" + total.toPlainString());
+        }
+    }
+
+    /**
+     * Close, in order of their to-dates, every open period whose to-date plus the sheet's grace days
+     * is before its today; nothing when the grace days are off.
+     */
+    static void autoClose(Connection c, String sheet, String user) throws SQLException {
+        Integer grace = SettingsController.graceDays(c, sheet);
+        if (grace == null) {
+            return;
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        record Open(long id, String name, LocalDate from, LocalDate to) {
+        }
+        List<Open> due = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE"
+                        + " ORDER BY to_date, id FOR UPDATE")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate to = rs.getDate(4).toLocalDate();
+                    if (to.plusDays(grace).isBefore(today)) {
+                        due.add(new Open(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), to));
+                    }
+                }
+            }
+        }
+        for (Open p : due) {
+            fix(c, sheet, user, p.id(), p.name(), p.from(), p.to(), true);
+        }
     }
 
     /**

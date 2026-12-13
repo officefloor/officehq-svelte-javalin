@@ -46,7 +46,8 @@ public final class SheetController {
                 ps.setString(2, id);
                 ps.executeUpdate();
             }
-            // no record of its own: only the figures it moved
+            // periods past their grace days close, then the figures it moved (no record of its own)
+            PeriodController.autoClose(c, id, user);
             Rollup.audit(c, id, user, before);
             ctx.json(view(id, today(c, id)));
         });

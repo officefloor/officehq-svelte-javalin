@@ -119,7 +119,7 @@ public final class SettingsController {
     /** The settings to save; a key left null is not saved (and not recorded). */
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions) {
+            String proofThreshold, Map<String, String> permissions, String graceDays) {
     }
 
     public record Role(String user, String role) {
@@ -129,7 +129,8 @@ public final class SettingsController {
     /** {@code gradeTerms}: each grade's own terms in days ("" when it uses the sheet's terms). */
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
-            Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions) {
+            Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
+            String graceDays) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -198,6 +199,11 @@ public final class SettingsController {
         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
         }
+        String graceText = form == null || form.graceDays() == null ? null : form.graceDays().trim();
+        if (graceText != null && !graceText.isEmpty() && !TERMS.matcher(graceText).matches()) {
+            throw new BadRequestResponse("Grace days are a whole number of days, 0 or more, or blank for off");
+        }
+        Integer graceDays = graceText == null || graceText.isEmpty() ? null : Integer.valueOf(graceText);
         String lateText = form == null || form.latePct() == null ? null : form.latePct().trim();
         if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
             throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
@@ -318,6 +324,19 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=period-numbering-from",
                         "value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
             }
+            if (graceText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                    if (graceDays == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, graceDays);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=grace-days",
+                        "value=" + (graceDays == null ? "" : String.valueOf(graceDays)));
+            }
             if (capText != null) {
                 record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), fromGiven, today);
             }
@@ -428,6 +447,20 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
+
+    /** The sheet's grace days, or null when they are off. */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
             }
         }
     }
@@ -550,6 +583,7 @@ public final class SettingsController {
         LocalDate today = SheetController.today(c, sheet);
         BigDecimal cap = cap(c, sheet);
         BigDecimal threshold = proofThreshold(c, sheet, today);
+        Integer grace = graceDays(c, sheet);
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String grade : GRADES) {
             Integer own = gradeTerms(c, sheet, grade, today);
@@ -564,7 +598,8 @@ public final class SettingsController {
                 latePct(c, sheet, today).toPlainString(), policy == null ? "" : policy.toString(),
                 numbering == null ? "" : numbering.toString(), gradeTerms,
                 cap == null ? "" : cap.toPlainString(), history(c, sheet),
-                threshold == null ? "" : threshold.toPlainString(), permissions);
+                threshold == null ? "" : threshold.toPlainString(), permissions,
+                grace == null ? "" : String.valueOf(grace));
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */
