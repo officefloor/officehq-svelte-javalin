@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, formatCents } from '../money';
-  import Claims, { claimDueNowCents, counts, overdue, roundingOf, type Claim } from './Claims.svelte';
+  import Claims, { claimDueNowCents, counts, isOpen, overdue, roundingOf, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, periodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -73,9 +73,9 @@
   let formError = $state('');
   let saving = $state(false);
 
-  /** Whether the person's claim counts in a live total: a held person's OPEN claims do not. */
+  /** Whether the person's claim counts in a live total: a held person's OPEN or PENDING claims do not. */
   function countsLive(person: Person, claim: Claim): boolean {
-    return counts(claim) && !(person.held && claim.status === 'OPEN');
+    return counts(claim) && !(person.held && isOpen(claim));
   }
 
   function claimed(person: Person): number {

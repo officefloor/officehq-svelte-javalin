@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { cents, dueCents, type Rounding } from '../money';
 
-  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     /** Given when the claim is opened; null for a draft or a voided claim. */
     number: string | null;
@@ -16,9 +16,14 @@
     /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
     corrects: string | null };
 
-  /** Only open and settled claims count toward claimed, due-total and every total. */
+  /** An OPEN or PENDING claim: it goes overdue, bears the late charge, and a hold takes it out. */
+  export function isOpen(claim: Claim): boolean {
+    return claim.status === 'OPEN' || claim.status === 'PENDING';
+  }
+
+  /** Only open (OPEN or PENDING) and settled claims count toward claimed, due-total and every total. */
   export function counts(claim: Claim): boolean {
-    return claim.status === 'OPEN' || claim.status === 'SETTLED';
+    return isOpen(claim) || claim.status === 'SETTLED';
   }
 
   /** A claim's due-by (YYYY-MM-DD): its date plus the sheet's terms in days. */
@@ -27,19 +32,19 @@
     return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
   }
 
-  /** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+  /** A claim is overdue when it is OPEN or PENDING and its due-by is before the sheet's today. */
   export function overdue(claim: Claim, terms: number, today: string | null): boolean {
-    return claim.status === 'OPEN' && today !== null && dueBy(claim, terms) < today;
+    return isOpen(claim) && today !== null && dueBy(claim, terms) < today;
   }
 
   /**
    * A claim's due in cents: the figure fixed at settling, else the figure its statement bound it
-   * to, else its amount at the rate in force on its date raised to the sheet's floor (null with no
+   * to (unless it is PENDING: a pending claim keeps its live figure), else its amount at the rate in force on its date raised to the sheet's floor (null with no
    * rate). A correction is not raised to the floor.
    */
   export function claimDueCents(claim: Claim, rate: string | null, floor: string, rounding: Rounding): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
-    if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
+    if (claim.stated && claim.status !== 'PENDING') return claim.statedDue === null ? null : cents(claim.statedDue);
     if (rate === null) return null;
     const due = dueCents(cents(claim.amount), rate, rounding);
     // a correction's due has no floor
@@ -154,20 +159,33 @@
   let rowErrors = $state<Record<number, string>>({});
   let changing = $state<number | null>(null);
 
-  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void'): Promise<void> {
+  /** The reason typed for rejecting a pending claim, by claim id. */
+  let rejectReasons = $state<Record<number, string>>({});
+
+  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void' | 'approve' | 'reject'): Promise<void> {
     if (changing === claim.id) return;
     delete rowErrors[claim.id];
+    const reason = (rejectReasons[claim.id] ?? '').trim();
+    if (action === 'reject' && reason === '') {
+      rowErrors[claim.id] = 'Give a reason to reject the claim.';
+      return;
+    }
     changing = claim.id;
     try {
-      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/${action}`, {}));
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/${action}`, action === 'reject' ? { reason } : {}));
+      if (action === 'reject') delete rejectReasons[claim.id];
     } catch (err) {
       rowErrors[claim.id] =
-        err instanceof HttpError && err.status === 423
+        err instanceof HttpError && err.status === 403 && (action === 'approve' || action === 'reject')
+          ? 'Only a steward may approve or reject a pending claim, and its opener may not approve it.'
+          : err instanceof HttpError && err.status === 400 && action === 'reject'
+          ? 'Give a reason to reject the claim.'
+          : err instanceof HttpError && err.status === 423
           ? 'The claim is dated in a closed period.'
           : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be changed that way.`
           : err instanceof HttpError && err.status === 403
-            ? 'You may not settle this claim: its opener cannot, and a clerk only up to the clerk limit.'
+            ? 'You may not settle this claim: its opener cannot.'
             : 'The claim could not be changed.';
     } finally {
       changing = null;
@@ -293,6 +311,11 @@
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-approve" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'approve')}>Approve</button>
+      <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="reason"
+        value={rejectReasons[claim.id] ?? ''}
+        oninput={(e) => { rejectReasons[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <button type="button" data-testid="claim-reject" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'void')}>Void</button>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
       {#if editingId === claim.id}
