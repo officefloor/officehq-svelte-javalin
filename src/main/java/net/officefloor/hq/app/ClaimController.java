@@ -973,10 +973,13 @@ public final class ClaimController {
                     throw new ConflictResponse("A settled claim can be voided only within 7 days of its settlement");
                 }
             }
-            // a claim whose due is above the proof threshold in force on its date needs a proof to be
-            // settled or approved; this comes before the clerk limit, so it never goes to PENDING
+            // a claim whose due is above the proof threshold in force on its date (its person's grade's
+            // then, when set, else the sheet's) needs a proof to be settled or approved; this comes
+            // before the clerk limit, so it never goes to PENDING
             if (action == Action.SETTLE || action == Action.APPROVE) {
-                BigDecimal threshold = SettingsController.proofThreshold(c, sheet, LocalDate.parse(current.date()));
+                LocalDate claimDate = LocalDate.parse(current.date());
+                BigDecimal threshold = SettingsController.proofThresholdFor(c, sheet,
+                        PersonGrades.on(grades, claimDate), claimDate);
                 BigDecimal due = due(c, sheet, grades, current);
                 if (threshold != null && due != null && due.compareTo(threshold) > 0 && proofsOf(c, sheet, id) == 0) {
                     throw new HttpResponseException(422, "A claim with a due above the proof threshold needs a proof first");

@@ -29,6 +29,10 @@
     cap: string;
     /** The proof threshold in force on the sheet's today ('' when blank: none). */
     proofThreshold: string;
+    /** Each grade's proof threshold in force on the sheet's today ('' when none): a claim whose person's
+     *  grade in force on its date has one in force on that date uses it instead of the sheet's
+     *  (dated, proof-threshold-A..C). */
+    gradeProofThreshold: Record<string, string>;
     /** The note threshold in force on the sheet's today ('' when blank: none): a claim whose due is
      *  above the one in force on its date cannot be opened with an empty note. */
     noteThreshold: string;
@@ -95,7 +99,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -133,6 +137,8 @@
   /** Each grade's grace as typed, and which were touched since the last load or save. */
   let gradeGrace = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeGraceTyped = $state<Record<string, boolean>>({});
+  let gradeThreshold = $state<Record<string, string>>({ A: '', B: '', C: '' });
+  let gradeThresholdTyped = $state<Record<string, boolean>>({});
   /** Each permission entry as typed, and which were touched since the last load or save. */
   let permissions = $state<Record<string, string>>({});
   let permissionsTyped = $state<Record<string, boolean>>({});
@@ -153,6 +159,7 @@
     noteThreshold: settingOn(settings, 'note-threshold', session.today, ''),
     gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, session.today, '')])) as Record<string, string>,
     gradeGrace: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `grace-${g}`, session.today, '')])) as Record<string, string>,
+    gradeThreshold: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `proof-threshold-${g}`, session.today, '')])) as Record<string, string>,
   });
 
   const url = $derived(`/api/sheets/${encodeURIComponent(sheet)}/settings`);
@@ -190,6 +197,8 @@
         gradeTermsTyped = {};
         gradeGrace = { ...(loaded.gradeGrace ?? { A: '', B: '', C: '' }) };
         gradeGraceTyped = {};
+        gradeThreshold = { ...(loaded.gradeProofThreshold ?? { A: '', B: '', C: '' }) };
+        gradeThresholdTyped = {};
         permissions = { ...loaded.permissions };
         permissionsTyped = {};
         fromDates = {};
@@ -261,6 +270,16 @@
       }
       graceValues[grade] = value;
     }
+    const thresholdValues: Record<string, string> = {};
+    for (const grade of GRADES) {
+      if (!gradeThresholdTyped[grade]) continue;
+      const value = (gradeThreshold[grade] ?? '').trim();
+      if (value !== '' && !/^\d+(\.\d{1,2})?$/.test(value)) {
+        settingsError = `A proof threshold for grade ${grade} is an amount of 0.00 or more with up to two decimals, or blank for the sheet's.`;
+        return;
+      }
+      thresholdValues[grade] = value;
+    }
     const permissionValues: Record<string, string> = {};
     for (const { action } of PERMISSIONS) {
       if (!permissionsTyped[action]) continue;
@@ -318,6 +337,7 @@
     };
     for (const grade of GRADES) typed[`terms-${grade}`] = !!gradeTermsTyped[grade];
     for (const grade of GRADES) typed[`grace-${grade}`] = !!gradeGraceTyped[grade];
+    for (const grade of GRADES) typed[`proof-threshold-${grade}`] = !!gradeThresholdTyped[grade];
     const from: Record<string, string> = {};
     for (const [key, isTyped] of Object.entries(typed)) {
       if (!isTyped) continue;
@@ -343,6 +363,7 @@
         gradeGrace: graceValues,
         cap: capTyped ? capValue : null,
         proofThreshold: proofThresholdTyped ? thresholdValue : null,
+        gradeProofThreshold: thresholdValues,
         noteThreshold: noteThresholdTyped ? noteThresholdValue : null,
         permissions: permissionValues,
         from,
@@ -358,6 +379,8 @@
       gradeTermsTyped = {};
       gradeGrace = { ...(settings.gradeGrace ?? { A: '', B: '', C: '' }) };
       gradeGraceTyped = {};
+      gradeThreshold = { ...(settings.gradeProofThreshold ?? { A: '', B: '', C: '' }) };
+      gradeThresholdTyped = {};
       permissions = { ...settings.permissions };
       permissionsTyped = {};
       policyDate = settings.policyDate;
@@ -645,6 +668,33 @@
         }}
       />
     </label>
+    {#each GRADES as grade (grade)}
+      <label>
+        Proof threshold for grade {grade}
+        <input
+          data-testid="setting-proof-threshold-{grade}"
+          placeholder="blank: the sheet's"
+          bind:value={gradeThreshold[grade]}
+          onfocus={() => (gradeThresholdTyped[grade] = true)}
+          oninput={() => {
+            settingsError = '';
+            gradeThresholdTyped[grade] = true;
+          }}
+        />
+      </label>
+      <label>
+        from
+        <input
+          data-testid="setting-proof-threshold-{grade}-from"
+          placeholder="blank: the sheet's today"
+          bind:value={fromDates[`proof-threshold-${grade}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeThresholdTyped[grade] = true;
+          }}
+        />
+      </label>
+    {/each}
     <label>
       Note threshold
       <input
@@ -706,6 +756,10 @@
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
+  {#each GRADES as grade (grade)}
+    <p>Proof threshold for grade {grade} now <strong data-testid="setting-proof-threshold-{grade}-current">{current.gradeThreshold[grade]}</strong>
+      {current.gradeThreshold[grade] ? '' : "(the sheet's)"}</p>
+  {/each}
   <p>Note threshold now <strong data-testid="setting-note-threshold-current">{current.noteThreshold}</strong></p>
   {#each PERMISSIONS as p (p.action)}
     <p>Roles that may {p.action} <strong data-testid="setting-perm-{p.action}-current">{settings.permissions[p.action] ?? ''}</strong>

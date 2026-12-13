@@ -63,6 +63,9 @@ public final class SettingsController {
     static final Map<String, List<String>> PERMISSION_DEFAULTS = permissionDefaults();
     /** The keys of each grade's dated grace. */
     private static final Set<String> GRACE_KEYS = Set.of("grace-A", "grace-B", "grace-C");
+    /** The keys of each grade's dated proof threshold. */
+    private static final Set<String> PROOF_THRESHOLD_KEYS = Set.of("proof-threshold-A", "proof-threshold-B",
+            "proof-threshold-C");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
     private SettingsController() {
@@ -126,7 +129,7 @@ public final class SettingsController {
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold) {
     }
 
     public record Role(String user, String role) {
@@ -137,7 +140,8 @@ public final class SettingsController {
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
-            String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace) {
+            String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
+            Map<String, String> gradeProofThreshold) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -289,6 +293,27 @@ public final class SettingsController {
             }
             gradeGrace.put(grade, text.isEmpty() ? null : Integer.valueOf(text));
         }
+        // each grade's proof threshold to save, in grade order; null: blank, none (the sheet's applies)
+        Map<String, BigDecimal> gradeThreshold = new LinkedHashMap<>();
+        Map<String, String> thresholdForm = form == null || form.gradeProofThreshold() == null ? Map.of()
+                : form.gradeProofThreshold();
+        for (String grade : thresholdForm.keySet()) {
+            if (!GRADES.contains(grade)) {
+                throw new BadRequestResponse("A grade is A, B or C");
+            }
+        }
+        for (String grade : GRADES) {
+            String text = thresholdForm.get(grade);
+            if (text == null) {
+                continue;
+            }
+            text = text.trim();
+            if (!text.isEmpty() && !LIMIT.matcher(text).matches()) {
+                throw new BadRequestResponse("A proof threshold for grade " + grade
+                        + " is an amount of 0.00 or more with up to two decimals, or blank");
+            }
+            gradeThreshold.put(grade, text.isEmpty() ? null : new BigDecimal(text).setScale(2));
+        }
         // a blank late percent takes its default
         BigDecimal latePct = lateText == null ? null
                 : lateText.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(lateText).setScale(2);
@@ -317,7 +342,8 @@ public final class SettingsController {
         Map<String, LocalDate> fromGiven = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : fromForm.entrySet()) {
             String text = e.getValue() == null ? "" : e.getValue().trim();
-            if (!DATED.contains(e.getKey()) && !e.getKey().startsWith("terms-") && !GRACE_KEYS.contains(e.getKey())) {
+            if (!DATED.contains(e.getKey()) && !e.getKey().startsWith("terms-") && !GRACE_KEYS.contains(e.getKey())
+                    && !PROOF_THRESHOLD_KEYS.contains(e.getKey())) {
                 throw new BadRequestResponse("Only a setting that carries a figure takes a from-date");
             }
             if (!text.isEmpty()) {
@@ -398,6 +424,10 @@ public final class SettingsController {
             if (thresholdText != null) {
                 record(c, sheet, user, "proof-threshold", threshold == null ? null : threshold.toPlainString(),
                         fromGiven, today);
+            }
+            for (Map.Entry<String, BigDecimal> e : gradeThreshold.entrySet()) {
+                record(c, sheet, user, "proof-threshold-" + e.getKey(),
+                        e.getValue() == null ? null : e.getValue().toPlainString(), fromGiven, today);
             }
             if (noteThresholdText != null) {
                 record(c, sheet, user, "note-threshold", noteThreshold == null ? null : noteThreshold.toPlainString(),
@@ -657,6 +687,22 @@ public final class SettingsController {
         return moneyOn(c, sheet, "proof-threshold", date, null);
     }
 
+    /** A grade's own proof threshold in force on a date, or null when it has none. */
+    static BigDecimal gradeProofThreshold(Connection c, String sheet, String grade, LocalDate date)
+            throws SQLException {
+        return moneyOn(c, sheet, "proof-threshold-" + grade, date, null);
+    }
+
+    /**
+     * The proof threshold for a claim of this date of a person of this grade: the grade's own in force on
+     * the date when one is set, else the sheet's in force on it (also for a null grade); null when none.
+     */
+    static BigDecimal proofThresholdFor(Connection c, String sheet, String grade, LocalDate date)
+            throws SQLException {
+        BigDecimal own = grade == null ? null : gradeProofThreshold(c, sheet, grade, date);
+        return own != null ? own : proofThreshold(c, sheet, date);
+    }
+
     /** The note threshold in force on a date, or null when there is none. */
     static BigDecimal noteThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
         return moneyOn(c, sheet, "note-threshold", date, null);
@@ -697,6 +743,11 @@ public final class SettingsController {
             Integer own = gradeGrace(c, sheet, grade, today);
             gradeGrace.put(grade, own != null ? String.valueOf(own) : "");
         }
+        Map<String, String> gradeThreshold = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            BigDecimal own = gradeProofThreshold(c, sheet, grade, today);
+            gradeThreshold.put(grade, own != null ? own.toPlainString() : "");
+        }
         Map<String, String> permissions = new LinkedHashMap<>();
         for (String action : PERMISSION_DEFAULTS.keySet()) {
             permissions.put(action, permissionSet(c, sheet, action));
@@ -709,7 +760,7 @@ public final class SettingsController {
                 threshold == null ? "" : threshold.toPlainString(), permissions,
                 grace == null ? "" : String.valueOf(grace),
                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
-                entry == null ? "" : entry.toString(), gradeGrace);
+                entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold);
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */
