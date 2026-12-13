@@ -407,6 +407,16 @@ public final class PersonController {
      */
     private static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
             LocalDate from, String grade) throws SQLException {
+        return gradeOne(c, sheet, user, personId, from, grade, true);
+    }
+
+    /**
+     * As {@link #gradeOne(Connection, String, String, long, LocalDate, String)}; {@code always}: false
+     * records the grade only when it differs from the person's current one, as the person form does
+     * when no from-date is given.
+     */
+    private static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
+            LocalDate from, String grade, boolean always) throws SQLException {
         Rollup.Snapshot before = Rollup.before(c, sheet);
         Map<String, Object> current = find(c, sheet, personId);
         try (PreparedStatement ps = c.prepareStatement(
@@ -415,7 +425,9 @@ public final class PersonController {
             ps.setString(2, sheet);
             ps.executeUpdate();
         }
-        recordGrade(c, sheet, personId, from, grade);
+        if (always || !grade.equals(current.get("grade"))) {
+            recordGrade(c, sheet, personId, from, grade);
+        }
         Map<String, Object> saved = find(c, sheet, personId);
         Audit.change("PERSON_EDITED", sheet, user, "name=" + current.get("name"),
                 "grade=" + saved.get("grade"));
@@ -448,7 +460,7 @@ public final class PersonController {
                 if (find(c, sheet, personId) == null) {
                     throw new NotFoundResponse("No such person");
                 }
-                Map<String, Object> saved = gradeOne(c, sheet, user, personId, SheetController.today(c, sheet), grade);
+                Map<String, Object> saved = gradeOne(c, sheet, user, personId, SheetController.today(c, sheet), grade, false);
                 c.commit();
                 ctx.json(saved);
             } catch (RuntimeException | SQLException e) {

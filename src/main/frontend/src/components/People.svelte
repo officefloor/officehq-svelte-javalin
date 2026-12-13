@@ -4,7 +4,7 @@
   import {
     people, view, SORT_KEYS, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
   } from '../people.svelte';
-  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
+  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate } from '../claims.svelte';
   import { loadRates, personDueCents, claimDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
@@ -141,6 +141,9 @@
     reassignTo = '';
     reassignResult = null;
     reassignError = '';
+    redateDate = '';
+    redateResult = null;
+    redateError = '';
     bulkGradeValue = 'A';
     bulkGradeFrom = '';
     bulkGraded = null;
@@ -192,6 +195,31 @@
       reassignError = 'Could not move the selected claims.';
     } finally {
       reassignRunning = false;
+    }
+  }
+
+  // The last bulk re-date's counts; gone while one runs.
+  let redateDate = $state('');
+  let redateResult = $state<{ redated: number; refused: number } | null>(null);
+  let redateError = $state('');
+  let redateRunning = false;
+
+  async function redateSelected(): Promise<void> {
+    if (redateRunning) return;
+    redateResult = null;
+    redateError = '';
+    const date = redateDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      redateError = 'Type the new date as yyyy-mm-dd.';
+      return;
+    }
+    redateRunning = true;
+    try {
+      redateResult = await bulkRedate([...selectedClaims], date);
+    } catch {
+      redateError = 'Could not re-date the selected claims.';
+    } finally {
+      redateRunning = false;
     }
   }
 
@@ -602,6 +630,17 @@
       refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong>
     {/if}
     {#if reassignError}<span data-testid="bulk-reassign-error" role="alert">{reassignError}</span>{/if}
+  </p>
+
+  <p>
+    <label>Re-date to <input data-testid="bulk-redate-date" placeholder="yyyy-mm-dd" bind:value={redateDate}
+      oninput={() => (redateError = '')} /></label>
+    <button type="button" data-testid="bulk-redate" onclick={redateSelected}>Re-date selected ({selectedClaims.size})</button>
+    {#if redateResult}
+      Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
+      refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong>
+    {/if}
+    {#if redateError}<span data-testid="bulk-redate-error" role="alert">{redateError}</span>{/if}
   </p>
 
   <p oninput={() => (bulkGradeError = '')}>

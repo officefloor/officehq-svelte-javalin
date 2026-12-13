@@ -279,3 +279,15 @@ export async function bulkReassign(ids: number[], personId: number): Promise<{ r
   }
   return res;
 }
+
+/** Re-dates the selected claims to `date` (yyyy-mm-dd) together; the store re-dates each it can, in
+ *  list order, by the rules of re-dating one claim, and leaves the rest. */
+export async function bulkRedate(ids: number[], date: string): Promise<{ redated: number; refused: number }> {
+  const sheet = session.sheet;
+  const res = await postJson<{ redated: number; refused: number }>(`${base(sheet)}/claims/redate`, { ids, date }, session.user);
+  if (session.sheet === sheet) {
+    selectedClaims.clear();
+    await loadClaims(sheet);
+  }
+  return res;
+}

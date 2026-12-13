@@ -1583,6 +1583,49 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/redate {ids, date} — re-dates the given claims together. Each is
+     * re-dated in list order (people in list order, newest claim first within a person) by the rules
+     * of re-dating it alone, each in its own transaction with its own audit lines; one that cannot be
+     * re-dated is left as it is. Answers how many were re-dated and how many were refused.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        LocalDate newDate;
+        try {
+            newDate = LocalDate.parse(text(body.get("date")), ISO_DATE);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The new date must be yyyy-mm-dd");
+        }
+        Object raw = body.get("ids");
+        if (!(raw instanceof List<?> given)) {
+            throw new BadRequestResponse("The claims are required");
+        }
+        Set<Long> wanted = new java.util.HashSet<>();
+        for (Object o : given) {
+            wanted.add(id(text(o), "No such claim"));
+        }
+        List<Long> ordered = listOrder(sheet, wanted);
+        int done = 0;
+        int refused = wanted.size() - ordered.size();
+        for (long claimId : ordered) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    redate(c, sheet, user, claimId, newDate);
+                    c.commit();
+                    done++;
+                } catch (io.javalin.http.HttpResponseException e) {
+                    c.rollback();
+                    refused++;
+                }
+            }
+        }
+        ctx.json(Map.of("redated", done, "refused", refused));
+    }
+
+    /**
      * Moves one claim to person {@code toId} inside the caller's transaction, writing CLAIM_REASSIGNED
      * and the rollup; refuses (writing nothing) a move its status, period, user or the person does not
      * allow. {@code sameAllowed}: a claim already the person's is moved in place rather than refused.
