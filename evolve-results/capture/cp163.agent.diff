@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index edfce2d4..99531d18 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -46,6 +46,8 @@
+     tags?: string[];
+     /** The person's snapshot lines, oldest first: `<the day being left> <due-total>`. */
+     snapshots?: string[];
++    /** The person's statement lines still standing, oldest first: `<statement date> <due-total>`. */
++    statements?: string[];
+     /** The person's aliases, sorted as names are compared. */
+     aliases: string[];
+     /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
+@@ -1648,6 +1650,9 @@
+           {#if shows('statement-count')}<span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>{/if}
+           {#if shows('stated-total')}<span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>{/if}
+           {#if shows('statement-date')}<span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>{/if}
++          <span>Statement lines
++            {#each person.statements ?? [] as line, i (i)}<strong data-testid="person-statement-line-line">{line}</strong>{' '}{/each}
++          </span>
+           {#if shows('retired')}<span>Retired <strong data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</strong></span>{/if}
+           <span>from <strong data-testid="person-retired-from">{person.retiredFrom ?? ''}</strong></span>
+           <label>
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 267998ce..6df697ba 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -66,23 +66,26 @@ public final class PersonController {
+      * {@code aliases} their aliases, sorted as names are compared; {@code clashing} whether their name
+      * or an alias is used as a name or alias on another sheet of the sheet's tree; {@code tags} the
+      * person's tags, sorted (none: empty); {@code snapshots} their snapshot lines, oldest first, each
+-     * as {@code <the day being left> <due-total>}.
++     * as {@code <the day being left> <due-total>}; {@code statements} their statement lines still
++     * standing, oldest first, each as {@code <statement date> <due-total>}.
+      */
+     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
+             String contact, List<String> aliases, boolean clashing, String origin,
+-            List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
++            List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots,
++            List<String> statements) {
+ 
+         /** The person with their holds: held when they have any. */
+         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
+                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
+                 Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+-                List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
++                List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots,
++                List<String> statements) {
+             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
+                     !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags,
+-                    snapshots);
++                    snapshots, statements);
+         }
+ 
+         /** A person with a retirement date set counts as retired, whatever the date. */
+@@ -157,7 +160,7 @@ public final class PersonController {
+             Rollup.audit(c, sheet, user, before);
+             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
+                     List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
+-                    List.of(), tags, List.of());
++                    List.of(), tags, List.of(), List.of());
+         }
+     }
+ 
+@@ -1152,7 +1155,8 @@ public final class PersonController {
+                         rs.getObject(7, Integer.class), rs.getString(8), aliases,
+                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
+                         rs.getString(9), PersonRetirements.of(c, sheet, id),
+-                        ClaimController.readTags(rs.getString(10)), PersonSnapshots.of(c, sheet, id));
++                        ClaimController.readTags(rs.getString(10)), PersonSnapshots.of(c, sheet, id),
++                        PersonStatements.of(c, sheet, id));
+             }
+         }
+     }
+@@ -1249,6 +1253,7 @@ public final class PersonController {
+         var treeKeys = PersonAliases.treeKeys(c, sheet);
+         var retirements = PersonRetirements.bySheet(c, sheet);
+         var snapshots = PersonSnapshots.bySheet(c, sheet);
++        var statements = PersonStatements.bySheet(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
+@@ -1266,7 +1271,8 @@ public final class PersonController {
+                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
+                             rs.getString(10), retirements.getOrDefault(id, List.of()),
+                             ClaimController.readTags(rs.getString(11)),
+-                            snapshots.getOrDefault(id, List.of())));
++                            snapshots.getOrDefault(id, List.of()),
++                            statements.getOrDefault(id, List.of())));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonStatements.java b/src/main/java/net/officefloor/hq/app/PersonStatements.java
+new file mode 100644
+index 00000000..52e9c695
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PersonStatements.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app;
++
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * A person's statement lines: one per statement still standing (a cancelled one's row is gone),
++ * oldest first by statement date (then in the order taken), each as
++ * {@code <statement date> <due-total>} (due-total {@code n/a} when it had none). Statements a merge
++ * or a transfer brought over are the person's own rows now, so they show among them by date.
++ */
++final class PersonStatements {
++
++    private PersonStatements() {
++    }
++
++    /** Every person's statement lines on the sheet, oldest first. */
++    static Map<Long, List<String>> bySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<String>> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, statement_date, stated_total FROM statement WHERE sheet_id = ?"
++                        + " ORDER BY person_id, statement_date, seq")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    BigDecimal due = rs.getBigDecimal(3);
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getDate(2).toLocalDate() + " "
++                            + (due == null ? "n/a" : due.setScale(2).toPlainString()));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** One person's statement lines, oldest first. */
++    static List<String> of(Connection c, String sheet, long person) throws SQLException {
++        return bySheet(c, sheet).getOrDefault(person, List.of());
++    }
++}
