@@ -1,0 +1,164 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 3f10e7c..3e8c60d 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -906,6 +906,7 @@
+     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
+     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
+     <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
++    <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
+     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
+     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+     <span>Settled <span data-testid="person-settled-total">{showHundredths(settledOpen.settled)}</span></span>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index d72166c..ad26718 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -25,6 +25,8 @@ export type Person = {
+   terms: number | null;
+   /** The person's contact: trimmed and lower-cased, unique on the sheet; null for none. */
+   contact: string | null;
++  /** The id of the sheet the person was transferred from; null for anyone not transferred in. */
++  transferredFrom: string | null;
+   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
+    *  bound by a statement) count in no live total. */
+   holds: Hold[];
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index a185ce9..b7a945a 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -2,6 +2,10 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.Context;
+ 
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Locale;
+@@ -25,8 +29,20 @@ public final class AuditController {
+         String sheet = ctx.pathParam("id").trim();
+         String name = ctx.queryParam("name");
+         String want = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++        List<String> all = Audit.lines();
++        List<String> out = linesOf(all, sheet, want);
++        // A person transferred here: after this sheet's lines come those about them from the sheet they came from.
++        String from = want.isEmpty() ? null : transferredFrom(sheet, want);
++        if (from != null) {
++            out.addAll(linesOf(all, from, want));
++        }
++        ctx.json(out);
++    }
++
++    /** The sheet's lines, newest first, only those about the person when one is wanted. */
++    private static List<String> linesOf(List<String> all, String sheet, String want) {
+         List<String> out = new ArrayList<>();
+-        for (String line : Audit.lines()) {
++        for (String line : all) {
+             if (!sheet.equals(field(line, "sheet").orElse(null))) {
+                 continue;
+             }
+@@ -36,7 +52,22 @@ public final class AuditController {
+             out.add(line);
+         }
+         java.util.Collections.reverse(out);
+-        ctx.json(out);
++        return out;
++    }
++
++    /** The sheet the person of that name on this sheet was transferred from (null when none). */
++    private static String transferredFrom(String sheet, String want) {
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT transferred_from FROM person WHERE sheet_id = ? AND name_key = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, want);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        } catch (SQLException e) {
++            throw new IllegalStateException(e);
++        }
+     }
+ 
+     /** Whether the line carries name=<want> or person=<want>, compared as names are compared. */
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index dfc26c0..01e39cf 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -435,8 +435,20 @@ public final class PersonController {
+                     return;
+                 }
+                 LocalDate from = gradeFrom == null ? SheetController.today(c, sheet) : gradeFrom;
+-                // The people list is in the order they were added: by id.
+-                for (long personId : ids) {
++                // Each is given the grade in the order the people are listed.
++                List<Long> ordered = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY " + LIST_ORDER)) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            if (ids.contains(rs.getLong(1))) {
++                                ordered.add(rs.getLong(1));
++                            }
++                        }
++                    }
++                }
++                for (long personId : ordered) {
+                     Rollup.Snapshot before = Rollup.before(c, sheet);
+                     Map<String, Object> current = find(c, sheet, personId);
+                     try (PreparedStatement ps = c.prepareStatement(
+@@ -1342,13 +1354,15 @@ public final class PersonController {
+                 // The person, with their terms and contact, and every grade they were given.
+                 long newId;
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO person (sheet_id, name, terms, contact, list_pos) VALUES (?, ?, ?, ?, " + NEXT_POS + ")",
++                        "INSERT INTO person (sheet_id, name, terms, contact, transferred_from, list_pos) "
++                                + "VALUES (?, ?, ?, ?, ?, " + NEXT_POS + ")",
+                         Statement.RETURN_GENERATED_KEYS)) {
+                     ps.setString(1, to);
+                     ps.setString(2, name);
+                     ps.setObject(3, current.get("terms"));
+                     ps.setString(4, contact);
+-                    ps.setString(5, to);
++                    ps.setString(5, sheet);
++                    ps.setString(6, to);
+                     ps.executeUpdate();
+                     try (ResultSet keys = ps.getGeneratedKeys()) {
+                         keys.next();
+@@ -1966,7 +1980,7 @@ public final class PersonController {
+     }
+ 
+     private static final String COLUMNS =
+-            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact";
++            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, transferred_from";
+ 
+     /** A person read from a row of {@link #COLUMNS}; their grades are put in by the caller. */
+     private static Map<String, Object> person(ResultSet rs) throws SQLException {
+@@ -1977,6 +1991,7 @@ public final class PersonController {
+         p.put("retiredFrom", retired == null ? null : retired.toLocalDate().toString());
+         p.put("terms", (Integer) rs.getObject(8));
+         p.put("contact", rs.getString(9));
++        p.put("transferredFrom", rs.getString(10));
+         return p;
+     }
+ 
+@@ -2114,6 +2129,7 @@ public final class PersonController {
+         p.put("retiredFrom", null);
+         p.put("terms", null);
+         p.put("contact", null);
++        p.put("transferredFrom", null);
+         p.put("holds", List.of());
+         p.put("patrons", List.of());
+         p.put("aliases", List.of());
+diff --git a/src/main/resources/db/migration/V72__person_origin.sql b/src/main/resources/db/migration/V72__person_origin.sql
+new file mode 100644
+index 0000000..05a6021
+--- /dev/null
++++ b/src/main/resources/db/migration/V72__person_origin.sql
+@@ -0,0 +1,2 @@
++-- The sheet a person was transferred from (null for anyone not transferred in).
++ALTER TABLE person ADD COLUMN transferred_from VARCHAR(200);
