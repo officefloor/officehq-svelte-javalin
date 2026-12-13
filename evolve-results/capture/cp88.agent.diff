@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index bff72036..1725fef5 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -125,8 +125,8 @@
+ 
+   /**
+    * An overdue claim's late charge in cents: for every full 30 days past its due-by plus its grace, the late percent
+-   * in force on that boundary date (the due-by plus the grace plus 30, 60, 90 ... days) of its figure, rounded like a
+-   * due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
++   * in force on that boundary date (the due-by plus the grace plus 30, 60, 90 ... days) of its figure plus the charges
++   * of the boundaries before it (compounding), rounded like a due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
+    */
+   export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
+     // a correction never gains a late charge
+@@ -136,7 +136,8 @@
+     const periods = Math.floor(daysBetween(from, late.today) / 30);
+     let total = 0;
+     for (let k = 1; k <= periods; k++) {
+-      total += dueCents(figure, late.latePctOn(addDays(from, 30 * k)), rounding);
++      // compounding: each boundary charges on the figure plus the charges of the boundaries before it
++      total += dueCents(figure + total, late.latePctOn(addDays(from, 30 * k)), rounding);
+     }
+     return total;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ff709a40..0e40f539 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1735,7 +1735,7 @@ public final class ClaimController {
+ 
+     /**
+      * An overdue claim's late charge: for every full 30 days past its due-by, the late percent in force
+-     * on that boundary date of its figure, rounded like a due, added up, past its due-by (fixed when it was created) up to the sheet's
++     * on that boundary date of its figure plus the charges of the boundaries before it (compounding), rounded like a due, added up, past its due-by (fixed when it was created) up to the sheet's
+      * today. Never bound by a statement: it keeps following the sheet's today. Zero for a claim that is not overdue.
+      */
+     static BigDecimal lateCharge(Connection c, String sheet, Claim claim, BigDecimal figure) throws SQLException {
+@@ -1755,7 +1755,7 @@ public final class ClaimController {
+             return zero;
+         }
+         // each full 30 days adds the late percent in force on that boundary date (the due-by plus
+-        // 30, 60, 90 ... days) of the figure, rounded like the claim; a boundary at 0.00 adds nothing
++        // 30, 60, 90 ... days) of the figure plus the earlier boundaries' charges, rounded like the claim; a boundary at 0.00 adds nothing
+         RoundingMode mode = rounding(c, sheet, claim);
+         BigDecimal total = zero;
+         for (long k = 1; k <= periods; k++) {
+@@ -1763,7 +1763,8 @@ public final class ClaimController {
+             if (pct.signum() == 0) {
+                 continue;
+             }
+-            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
++            // compounding: the charge is on the figure plus the charges of the boundaries before it
++            total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
+         }
+         return total.setScale(2);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index c1297e96..a4618b68 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -516,7 +516,7 @@ public final class PersonController {
+         for (long k = 1; k <= periods; k++) {
+             BigDecimal pct = History.moneyOn(c, sheet, "late-pct", dueBy.plusDays(30 * k), day, zero);
+             if (pct.signum() != 0) {
+-                total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
++                total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
+             }
+         }
+         return total.setScale(2);
