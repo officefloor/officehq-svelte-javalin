@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8654a89d0d5aea096645a84af8d67a91e2e87c92",
+  "reset_sha": "",
+  "preagent_sha": "85abe8138826936de9487f516a411083e10b4622",
+  "prev_sha": "85abe8138826936de9487f516a411083e10b4622",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9362297999999998,
+    "input_tokens": 42,
+    "output_tokens": 8937,
+    "cache_read_tokens": 1064729,
+    "cache_creation_tokens": 68047,
+    "num_turns": 22,
+    "duration_ms": 303205,
+    "duration_api_ms": 99751,
+    "model": "claude-opus-5-5",
+    "session_id": "acd02708-b068-433c-bf0c-ffb25c104894",
+    "stop_reason": "success",
+    "result_text": "The rounding mode is in, and `bin/e2e` passes all 4 tests (the main \"rounding mode\" test and scenarios 1\u20133).\n\n**How it works:**\n- **Settings:** there's a new \"Rounding mode\" field with its own from-date, saved like the floor. The panel shows the mode in force on the sheet's today, or blank when there is none.\n- **Valid values:** only `half-up`, `half-even` or blank are accepted. Anything else is refused with the settings error, and both the screen and the server check this.\n- **Audit:** saving writes `SETTING_CHANGED \u2026 key=rounding value=<mode>`, with `from=<date>` added when a from-date is given.\n- **Effect on claims:** if a mode is in force on a claim's date, every live figure for that claim uses it, late charges included. Otherwise the claim rounds by the policy date as before. A correction uses the date of the claim it corrects, as it already did.\n\n**What changed:**\n- **Server:** the rule lives in `SettingsController.rounding`, which is the one path all live claim figures go through. The \"as of a past day\" figures in `PersonController` use the setting as it stood on that day.\n- **No database migration:** the mode is stored in the existing table for dated settings.\n- **Front end:** the screen works out claim dues itself as well as the server. So `roundingOf` in `Claims.svelte` now takes the mode in force on each claim's date, which `People.svelte` reads from the loaded settings.\n\nMy first run failed for exactly this reason: the server had the new rule but the screen was still rounding by the policy date alone. Changing the front end fixed it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9362297999999998,
+        "num_turns": 22,
+        "duration_ms": 303205,
+        "duration_api_ms": 99751,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
