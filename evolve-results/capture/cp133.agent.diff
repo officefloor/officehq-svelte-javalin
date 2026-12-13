@@ -1,0 +1,325 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d6b23ce6..0ce477f6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -39,6 +39,8 @@
+     terms: number | null;
+     /** The person's contact, trimmed and lower-cased (null: none). */
+     contact: string | null;
++    /** The person's tags: trimmed, lower-cased, without repeats, sorted (none: empty). */
++    tags?: string[];
+     /** The person's aliases, sorted as names are compared. */
+     aliases: string[];
+     /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
+@@ -111,6 +113,8 @@
+   let formTerms = $state('');
+   /** The person's contact (blank: none). */
+   let formContact = $state('');
++  /** The person's tags, comma separated (blank: none). */
++  let formTags = $state('');
+   let formError = $state('');
+   let saving = $state(false);
+ 
+@@ -227,20 +231,23 @@
+   /** The sheet's settle batches: the last batch's number (null: none) and each batch-settled claim's, by id. */
+   let settleBatches = $state<{ last: number | null; claims: Record<number, number> }>({ last: null, claims: {} });
+ 
+-  function noteTags(claim: Claim): void {
+-    const fresh = (claim.tags ?? []).filter((t) => !usedTags.includes(t));
++  function noteTags(tagged: { tags?: string[] }): void {
++    const fresh = (tagged.tags ?? []).filter((t) => !usedTags.includes(t));
+     if (fresh.length > 0) usedTags = [...usedTags, ...fresh];
+   }
+ 
+-  /** Every tag ever used on the sheet, sorted: those loaded or saved, and those its claims carry. */
++  /** Every tag ever used on the sheet, sorted: those loaded or saved, and those its people and claims carry. */
+   const sheetTags = $derived(
+-    [...new Set([...usedTags, ...people.flatMap((p) => p.claims.flatMap((c) => c.tags ?? []))])].sort(),
++    [...new Set([...usedTags, ...people.flatMap((p) => [...(p.tags ?? []), ...p.claims.flatMap((c) => c.tags ?? [])])])].sort(),
+   );
+ 
+-  /** A tag's due-total in cents: the due of the claims that count which carry it (not capped nor trimmed). */
++  /**
++   * A tag's due-total in cents: the due of the claims that count which carry it, or whose person
++   * carries it, each once (not capped nor trimmed).
++   */
+   function tagDueTotal(tag: string): number {
+     return people.reduce((sum, p) => sum + p.claims
+-      .filter((c) => (c.tags ?? []).includes(tag) && countsLive(p, c))
++      .filter((c) => ((c.tags ?? []).includes(tag) || (p.tags ?? []).includes(tag)) && countsLive(p, c))
+       .reduce((s, c) => s + (claimDue(p, c) ?? 0), 0), 0);
+   }
+ 
+@@ -1050,6 +1057,7 @@
+     formGradeFrom = '';
+     formTerms = '';
+     formContact = '';
++    formTags = '';
+   }
+ 
+   function openEditor(person: Person): void {
+@@ -1059,6 +1067,7 @@
+     formGradeFrom = '';
+     formTerms = person.terms === null ? '' : String(person.terms);
+     formContact = person.contact ?? '';
++    formTags = (person.tags ?? []).join(', ');
+     editingVersion = person.version;
+     formError = '';
+   }
+@@ -1199,13 +1208,15 @@
+     }
+     saving = true;
+     try {
+-      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), contact: formContact.trim() };
++      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), contact: formContact.trim(), tags: formTags };
+       if (editingId === null) {
+         const added = await postJson<Person>(base, body);
+         people.push(added);
++        noteTags(added);
+       } else {
+         const saved = await putJson<Person>(`${base}/${editingId}`, { ...body, version: editingVersion });
+         people = people.map((p) => (p.id === saved.id ? saved : p));
++        noteTags(saved);
+       }
+       resetForm();
+     } catch (err) {
+@@ -1219,6 +1230,7 @@
+           formGradeFrom = '';
+           formTerms = current.terms === null ? '' : String(current.terms);
+           formContact = current.contact ?? '';
++          formTags = (current.tags ?? []).join(', ');
+           editingVersion = current.version;
+         }
+         formError = 'Someone else saved this person since you opened it; these are the current values.';
+@@ -1271,6 +1283,10 @@
+       Contact
+       <input data-testid="person-form-contact" placeholder="blank: none" bind:value={formContact} oninput={() => (formError = '')} />
+     </label>
++    <label>
++      Tags
++      <input data-testid="person-form-tags" placeholder="comma separated" bind:value={formTags} oninput={() => (formError = '')} />
++    </label>
+     <button type="submit" data-testid="person-form-submit" disabled={saving}>
+       {editingId === null ? 'Add person' : 'Save person'}
+     </button>
+@@ -1422,6 +1438,7 @@
+           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
+           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
+           <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
++          <span>Tags <strong data-testid="person-tags">{(person.tags ?? []).join(', ')}</strong></span>
+           <span>Aliases <strong data-testid="person-aliases">{aliasList(person)}</strong></span>
+           <span>Clashing <strong data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</strong></span>
+           <label>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8c25ed80..583baf66 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -308,8 +308,8 @@ public final class ClaimController {
+         return List.copyOf(out);
+     }
+ 
+-    /** Tags as stored on a claim: joined by commas, null when none. */
+-    private static String storedTags(List<String> tags) {
++    /** Tags as stored on a claim or person: joined by commas, null when none. */
++    static String storedTags(List<String> tags) {
+         return tags == null || tags.isEmpty() ? null : String.join(",", tags);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9b85d155..5462c1ed 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -37,11 +37,24 @@ public final class PersonController {
+      * {@code gradeFrom} is the date the grade is recorded from (blank: the sheet's today); the first
+      * grade a person is given applies from the beginning of time, whatever it says.
+      */
+-    public record PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact) {
++    public record PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact,
++            String tags) {
++
++        PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact) {
++            this(name, grade, gradeFrom, version, terms, contact, null);
++        }
+     }
+ 
+-    /** A validated person form: its from-date null when left blank. */
+-    record ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact) {
++    /**
++     * A validated person form: its from-date null when left blank; {@code tags} the person's tags,
++     * sorted (null: not given, so a save keeps the tags stored).
++     */
++    record ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact,
++            List<String> tags) {
++
++        ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact) {
++            this(name, grade, gradeFrom, version, terms, contact, null);
++        }
+     }
+ 
+     /**
+@@ -51,22 +64,23 @@ public final class PersonController {
+      * today (null: none yet); {@code grades} every grade recorded, earliest first; {@code terms} the
+      * person's own terms in days (null: none); {@code contact} their contact (null: none);
+      * {@code aliases} their aliases, sorted as names are compared; {@code clashing} whether their name
+-     * or an alias is used as a name or alias on another sheet of the sheet's tree.
++     * or an alias is used as a name or alias on another sheet of the sheet's tree; {@code tags} the
++     * person's tags, sorted (none: empty).
+      */
+     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
+             String contact, List<String> aliases, boolean clashing, String origin,
+-            List<PersonRetirements.Retirement> retirements) {
++            List<PersonRetirements.Retirement> retirements, List<String> tags) {
+ 
+         /** The person with their holds: held when they have any. */
+         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
+                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
+                 Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+-                List<PersonRetirements.Retirement> retirements) {
++                List<PersonRetirements.Retirement> retirements, List<String> tags) {
+             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
+-                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements);
++                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags);
+         }
+ 
+         /** A person with a retirement date set counts as retired, whatever the date. */
+@@ -110,15 +124,17 @@ public final class PersonController {
+         requireUniqueContact(c, sheet, form.contact(), null);
+         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO person (sheet_id, name, terms, added_on, contact, list_pos) VALUES (?, ?, ?, ?, ?,"
++                "INSERT INTO person (sheet_id, name, terms, added_on, contact, tags, list_pos) VALUES (?, ?, ?, ?, ?, ?,"
+                         + " (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?))",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setString(2, form.name());
+             ps.setObject(3, form.terms());
+             ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
++            List<String> tags = form.tags() == null ? List.of() : form.tags();
+             ps.setString(5, form.contact());
+-            ps.setString(6, sheet);
++            ps.setString(6, ClaimController.storedTags(tags));
++            ps.setString(7, sheet);
+             executeUnique(ps);
+             long id;
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+@@ -127,6 +143,7 @@ public final class PersonController {
+             }
+             // the first grade a person is given applies from the beginning of time
+             PersonGrades.record(c, sheet, id, form.grade(), null);
++            ClaimController.useTags(c, sheet, tags);
+             List<String> fields = new ArrayList<>(List.of("name=" + form.name(), "grade=" + form.grade()));
+             if (form.terms() != null) {
+                 fields.add("terms=" + form.terms());
+@@ -138,7 +155,7 @@ public final class PersonController {
+             Rollup.audit(c, sheet, user, before);
+             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
+                     List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
+-                    List.of());
++                    List.of(), tags);
+         }
+     }
+ 
+@@ -327,15 +344,18 @@ public final class PersonController {
+         requireUniqueContact(c, sheet, form.contact(), id);
+         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
++        // tags not given keep those stored
++        List<String> tags = form.tags() == null ? current.tags() : form.tags();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
++                "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
+                         + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
+             ps.setString(1, form.name());
+             ps.setObject(2, form.terms());
+             ps.setString(3, form.contact());
+-            ps.setLong(4, id);
+-            ps.setString(5, sheet);
+-            ps.setLong(6, current.version());
++            ps.setString(4, ClaimController.storedTags(tags));
++            ps.setLong(5, id);
++            ps.setString(6, sheet);
++            ps.setLong(7, current.version());
+             if (executeUnique(ps) == 0) {
+                 return null;
+             }
+@@ -346,6 +366,7 @@ public final class PersonController {
+             PersonGrades.record(c, sheet, id, form.grade(),
+                     form.gradeFrom() == null ? today : form.gradeFrom());
+         }
++        ClaimController.useTags(c, sheet, tags);
+         Person saved = person(c, sheet, id);
+         List<String> fields = new ArrayList<>(List.of("name=" + saved.name(), "grade=" + saved.grade()));
+         // terms changed from what the row showed: their new value, empty when cleared
+@@ -1076,7 +1097,7 @@ public final class PersonController {
+     static Person person(Connection c, String sheet, long id) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
+-                        + " origin_sheet FROM person WHERE id = ? AND sheet_id = ?")) {
++                        + " origin_sheet, tags FROM person WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, id);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -1091,7 +1112,8 @@ public final class PersonController {
+                         patronsBySheet(c, sheet).getOrDefault(id, List.of()), grades,
+                         rs.getObject(7, Integer.class), rs.getString(8), aliases,
+                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
+-                        rs.getString(9), PersonRetirements.of(c, sheet, id));
++                        rs.getString(9), PersonRetirements.of(c, sheet, id),
++                        ClaimController.readTags(rs.getString(10)));
+             }
+         }
+     }
+@@ -1124,7 +1146,8 @@ public final class PersonController {
+         }
+         String contactText = form.contact() == null ? "" : form.contact().trim().toLowerCase(java.util.Locale.ROOT);
+         String contact = contactText.isEmpty() ? null : contactText;
+-        return new ValidForm(name, grade, from, form.version(), terms, contact);
++        List<String> tags = form.tags() == null ? null : ClaimController.parseTags(form.tags());
++        return new ValidForm(name, grade, from, form.version(), terms, contact, tags);
+     }
+ 
+     /**
+@@ -1189,7 +1212,7 @@ public final class PersonController {
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
+-                        + " origin_sheet FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
++                        + " origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -1201,7 +1224,8 @@ public final class PersonController {
+                             patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class),
+                             rs.getString(9), aliases.getOrDefault(id, List.of()),
+                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
+-                            rs.getString(10), retirements.getOrDefault(id, List.of())));
++                            rs.getString(10), retirements.getOrDefault(id, List.of()),
++                            ClaimController.readTags(rs.getString(11))));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonTransfer.java b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+index d3e2b482..b3d9c880 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonTransfer.java
++++ b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+@@ -114,7 +114,8 @@ public final class PersonTransfer {
+                     + " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)", id, sheet);
+ 
+             if (into == null) {
+-                // carried: the person, their grades and aliases
++                // carried: the person (with their tags), their grades and aliases
++                ClaimController.useTags(c, to, person.tags());
+                 // the person goes to the end of the receiving sheet's list
+                 execute(c, "UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL,"
+                         + " statement_date = NULL, version = version + 1, origin_sheet = ?, origin_name = name,"
+diff --git a/src/main/resources/db/migration/V76__person_tags.sql b/src/main/resources/db/migration/V76__person_tags.sql
+new file mode 100644
+index 00000000..93f989ae
+--- /dev/null
++++ b/src/main/resources/db/migration/V76__person_tags.sql
+@@ -0,0 +1,2 @@
++-- A person's tags: trimmed, lower-cased, without repeats, sorted and joined by commas (null: none).
++ALTER TABLE person ADD COLUMN tags VARCHAR(4000);
