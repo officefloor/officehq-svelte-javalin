@@ -166,7 +166,7 @@ public final class ClaimController {
             throws SQLException {
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), v.date());
-        LocalDate dueBy = v.date().plusDays(SettingsController.termsFor(c, sheet, grade));
+        LocalDate dueBy = v.date().plusDays(SettingsController.termsFor(c, sheet, grade, v.date()));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
@@ -791,7 +791,7 @@ public final class ClaimController {
         BigDecimal due = new BigDecimal(claim.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
                 rounding(c, sheet, claim));
         // a correction's due is its amount at the rate, with no floor
-        return claim.correction() ? due : due.max(SettingsController.floor(c, sheet));
+        return claim.correction() ? due : due.max(SettingsController.floor(c, sheet, date));
     }
 
     /**
@@ -827,7 +827,7 @@ public final class ClaimController {
         if (periods == 0) {
             return zero;
         }
-        BigDecimal each = figure.multiply(SettingsController.latePct(c, sheet))
+        BigDecimal each = figure.multiply(SettingsController.latePct(c, sheet, LocalDate.parse(claim.date())))
                 .divide(BigDecimal.valueOf(100), 2, rounding(c, sheet, claim));
         return each.multiply(BigDecimal.valueOf(periods)).setScale(2);
     }

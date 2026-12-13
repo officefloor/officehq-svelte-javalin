@@ -6,7 +6,7 @@
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
-  import Settings from './Settings.svelte';
+  import Settings, { settingOn, type SheetSettings } from './Settings.svelte';
   import { session } from '../session.svelte';
 
   /** A hold: its from-date and to-date (YYYY-MM-DD, both inclusive; `to` null: open ended). */
@@ -38,14 +38,20 @@
   let people = $state<Person[]>([]);
   let rates = $state<Rate[]>([]);
   let periods = $state<Period[]>([]);
-  /** The sheet's floor: no live due is below it (given by the settings once loaded). */
-  let floor = $state('1.00');
-  /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
-  let latePct = $state('0.00');
+  /** The sheet's settings as last loaded or saved: its dated figures are read on a date from them. */
+  let sheetSettings = $state<SheetSettings | null>(null);
+  /** The floor in force on a date: no live due of a claim of that date is below it. */
+  function floorOn(date: string): string {
+    return sheetSettings === null ? '1.00' : settingOn(sheetSettings, 'floor', date, '1.00');
+  }
+  /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
+  function latePctOn(date: string): string {
+    return sheetSettings === null ? '0.00' : settingOn(sheetSettings, 'late-pct', date, '0.00');
+  }
   /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
   let policyDate = $state('');
-  /** The sheet's cap ('' when blank: none): a person's due-total is at most it. */
-  let cap = $state('');
+  /** The cap in force on the sheet's today ('' when blank: none): a person's due-total is at most it. */
+  const cap = $derived(sheetSettings === null ? '' : settingOn(sheetSettings, 'cap', session.today, ''));
 
   /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
   function gradeOn(person: Person, date: string | null): string | null {
@@ -66,7 +72,7 @@
   function claimDue(person: Person, c: Claim): number | null {
     const rounding = roundingOf(c, policyDate, session.today,
       (number) => person.claims.find((other) => other.number === number)?.date ?? null);
-    return claimDueNowCents(c, personRateOn(person, c.date), floor, { today: session.today, latePct }, rounding);
+    return claimDueNowCents(c, personRateOn(person, c.date), floorOn(c.date), { today: session.today, latePct: latePctOn(c.date) }, rounding);
   }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
@@ -581,7 +587,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; latePct = loaded.latePct; policyDate = loaded.policyDate; cap = loaded.cap; }} />
+  <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; }} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
@@ -671,7 +677,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
         </li>
       {/each}
     </ul>

@@ -107,8 +107,8 @@
     personId,
     claims,
     rateFor,
-    floor,
-    latePct,
+    floorOn,
+    latePctOn,
     today,
     policyDate,
     periodFor,
@@ -123,10 +123,10 @@
     claims: Claim[];
     /** The person's grade rate in force on a date, or null when none applies (due shows n/a). */
     rateFor: (date: string) => string | null;
-    /** The sheet's floor: no live due is below it. */
-    floor: string;
-    /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
-    latePct: string;
+    /** The floor in force on a date: no live due of a claim of that date is below it. */
+    floorOn: (date: string) => string;
+    /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
+    latePctOn: (date: string) => string;
     /** The sheet's today (YYYY-MM-DD). */
     today: string | null;
     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
@@ -180,7 +180,7 @@
 
   function due(claim: Claim): string {
     const rounding = roundingOf(claim, policyDate, today, correctedDate);
-    const due = claimDueNowCents(claim, rateFor(claim.date), floor, { today, latePct }, rounding);
+    const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePct: latePctOn(claim.date) }, rounding);
     return due === null ? 'n/a' : formatCents(due);
   }
 

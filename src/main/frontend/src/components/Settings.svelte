@@ -16,7 +16,23 @@
     /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
     gradeTerms: Record<string, string>;
     /** The cap ("8.00"; '' when blank: none): a person's due-total is at most it. */
-    cap: string };
+    cap: string;
+    /** Each dated setting's recorded values by key (floor, late-pct, terms, terms-A..C, clerk-limit,
+     *  cap), oldest from-date first; a null value is a blank. */
+    history: Record<string, DatedValue[]> };
+
+  /** A dated setting's value recorded from a date (null: blank). */
+  export type DatedValue = { from: string; value: string | null };
+
+  /** A dated setting's value in force on a date: the latest from-date on or before it, else (or when
+   *  that value is blank) `start`, the sheet's starting value. */
+  export function settingOn(settings: SheetSettings, key: string, date: string | null, start: string): string {
+    let found: string | null = null;
+    for (const v of settings.history[key] ?? []) {
+      if (date !== null && v.from <= date) found = v.value;
+    }
+    return found ?? start;
+  }
 
   /** The grades that may have terms of their own. */
   const GRADES = ['A', 'B', 'C'] as const;
@@ -25,6 +41,7 @@
 <script lang="ts">
   import { getJson, putJson } from '../api/http';
   import { validRate } from '../money';
+  import { session } from '../session.svelte';
 
   /** Whether a typed date is a real calendar date as YYYY-MM-DD. */
   function validDate(text: string): boolean {
@@ -43,7 +60,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '' });
+    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', history: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -70,8 +87,21 @@
   /** Each grade's own terms as typed, and which were touched since the last load or save. */
   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<string, boolean>>({});
+  /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
+  let fromDates = $state<Record<string, string>>({});
   let settingsError = $state('');
   let settingsSaving = $state(false);
+
+  /** Each dated setting's value in force on the sheet's today, as the panel shows it ('' for a key
+   *  with no starting value and nothing recorded on or before today). */
+  const current = $derived({
+    clerkLimit: settingOn(settings, 'clerk-limit', session.today, ''),
+    floor: settingOn(settings, 'floor', session.today, '1.00'),
+    terms: settingOn(settings, 'terms', session.today, '14'),
+    latePct: settingOn(settings, 'late-pct', session.today, '0.00'),
+    cap: settingOn(settings, 'cap', session.today, ''),
+    gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, session.today, '')])) as Record<string, string>,
+  });
 
   const url = $derived(`/api/sheets/${encodeURIComponent(sheet)}/settings`);
 
@@ -98,6 +128,7 @@
         termsTyped = false;
         gradeTerms = { ...loaded.gradeTerms };
         gradeTermsTyped = {};
+        fromDates = {};
         onsettings(loaded);
       })
       .catch(() => (loadError = 'The settings could not be loaded.'));
@@ -176,6 +207,21 @@
       settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
       return;
     }
+    // the from-date of each setting saved; blank: the sheet's today
+    const typed: Record<string, boolean> = {
+      'clerk-limit': clerkLimitTyped, floor: floorTyped, terms: termsTyped, 'late-pct': latePctTyped, cap: capTyped,
+    };
+    for (const grade of GRADES) typed[`terms-${grade}`] = !!gradeTermsTyped[grade];
+    const from: Record<string, string> = {};
+    for (const [key, isTyped] of Object.entries(typed)) {
+      if (!isTyped) continue;
+      const value = (fromDates[key] ?? '').trim();
+      if (value !== '' && !validDate(value)) {
+        settingsError = "A from-date is a date (YYYY-MM-DD), or blank for the sheet's today.";
+        return;
+      }
+      if (value !== '') from[key] = value;
+    }
     settingsSaving = true;
     try {
       settings = await putJson<SheetSettings>(url, {
@@ -187,7 +233,9 @@
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         gradeTerms: gradeValues,
         cap: capTyped ? capValue : null,
+        from,
       });
+      fromDates = {};
       cap = settings.cap;
       capTyped = false;
       gradeTerms = { ...settings.gradeTerms };
@@ -231,6 +279,18 @@
       />
     </label>
     <label>
+      from
+      <input
+        data-testid="setting-clerk-limit-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['clerk-limit']}
+        oninput={() => {
+          settingsError = '';
+          clerkLimitTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Floor
       <input
         data-testid="setting-floor"
@@ -244,12 +304,36 @@
       />
     </label>
     <label>
+      from
+      <input
+        data-testid="setting-floor-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['floor']}
+        oninput={() => {
+          settingsError = '';
+          floorTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Terms (days)
       <input
         data-testid="setting-terms"
         placeholder="blank: 14"
         bind:value={terms}
         onfocus={() => (termsTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          termsTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      from
+      <input
+        data-testid="setting-terms-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['terms']}
         oninput={() => {
           settingsError = '';
           termsTyped = true;
@@ -270,6 +354,18 @@
           }}
         />
       </label>
+      <label>
+        from
+        <input
+          data-testid="setting-terms-{grade}-from"
+          placeholder="blank: the sheet's today"
+          bind:value={fromDates[`terms-${grade}`]}
+          oninput={() => {
+            settingsError = '';
+            gradeTermsTyped[grade] = true;
+          }}
+        />
+      </label>
     {/each}
     <label>
       Late percent
@@ -278,6 +374,18 @@
         placeholder="blank: 0.00"
         bind:value={latePct}
         onfocus={() => (latePctTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          latePctTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      from
+      <input
+        data-testid="setting-late-pct-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['late-pct']}
         oninput={() => {
           settingsError = '';
           latePctTyped = true;
@@ -323,20 +431,32 @@
         }}
       />
     </label>
+    <label>
+      from
+      <input
+        data-testid="setting-cap-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['cap']}
+        oninput={() => {
+          settingsError = '';
+          capTyped = true;
+        }}
+      />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
-  <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
-  <p>Floor now <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
-  <p>Terms now <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
+  <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{current.clerkLimit}</strong></p>
+  <p>Floor now <strong data-testid="setting-floor-current">{current.floor}</strong></p>
+  <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> days</p>
   {#each GRADES as grade (grade)}
-    <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{settings.gradeTerms[grade] ?? ''}</strong>
-      {settings.gradeTerms[grade] ? 'days' : "(the sheet's terms)"}</p>
+    <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{current.gradeTerms[grade]}</strong>
+      {current.gradeTerms[grade] ? 'days' : "(the sheet's terms)"}</p>
   {/each}
-  <p>Late percent now <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
+  <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
-  <p>Cap now <strong data-testid="setting-cap-current">{settings.cap}</strong></p>
+  <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>
