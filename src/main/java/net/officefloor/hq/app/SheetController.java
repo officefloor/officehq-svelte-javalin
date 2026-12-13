@@ -258,6 +258,36 @@ public final class SheetController {
         ctx.json(m);
     }
 
+    /**
+     * GET /api/sheets/{id}/compare/{other} — the other sheet's summary figures to compare with:
+     * {@code exists}, whether the other sheet is in the store, and {@code gradeDue}, per grade the
+     * due-totals of the people on it (retired left out) as its summary shows them, 0.00 for a grade
+     * with no one on it. Sent with an as-of date, the figures are as the other sheet stood at the
+     * end of that day.
+     */
+    public static void compare(Context ctx) throws SQLException {
+        String other = ctx.pathParam("other").trim();
+        LocalDate asOf = AsOf.requested(ctx);
+        boolean exists;
+        Map<String, String> grades = new LinkedHashMap<>();
+        try (Connection c = Database.store().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+                ps.setString(1, other);
+                try (ResultSet rs = ps.executeQuery()) {
+                    exists = !other.isEmpty() && rs.next();
+                }
+            }
+            if (exists) {
+                Rollup.Breakdown b = asOf == null ? Rollup.breakdown(c, other) : AsOf.read(other, asOf, ac -> Rollup.breakdown(ac, other));
+                b.gradeDue().forEach((g, v) -> grades.put(g, v.setScale(2).toPlainString()));
+            }
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("exists", exists);
+        m.put("gradeDue", grades);
+        ctx.json(m);
+    }
+
     private static String text(Object value) {
         return value == null ? "" : value.toString().trim();
     }
