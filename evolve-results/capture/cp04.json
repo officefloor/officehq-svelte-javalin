@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5ff1e7ffee10dad2460008ca05413c36714dcb05",
+  "reset_sha": "",
+  "preagent_sha": "519a094ffffb33f1dbc2d64b87de42aa381f69d4",
+  "prev_sha": "519a094ffffb33f1dbc2d64b87de42aa381f69d4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.26839280000000004,
+    "input_tokens": 12,
+    "output_tokens": 3738,
+    "cache_read_tokens": 135004,
+    "cache_creation_tokens": 20823,
+    "num_turns": 6,
+    "duration_ms": 72902,
+    "duration_api_ms": 37368,
+    "model": "claude-opus-5-5",
+    "session_id": "7523f817-c15b-413d-8ffc-6e61d817d807",
+    "stop_reason": "success",
+    "result_text": "Person names are now unique on each sheet, ignoring case and spaces before or after the name, and `bin/e2e` passes.\n\n- **Stored data:** a new migration, `V4__person_name_unique.sql`, trims any names already stored. It adds a lowercased copy of the name (`name_key`) and a unique constraint on the sheet plus that copy, so the database itself rejects duplicates.\n- **Server** (`PersonController.java`): names are trimmed before they are checked and saved. Adding or editing a person to a name that another person on the sheet already uses is refused with a 409 \"Conflict\" response, and nothing is written. Saving a person under their own name still works. If two users submit the same name at the same moment, the database constraint refuses the second.\n- **Front end:** a refused save shows \"That name is already in use on this sheet.\" in the form's error box (`person-form-error`). Other failures still show the general \"could not be saved\" message. To make that possible, `api/http.ts` now raises an error that carries the HTTP status code, and the form sends the name trimmed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.26839280000000004,
+        "num_turns": 6,
+        "duration_ms": 72902,
+        "duration_api_ms": 37368,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
