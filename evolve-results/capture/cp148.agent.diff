@@ -1,0 +1,34 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0056439d..bd4a6b32 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -154,8 +154,12 @@
+     return person.claims.some((c) => isOpen(c) && countsLive(person, c) && c.date >= since && c.date <= today);
+   }
+ 
++  /** A person's claimed in cents: the amounts of the claims that count, leaving out corrections. */
+   function claimed(person: Person): number {
+-    return person.claims.reduce((sum, c) => sum + (countsLive(person, c) ? cents(c.amount) : 0), 0);
++    return person.claims.reduce(
++      (sum, c) => sum + (countsLive(person, c) && c.corrects === null ? cents(c.amount) : 0),
++      0,
++    );
+   }
+ 
+   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index e85fe784..3f08f9f2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -62,7 +62,10 @@ public final class Rollup {
+                         if (!claim.countsLive(holds, retired)) {
+                             continue;
+                         }
+-                        claimed = claimed.add(new BigDecimal(claim.amount()));
++                        // a correction (one naming the claim it corrects) adds nothing to claimed; its due still counts
++                        if (claim.corrects() == null) {
++                            claimed = claimed.add(new BigDecimal(claim.amount()));
++                        }
+                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
+                         if (figure != null) {
+                             due = due.add(figure);
