@@ -9,6 +9,7 @@
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
+  import PersonPlans from './PersonPlans.svelte';
   import { personCutCents } from '../pools.svelte';
   import { settings, isViewer } from '../settings.svelte';
   import { voidReasons } from '../voidReasons.svelte';
@@ -1102,6 +1103,7 @@
       {/each}
     </tbody>
   </table>
+  <PersonPlans personId={person.id} />
 </li>
 
 <style>

@@ -1,0 +1,256 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * A person's plans: an amount, a start date, every N days and an end date. Generating makes, for
+ * every plan in the order they were added, a DRAFT claim for each plan date up to the end and the
+ * sheet's today that has none yet, by the claim form's rules (a date they refuse is skipped).
+ */
+public final class PlanController {
+
+    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal("999999999999.99");
+    private static final Pattern EVERY = Pattern.compile("\\d{1,6}");
+    private static final DateTimeFormatter ISO_DATE =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
+
+    private PlanController() {
+    }
+
+    /** GET /api/sheets/{id}/plans — every plan on the sheet, in the order added, with how many claims each made. */
+    public static void list(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        List<Map<String, Object>> plans = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
+                                + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = p.id) "
+                                + "FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    plans.add(plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
+                            rs.getInt(5), rs.getDate(6).toLocalDate(), rs.getInt(7)));
+                }
+            }
+        }
+        ctx.json(plans);
+    }
+
+    /** POST /api/sheets/{id}/people/{personId}/plans {amount, start, every, end} — adds a plan. */
+    public static void add(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String amountText = text(body.get("amount"));
+        if (amountText.isEmpty()) {
+            throw new BadRequestResponse("An amount is required");
+        }
+        if (!AMOUNT.matcher(amountText).matches()) {
+            throw new BadRequestResponse("The amount must be a figure with up to two decimals");
+        }
+        BigDecimal amount = new BigDecimal(amountText).setScale(2);
+        if (amount.compareTo(MAX_AMOUNT) > 0) {
+            throw new BadRequestResponse("The amount is too large");
+        }
+        String everyText = text(body.get("every"));
+        if (!EVERY.matcher(everyText).matches() || Integer.parseInt(everyText) < 1) {
+            throw new BadRequestResponse("Every must be a whole number of days, at least 1");
+        }
+        int every = Integer.parseInt(everyText);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String name = personName(c, sheet, personId);
+                LocalDate start = date(text(body.get("start")), SheetController.today(c, sheet), "start");
+                LocalDate end = date(text(body.get("end")), null, "end");
+                if (end.isBefore(start)) {
+                    throw new BadRequestResponse("The end must not be before the start");
+                }
+                long id;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
+                        Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setBigDecimal(3, amount);
+                    ps.setDate(4, Date.valueOf(start));
+                    ps.setInt(5, every);
+                    ps.setDate(6, Date.valueOf(end));
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        id = keys.getLong(1);
+                    }
+                }
+                Audit.change("PLAN_ADDED", sheet, user, "name=" + name, "amount=" + amount.toPlainString(),
+                        "start=" + start, "every=" + every, "end=" + end);
+                c.commit();
+                ctx.json(plan(id, personId, amount, start, every, end, 0));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    private record Plan(long id, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+    }
+
+    /** POST /api/sheets/{id}/plans/generate — makes the plans' due claims; answers {made}. */
+    public static void generate(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                LocalDate today = SheetController.today(c, sheet);
+                List<Plan> plans = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, person_id, amount, start_date, every_days, end_date FROM plan WHERE sheet_id = ? ORDER BY id")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            plans.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3),
+                                    rs.getDate(4).toLocalDate(), rs.getInt(5), rs.getDate(6).toLocalDate()));
+                        }
+                    }
+                }
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                int made = 0;
+                for (Plan p : plans) {
+                    String name;
+                    try {
+                        name = personName(c, sheet, p.personId());
+                    } catch (NotFoundResponse e) {
+                        continue;
+                    }
+                    LocalDate last = p.end().isBefore(today) ? p.end() : today;
+                    for (LocalDate d = p.start(); !d.isAfter(last); d = d.plusDays(p.every())) {
+                        if (hasClaim(c, p.id(), d)) {
+                            continue;
+                        }
+                        ClaimController.Fields f;
+                        try {
+                            Map<String, Object> input = new HashMap<>();
+                            input.put("amount", p.amount().setScale(2).toPlainString());
+                            input.put("date", d.toString());
+                            input.put("note", "");
+                            f = ClaimController.fields(input, c, sheet);
+                            PeriodController.refuseIfClosed(c, sheet, ClaimController.dueByFor(c, sheet, p.personId(), f.date()));
+                            PersonController.refuseIfRetired(c, sheet, p.personId(), f.date());
+                            ClaimController.refuseBadCorrection(c, sheet, p.personId(), f);
+                        } catch (HttpResponseException e) {
+                            continue;       // refused by the claim form's rules: tried again next time
+                        }
+                        Map<String, Object> claim = ClaimController.insert(c, sheet, user, p.personId(), name, f);
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO plan_claim (sheet_id, plan_id, plan_date, claim_id) VALUES (?, ?, ?, ?)")) {
+                            ps.setString(1, sheet);
+                            ps.setLong(2, p.id());
+                            ps.setDate(3, Date.valueOf(d));
+                            ps.setLong(4, ((Number) claim.get("id")).longValue());
+                            ps.executeUpdate();
+                        }
+                        made++;
+                    }
+                }
+                Rollup.audit(c, sheet, user, before);
+                c.commit();
+                ctx.json(Map.of("made", made));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    private static boolean hasClaim(Connection c, long planId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM plan_claim WHERE plan_id = ? AND plan_date = ?")) {
+            ps.setLong(1, planId);
+            ps.setDate(2, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static Map<String, Object> plan(long id, long personId, BigDecimal amount, LocalDate start, int every,
+            LocalDate end, int generated) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("personId", personId);
+        m.put("amount", amount.setScale(2).toPlainString());
+        m.put("start", start.toString());
+        m.put("every", every);
+        m.put("end", end.toString());
+        m.put("generated", generated);
+        return m;
+    }
+
+    private static LocalDate date(String value, LocalDate blank, String which) {
+        if (value.isEmpty()) {
+            if (blank == null) {
+                throw new BadRequestResponse("The " + which + " date is required");
+            }
+            return blank;
+        }
+        try {
+            return LocalDate.parse(value, ISO_DATE);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The " + which + " date must be yyyy-mm-dd");
+        }
+    }
+
+    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person");
+                }
+                return rs.getString(1);
+            }
+        }
+    }
+
+    private static String sheet(Context ctx) {
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty() || text(ctx.header("X-User")).isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        return sheet;
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : value.toString().trim();
+    }
+}

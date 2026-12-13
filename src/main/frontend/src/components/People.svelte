@@ -16,6 +16,7 @@
   import Templates from './Templates.svelte';
   import Pools from './Pools.svelte';
   import { sheetCutTotal } from '../pools.svelte';
+  import { loadPlans, generatePlans } from '../plans.svelte';
   import AuditViewer from './AuditViewer.svelte';
   import Summary from './Summary.svelte';
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals } from '../totals.svelte';
@@ -101,6 +102,9 @@
     pasteText = '';
     pasteAdded = null;
     pasteError = '';
+    planMade = null;
+    planError = '';
+    loadPlans(sheet).catch(() => (planError = 'Could not read the plans on this sheet.'));
     importText = '';
     importResult = null;
     importError = '';
@@ -285,6 +289,25 @@
     }
   }
 
+  // The plans' generate button: the last count is gone while one runs.
+  let planMade = $state<number | null>(null);
+  let planError = $state('');
+  let generating = false;
+
+  async function runGenerate(): Promise<void> {
+    if (generating) return;
+    planMade = null;
+    planError = '';
+    generating = true;
+    try {
+      planMade = await generatePlans();
+    } catch {
+      planError = 'Could not generate the plans\' claims.';
+    } finally {
+      generating = false;
+    }
+  }
+
   // The paste box: lines of name,amount,date,note; the last paste's count is gone while one runs.
   let pasteText = $state('');
   let pasteAdded = $state<number | null>(null);
@@ -465,6 +488,12 @@
     <button type="submit" data-testid="quick-submit">Quick add</button>
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
+
+  <p>
+    <button type="button" data-testid="plan-generate" onclick={runGenerate}>Generate plan claims</button>
+    {#if planMade !== null}Made <strong data-testid="plan-generated-count">{planMade}</strong>{/if}
+    {#if planError}<span data-testid="plan-generate-error" role="alert">{planError}</span>{/if}
+  </p>
 
   <form data-testid="paste-box" onsubmit={submitPaste} oninput={() => (pasteError = '')}>
     <label>Paste claims (name,amount,date,note per line)
