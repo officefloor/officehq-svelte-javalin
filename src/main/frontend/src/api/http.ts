@@ -46,6 +46,13 @@ export function isPeriodClosed(e: unknown): boolean {
   return details?.reason === 'PERIOD_CLOSED';
 }
 
+/** Whether a failure is the store refusing to open a claim past its period's cap on open claims. */
+export function isPeriodCap(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.status !== 409) return false;
+  const details = (e.body as { details?: { reason?: string } } | null)?.details;
+  return details?.reason === 'PERIOD_CAP';
+}
+
 /** Whether a failure is the store refusing a claim dated after its person's retirement date. */
 export function isPersonRetired(e: unknown): boolean {
   if (!(e instanceof HttpError) || e.status !== 409) return false;

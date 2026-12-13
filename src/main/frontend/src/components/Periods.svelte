@@ -9,6 +9,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let formError = $state('');
   // A submit still waiting for its answer: a second submit meanwhile is ignored.
   let submitting = false;
@@ -124,12 +125,18 @@
       formError = 'The from-date must be on or before the to-date.';
       return;
     }
+    const c = cap.trim();
+    if (c && (!/^\d{1,6}$/.test(c) || Number(c) < 1)) {
+      formError = 'The cap must be a whole number of at least 1, or blank for none.';
+      return;
+    }
     submitting = true;
     try {
-      await addPeriod(n, f, t);
+      await addPeriod(n, f, t, c);
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch (e) {
       if (e instanceof HttpError && e.status === 409) {
         formError = 'That name is in use, or the dates overlap another period.';
@@ -148,6 +155,7 @@
     <label>Name <input data-testid="period-form-name" bind:value={name} /></label>
     <label>From <input data-testid="period-form-from" placeholder="yyyy-mm-dd" bind:value={from} /></label>
     <label>To <input data-testid="period-form-to" placeholder="yyyy-mm-dd" bind:value={to} /></label>
+    <label>Claim cap <input data-testid="period-form-cap" inputmode="numeric" placeholder="none" bind:value={cap} /></label>
     <button type="submit" data-testid="period-form-submit">Add period</button>
     {#if formError}<p data-testid="period-form-error" role="alert">{formError}</p>{/if}
   </form>
@@ -166,7 +174,7 @@
   </form>
 
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Claim cap</th><th></th></tr></thead>
     <tbody>
       {#each periods.list as p (p.id)}
         <tr data-testid="period-row-{p.name}">
@@ -176,6 +184,7 @@
           <td data-testid="period-due-total">{showDue(periodDueCents(p))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.soft ? 'soft' : 'no'}</td>
           <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
+          <td data-testid="period-cap">{p.cap ?? ''}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>

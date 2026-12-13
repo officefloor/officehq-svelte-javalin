@@ -193,8 +193,8 @@ public final class CloneController {
         }
 
         // Periods, every one open.
-        update(c, "INSERT INTO period (sheet_id, name, from_date, to_date) "
-                + "SELECT ?, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY id", to, from);
+        update(c, "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) "
+                + "SELECT ?, name, from_date, to_date, claim_cap FROM period WHERE sheet_id = ? ORDER BY id", to, from);
 
         // Claims: person by person in list order, each person's in the order they are listed (oldest first).
         record Copied(long was, long now, boolean numbered, LocalDate openedOn, LocalDate dueBy, String number) {

@@ -767,6 +767,10 @@ public final class ClaimController {
                         Map.of("reason", "NEEDS_NOTE"));
             }
         }
+        // A period with a cap takes no more of a person's OPEN or PENDING claims than it allows.
+        if ("open".equals(action)) {
+            PeriodController.refuseOverCap(c, sheet, personId, dueBy);
+        }
         String to = t.to();
         String event = t.event();
         // Opening records who opened it; it is kept from then on, also when the claim is voided.

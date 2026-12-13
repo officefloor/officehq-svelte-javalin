@@ -12,6 +12,8 @@ export type Period = {
   id: number; name: string; from: string; to: string; closed: boolean; closedTotal: string | null;
   /** Soft-closed: its figures are fixed as when closed, but claims due in it can still change. */
   soft: boolean;
+  /** The most OPEN or PENDING claims each person may have in it, or null for no cap. */
+  cap: number | null;
   personTotals?: Record<string, string>;
 };
 
@@ -32,10 +34,11 @@ export async function loadPeriods(sheet: string): Promise<void> {
   if (session.sheet === sheet) periods.list = list;
 }
 
-/** Adds a period; the store refuses a name in use, from after to, or dates overlapping another period. */
-export async function addPeriod(name: string, from: string, to: string): Promise<Period> {
+/** Adds a period (`cap` blank for none); the store refuses a name in use, from after to, a cap that is
+ *  not a whole number of at least 1, or dates overlapping another period. */
+export async function addPeriod(name: string, from: string, to: string, cap = ''): Promise<Period> {
   const sheet = session.sheet;
-  const p = await postJson<Period>(base(sheet), { name, from, to }, session.user);
+  const p = await postJson<Period>(base(sheet), { name, from, to, cap }, session.user);
   if (session.sheet === sheet && !periods.list.some((x) => x.id === p.id)) {
     periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
   }
