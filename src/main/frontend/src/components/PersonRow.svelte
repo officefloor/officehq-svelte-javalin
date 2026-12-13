@@ -1376,6 +1376,27 @@
   // with the figure it was bound to as the claim shows it. The claims are re-read from the store
   // first, so the file carries what the store holds now.
   let exportingStatement = false;
+  // Downloads the row as the screen shows it: one cell,value line per figure.
+  function exportRow(): void {
+    personError = '';
+    patronError = '';
+    rowError = null;
+    const cells: [string, string][] = [
+      ['person-name', displayName(person)],
+      ['person-grade', gradeOf(person) ?? ''],
+      ['person-claimed', fig(claimed)],
+      ['person-due-total', fig(dueTotal)],
+      ['person-statement-count', String(person.statementCount)],
+      ['person-overdue-total', fig(showHundredths(overdue.cents))],
+      ['person-hold', person.holds.length > 0 ? 'yes' : 'no'],
+      ['person-retired', person.retiredFrom === null ? 'no' : 'yes'],
+      ['person-aliases', aliasNames],
+      ['person-score', score.toString()],
+    ];
+    const lines = ['cell,value', ...cells.map((c) => c.map(csvValue).join(','))];
+    downloadCsv(lines, `person-${session.sheet}-${person.id}.csv`);
+  }
+
   async function exportStatement(): Promise<void> {
     if (exportingStatement) return;
     exportingStatement = true;
@@ -1500,6 +1521,7 @@
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
     <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
     <button type="button" data-testid="person-export-statement" onclick={exportStatement}>Export statement</button>
+    <button type="button" data-testid="person-export" onclick={exportRow}>Export row</button>
     {#if shows('patrons')}<span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>{/if}
     {#if shows('backing')}<span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>{/if}
     <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
