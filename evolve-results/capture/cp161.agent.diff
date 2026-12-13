@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 53fffd2..22ed3ef 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -23,6 +23,7 @@
+   import Summary from './Summary.svelte';
+   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
+   import { loadSettings } from '../settings.svelte';
++  import { loadHolidays } from '../holidays.svelte';
+ 
+   // Retired people have no row unless "show retired" is on; once their retirement date is reached
+   // only their settled claims and those bound by a statement count in the totals.
+@@ -69,7 +70,23 @@
+   }
+ 
+   // Downloads every person, retired ones included, in list order, with the figures their rows show.
+-  function exportPeople(): void {
++  // Both exports re-read the sheet first (as of the screen's as-of date when it has one), so a file
++  // never carries figures from before the screen last changed what it shows.
++  let exportError = $state('');
++  async function rereadForExport(): Promise<boolean> {
++    exportError = '';
++    const sheet = session.sheet;
++    try {
++      await Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet)]);
++      return true;
++    } catch {
++      exportError = 'Could not read the people on this sheet.';
++      return false;
++    }
++  }
++
++  async function exportPeople(): Promise<void> {
++    if (!(await rereadForExport())) return;
+     const lines = ['name,grade,retired-from,due-total'];
+     for (const p of people.list) {
+       const due = showDue(personDueCents(liveClaims(p, claimsOf(p.id)), p));
+@@ -80,7 +97,8 @@
+ 
+   // Downloads every claim: people in list order (retired ones included), each person's claims
+   // oldest first, with the figures their rows show.
+-  function exportClaims(): void {
++  async function exportClaims(): Promise<void> {
++    if (!(await rereadForExport())) return;
+     const lines = ['person,number,date,amount,due,status,period'];
+     for (const p of people.list) {
+       for (const c of [...claimsOf(p.id)].reverse()) {
+@@ -607,6 +625,7 @@
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
++  {#if exportError}<p data-testid="export-error" role="alert">{exportError}</p>{/if}
+ 
+   <p>
+     <button type="button" data-testid="bulk-open" onclick={openSelected}>Open selected ({selectedClaims.size})</button>
