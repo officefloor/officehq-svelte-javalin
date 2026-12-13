@@ -6,6 +6,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,8 +42,6 @@ public final class Rollup {
         Map<Long, List<PersonHolds.Hold>> holdsBySheet = PersonHolds.bySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal dueAll = BigDecimal.ZERO.setScale(2);
-        BigDecimal overdueAll = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -75,15 +75,31 @@ public final class Rollup {
                     BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal,
                             overdue.setScale(2)));
-                    overdueAll = overdueAll.add(overdue);
                     claimedTotal = claimedTotal.add(claimed);
-                    if (dueTotal != null) {
-                        dueAll = dueAll.add(dueTotal);
-                    }
                 }
             }
         }
-        return new Snapshot(people, claimedTotal.setScale(2), dueAll.setScale(2), overdueAll.setScale(2));
+        List<BigDecimal> dues = new ArrayList<>();
+        List<BigDecimal> overdues = new ArrayList<>();
+        for (Figures f : people.values()) {
+            if (f.dueTotal() != null) {
+                dues.add(f.dueTotal());
+            }
+            overdues.add(f.overdueTotal());
+        }
+        return new Snapshot(people, claimedTotal.setScale(2), trimmed(dues), trimmed(overdues));
+    }
+
+    /**
+     * A sheet total of people's figures: their sum, leaving out the single highest and the single lowest
+     * figure when three or more people have one.
+     */
+    static BigDecimal trimmed(List<BigDecimal> figures) {
+        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (figures.size() >= 3) {
+            sum = sum.subtract(Collections.max(figures)).subtract(Collections.min(figures));
+        }
+        return sum.setScale(2);
     }
 
     /** Record the figures that moved since {@code before}; nothing when none did. */

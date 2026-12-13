@@ -140,8 +140,19 @@
     return due === null ? 'n/a' : formatCents(due);
   }
 
-  /** The sheet's due-total: everyone's due-total added up, skipping those that are n/a. */
-  const dueTotalAll = $derived(people.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0));
+  /**
+   * A sheet total of people's figures: their sum, leaving out the single highest and the single
+   * lowest figure when three or more people have one.
+   */
+  function trimmedTotal(figures: number[]): number {
+    const sum = figures.reduce((a, b) => a + b, 0);
+    return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+  }
+
+  /** The sheet's due-total: everyone's due-total (n/a is no figure), trimmed. */
+  const dueTotalAll = $derived(
+    trimmedTotal(people.map(dueTotal).filter((d): d is number => d !== null)),
+  );
 
   /** A person's overdue claims that count: OPEN, counting live, and due by before today. */
   function overdueClaims(person: Person): Claim[] {
@@ -157,7 +168,8 @@
   }
 
   const overdueCountAll = $derived(people.reduce((sum, p) => sum + overdueClaims(p).length, 0));
-  const overdueTotalAll = $derived(people.reduce((sum, p) => sum + overdueTotal(p), 0));
+  /** The sheet's overdue-total: everyone's overdue-total, trimmed. */
+  const overdueTotalAll = $derived(trimmedTotal(people.map(overdueTotal)));
 
   /**
    * Whether a person's claim counts in a period's live figure: by the status it had at the end of the
