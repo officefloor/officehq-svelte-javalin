@@ -359,9 +359,20 @@
   );
 
   /** Per period: its due-total as its row shows it. */
-  const periodSummary = $derived(
-    periods.map((period) => ({ name: period.name, dueTotal: periodDueTotal(period) })),
-  );
+  const periodSummary = $derived.by(() => {
+    const totals = periods.map((period) => ({ period, dueTotal: periodDueTotal(period) }));
+    // Each period's change is from the one before it by start date; the earliest has none.
+    const byStart = [...totals].sort(
+      (a, b) => a.period.from.localeCompare(b.period.from) || a.period.id - b.period.id,
+    );
+    const change = new Map<number, number | null>();
+    byStart.forEach((t, i) => change.set(t.period.id, i === 0 ? null : t.dueTotal - byStart[i - 1].dueTotal));
+    return totals.map((t) => ({
+      name: t.period.name,
+      dueTotal: t.dueTotal,
+      change: change.get(t.period.id) ?? null,
+    }));
+  });
 
   /** Per status: how many of the sheet's claims have it. */
   const statusSummary = $derived(

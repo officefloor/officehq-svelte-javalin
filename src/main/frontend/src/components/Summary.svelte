@@ -9,8 +9,8 @@
   }: {
     /** Per grade: the count of people on it today (retired left out), how many of them are active, and their due-totals in cents. */
     grades: { grade: string; count: number; active: number; dueTotal: number }[];
-    /** Per period: its due-total in cents. */
-    periods: { name: string; dueTotal: number }[];
+    /** Per period: its due-total in cents, and its change in cents from the period before it by start date (null for the earliest). */
+    periods: { name: string; dueTotal: number; change: number | null }[];
     /** Per status: the count of claims with it. */
     statuses: { status: string; count: number }[];
     /** Per void reason on the sheet's list: the count of VOID claims voided with it. */
@@ -34,12 +34,13 @@
     </tbody>
   </table>
   <table>
-    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due total</th><th>Change</th></tr></thead>
     <tbody>
       {#each periods as p (p.name)}
         <tr>
           <td>{p.name}</td>
           <td data-testid="summary-period-{p.name}-due-total">{formatCents(p.dueTotal)}</td>
+          <td data-testid="summary-period-{p.name}-change">{p.change === null ? '' : formatCents(p.change)}</td>
         </tr>
       {/each}
     </tbody>

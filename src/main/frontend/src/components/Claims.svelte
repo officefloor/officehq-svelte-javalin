@@ -252,6 +252,8 @@
       oncommented(claim.id, await postJson<string[]>(`${sheetBase}/claims/${claim.id}/comments`, { text }));
       delete commentTexts[claim.id];
     } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403
           ? 'Your role may not comment a claim.'
@@ -288,6 +290,8 @@
       delete reassignTo[claim.id];
       onreassigned(moved);
     } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403
           ? 'Your role may not move a claim to another person.'
@@ -351,6 +355,8 @@
       if (action === 'reject') delete rejectReasons[claim.id];
       if (action === 'void') delete voidChoices[claim.id];
     } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403 && (action === 'approve' || action === 'reject')
           ? 'Only a steward may approve or reject a pending claim, and its opener may not approve it.'
@@ -449,6 +455,8 @@
       onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/redate`, { date }));
       delete redateDates[claim.id];
     } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403
           ? 'Only a steward can re-date a claim.'
@@ -527,6 +535,8 @@
     try {
       onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/resettle`, {}));
     } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403
           ? 'Only a steward may re-settle a claim.'
@@ -580,6 +590,8 @@
       if (editingId === claim.id) resetForm();
       onsaved(saved);
     } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403
           ? 'Your role may not edit a claim.'
@@ -648,6 +660,8 @@
       fillEditor(claim);
       error = '';
     } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403
           ? 'Your role may not edit a claim.'
@@ -712,7 +726,8 @@
     // a second submit before the first has answered is dropped, so it stores one claim, not two
     if (saving) return;
     error = '';
-    if (editingId !== null) delete rowErrors[editingId];
+    // submitting the form is the next action: no earlier refusal on a claim row stays showing
+    for (const id of Object.keys(rowErrors)) delete rowErrors[Number(id)];
     if (!validClaimAmount(amount)) {
       error = 'An amount is a number with up to two decimals (negative for a correction).';
       return;
