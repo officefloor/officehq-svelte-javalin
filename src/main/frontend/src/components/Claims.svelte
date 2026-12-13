@@ -104,7 +104,7 @@
   }
 
   /** A date (YYYY-MM-DD) a number of days on. */
-  function addDays(date: string, days: number): string {
+  export function addDays(date: string, days: number): string {
     return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
   }
 

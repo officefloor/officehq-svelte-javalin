@@ -6,8 +6,8 @@
     periods,
     statuses,
   }: {
-    /** Per grade: the count of people on it today (retired left out) and their due-totals in cents. */
-    grades: { grade: string; count: number; dueTotal: number }[];
+    /** Per grade: the count of people on it today (retired left out), how many of them are active, and their due-totals in cents. */
+    grades: { grade: string; count: number; active: number; dueTotal: number }[];
     /** Per period: its due-total in cents. */
     periods: { name: string; dueTotal: number }[];
     /** Per status: the count of claims with it. */
@@ -18,12 +18,13 @@
 <section data-testid="summary">
   <h3>Summary</h3>
   <table>
-    <thead><tr><th>Grade</th><th>People</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Grade</th><th>People</th><th>Active</th><th>Due total</th></tr></thead>
     <tbody>
       {#each grades as g (g.grade)}
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
+          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
           <td data-testid="summary-grade-{g.grade}-due-total">{formatCents(g.dueTotal)}</td>
         </tr>
       {/each}

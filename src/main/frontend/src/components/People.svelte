@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, formatCents } from '../money';
-  import Claims, { claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+  import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -102,6 +102,17 @@
     const bound = claim.stated && claim.status !== 'PENDING';
     // a deferred claim counts in no total until the sheet's today reaches its date
     return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && heldOn(person, claim.date));
+  }
+
+  /**
+   * Whether a person is active: they have an OPEN or PENDING claim that counts live, dated within the
+   * 30 days up to and including the sheet's today.
+   */
+  function active(person: Person): boolean {
+    const today = session.today;
+    if (!today) return false;
+    const since = addDays(today, -29);
+    return person.claims.some((c) => isOpen(c) && countsLive(person, c) && c.date >= since && c.date <= today);
   }
 
   function claimed(person: Person): number {
@@ -210,11 +221,11 @@
     return people.reduce((sum, p) => sum + personPeriodDue(p, period), 0);
   }
 
-  /** Per grade: the people on it today (retired people left out) and their due-totals added up, skipping n/a. */
+  /** Per grade: the people on it today (retired people left out), how many are active, and their due-totals added up, skipping n/a. */
   const gradeSummary = $derived(
     GRADES.map((grade) => {
       const on = people.filter((p) => p.retiredFrom === null && gradeOn(p, session.today) === grade);
-      return { grade, count: on.length, dueTotal: on.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0) };
+      return { grade, count: on.length, active: on.filter(active).length, dueTotal: on.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0) };
     }),
   );
 
@@ -731,6 +742,7 @@
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
+          <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
           {#each periods as period (period.id)}
