@@ -107,6 +107,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/claims/settle-batch", AsOf.read(ClaimController::lastSettleBatch));
             config.routes.post("/api/sheets/{id}/claims/reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/claims/redate", ClaimController::bulkRedate);
+            config.routes.post("/api/sheets/{id}/claims/void", ClaimController::bulkVoid);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);

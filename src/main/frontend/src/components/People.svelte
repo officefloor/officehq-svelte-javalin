@@ -6,7 +6,8 @@
   import {
     people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
   } from '../people.svelte';
-  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate } from '../claims.svelte';
+  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid } from '../claims.svelte';
+  import { voidReasons } from '../voidReasons.svelte';
   import { loadRates, personDueCents, claimDueCents, showDue } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
@@ -244,6 +245,27 @@
       redateError = 'Could not re-date the selected claims.';
     } finally {
       redateRunning = false;
+    }
+  }
+
+  // The last bulk void's counts; gone while one runs.
+  let voidReason = $state('');
+  let voidResult = $state<{ voided: number; refused: number } | null>(null);
+  let voidError = $state('');
+  let voidRunning = false;
+
+  async function voidSelected(): Promise<void> {
+    if (voidRunning) return;
+    voidResult = null;
+    voidError = '';
+    voidRunning = true;
+    try {
+      const reason = voidReasons.list.some((r) => r.reason === voidReason) ? voidReason : '';
+      voidResult = await bulkVoid([...selectedClaims], reason);
+    } catch {
+      voidError = 'Could not void the selected claims.';
+    } finally {
+      voidRunning = false;
     }
   }
 
@@ -685,6 +707,22 @@
       refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong>
     {/if}
     {#if redateError}<span data-testid="bulk-redate-error" role="alert">{redateError}</span>{/if}
+  </p>
+
+  <p>
+    {#if voidReasons.list.length > 0}
+      <select data-testid="bulk-void-reason" aria-label="Reason to void selected" bind:value={voidReason}
+        onchange={() => (voidError = '')}>
+        <option value="">Void reason…</option>
+        {#each voidReasons.list as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
+      </select>
+    {/if}
+    <button type="button" data-testid="bulk-void" onclick={voidSelected}>Void selected ({selectedClaims.size})</button>
+    {#if voidResult}
+      Voided <strong data-testid="bulk-voided">{voidResult.voided}</strong>,
+      refused <strong data-testid="bulk-void-refused">{voidResult.refused}</strong>
+    {/if}
+    {#if voidError}<span data-testid="bulk-void-error" role="alert">{voidError}</span>{/if}
   </p>
 
   <p oninput={() => (bulkGradeError = '')}>

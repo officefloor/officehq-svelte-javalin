@@ -332,3 +332,16 @@ export async function bulkRedate(ids: number[], date: string): Promise<{ redated
   }
   return res;
 }
+
+/** Voids the selected claims together with `reason` (blank: none); the store voids each it can, in
+ *  list order, exactly as voiding it alone, and leaves the rest. */
+export async function bulkVoid(ids: number[], reason: string): Promise<{ voided: number; refused: number }> {
+  const sheet = session.sheet;
+  const res = await postJson<{ voided: number; refused: number }>(`${base(sheet)}/claims/void`, { ids, reason }, session.user);
+  if (session.sheet === sheet) {
+    selectedClaims.clear();
+    await loadClaims(sheet);
+    await loadVoidReasons(sheet).catch(() => {});
+  }
+  return res;
+}

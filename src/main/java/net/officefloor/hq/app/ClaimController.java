@@ -707,6 +707,24 @@ public final class ClaimController {
      * transaction as if taken alone; answers how many went through and how many were refused.
      */
     private static int[] bulk(Context ctx, String action) throws SQLException {
+        return bulk(ctx, action, "");
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/void {ids, reason?} — voids the given claims together. Each is voided
+     * in list order (people in list order, newest claim first within a person) exactly as voiding it
+     * alone, with the given reason, each in its own transaction with its own CLAIM_VOIDED and rollup
+     * lines; one that cannot be voided is left as it is. Answers how many were voided and how many
+     * were refused.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        String reason = text(ctx.bodyAsClass(Map.class).get("reason"));
+        int[] counts = bulk(ctx, "void", reason);
+        ctx.json(Map.of("voided", counts[0], "refused", counts[1]));
+    }
+
+    /** As {@link #bulk(Context, String)}, giving each claim's move {@code reason}. */
+    private static int[] bulk(Context ctx, String action, String reason) throws SQLException {
         String sheet = sheet(ctx);
         String user = text(ctx.header("X-User"));
         Set<Long> wanted = wantedIds(ctx);
@@ -719,7 +737,7 @@ public final class ClaimController {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
-                    changeStatus(c, sheet, user, claimId, action, t, "");
+                    changeStatus(c, sheet, user, claimId, action, t, reason);
                     c.commit();
                     done++;
                 } catch (io.javalin.http.HttpResponseException e) {
