@@ -1,18 +1,28 @@
 <script lang="ts" module>
+  import { cents, dueCents } from '../money';
+
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     /** Given when the claim is opened; null for a draft or a voided claim. */
-    number: number | null };
+    number: number | null;
+    /** The due fixed when the claim was settled; null otherwise (and when settled with no rate). */
+    settledDue: string | null };
 
   /** Only open and settled claims count toward claimed, due-total and every total. */
   export function counts(claim: Claim): boolean {
     return claim.status === 'OPEN' || claim.status === 'SETTLED';
   }
+
+  /** A claim's due in cents: the figure fixed at settling, else its amount at the rate (null with none). */
+  export function claimDueCents(claim: Claim, rate: string | null): number | null {
+    if (claim.settledDue !== null) return cents(claim.settledDue);
+    return rate === null ? null : dueCents(cents(claim.amount), rate);
+  }
 </script>
 
 <script lang="ts">
   import { HttpError, postJson, putJson } from '../api/http';
-  import { cents, dueCents, formatCents, validAmount } from '../money';
+  import { formatCents, validAmount } from '../money';
 
   let {
     sheet,
@@ -30,7 +40,8 @@
   } = $props();
 
   function due(claim: Claim): string {
-    return rate === null ? 'n/a' : formatCents(dueCents(cents(claim.amount), rate));
+    const due = claimDueCents(claim, rate);
+    return due === null ? 'n/a' : formatCents(due);
   }
 
   let editingId = $state<number | null>(null);

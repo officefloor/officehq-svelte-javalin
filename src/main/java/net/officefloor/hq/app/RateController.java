@@ -15,7 +15,8 @@ import java.util.regex.Pattern;
 /**
  * The sheet's rate for each grade: a percent with two decimals, set through the rate form. A grade
  * without a rate is simply absent from the list. A claim's due (its amount times its person's grade
- * rate, divided by 100, rounded half up to cents) is worked out on screen from these rates.
+ * rate, divided by 100, rounded half up to cents) is worked out on screen from these rates,
+ * except a settled claim's, which is fixed when it is settled (see ClaimController).
  */
 public final class RateController {
 
