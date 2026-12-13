@@ -17,6 +17,8 @@ export type Period = {
   personTotals?: Record<string, string>;
   /** Each person's carried figure, fixed when the period was (soft-)closed (by person id). */
   personCarried?: Record<string, string>;
+  /** Each person's opening balance for it (by person id), added to their carried figure. */
+  personOpening?: Record<string, string>;
 };
 
 export const periods = $state({ sheet: '', list: [] as Period[] });
@@ -45,6 +47,16 @@ export async function addPeriod(name: string, from: string, to: string, cap = ''
     periods.list = [...periods.list, p].sort((a, b) => a.from.localeCompare(b.from));
   }
   return p;
+}
+
+/** Adds the amount of every line of `text` (name,period,amount) to that person's opening balance for
+ *  that period, or none when any line is refused; then re-reads the periods. Answers how many lines
+ *  went through. */
+export async function importOpenings(text: string): Promise<number> {
+  const sheet = session.sheet;
+  const res = await postJson<{ set: number }>(`${base(sheet)}/openings`, { text }, session.user);
+  await loadPeriods(sheet);
+  return res.set;
 }
 
 /** Generates one period per calendar month from `from`'s month to `to`'s month (blank dates are the
@@ -172,14 +184,15 @@ export function classicPeriodDueCents(period: Period): bigint {
 /** A person's carried figure for a period: the dues (as shown now) of their claims that count which
  *  belong to a period ending before this one starts and were still OPEN or PENDING at the end of this
  *  period (by the status log, under the same rules as the period figures), added up; a due that is
- *  n/a adds nothing. A closed or soft-closed period keeps the figure the person had when it was
+ *  n/a adds nothing, plus their opening balance pasted for it. A closed or soft-closed period keeps the figure the person had when it was
  *  closed (0.00 for a person added since). */
 export function personPeriodCarriedCents(period: Period, person: Person): bigint {
   if (isFixed(period) && period.personCarried) {
     const fixed = period.personCarried[String(person.id)];
     return fixed === undefined ? 0n : hundredths(fixed);
   }
-  let cents = 0n;
+  const opening = period.personOpening?.[String(person.id)];
+  let cents = opening === undefined ? 0n : hundredths(opening);
   for (const c of claimsOf(person.id)) {
     const home = periodOf(c.dueBy);
     if (!home || home.to >= period.from) continue;

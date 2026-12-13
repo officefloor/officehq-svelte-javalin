@@ -470,6 +470,24 @@ public final class Rollup {
                 }
             }
         }
+        if (carried) {
+            // Opening balances pasted for the period add to the carried figure.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT o.person_id, o.amount FROM period_opening o JOIN period pd ON pd.id = o.period_id "
+                            + "WHERE o.sheet_id = ? AND pd.sheet_id = ? AND pd.from_date = ? AND pd.to_date = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, sheet);
+                ps.setDate(3, Date.valueOf(from));
+                ps.setDate(4, Date.valueOf(to));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (byPerson.containsKey(rs.getLong(1))) {
+                            byPerson.merge(rs.getLong(1), rs.getBigDecimal(2), BigDecimal::add);
+                        }
+                    }
+                }
+            }
+        }
         byPerson.replaceAll((k, v) -> v.setScale(2));
         return byPerson;
     }

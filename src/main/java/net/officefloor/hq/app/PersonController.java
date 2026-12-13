@@ -1545,6 +1545,29 @@ public final class PersonController {
             ps.setLong(2, personId);
             ps.executeUpdate();
         }
+        // Opening balances: the merged person's are added to the other's.
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period_opening t SET amount = amount + (SELECT f.amount FROM period_opening f "
+                        + "WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE t.person_id = ? "
+                        + "AND EXISTS (SELECT 1 FROM period_opening f WHERE f.period_id = t.period_id AND f.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, personId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM period_opening f WHERE f.person_id = ? "
+                        + "AND EXISTS (SELECT 1 FROM period_opening t WHERE t.period_id = f.period_id AND t.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period_opening SET person_id = ? WHERE person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
         // Statements: the other's count becomes their own plus the merged person's; their last statement
         // stays theirs (or, having none, becomes the merged person's). The merged person's statements
         // are kept in their history before the other's own, so the last one is still the other's.
@@ -1956,6 +1979,7 @@ public final class PersonController {
                         // A crew they lead stays, without a lead.
                         "UPDATE crew SET lead_id = NULL WHERE lead_id = ?",
                         "DELETE FROM period_person_total WHERE person_id = ?",
+                        "DELETE FROM period_opening WHERE person_id = ?",
                         "DELETE FROM statement WHERE person_id = ?",
                         "DELETE FROM person WHERE id = ?")) {
                     try (PreparedStatement ps = c.prepareStatement(sql)) {

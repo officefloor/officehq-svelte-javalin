@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -107,6 +107,37 @@
     }
   }
 
+  let openingText = $state('');
+  let openingError = $state('');
+  // How many lines the last paste put through: gone while a paste runs.
+  let openingDone = $state<number | null>(null);
+  let openingRunning = false;
+
+  /** The paste box changed: its old result and error no longer apply. */
+  function openingChanged(): void {
+    openingError = '';
+    openingDone = null;
+  }
+
+  async function runOpenings(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (openingRunning) return;
+    openingChanged();
+    if (openingText.trim() === '') {
+      openingError = 'Paste at least one line of name,period,amount.';
+      return;
+    }
+    openingRunning = true;
+    try {
+      openingDone = await importOpenings(openingText);
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      openingError = message ? `No opening balance was set: ${message}.` : 'No opening balance was set.';
+    } finally {
+      openingRunning = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (submitting) return;
@@ -172,6 +203,15 @@
   <form data-testid="period-generate-fy-form" onsubmit={generateFy} oninput={() => (genError = '')}>
     <label>Fiscal year <input data-testid="period-generate-fy-year" placeholder="yyyy" bind:value={fyYear} /></label>
     <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+  </form>
+
+  <form data-testid="opening-import-form" onsubmit={runOpenings} oninput={openingChanged}>
+    <label>Paste opening balances, one per line: name,period,amount
+      <textarea data-testid="opening-import" rows="4" bind:value={openingText}></textarea>
+    </label>
+    <button type="submit" data-testid="opening-import-submit">Import opening balances</button>
+    {#if openingDone !== null}<span>Lines: <strong data-testid="opening-import-done">{openingDone}</strong></span>{/if}
+    {#if openingError}<p data-testid="opening-error" role="alert">{openingError}</p>{/if}
   </form>
 
   <table data-testid="periods-list">
