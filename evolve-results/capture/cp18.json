@@ -1,0 +1,64 @@
+{
+  "checkpoint": 18,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp18_close-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b6fd212d09e297087bff99bf6354c2e686007e6e",
+  "reset_sha": "",
+  "preagent_sha": "42506ce22dc8583e4bf511f8ee54876b2c9c1516",
+  "prev_sha": "42506ce22dc8583e4bf511f8ee54876b2c9c1516",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9061638000000001,
+    "input_tokens": 32,
+    "output_tokens": 9468,
+    "cache_read_tokens": 778219,
+    "cache_creation_tokens": 70129,
+    "num_turns": 18,
+    "duration_ms": 170303,
+    "duration_api_ms": 96222,
+    "model": "claude-opus-5-5",
+    "session_id": "4e10db3e-72dd-47fc-85b2-8c320e8e5e1a",
+    "stop_reason": "success",
+    "result_text": "I've added closing a period, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it does now**\n- Each period shows \"Closed yes/no\" and has a Close button. A closed period keeps the due-total it had at the moment it was closed, so later rate changes don't move it. Totals elsewhere (claim dues, person totals, the sheet rollup) still follow current rates.\n- The server refuses any claim dated inside a closed period being added, edited, opened, settled or voided, and the screen shows an error. For an edit it checks both the claim's old date and the date it would move to.\n- Closing writes `PERIOD_CLOSED sheet=\u2026 by=\u2026 period=<name> total=<due-total>` to the audit file. Closing a period that's already closed is refused with `period-error`.\n\n**Changes**\n- **Stored data:** a new migration, `V15__period_closed.sql`, adds two columns to `period`: `closed` and `closed_total` (the frozen total).\n- **Server:**\n  - `PeriodController` has a new `close` handler on `POST /api/sheets/{id}/periods/{periodId}/close`. It works out the period's due-total the same way the screen does.\n  - It also has a `refuseIfClosed` check, which `ClaimController` now calls for add, edit and status changes. That check locks the matching period row, so a claim change can't slip through while the period is being closed.\n- **Front end:**\n  - `Periods.svelte` has the closed flag, the Close button, the per-row error and the frozen total.\n  - `Claims.svelte` now shows a closed-period message. The server uses a separate refusal code (423) for this, so the screen doesn't wrongly say \"a DRAFT claim cannot be changed that way\".\n\n**Decision for you:** taking a statement for a person can still bind claims dated inside a closed period, because the request didn't list statements among the blocked actions. This can't change the closed period's stored total. If statements should be blocked too, it's the same one-line check in `PersonController`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9061638000000001,
+        "num_turns": 18,
+        "duration_ms": 170303,
+        "duration_api_ms": 96222,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp18.agent.jsonl",
+  "agent_diff_file": "cp18.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
