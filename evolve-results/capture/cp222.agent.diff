@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index 20ae358..922a208 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -7,6 +7,8 @@ import { session } from './session.svelte';
+ export type PersonFigures = { keys: string[]; dueCents: bigint | null; overdueCents: bigint };
+ 
+ export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n,
++  // How many of the descendants' counting claims are overdue (as each sheet's rollup counts them).
++  overdueCount: 0,
+   // Per grade, the descendants' due-totals of the people on it (retired left out), added up; per
+   // status, how many of their claims have it.
+   gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number>,
+@@ -30,6 +32,7 @@ export async function loadDescendants(sheet: string): Promise<void> {
+     descendants.people = 0;
+     descendants.dueCents = 0n;
+     descendants.overdueCents = 0n;
++    descendants.overdueCount = 0;
+     descendants.gradeDueCents = {};
+     descendants.statusCounts = {};
+     descendants.persons = [];
+@@ -37,13 +40,14 @@ export async function loadDescendants(sheet: string): Promise<void> {
+   }
+   if (!sheet) return;
+   type Figures = { people: number; dueTotal: string; overdueTotal: string };
+-  const res = await getJson<Figures & { gradeDue: Record<string, string>; statusCount: Record<string, number>; self: Figures | null;
++  const res = await getJson<Figures & { overdueCount: number; gradeDue: Record<string, string>; statusCount: Record<string, number>; self: Figures | null;
+     persons: { keys: string[]; due: string | null; overdue: string }[] }>(
+     `/api/sheets/${encodeURIComponent(sheet)}/descendants`);
+   if (session.sheet === sheet) {
+     descendants.people = res.people;
+     descendants.dueCents = cents(res.dueTotal);
+     descendants.overdueCents = cents(res.overdueTotal);
++    descendants.overdueCount = res.overdueCount;
+     descendants.gradeDueCents = Object.fromEntries(Object.entries(res.gradeDue).map(([g, v]) => [g, cents(v)]));
+     descendants.statusCounts = res.statusCount;
+     descendants.persons = res.persons.map((p) => ({
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index e7caa01..eaeff3a 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -4,6 +4,8 @@ import { people, liveClaims, gradeOf, type Grade } from './people.svelte';
+ import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
+ import { crews, crewDueCents } from './crews.svelte';
+ import { isRestricted } from './settings.svelte';
++import { descendants } from './consolidated.svelte';
++import { session } from './session.svelte';
+ import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
+ 
+ /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
+@@ -25,13 +27,15 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
+   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
+ }
+ 
+-/** The steward's dashboard: how many claims on the sheet are PENDING, how many are in REVIEW, and how
+- *  many overdue claims count (as the rollup's overdue count). */
++/** The steward's dashboard, over the sheet and all its descendants: how many of their claims are
++ *  PENDING, how many are in REVIEW, and how many overdue claims count (as each sheet's rollup's
++ *  overdue count). The descendants add nothing until their figures for this sheet are read. */
+ export function stewardDashboard(): { pending: number; review: number; overdue: number } {
++  const below = descendants.sheet === session.sheet ? descendants : null;
+   return {
+-    pending: claims.list.filter((c) => c.status === 'PENDING').length,
+-    review: claims.list.filter((c) => c.status === 'REVIEW').length,
+-    overdue: sheetOverdueCents().count,
++    pending: claims.list.filter((c) => c.status === 'PENDING').length + (below?.statusCounts.PENDING ?? 0),
++    review: claims.list.filter((c) => c.status === 'REVIEW').length + (below?.statusCounts.REVIEW ?? 0),
++    overdue: sheetOverdueCents().count + (below?.overdueCount ?? 0),
+   };
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d8af2b1..c719caa 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -278,14 +278,16 @@ public final class Rollup {
+         return all;
+     }
+ 
+-    /** A sheet's headline figures as its screen shows them: people, due-total and overdue-total. */
+-    public record Totals(int people, BigDecimal dueTotal, BigDecimal overdueTotal) {
++    /** A sheet's headline figures as its screen shows them: people, due-total and overdue-total, and
++     *  how many of its counting claims are overdue (as the rollup's overdue count). */
++    public record Totals(int people, BigDecimal dueTotal, BigDecimal overdueTotal, int overdueCount) {
+     }
+ 
+     /** The sheet's people count, due-total and overdue-total, worked out as {@link #audit} does. */
+     public static Totals totals(Connection c, String sheet) throws SQLException {
+         Snapshot s = take(c, sheet);
+-        return new Totals(s.people.size(), s.dueTotal, s.overdueTotal);
++        return new Totals(s.people.size(), s.dueTotal, s.overdueTotal,
++                s.people.values().stream().mapToInt(Figures::overdueCount).sum());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 9ecd009..2b0e1e6 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -183,7 +183,7 @@ public final class SheetController {
+     /**
+      * GET /api/sheets/{id}/descendants — the figures of the sheet's descendants (its children, the
+      * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
+-     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; each of their people's figures
++     * as that sheet shows them, added up: {@code people}, {@code dueTotal}, {@code overdueTotal} and {@code overdueCount} (how many of their counting claims are overdue); each of their people's figures
+      * ({@code persons}: {@code keys}, the lower-cased name and aliases names are compared by, {@code due},
+      * null when n/a, and {@code overdue}); and
+      * the sheet's own figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}).
+@@ -196,6 +196,7 @@ public final class SheetController {
+         int people = 0;
+         BigDecimal due = BigDecimal.ZERO;
+         BigDecimal overdue = BigDecimal.ZERO;
++        int overdueCount = 0;
+         Map<String, Object> self = null;
+         List<Map<String, Object>> figures = new ArrayList<>();
+         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+@@ -243,12 +244,14 @@ public final class SheetController {
+                 b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
+                 b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
+                 overdue = overdue.add(t.overdueTotal());
++                overdueCount += t.overdueCount();
+             }
+         }
+         Map<String, Object> m = new LinkedHashMap<>();
+         m.put("people", people);
+         m.put("dueTotal", due.setScale(2).toPlainString());
+         m.put("overdueTotal", overdue.setScale(2).toPlainString());
++        m.put("overdueCount", overdueCount);
+         Map<String, String> grades = new LinkedHashMap<>();
+         gradeDue.forEach((g, v) -> grades.put(g, v.setScale(2).toPlainString()));
+         m.put("gradeDue", grades);
