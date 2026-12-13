@@ -22,6 +22,9 @@
     cap: string;
     /** The proof threshold in force on the sheet's today ('' when blank: none). */
     proofThreshold: string;
+    /** The note threshold in force on the sheet's today ('' when blank: none): a claim whose due is
+     *  above the one in force on its date cannot be opened with an empty note. */
+    noteThreshold: string;
     /** Each dated setting's recorded values by key (floor, late-pct, terms, terms-A..C, clerk-limit,
      *  cap), oldest from-date first; a null value is a blank. */
     history: Record<string, DatedValue[]>;
@@ -84,7 +87,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -112,6 +115,8 @@
   let capTyped = $state(false);
   let proofThreshold = $state('');
   let proofThresholdTyped = $state(false);
+  let noteThreshold = $state('');
+  let noteThresholdTyped = $state(false);
   /** Each grade's own terms as typed, and which were touched since the last load or save. */
   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<string, boolean>>({});
@@ -132,6 +137,7 @@
     latePct: settingOn(settings, 'late-pct', session.today, '0.00'),
     cap: settingOn(settings, 'cap', session.today, ''),
     proofThreshold: settingOn(settings, 'proof-threshold', session.today, ''),
+    noteThreshold: settingOn(settings, 'note-threshold', session.today, ''),
     gradeTerms: Object.fromEntries(GRADES.map((g) => [g, settingOn(settings, `terms-${g}`, session.today, '')])) as Record<string, string>,
   });
 
@@ -159,6 +165,8 @@
         capTyped = false;
         proofThreshold = loaded.proofThreshold;
         proofThresholdTyped = false;
+        noteThreshold = loaded.noteThreshold;
+        noteThresholdTyped = false;
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
@@ -265,10 +273,15 @@
       settingsError = 'A proof threshold is an amount of 0.00 or more with up to two decimals, or blank for none.';
       return;
     }
+    const noteThresholdValue = noteThreshold.trim();
+    if (noteThresholdTyped && noteThresholdValue !== '' && !/^\d+(\.\d{1,2})?$/.test(noteThresholdValue)) {
+      settingsError = 'A note threshold is an amount of 0.00 or more with up to two decimals, or blank for none.';
+      return;
+    }
     // the from-date of each setting saved; blank: the sheet's today
     const typed: Record<string, boolean> = {
       'clerk-limit': clerkLimitTyped, floor: floorTyped, terms: termsTyped, 'late-pct': latePctTyped, cap: capTyped,
-      'proof-threshold': proofThresholdTyped,
+      'proof-threshold': proofThresholdTyped, 'note-threshold': noteThresholdTyped,
     };
     for (const grade of GRADES) typed[`terms-${grade}`] = !!gradeTermsTyped[grade];
     const from: Record<string, string> = {};
@@ -294,6 +307,7 @@
         gradeTerms: gradeValues,
         cap: capTyped ? capValue : null,
         proofThreshold: proofThresholdTyped ? thresholdValue : null,
+        noteThreshold: noteThresholdTyped ? noteThresholdValue : null,
         permissions: permissionValues,
         from,
       });
@@ -302,6 +316,8 @@
       capTyped = false;
       proofThreshold = settings.proofThreshold;
       proofThresholdTyped = false;
+      noteThreshold = settings.noteThreshold;
+      noteThresholdTyped = false;
       gradeTerms = { ...settings.gradeTerms };
       gradeTermsTyped = {};
       permissions = { ...settings.permissions };
@@ -549,6 +565,31 @@
         }}
       />
     </label>
+    <label>
+      Note threshold
+      <input
+        data-testid="setting-note-threshold"
+        placeholder="blank: none"
+        bind:value={noteThreshold}
+        onfocus={() => (noteThresholdTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          noteThresholdTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      from
+      <input
+        data-testid="setting-note-threshold-from"
+        placeholder="blank: the sheet's today"
+        bind:value={fromDates['note-threshold']}
+        oninput={() => {
+          settingsError = '';
+          noteThresholdTyped = true;
+        }}
+      />
+    </label>
     {#each PERMISSIONS as p (p.action)}
       <label>
         Roles that may {p.action}
@@ -580,6 +621,7 @@
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
+  <p>Note threshold now <strong data-testid="setting-note-threshold-current">{current.noteThreshold}</strong></p>
   {#each PERMISSIONS as p (p.action)}
     <p>Roles that may {p.action} <strong data-testid="setting-perm-{p.action}-current">{settings.permissions[p.action] ?? ''}</strong>
       {settings.permissions[p.action] ? '' : `(the standing rule: ${p.standing})`}</p>

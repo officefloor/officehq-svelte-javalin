@@ -694,6 +694,15 @@ public final class ClaimController {
                     throw new HttpResponseException(422, "A claim with a due above the proof threshold needs a proof first");
                 }
             }
+            // a claim whose due is above the note threshold in force on its date cannot be opened with
+            // an empty note
+            if (action == Action.OPEN && (current.note() == null || current.note().trim().isEmpty())) {
+                BigDecimal threshold = SettingsController.noteThreshold(c, sheet, LocalDate.parse(current.date()));
+                BigDecimal due = threshold == null ? null : due(c, sheet, grades, current);
+                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                    throw new HttpResponseException(422, "A claim with a due above the note threshold needs a note to be opened");
+                }
+            }
             // a clerk settling a claim whose due is above the clerk limit (n/a is within any) sends it
             // to PENDING, for a steward to approve
             String to = action.to;

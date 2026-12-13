@@ -55,7 +55,8 @@ public final class SettingsController {
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
-    private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold");
+    private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold",
+            "note-threshold");
     /** The actions of the permission matrix, in order, with the roles each takes when its entry is blank. */
     static final Map<String, List<String>> PERMISSION_DEFAULTS = permissionDefaults();
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
@@ -120,7 +121,7 @@ public final class SettingsController {
     /** The settings to save; a key left null is not saved (and not recorded). */
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions, String graceDays) {
+            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
     }
 
     public record Role(String user, String role) {
@@ -131,7 +132,7 @@ public final class SettingsController {
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
-            String graceDays) {
+            String graceDays, String noteThreshold) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -196,6 +197,12 @@ public final class SettingsController {
         }
         BigDecimal threshold = thresholdText == null || thresholdText.isEmpty() ? null
                 : new BigDecimal(thresholdText).setScale(2);
+        String noteThresholdText = form == null || form.noteThreshold() == null ? null : form.noteThreshold().trim();
+        if (noteThresholdText != null && !noteThresholdText.isEmpty() && !LIMIT.matcher(noteThresholdText).matches()) {
+            throw new BadRequestResponse("A note threshold is an amount of 0.00 or more with up to two decimals, or blank");
+        }
+        BigDecimal noteThreshold = noteThresholdText == null || noteThresholdText.isEmpty() ? null
+                : new BigDecimal(noteThresholdText).setScale(2);
         String termsText = form == null || form.terms() == null ? null : form.terms().trim();
         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
@@ -343,6 +350,10 @@ public final class SettingsController {
             }
             if (thresholdText != null) {
                 record(c, sheet, user, "proof-threshold", threshold == null ? null : threshold.toPlainString(),
+                        fromGiven, today);
+            }
+            if (noteThresholdText != null) {
+                record(c, sheet, user, "note-threshold", noteThreshold == null ? null : noteThreshold.toPlainString(),
                         fromGiven, today);
             }
             for (Map.Entry<String, String> e : permissions.entrySet()) {
@@ -571,6 +582,11 @@ public final class SettingsController {
         return moneyOn(c, sheet, "proof-threshold", date, null);
     }
 
+    /** The note threshold in force on a date, or null when there is none. */
+    static BigDecimal noteThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
+        return moneyOn(c, sheet, "note-threshold", date, null);
+    }
+
     /** The clerk limit in force on the sheet's today, or null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return moneyOn(c, sheet, "clerk-limit", SheetController.today(c, sheet), null);
@@ -593,6 +609,7 @@ public final class SettingsController {
         LocalDate today = SheetController.today(c, sheet);
         BigDecimal cap = cap(c, sheet);
         BigDecimal threshold = proofThreshold(c, sheet, today);
+        BigDecimal noteThreshold = noteThreshold(c, sheet, today);
         Integer grace = graceDays(c, sheet);
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String grade : GRADES) {
@@ -609,7 +626,8 @@ public final class SettingsController {
                 numbering == null ? "" : numbering.toString(), gradeTerms,
                 cap == null ? "" : cap.toPlainString(), history(c, sheet),
                 threshold == null ? "" : threshold.toPlainString(), permissions,
-                grace == null ? "" : String.valueOf(grace));
+                grace == null ? "" : String.valueOf(grace),
+                noteThreshold == null ? "" : noteThreshold.toPlainString());
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */
