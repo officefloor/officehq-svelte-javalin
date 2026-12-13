@@ -1,0 +1,94 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index baa20c09..9ccbca5b 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -158,7 +158,7 @@ public final class ClaimController {
+         SETTLE("SETTLED", "CLAIM_SETTLED", "OPEN"),
+         APPROVE("SETTLED", "CLAIM_APPROVED", "PENDING"),
+         REJECT("OPEN", "CLAIM_REJECTED", "PENDING"),
+-        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING");
++        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED");
+ 
+         final String to;
+         final String event;
+@@ -542,6 +542,18 @@ public final class ClaimController {
+             if (action == Action.APPROVE && user.equals(current.openedBy())) {
+                 throw new ForbiddenResponse("The user who opened a claim cannot approve it");
+             }
++            // a settled claim may be voided only by a steward, within 7 days of its settlement (the
++            // status log's SETTLED date) by the sheet's today
++            boolean voidSettled = action == Action.VOID && current.status().equals("SETTLED");
++            if (voidSettled) {
++                if (!steward) {
++                    throw new ForbiddenResponse("Only a steward can void a settled claim");
++                }
++                LocalDate settledOn = settledOn(c, sheet, id);
++                if (settledOn == null || SheetController.today(c, sheet).isAfter(settledOn.plusDays(7))) {
++                    throw new ConflictResponse("A settled claim can be voided only within 7 days of its settlement");
++                }
++            }
+             // a claim whose due is above the proof threshold in force on its date needs a proof to be
+             // settled or approved; this comes before the clerk limit, so it never goes to PENDING
+             if (action == Action.SETTLE || action == Action.APPROVE) {
+@@ -581,7 +593,9 @@ public final class ClaimController {
+             // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
+             // rate applies. Approving fixes the pending claim's live figure (a pending claim is not bound by
+             // its statement)
+-            BigDecimal settledDue = to.equals("SETTLED") ? due(c, sheet, grades, current) : null;
++            // a voided settled claim keeps its frozen figure, which leaves every total with it
++            BigDecimal settledDue = to.equals("SETTLED") ? due(c, sheet, grades, current)
++                    : voidSettled && current.settledDue() != null ? new BigDecimal(current.settledDue()) : null;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET number = ?, settled_due = ? WHERE id = ? AND sheet_id = ?")) {
+                 ps.setObject(1, number);
+@@ -604,7 +618,12 @@ public final class ClaimController {
+                     to, number, money(settledDue), openedBy, current.stated(), current.statedDue(),
+                     current.corrects(), current.dueBy());
+             // a voided claim keeps its number, and its record carries it
+-            audit(event, sheet, user, person, claim, reason);
++            if (voidSettled) {
++                audit(event, sheet, user, person, claim, null,
++                        "reversed=" + (current.settledDue() == null ? "n/a" : current.settledDue()));
++            } else {
++                audit(event, sheet, user, person, claim, reason);
++            }
+             if (to.equals("SETTLED")) {
+                 PersonWatches.notify(c, sheet, user, current.personId(), person, number);
+             }
+@@ -1123,7 +1142,7 @@ public final class ClaimController {
+     }
+ 
+     private static void audit(String event, String sheet, String user, String person, Claim claim,
+-            String reason) {
++            String reason, String... extra) {
+         List<String> fields = new ArrayList<>(List.of(
+                 "person=" + person, "amount=" + claim.amount(), "date=" + claim.date()));
+         if (claim.number() != null) {
+@@ -1135,6 +1154,7 @@ public final class ClaimController {
+         if (reason != null) {
+             fields.add("reason=" + reason);
+         }
++        fields.addAll(List.of(extra));
+         Audit.change(event, sheet, user, fields.toArray(String[]::new));
+     }
+ 
+@@ -1163,6 +1183,19 @@ public final class ClaimController {
+                 + " due=" + (due == null ? "n/a" : due);
+     }
+ 
++    /** The sheet's today on which a claim was last settled, by its status log; null if never. */
++    private static LocalDate settledOn(Connection c, String sheet, long id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, id);
++            try (ResultSet rs = ps.executeQuery()) {
++                Date d = rs.next() ? rs.getDate(1) : null;
++                return d == null ? null : d.toLocalDate();
++            }
++        }
++    }
++
+     /** One claim's status log, oldest first. */
+     private static List<String> logOf(Connection c, String sheet, long id) throws SQLException {
+         List<String> out = new ArrayList<>();
