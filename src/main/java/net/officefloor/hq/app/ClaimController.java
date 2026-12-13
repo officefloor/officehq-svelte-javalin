@@ -79,22 +79,32 @@ public final class ClaimController {
         String sheet = sheet(ctx);
         long personId = id(ctx.pathParam("personId"), "No such person");
         String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            Rollup.Snapshot before = Rollup.before(c, sheet);
-            String personName = personName(c, sheet, personId);
-            Fields f = fields(ctx, c, sheet);
-            PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, f.date));
-            PersonController.refuseIfRetired(c, sheet, personId, f.date);
-            refuseBadCorrection(c, sheet, personId, f);
-            String ref = ref(ctx.bodyAsClass(Map.class));
-            refuseUsedRef(c, sheet, ref, null);
-            String tags = tags(ctx.bodyAsClass(Map.class));
-            Map<String, Object> claim = insert(c, sheet, user, personId, personName, f, ref, tags);
-            Rollup.audit(c, sheet, user, before);
-            c.commit();
-            ctx.json(claim);
+            ctx.json(add(c, sheet, user, personId, body));
         }
+    }
+
+    /**
+     * Adds a claim from the claim form's fields ({@code body}) by every rule of the claim form, inside the
+     * caller's connection (auto-commit off), and commits it with its CLAIM_ADDED line and the rollup.
+     */
+    static Map<String, Object> add(Connection c, String sheet, String user, long personId, Map<?, ?> body)
+            throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        String personName = personName(c, sheet, personId);
+        Fields f = fields(body, c, sheet);
+        PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, f.date));
+        PersonController.refuseIfRetired(c, sheet, personId, f.date);
+        refuseBadCorrection(c, sheet, personId, f);
+        String ref = ref(body);
+        refuseUsedRef(c, sheet, ref, null);
+        String tags = tags(body);
+        Map<String, Object> claim = insert(c, sheet, user, personId, personName, f, ref, tags);
+        Rollup.audit(c, sheet, user, before);
+        c.commit();
+        return claim;
     }
 
     /**

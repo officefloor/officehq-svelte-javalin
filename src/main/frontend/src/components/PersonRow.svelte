@@ -11,6 +11,7 @@
   import { session } from '../session.svelte';
   import { settings, isViewer } from '../settings.svelte';
   import { voidReasons } from '../voidReasons.svelte';
+  import { templates, claimFromTemplate } from '../templates.svelte';
   import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
   import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
 
@@ -731,7 +732,38 @@
           : 'Only a DRAFT claim can be edited; void it and add a new one.' };
         return;
       }
-      formError = isPersonRetired(e)
+      formError = claimRefusal(e, what, input);
+    } finally {
+      submitting = false;
+    }
+  }
+
+  // The template chosen on this row for the next claim made from one.
+  let templateChoice = $state('');
+
+  /** The template button: adds a DRAFT claim with the chosen template's amount and note as they are now. */
+  async function addFromTemplate(): Promise<void> {
+    if (submitting) return;
+    formError = '';
+    rowError = null;
+    patronError = '';
+    if (!templateChoice) {
+      formError = 'Choose a template.';
+      return;
+    }
+    submitting = true;
+    try {
+      await claimFromTemplate(person.id, templateChoice);
+    } catch (e) {
+      formError = claimRefusal(e, 'add', { ref: '', corrects: '' });
+    } finally {
+      submitting = false;
+    }
+  }
+
+  /** The message a refused add or save of a claim shows on the claim form. */
+  function claimRefusal(e: unknown, what: string, input: { ref: string; corrects: string }): string {
+    return isPersonRetired(e)
         ? `Could not ${what} the claim: the person is retired before that date.`
         : isPeriodClosed(e)
         ? `Could not ${what} the claim: it is dated inside a closed period.`
@@ -742,9 +774,6 @@
         : e instanceof HttpError && e.status === 400
         ? `Could not ${what} the claim: check the amount and date.`
         : `Could not ${what} the claim.`;
-    } finally {
-      submitting = false;
-    }
   }
 </script>
 
@@ -822,6 +851,14 @@
     <button type="submit" data-testid="claim-form-submit">{editingId === null ? 'Add claim' : 'Save claim'}</button>
     {#if formError}<p data-testid="claim-form-error" role="alert">{formError}</p>{/if}
   </form>
+  <div class="claim-template">
+    <select data-testid="claim-template-select" aria-label="Claim template" bind:value={templateChoice}
+      onchange={() => (formError = '')}>
+      <option value="">Choose a template…</option>
+      {#each templates.list as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+    </select>
+    <button type="button" data-testid="claim-template-add" onclick={addFromTemplate}>Add from template</button>
+  </div>
 
   <table data-testid="claims-list">
     <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th></th></tr></thead>

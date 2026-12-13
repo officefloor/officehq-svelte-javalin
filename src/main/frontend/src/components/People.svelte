@@ -13,6 +13,7 @@
   import Settings from './Settings.svelte';
   import Holidays from './Holidays.svelte';
   import VoidReasons from './VoidReasons.svelte';
+  import Templates from './Templates.svelte';
   import AuditViewer from './AuditViewer.svelte';
   import Summary from './Summary.svelte';
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals } from '../totals.svelte';
@@ -340,6 +341,8 @@
 <Holidays />
 
 <VoidReasons />
+
+<Templates />
 <AuditViewer />
 
 <Summary />
