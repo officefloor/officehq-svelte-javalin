@@ -1,0 +1,64 @@
+{
+  "checkpoint": 147,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp147_snapshot-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3696636fa56a717605026b985b496ff26382ba9d",
+  "reset_sha": "",
+  "preagent_sha": "927ea00fe330aa3d94d61f023c02ef0dc5f256b8",
+  "prev_sha": "927ea00fe330aa3d94d61f023c02ef0dc5f256b8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.48744400000000004,
+    "input_tokens": 30,
+    "output_tokens": 5962,
+    "cache_read_tokens": 458580,
+    "cache_creation_tokens": 34546,
+    "num_turns": 15,
+    "duration_ms": 199495,
+    "duration_api_ms": 69702,
+    "model": "claude-opus-5-5",
+    "session_id": "6a39a802-15d7-45ac-8f34-7e1e3ddb2309",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their snapshot lines, oldest first, as `<the day being left> <due-total>` (for example `2026-03-10 1.00`, or `2026-03-12 n/a` when their due-total is n/a). All 4 tests in `bin/e2e` pass.\n\nThe app already wrote a SNAPSHOT audit line for each person whenever the sheet's today changed, but it didn't keep them anywhere the screen could read. So:\n\n- **Stored data:** a new table, `person_snapshot` (`V83__person_snapshot.sql`), holds the sheet, the person, the day being left and the due-total. An empty due-total means n/a.\n- **Server:** `Rollup.snapshot` now saves one row per person each time it writes the SNAPSHOT audit lines. It gets the day being left from `SheetController.setToday` and records it in the same transaction. The audit lines themselves are unchanged. Person data from the server now includes a `snapshots` list of ready-made line strings, both in the full list and when a single person is sent back after a change.\n- **Front end:** `PersonRow.svelte` shows each line as a `person-snapshot-line` element next to the due-total. A person with no snapshots shows none.\n\nLines are tied to the person, not their name, so renaming someone keeps their history. Two things aren't handled: snapshots aren't copied when a sheet is cloned, and they aren't removed when a person is deleted. Neither shows up on screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.48744400000000004,
+        "num_turns": 15,
+        "duration_ms": 199495,
+        "duration_api_ms": 69702,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp147.agent.jsonl",
+  "agent_diff_file": "cp147.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

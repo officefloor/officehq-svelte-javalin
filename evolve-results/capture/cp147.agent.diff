@@ -1,0 +1,158 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 320ce90..a03122b 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1035,6 +1035,11 @@
+     <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
+     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
+     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
++    <span>Snapshots
++      {#each person.snapshots ?? [] as line, i (i)}
++        <span data-testid="person-snapshot-line">{line}</span>
++      {/each}
++    </span>
+     <span>Settled <span data-testid="person-settled-total">{showHundredths(settledOpen.settled)}</span></span>
+     <span>Open <span data-testid="person-open-total">{showHundredths(settledOpen.open)}</span></span>
+     {#each periods.list as period (period.id)}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f58731d..67c50e6 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -28,6 +28,9 @@ export type Person = {
+   /** The person's tags: trimmed, lower-cased, without repeats, sorted (empty for none). A claim
+    *  counts in a tag's total when it or its person carries the tag. */
+   tags: string[];
++  /** The person's snapshot lines, one per SNAPSHOT written for them, oldest first, as
++   *  "<the day being left> <due-total>" (empty for none). */
++  snapshots?: string[];
+   /** The id of the sheet the person was transferred from; null for anyone not transferred in. */
+   transferredFrom: string | null;
+   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3c44228..329482a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -56,6 +56,7 @@ public final class PersonController {
+             Map<Long, List<Dated>> grades = gradesOn(c, sheet);
+             Map<Long, List<Map<String, Object>>> holds = holdsOn(c, sheet, null);
+             Map<Long, List<Map<String, Object>>> retirements = retirementsOn(c, sheet, null);
++            Map<Long, List<String>> snapshots = Rollup.snapshotLines(c, sheet, null);
+             LocalDate today = SheetController.today(c, sheet);
+             Set<Long> watched = watchedBy(c, sheet, text(ctx.queryParam("user")));
+             Set<String> tree = treeNames(c, sheet);
+@@ -66,6 +67,7 @@ public final class PersonController {
+                 p.put("patrons", patrons.getOrDefault((Long) p.get("id"), List.of()));
+                 p.put("aliases", aliases.getOrDefault((Long) p.get("id"), List.of()));
+                 p.put("clashing", clashes(tree, p));
++                p.put("snapshots", snapshots.getOrDefault((Long) p.get("id"), List.of()));
+                 putGrades(p, grades.getOrDefault((Long) p.get("id"), List.of()), today);
+             }
+         }
+@@ -2508,6 +2510,7 @@ public final class PersonController {
+         p.put("retirements", retirementsOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
+         p.put("aliases", aliasesOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
+         p.put("clashing", clashes(treeNames(c, sheet), p));
++        p.put("snapshots", Rollup.snapshotLines(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
+         return p;
+     }
+ 
+@@ -2533,6 +2536,7 @@ public final class PersonController {
+         p.put("patrons", List.of());
+         p.put("aliases", List.of());
+         p.put("clashing", false);
++        p.put("snapshots", List.of());
+         return p;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7eb46b6..4bd9495 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -156,11 +156,45 @@ public final class Rollup {
+         alerts(c, sheet, user, null, now);
+     }
+ 
+-    /** Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}. */
+-    public static void snapshot(String sheet, String user, Snapshot at) {
+-        for (Figures f : at.people.values()) {
+-            Audit.change("SNAPSHOT", sheet, user, "name=" + f.name, "due-total=" + show(f.due));
++    /**
++     * Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}, and
++     * keeps each as one of the person's snapshot lines for the day being left ({@code day}).
++     */
++    public static void snapshot(Connection c, String sheet, String user, Snapshot at, LocalDate day)
++            throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_snapshot (sheet_id, person_id, on_date, due_total) VALUES (?, ?, ?, ?)")) {
++            for (Map.Entry<Long, Figures> e : at.people.entrySet()) {
++                Figures f = e.getValue();
++                ps.setString(1, sheet);
++                ps.setLong(2, e.getKey());
++                ps.setDate(3, java.sql.Date.valueOf(day));
++                ps.setBigDecimal(4, f.due == null ? null : f.due.setScale(2));
++                ps.executeUpdate();
++                Audit.change("SNAPSHOT", sheet, user, "name=" + f.name, "due-total=" + show(f.due));
++            }
++        }
++    }
++
++    /** Each person's snapshot lines on the sheet (or only {@code personId}'s), oldest first, as "day due-total". */
++    public static Map<Long, List<String>> snapshotLines(Connection c, String sheet, Long personId)
++            throws SQLException {
++        Map<Long, List<String>> lines = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, on_date, due_total FROM person_snapshot WHERE sheet_id = ?"
++                        + (personId == null ? "" : " AND person_id = ?") + " ORDER BY id")) {
++            ps.setString(1, sheet);
++            if (personId != null) {
++                ps.setLong(2, personId);
++            }
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                            .add(rs.getDate(2).toLocalDate() + " " + show(rs.getBigDecimal(3)));
++                }
++            }
+         }
++        return lines;
+     }
+ 
+     private static boolean same(BigDecimal a, BigDecimal b) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 29b9a84..8e5c680 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -118,7 +118,8 @@ public final class SheetController {
+             c.setAutoCommit(false);
+             // Setting today has no audit line of its own; the figures it moves are told.
+             Rollup.Snapshot before = Rollup.before(c, id);
+-            boolean changed = !date.equals(today(c, id));
++            LocalDate leaving = today(c, id);
++            boolean changed = !date.equals(leaving);
+             // A change of today releases every claim lock on the sheet (open editors are closed).
+             if (changed) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+@@ -136,7 +137,7 @@ public final class SheetController {
+             // Each person's due-total as it stood on the day being left (taken before the change), told
+             // before any period closes and before the figures the change moves.
+             if (changed) {
+-                Rollup.snapshot(id, user, before);
++                Rollup.snapshot(c, id, user, before, leaving);
+             }
+             // Periods past their grace days close now, before the figures the change moves are told.
+             PeriodController.autoClose(c, id, user, date);
+diff --git a/src/main/resources/db/migration/V83__person_snapshot.sql b/src/main/resources/db/migration/V83__person_snapshot.sql
+new file mode 100644
+index 0000000..f45a967
+--- /dev/null
++++ b/src/main/resources/db/migration/V83__person_snapshot.sql
+@@ -0,0 +1,9 @@
++-- One line per SNAPSHOT written for a person: the day being left and their due-total then (null: n/a).
++CREATE TABLE person_snapshot (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL,
++    person_id BIGINT NOT NULL,
++    on_date DATE NOT NULL,
++    due_total DECIMAL(14, 2)
++);
++CREATE INDEX person_snapshot_sheet ON person_snapshot (sheet_id, person_id, id);
