@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { getJson, postJson } from '../api/http';
+  import { getJson, postJson, HttpError } from '../api/http';
   import People from '../components/People.svelte';
 
   let name = $state('');
@@ -11,7 +11,9 @@
   let todayInput = $state('');
   let savingToday = $state(false);
 
-  type SheetView = { id: string; today: string };
+  type SheetView = { id: string; today: string; archived: boolean };
+  let archived = $state(false);
+  let archiving = $state(false);
 
   async function signIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -41,6 +43,7 @@
       session.sheet = res.id;
       session.today = res.today;
       todayInput = res.today;
+      archived = res.archived;
     } catch {
       sheetError = 'The sheet could not be loaded.';
     } finally {
@@ -60,10 +63,28 @@
       });
       session.today = res.today;
       todayInput = res.today;
-    } catch {
-      sheetError = 'Type a date as YYYY-MM-DD.';
+    } catch (e) {
+      sheetError =
+        e instanceof HttpError && e.status === 423 ? 'The sheet is archived.' : 'Type a date as YYYY-MM-DD.';
     } finally {
       savingToday = false;
+    }
+  }
+
+  async function archiveSheet(): Promise<void> {
+    if (archiving || !session.sheet) return;
+    sheetError = '';
+    archiving = true;
+    try {
+      const res = await postJson<SheetView>(`/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {});
+      archived = res.archived;
+    } catch (e) {
+      sheetError =
+        e instanceof HttpError && e.status === 423
+          ? 'The sheet is already archived.'
+          : 'Only a steward can archive the sheet.';
+    } finally {
+      archiving = false;
     }
   }
 </script>
@@ -85,6 +106,10 @@
     <section data-testid="sheet">
       <h2>Sheet <span data-testid="sheet-current-id">{session.sheet}</span></h2>
       <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+      <p>
+        Archived <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>
+        <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archiveSheet}>Archive sheet</button>
+      </p>
       <form data-testid="sheet-today-form" onsubmit={saveToday}>
         <label>
           Change today

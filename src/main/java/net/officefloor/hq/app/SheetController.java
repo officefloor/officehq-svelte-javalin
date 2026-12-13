@@ -2,6 +2,12 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HandlerType;
+import io.javalin.http.HttpResponseException;
+import io.javalin.http.HttpStatus;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -29,7 +35,63 @@ public final class SheetController {
         String id = sheetId(ctx);
         try (Connection c = Database.dataSource().getConnection()) {
             ensure(c, id, user);
-            ctx.json(view(id, today(c, id)));
+            ctx.json(view(c, id));
+        }
+    }
+
+    /**
+     * Archive the sheet; only a steward may (403). An archived sheet stays visible and every
+     * change to it is refused, archiving it again included (see {@link #refuseArchived}).
+     */
+    public static void archive(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String id = sheetId(ctx);
+        Database.inTransaction(c -> {
+            ensure(c, id, user);
+            if (!SettingsController.roleOf(c, id, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can archive the sheet");
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET archived = TRUE WHERE id = ?")) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
+            Audit.change("SHEET_ARCHIVED", id, user);
+            ctx.json(view(c, id));
+        });
+    }
+
+    /**
+     * Before every change to a sheet: an archived sheet refuses it (423 Locked). Bulk actions are
+     * let through and count every selected claim as refused.
+     */
+    public static void refuseArchived(Context ctx) throws SQLException {
+        if (ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD
+                || ctx.method() == HandlerType.OPTIONS) {
+            return;
+        }
+        String[] parts = ctx.path().split("/");
+        // /api/sheets/{id}/...
+        if (parts.length < 5 || parts[parts.length - 1].startsWith("bulk-")) {
+            return;
+        }
+        String sheet = URLDecoder.decode(parts[3], StandardCharsets.UTF_8).trim();
+        if (sheet.isEmpty()) {
+            return;
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (isArchived(c, sheet)) {
+                throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "The sheet is archived");
+            }
+        }
+    }
+
+    /** Whether the sheet is archived; a sheet never used is not. */
+    static boolean isArchived(Connection c, String id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
         }
     }
 
@@ -49,7 +111,7 @@ public final class SheetController {
             // periods past their grace days close, then the figures it moved (no record of its own)
             PeriodController.autoClose(c, id, user);
             Rollup.audit(c, id, user, before);
-            ctx.json(view(id, today(c, id)));
+            ctx.json(view(c, id));
         });
     }
 
@@ -104,7 +166,7 @@ public final class SheetController {
         }
     }
 
-    private static Map<String, Object> view(String id, LocalDate today) {
-        return Map.of("id", id, "today", today.toString());
+    private static Map<String, Object> view(Connection c, String id) throws SQLException {
+        return Map.of("id", id, "today", today(c, id).toString(), "archived", isArchived(c, id));
     }
 }

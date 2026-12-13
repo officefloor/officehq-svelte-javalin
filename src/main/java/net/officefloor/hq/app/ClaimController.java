@@ -440,7 +440,7 @@ public final class ClaimController {
         List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
         // a viewer's bulk action goes through with nothing done: every selected claim is refused
         try (Connection c = Database.dataSource().getConnection()) {
-            if (SettingsController.isViewer(c, sheet, user)) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)) {
                 return new int[] {0, (int) ids.stream().distinct().count()};
             }
         }

@@ -35,11 +35,14 @@ public class Application {
 
             // A viewer may change nothing: every change to a sheet is refused before its handler.
             config.routes.before("/api/sheets/*", SettingsController::refuseViewer);
+            // An archived sheet may not be changed: every change to it is refused before its handler.
+            config.routes.before("/api/sheets/*", SheetController::refuseArchived);
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);
             config.routes.get("/api/sheets/{id}", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.put("/api/sheets/{id}/rates", RateController::set);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
