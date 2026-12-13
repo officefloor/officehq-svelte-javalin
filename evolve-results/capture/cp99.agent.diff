@@ -1,0 +1,312 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index e701da9c..41742390 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -31,7 +31,9 @@
+     /** The ids of the person's patrons: other people on the sheet. */
+     patrons: number[];
+     /** The person's own terms in days (null: none); a new claim of theirs is due by that many business days after its date. */
+-    terms: number | null };
++    terms: number | null;
++    /** The person's contact, trimmed and lower-cased (null: none). */
++    contact: string | null };
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+@@ -94,6 +96,8 @@
+   let formGradeFrom = $state('');
+   /** The person's own terms in days (blank: none). */
+   let formTerms = $state('');
++  /** The person's contact (blank: none). */
++  let formContact = $state('');
+   let formError = $state('');
+   let saving = $state(false);
+ 
+@@ -748,6 +752,7 @@
+     formGrade = 'A';
+     formGradeFrom = '';
+     formTerms = '';
++    formContact = '';
+   }
+ 
+   function openEditor(person: Person): void {
+@@ -756,6 +761,7 @@
+     formGrade = gradeOn(person, session.today) ?? 'A';
+     formGradeFrom = '';
+     formTerms = person.terms === null ? '' : String(person.terms);
++    formContact = person.contact ?? '';
+     editingVersion = person.version;
+     formError = '';
+   }
+@@ -835,7 +841,7 @@
+     }
+     saving = true;
+     try {
+-      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim() };
++      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), contact: formContact.trim() };
+       if (editingId === null) {
+         const added = await postJson<Person>(base, body);
+         people.push(added);
+@@ -854,6 +860,7 @@
+           formGrade = gradeOn(current, session.today) ?? 'A';
+           formGradeFrom = '';
+           formTerms = current.terms === null ? '' : String(current.terms);
++          formContact = current.contact ?? '';
+           editingVersion = current.version;
+         }
+         formError = 'Someone else saved this person since you opened it; these are the current values.';
+@@ -861,7 +868,7 @@
+       }
+       formError =
+         err instanceof HttpError && err.status === 409
+-          ? 'That name is already in use on this sheet.'
++          ? 'That name or contact is already in use on this sheet.'
+           : err instanceof HttpError && err.status === 400
+             ? 'Type the grade’s from-date as YYYY-MM-DD, and terms as a whole number of days (or blank).'
+             : 'The person could not be saved.';
+@@ -897,6 +904,10 @@
+       Terms
+       <input data-testid="person-form-terms" placeholder="days (blank: none)" bind:value={formTerms} oninput={() => (formError = '')} />
+     </label>
++    <label>
++      Contact
++      <input data-testid="person-form-contact" placeholder="blank: none" bind:value={formContact} oninput={() => (formError = '')} />
++    </label>
+     <button type="submit" data-testid="person-form-submit" disabled={saving}>
+       {editingId === null ? 'Add person' : 'Save person'}
+     </button>
+@@ -1013,6 +1024,7 @@
+           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
+           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
+           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
++          <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
+           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
+           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
+           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index a4618b68..c00e7f04 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -37,11 +37,11 @@ public final class PersonController {
+      * {@code gradeFrom} is the date the grade is recorded from (blank: the sheet's today); the first
+      * grade a person is given applies from the beginning of time, whatever it says.
+      */
+-    public record PersonForm(String name, String grade, String gradeFrom, Long version, String terms) {
++    public record PersonForm(String name, String grade, String gradeFrom, Long version, String terms, String contact) {
+     }
+ 
+     /** A validated person form: its from-date null when left blank. */
+-    record ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms) {
++    record ValidForm(String name, String grade, LocalDate gradeFrom, Long version, Integer terms, String contact) {
+     }
+ 
+     /**
+@@ -49,19 +49,20 @@ public final class PersonController {
+      * last statement's due-total (null: n/a, or none taken) and date (null: none taken), and the ids
+      * of their patrons (other people on the sheet). {@code grade} is the grade in force on the sheet's
+      * today (null: none yet); {@code grades} every grade recorded, earliest first; {@code terms} the
+-     * person's own terms in days (null: none).
++     * person's own terms in days (null: none); {@code contact} their contact (null: none).
+      */
+     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+-            List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms) {
++            List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
++            String contact) {
+ 
+         /** The person with their holds: held when they have any. */
+         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
+                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
+-                Integer terms) {
++                Integer terms, String contact) {
+             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
+-                    !holds.isEmpty(), holds, patrons, grades, terms);
++                    !holds.isEmpty(), holds, patrons, grades, terms, contact);
+         }
+ 
+         /** A person with a retirement date set counts as retired, whatever the date. */
+@@ -101,14 +102,16 @@ public final class PersonController {
+     /** Add a validated person to the sheet, with its audit records; refused (409) when the name is in use. */
+     static Person insert(Connection c, String sheet, String user, ValidForm form) throws SQLException {
+         requireUniqueName(c, sheet, form.name(), null);
++        requireUniqueContact(c, sheet, form.contact(), null);
+         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO person (sheet_id, name, terms, added_on) VALUES (?, ?, ?, ?)",
++                "INSERT INTO person (sheet_id, name, terms, added_on, contact) VALUES (?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setString(2, form.name());
+             ps.setObject(3, form.terms());
+             ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
++            ps.setString(5, form.contact());
+             executeUnique(ps);
+             long id;
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+@@ -121,10 +124,13 @@ public final class PersonController {
+             if (form.terms() != null) {
+                 fields.add("terms=" + form.terms());
+             }
++            if (form.contact() != null) {
++                fields.add("contact=" + form.contact());
++            }
+             Audit.change("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
+             Rollup.audit(c, sheet, user, before);
+             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
+-                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms());
++                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact());
+         }
+     }
+ 
+@@ -142,7 +148,7 @@ public final class PersonController {
+         String user = SessionController.user(ctx);
+         String sheet = sheetId(ctx);
+         QuickAddForm body = ctx.bodyAsClass(QuickAddForm.class);
+-        ValidForm form = validate(new PersonForm(body == null ? null : body.name(), "A", null, null, null));
++        ValidForm form = validate(new PersonForm(body == null ? null : body.name(), "A", null, null, null, null));
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+             ClaimController.Valid claim = ClaimController.validate(
+@@ -215,16 +221,18 @@ public final class PersonController {
+             throws SQLException {
+         long id = current.id();
+         requireUniqueName(c, sheet, form.name(), id);
++        requireUniqueContact(c, sheet, form.contact(), id);
+         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE person SET name = ?, terms = ?, version = version + 1"
++                "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
+                         + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
+             ps.setString(1, form.name());
+             ps.setObject(2, form.terms());
+-            ps.setLong(3, id);
+-            ps.setString(4, sheet);
+-            ps.setLong(5, current.version());
++            ps.setString(3, form.contact());
++            ps.setLong(4, id);
++            ps.setString(5, sheet);
++            ps.setLong(6, current.version());
+             if (executeUnique(ps) == 0) {
+                 return null;
+             }
+@@ -241,6 +249,10 @@ public final class PersonController {
+         if (!java.util.Objects.equals(form.terms(), current.terms())) {
+             fields.add("terms=" + (form.terms() == null ? "" : form.terms()));
+         }
++        // contact changed from the one stored: its new value, empty when cleared
++        if (!java.util.Objects.equals(form.contact(), current.contact())) {
++            fields.add("contact=" + (form.contact() == null ? "" : form.contact()));
++        }
+         Audit.change("PERSON_EDITED", sheet, user, fields.toArray(String[]::new));
+         Rollup.audit(c, sheet, user, before);
+         return saved;
+@@ -266,7 +278,7 @@ public final class PersonController {
+         BulkGradeForm form = ctx.bodyAsClass(BulkGradeForm.class);
+         List<Long> ids = form == null || form.personIds() == null ? List.of() : form.personIds();
+         ValidForm valid = validate(new PersonForm("-", form == null ? null : form.grade(),
+-                form == null ? null : form.from(), null, null));
++                form == null ? null : form.from(), null, null, null));
+         // a viewer's bulk grade goes through with nothing done, as the other bulk actions do
+         try (Connection c = Database.dataSource().getConnection()) {
+             if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+@@ -285,7 +297,7 @@ public final class PersonController {
+                     continue;
+                 }
+                 save(c, sheet, user, current, new ValidForm(current.name(), valid.grade(), from,
+-                        current.version(), current.terms()));
++                        current.version(), current.terms(), current.contact()));
+                 changed++;
+             }
+             if (changed != ids.stream().distinct().count()) {
+@@ -808,7 +820,7 @@ public final class PersonController {
+     /** One person as stored now, with their claims; null when not on the sheet. */
+     private static Person person(Connection c, String sheet, long id) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms"
++                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact"
+                         + " FROM person WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, id);
+             ps.setString(2, sheet);
+@@ -821,7 +833,7 @@ public final class PersonController {
+                         rs.getLong(2), ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
+                         rs.getInt(3), money(rs.getBigDecimal(4)), date(rs.getDate(5)), date(rs.getDate(6)), PersonHolds.of(c, sheet, id),
+                         patronsBySheet(c, sheet).getOrDefault(id, List.of()), grades,
+-                        rs.getObject(7, Integer.class));
++                        rs.getObject(7, Integer.class), rs.getString(8));
+             }
+         }
+     }
+@@ -852,7 +864,9 @@ public final class PersonController {
+             }
+             terms = Integer.valueOf(termsText);
+         }
+-        return new ValidForm(name, grade, from, form.version(), terms);
++        String contactText = form.contact() == null ? "" : form.contact().trim().toLowerCase(java.util.Locale.ROOT);
++        String contact = contactText.isEmpty() ? null : contactText;
++        return new ValidForm(name, grade, from, form.version(), terms, contact);
+     }
+ 
+     /** Refuse a name already used on the sheet by another person (case-insensitive, trimmed). */
+@@ -871,12 +885,31 @@ public final class PersonController {
+         }
+     }
+ 
++    /** Refuse (409) a contact already given to another person on the sheet; a null contact is none. */
++    private static void requireUniqueContact(Connection c, String sheet, String contact, Long exceptId)
++            throws SQLException {
++        if (contact == null) {
++            return;
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, contact);
++            ps.setLong(3, exceptId == null ? -1 : exceptId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    throw new ConflictResponse("That contact is already in use on this sheet");
++                }
++            }
++        }
++    }
++
+     /** Run an insert or update; a race past {@link #requireUniqueName} is caught by the constraint. */
+     private static int executeUnique(PreparedStatement ps) throws SQLException {
+         try {
+             return ps.executeUpdate();
+         } catch (SQLIntegrityConstraintViolationException e) {
+-            throw nameInUse();
++            throw new ConflictResponse("That name or contact is already in use on this sheet");
+         }
+     }
+ 
+@@ -892,7 +925,7 @@ public final class PersonController {
+         var holds = PersonHolds.bySheet(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms"
++                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact"
+                         + " FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -902,7 +935,8 @@ public final class PersonController {
+                     out.add(new Person(id, rs.getString(2), PersonGrades.on(mine, today), rs.getLong(3),
+                             claims.getOrDefault(id, List.of()), rs.getInt(4), money(rs.getBigDecimal(5)),
+                             date(rs.getDate(6)), date(rs.getDate(7)), holds.getOrDefault(id, List.of()),
+-                            patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class)));
++                            patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class),
++                            rs.getString(9)));
+                 }
+             }
+         }
+diff --git a/src/main/resources/db/migration/V61__person_contact.sql b/src/main/resources/db/migration/V61__person_contact.sql
+new file mode 100644
+index 00000000..3f0ba6cd
+--- /dev/null
++++ b/src/main/resources/db/migration/V61__person_contact.sql
+@@ -0,0 +1,3 @@
++-- A person's contact (null: none), stored trimmed and lower-cased; unique on its sheet.
++ALTER TABLE person ADD COLUMN contact VARCHAR(500);
++ALTER TABLE person ADD CONSTRAINT person_contact_unique UNIQUE (sheet_id, contact);
