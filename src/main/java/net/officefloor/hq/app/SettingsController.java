@@ -105,6 +105,8 @@ public final class SettingsController {
         m.put("graceDays", grace == null ? "" : grace.toString());
         LocalDate entry = entryDate(c, sheet);
         m.put("entryDate", entry == null ? "" : entry.toString());
+        BigDecimal pot = pot(c, sheet);
+        m.put("pot", pot == null ? "" : pot.toPlainString());
         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
         Map<String, Object> dated = new LinkedHashMap<>();
         List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct"));
@@ -193,7 +195,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?, pot?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -208,6 +210,17 @@ public final class SettingsController {
         boolean setNumbering = body.containsKey("periodNumberingFrom");
         boolean setGrace = body.containsKey("graceDays");
         boolean setEntry = body.containsKey("entryDate");
+        boolean setPot = body.containsKey("pot");
+        BigDecimal pot = null;
+        if (setPot) {
+            String text = text(body.get("pot"));
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("The pot must be 0.00 or more, with up to two decimals");
+                }
+                pot = new BigDecimal(text).setScale(2);
+            }
+        }
         LocalDate entry = null;
         if (setEntry) {
             String text = text(body.get("entryDate"));
@@ -377,6 +390,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=entry-date", "value=" + (entry == null ? "" : entry.toString()));
             }
+            if (setPot) {
+                // The pot moves only the pools' cuts, which are worked out when the pools are read.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, pot);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=pot", "value=" + (pot == null ? "" : pot.toPlainString()));
+            }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 if (e.getValue().isEmpty()) {
                     try (PreparedStatement ps = c.prepareStatement(
@@ -417,6 +439,17 @@ public final class SettingsController {
             try (ResultSet rs = ps.executeQuery()) {
                 java.sql.Date d = rs.next() ? rs.getDate(1) : null;
                 return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The sheet's pot, or null when it is blank (none; not dated). */
+    static BigDecimal pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal p = rs.next() ? rs.getBigDecimal(1) : null;
+                return p == null ? null : p.setScale(2);
             }
         }
     }

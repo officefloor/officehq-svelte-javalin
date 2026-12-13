@@ -3,8 +3,10 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
 /** A pool member: a person of the sheet and their share percent (two decimals). A retired member
- *  (one with a retirement date set, whatever the date) counts 0.00 toward the pool's total. */
-export type PoolMember = { personId: number; name: string; share: string; retired: boolean };
+ *  (one with a retirement date set, whatever the date) counts 0.00 toward the pool's total. `cut` is
+ *  their two-decimal cut of the sheet's pot, as the store works it out; null in an unbalanced pool or
+ *  when the sheet has no pot. */
+export type PoolMember = { personId: number; name: string; share: string; retired: boolean; cut: string | null };
 
 /** A pool: `totalShare` is its members' shares added up (retired members' as 0.00), and it is
  *  `balanced` when that total is exactly 100.00. */

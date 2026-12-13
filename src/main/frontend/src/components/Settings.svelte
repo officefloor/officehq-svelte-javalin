@@ -36,6 +36,8 @@
   let graceDays = $state('');
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
   let entryDate = $state('');
+  // The pot: blank means none (not dated).
+  let pot = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
   let from = $state<Record<DatedKey, string>>({ clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '' });
   const NO_FROM: Record<DatedKey, string> = { clerkLimit: '', floor: '', cap: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', latePct: '', proofThreshold: '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', noteThreshold: '' };
@@ -49,7 +51,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -113,6 +115,10 @@
   $effect(() => {
     const inForce = settings.entryDate;
     if (!touched.entryDate) entryDate = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.pot;
+    if (!touched.pot) pot = inForce;
   });
   // The permission matrix: each action's roles, comma separated; blank keeps the standing rule.
   let perms = $state<Record<PermAction, string>>({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
@@ -324,6 +330,14 @@
       }
       values.entryDate = value;
     }
+    if (touched.pot) {
+      const value = pot.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The pot must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.pot = value;
+    }
     for (const a of PERM_ACTIONS) {
       if (!permsTouched[a]) continue;
       const roles = perms[a].split(',').map((r) => r.trim()).filter((r) => r !== '');
@@ -337,7 +351,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -469,6 +483,11 @@
         onfocus={() => (touched.entryDate = true)} oninput={() => (touched.entryDate = true)} />
     </label>
     <span>In force: <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong></span>
+    <label>Pot
+      <input data-testid="setting-pot" inputmode="decimal" placeholder="none" bind:value={pot}
+        onfocus={() => (touched.pot = true)} oninput={() => (touched.pot = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-pot-current">{settings.pot}</strong></span>
     <h3>Permissions</h3>
     <p>Roles that may take each action, comma separated; blank keeps the standing rule.</p>
     {#each PERM_ACTIONS as a (a)}

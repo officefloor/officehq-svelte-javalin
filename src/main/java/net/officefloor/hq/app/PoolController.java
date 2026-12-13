@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -19,6 +20,9 @@ import java.util.regex.Pattern;
  * sheet with a share percent (more than 0.00, at most 100.00, two decimals). A person is at most once
  * in a pool and may be in several. A pool's total share counts a retired member's share (a member with
  * a retirement date set, whatever the date) as 0.00; the pool is balanced when the total is exactly 100.00.
+ * While the sheet has a pot, each member of a balanced pool has a cut: the pot times their share over
+ * 100, rounded half to even to two decimals (a retired member's 0.00); the pot less the cuts added up
+ * goes to the member with the largest share (the earliest added on a tie), so the cuts total the pot.
  */
 public final class PoolController {
 
@@ -30,13 +34,16 @@ public final class PoolController {
 
     /**
      * GET /api/sheets/{id}/pools — the sheet's pools in the order they were added, each with its
-     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, name, share, retired}]}].
+     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, name, share, retired, cut}]}];
+     * a member's cut is null in an unbalanced pool or when the sheet has no pot.
      */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         Map<Long, Map<String, Object>> pools = new LinkedHashMap<>();
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        BigDecimal pot;
         try (Connection c = Database.dataSource().getConnection()) {
+            pot = SettingsController.pot(c, sheet);
             try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -82,10 +89,50 @@ public final class PoolController {
             BigDecimal total = totals.get(e.getKey());
             Map<String, Object> m = e.getValue();
             m.put("totalShare", total.toPlainString());
-            m.put("balanced", total.compareTo(HUNDRED) == 0);
+            boolean balanced = total.compareTo(HUNDRED) == 0;
+            m.put("balanced", balanced);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> members = (List<Map<String, Object>>) m.get("members");
+            cuts(members, balanced ? pot : null);
             list.add(m);
         }
         ctx.json(list);
+    }
+
+    /**
+     * Puts each member's cut of the pot (null: none) on them: the pot times their share over 100,
+     * rounded half to even to two decimals, 0.00 for a retired member; the remainder goes to the
+     * member with the largest share, the earliest added on a tie.
+     */
+    private static void cuts(List<Map<String, Object>> members, BigDecimal pot) {
+        if (pot == null) {
+            for (Map<String, Object> m : members) {
+                m.put("cut", null);
+            }
+            return;
+        }
+        List<BigDecimal> cuts = new ArrayList<>();
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        int largest = -1;
+        BigDecimal largestShare = null;
+        for (int i = 0; i < members.size(); i++) {
+            Map<String, Object> m = members.get(i);
+            BigDecimal share = new BigDecimal((String) m.get("share"));
+            BigDecimal cut = Boolean.TRUE.equals(m.get("retired")) ? BigDecimal.ZERO.setScale(2)
+                    : pot.multiply(share).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+            cuts.add(cut);
+            sum = sum.add(cut);
+            if (!Boolean.TRUE.equals(m.get("retired")) && (largestShare == null || share.compareTo(largestShare) > 0)) {
+                largest = i;
+                largestShare = share;
+            }
+        }
+        if (largest >= 0) {
+            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+        }
+        for (int i = 0; i < members.size(); i++) {
+            members.get(i).put("cut", cuts.get(i).toPlainString());
+        }
     }
 
     /** POST /api/sheets/{id}/pools {name} — adds a pool; a blank or repeated name is refused. */

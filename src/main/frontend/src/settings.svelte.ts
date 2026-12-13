@@ -1,6 +1,7 @@
 // The settings of the active sheet: the role of each user name, the clerk limit, the floor, the cap, the terms, the late percent, the policy date and the period numbering from-date. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
+import { loadPools } from './pools.svelte';
 import type { Grade } from './people.svelte';
 
 export type Role = 'clerk' | 'steward' | 'viewer';
@@ -41,7 +42,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
 export type Permissions = Record<PermAction, string>;
 const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
 
-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string };
+type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot: string };
 
 /** Every value is the one in force on the sheet's today.
  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
@@ -57,7 +58,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
  *  `noteThreshold` likewise the figure above which a claim's due needs a note before it is opened;
  *  `entryDate` is the yyyy-mm-dd date a new claim takes when none is given (in place of the sheet's
  *  today), or '' when off. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', pot: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
 
 /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
 function inForceOn(values: DatedValues, date: string, start: string): string {
@@ -114,6 +115,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.periodNumberingFrom = '';
     settings.graceDays = '';
     settings.entryDate = '';
+    settings.pot = '';
     settings.dated = { ...NO_DATED };
     settings.permissions = { ...NO_PERMISSIONS };
     settings.roles = [];
@@ -136,6 +138,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.periodNumberingFrom = s.periodNumberingFrom;
     settings.graceDays = s.graceDays;
     settings.entryDate = s.entryDate;
+    settings.pot = s.pot;
     settings.dated = s.dated;
     settings.permissions = s.permissions;
     settings.roles = s.roles;
@@ -171,11 +174,11 @@ export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'te
 export type DatedKey = (typeof DATED_KEYS)[number];
 
 /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
-export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'entryDate' | `perm-${PermAction}`, string>>;
+export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'entryDate' | 'pot' | `perm-${PermAction}`, string>>;
 
 /** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit, cap, proof or note threshold means none, a blank floor, terms or late percent the
  *  default, blank terms of a grade the sheet's terms, blank grace days of a grade none, a blank policy date the sheet's today, a blank period numbering from-date turns it off,
- *  blank grace days turn the closing of periods past them off, a blank entry date turns it off. */
+ *  blank grace days turn the closing of periods past them off, a blank entry date turns it off, a blank pot means none. */
 export async function saveSettings(values: SettingsValues): Promise<void> {
   const sheet = session.sheet;
   const r = await postJson<Saved>(`${base(sheet)}/settings`, values, session.user);
@@ -194,7 +197,10 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
     settings.periodNumberingFrom = r.periodNumberingFrom;
     settings.graceDays = r.graceDays;
     settings.entryDate = r.entryDate;
+    settings.pot = r.pot;
     settings.dated = r.dated;
     settings.permissions = r.permissions;
+    // The pot moves the pools' cuts, which the store works out.
+    if (values.pot !== undefined) await loadPools(sheet);
   }
 }

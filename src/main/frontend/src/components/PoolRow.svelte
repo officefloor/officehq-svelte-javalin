@@ -48,6 +48,7 @@
       <li data-testid="pool-member-{pool.name}-{m.personId}">
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{m.share}</span>
+        <span data-testid="pool-cut">{m.cut ?? ''}</span>
         {#if m.retired}<span data-testid="pool-member-retired">retired</span>{/if}
       </li>
     {/each}
