@@ -40,6 +40,7 @@ public final class Rollup {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
         Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
         Map<Long, List<PersonHolds.Hold>> holdsBySheet = PersonHolds.bySheet(c, sheet);
+        Map<Long, LocalDate> retiredBySheet = PersonController.retiredBySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
@@ -51,12 +52,13 @@ public final class Rollup {
                     List<PersonGrades.GradeFrom> grades = gradesBySheet.getOrDefault(id, List.of());
                     String grade = PersonGrades.on(grades, today);
                     List<PersonHolds.Hold> holds = holdsBySheet.getOrDefault(id, List.of());
+                    boolean retired = PersonController.retiredOn(retiredBySheet.get(id), today);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                     boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
-                        if (!claim.countsLive(holds)) {
+                        if (!claim.countsLive(holds, retired)) {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));

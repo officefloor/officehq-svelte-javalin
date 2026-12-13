@@ -68,6 +68,11 @@ public final class PersonController {
         public boolean retired() {
             return retiredFrom != null;
         }
+
+        /** Whether the sheet's today has reached the person's retirement date. */
+        boolean retiredOn(LocalDate today) {
+            return retiredFrom != null && !today.isBefore(LocalDate.parse(retiredFrom));
+        }
     }
 
     /** The retire form: the date the person is retired from (blank: the sheet's today). */
@@ -240,13 +245,14 @@ public final class PersonController {
             }
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
+            boolean retired = current.retiredOn(today);
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             boolean figured = false;
             int counted = 0;
             try (PreparedStatement bind = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                 for (ClaimController.Claim claim : current.claims()) {
-                    boolean counts = claim.countsLive(current.holds());
+                    boolean counts = claim.countsLive(current.holds(), retired);
                     // the statement binds the figure under the claim; its late charge stays live
                     BigDecimal figure = counts ? ClaimController.figure(c, sheet, current.grades(), claim) : null;
                     if (counts) {
@@ -516,6 +522,26 @@ public final class PersonController {
                 return rs.next() ? rs.getObject(1, Integer.class) : null;
             }
         }
+    }
+
+    /** Every retired person's retirement date on the sheet, by person id. */
+    static Map<Long, LocalDate> retiredBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, LocalDate> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, retired_from FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getLong(1), rs.getDate(2).toLocalDate());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether the sheet's today has reached a retirement date (null: not retired). */
+    static boolean retiredOn(LocalDate retiredFrom, LocalDate today) {
+        return retiredFrom != null && !today.isBefore(retiredFrom);
     }
 
     /** Refuse (422) a claim dated after the person's retirement date. */

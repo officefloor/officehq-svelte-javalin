@@ -142,11 +142,13 @@ public final class ClaimController {
 
         /**
          * Whether the claim counts in a live total: an open claim dated within one of its person's
-         * holds does not, unless a statement binds it; a deferred claim never does.
+         * holds, or of a person whose retirement date the sheet's today has reached, does not, unless a
+         * statement binds it; a deferred claim never does.
          */
-        boolean countsLive(List<PersonHolds.Hold> holds) {
-            // a deferred claim counts in no total until the sheet's today reaches its date
-            return counts() && !deferred && !(open() && !bound() && PersonHolds.covers(holds, date));
+        boolean countsLive(List<PersonHolds.Hold> holds, boolean retired) {
+            // a deferred claim counts in no total until the sheet's today reaches its date; an open claim
+            // of a person retired by the sheet's today leaves the totals as a held one does
+            return counts() && !deferred && !(open() && !bound() && (retired || PersonHolds.covers(holds, date)));
         }
 
         /**
@@ -172,14 +174,14 @@ public final class ClaimController {
          * Whether the claim counts in a period ending on a day: by the status it had at the end of that
          * day (not at all when added after it), with the live rules for deferred and held claims.
          */
-        boolean countsAt(LocalDate day, List<PersonHolds.Hold> holds) {
+        boolean countsAt(LocalDate day, List<PersonHolds.Hold> holds, boolean retired) {
             String then = statusAsOf(day);
             if (then == null) {
                 return false;
             }
             Claim asOf = new Claim(id, personId, amount, date, note, then, number, settledDue, openedBy, stated,
                     statedDue, corrects, dueBy, log, deferredUntil, false, proofs, splitFrom);
-            return asOf.countsLive(holds) && !deferred;
+            return asOf.countsLive(holds, retired) && !deferred;
         }
     }
 

@@ -96,12 +96,19 @@
 
   /**
    * Whether the person's claim counts in a live total: an OPEN or PENDING claim dated within one of
-   * their holds does not, unless a statement binds it (a pending claim is not bound while pending).
+   * their holds, or of a person whose retirement date the sheet's today has reached, does not, unless
+   * a statement binds it (a pending claim is not bound while pending).
    */
   function countsLive(person: Person, claim: Claim): boolean {
     const bound = claim.stated && claim.status !== 'PENDING';
+    const out = heldOn(person, claim.date) || retiredOn(person, session.today);
     // a deferred claim counts in no total until the sheet's today reaches its date
-    return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && heldOn(person, claim.date));
+    return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && out);
+  }
+
+  /** Whether the sheet's today has reached the person's retirement date. */
+  function retiredOn(person: Person, today: string): boolean {
+    return person.retiredFrom !== null && !!today && today >= person.retiredFrom;
   }
 
   /**

@@ -386,6 +386,8 @@ public final class PeriodController {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
         Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
         Map<Long, List<PersonHolds.Hold>> holds = PersonHolds.bySheet(c, sheet);
+        Map<Long, LocalDate> retiredFrom = PersonController.retiredBySheet(c, sheet);
+        LocalDate today = SheetController.today(c, sheet);
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -394,7 +396,8 @@ public final class PeriodController {
                     BigDecimal total = BigDecimal.ZERO.setScale(2);
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
                         LocalDate date = LocalDate.parse(claim.date());
-                        if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()))) {
+                        if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()),
+                                PersonController.retiredOn(retiredFrom.get(rs.getLong(1)), today))) {
                             continue;
                         }
                         BigDecimal figure = ClaimController.due(c, sheet, grades.getOrDefault(rs.getLong(1), List.of()), claim);
