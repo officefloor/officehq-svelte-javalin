@@ -6,6 +6,7 @@
     statuses,
     dueTotal,
     overdueTotal,
+    mine,
   }: {
     /** How many people are on the sheet, retired people included. */
     peopleCount: number;
@@ -15,6 +16,8 @@
     dueTotal: number;
     /** The sheet's overdue-total in cents. */
     overdueTotal: number;
+    /** The signed-in user's own due-total and overdue-total, shown as text ('' when not on the sheet). */
+    mine: { dueTotal: string; overdueTotal: string };
   } = $props();
 </script>
 
@@ -25,4 +28,6 @@
   {/each}
   <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
   <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
+  <span>My due <strong data-testid="my-due-total">{mine.dueTotal}</strong></span>
+  <span>My overdue <strong data-testid="my-overdue-total">{mine.overdueTotal}</strong></span>
 </header>

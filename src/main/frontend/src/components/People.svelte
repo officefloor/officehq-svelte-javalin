@@ -298,6 +298,23 @@
   /** The sheet's overdue-total: everyone's overdue-total, trimmed. */
   const overdueTotalAll = $derived(trimmedTotal(people.map(overdueTotal)));
 
+  /** A name as names are compared: trimmed and case-folded. */
+  function nameKey(text: string): string {
+    return text.trim().toLowerCase();
+  }
+
+  /** The person on the sheet whose name or an alias is the signed-in user's name, as names are compared. */
+  const me = $derived.by(() => {
+    const user = session.user;
+    if (!user) return null;
+    const key = nameKey(user);
+    return people.find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key)) ?? null;
+  });
+  /** The signed-in user's own figures, or blanks when no person on the sheet has the user's name. */
+  const myFigures = $derived(
+    me ? { dueTotal: showDue(dueTotal(me)), overdueTotal: formatCents(overdueTotal(me)) } : { dueTotal: '', overdueTotal: '' },
+  );
+
   /**
    * Whether a person's claim counts in a period's live figure: by the status it had at the end of the
    * period's last day (a claim added after then does not count), with the live rules for deferred and
@@ -1162,7 +1179,7 @@
 </script>
 
 <section data-testid="people">
-  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} />
+  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} />
   <p data-testid="consolidated">
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
     due <strong data-testid="consolidated-due-total">{formatCents(consolidated.dueTotal)}</strong>,
