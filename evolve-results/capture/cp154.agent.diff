@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index e7e730a..756437e 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,8 +1,8 @@
+ <script lang="ts">
+   import { people, liveClaims, isActive, gradeOf, GRADES } from '../people.svelte';
+   import { claimsOf } from '../claims.svelte';
+-  import { statusCounts } from '../totals.svelte';
+-  import { periods, periodDueCents } from '../periods.svelte';
++  import { statusCounts, classicSheetDueCents } from '../totals.svelte';
++  import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
+   import { personDueCents, showDue, showHundredths } from '../rates.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+ 
+@@ -38,6 +38,11 @@
+     });
+   });
+ 
++  // The classic summary: per period, its due-total counting each claim by its status now (a closed
++  // period keeps its fixed figure), and the sheet's due-total with no trimming.
++  const classicPeriods = $derived(periods.list.map((p) => ({ p, total: showDue(classicPeriodDueCents(p)) })));
++  const classicTotal = $derived(showDue(classicSheetDueCents()));
++
+   // Per status: how many claims on the sheet have it.
+   const byStatus = $derived(statusCounts());
+ </script>
+@@ -92,3 +97,19 @@
+     </tbody>
+   </table>
+ </section>
++
++<section data-testid="classic-summary">
++  <h2>Classic summary</h2>
++  <table data-testid="classic-periods">
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each classicPeriods as { p, total } (p.id)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{total}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <p>Sheet due total: <span data-testid="classic-due-total">{classicTotal}</span></p>
++</section>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index f69134e..3caeeba 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -148,3 +148,20 @@ export function periodDueCents(period: Period): bigint {
+   for (const person of people.list) cents += personPeriodDueCents(period, person);
+   return cents;
+ }
++
++/** A period's classic due-total: the dues (as shown now) of every claim due by a day in it whose
++ *  status now is OPEN, SETTLED or PENDING, added up; a due that is n/a adds nothing. A closed
++ *  period shows the figure fixed when it closed (as periodDueCents). */
++export function classicPeriodDueCents(period: Period): bigint {
++  if (isFixed(period)) return periodDueCents(period);
++  let cents = 0n;
++  for (const person of people.list) {
++    for (const c of claimsOf(person.id)) {
++      if (period.from <= c.dueBy && c.dueBy <= period.to
++        && (c.status === 'OPEN' || c.status === 'SETTLED' || c.status === 'PENDING')) {
++        cents += claimDueCents(c, person) ?? 0n;
++      }
++    }
++  }
++  return cents;
++}
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 923e6d0..6ec6454 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -43,6 +43,14 @@ export function sheetDueCents(): bigint {
+   return trimmedSum(figures);
+ }
+ 
++/** The sheet's classic due-total in cents: everyone's due-total simply added up (not trimmed); a
++ *  person whose due-total is n/a adds nothing. */
++export function classicSheetDueCents(): bigint {
++  let cents = 0n;
++  for (const p of people.list) cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
++  return cents;
++}
++
+ /** Everyone's overdue claims that count, and their dues added up (each person's overdue-total is a
+  *  figure; the total is trimmed, see trimmedSum — the count is not). */
+ export function sheetOverdue(): { count: number; total: string } {
