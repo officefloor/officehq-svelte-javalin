@@ -9,12 +9,15 @@
     sheet,
     people,
     pot,
+    reload = 0,
   }: {
     sheet: string;
     /** The sheet's people (retired included): the ones a member is chosen from. */
     people: { id: number; name: string; retiredFrom: string | null }[];
     /** The sheet's pot ('' when none). */
     pot: string;
+    /** Goes up when the pools must be read again (a merge moved their members). */
+    reload?: number;
   } = $props();
 
   let pools = $state<Pool[]>([]);
@@ -30,6 +33,7 @@
 
   $effect(() => {
     const at = url;
+    void reload;
     getJson<Pool[]>(at)
       .then((loaded) => {
         if (at === url) pools = loaded;

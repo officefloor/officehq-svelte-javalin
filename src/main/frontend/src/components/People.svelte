@@ -492,6 +492,35 @@
     }
   }
 
+  /** The person picked to merge each row into, by person id. */
+  let mergeInto = $state<Record<number, string>>({});
+  let merging = $state<number | null>(null);
+  /** Goes up after a merge, so the pools are read again. */
+  let poolsReload = $state(0);
+
+  /** Merge the person into the picked one; the sheet's people are read again. */
+  async function mergePerson(person: Person): Promise<void> {
+    if (merging === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    const pick = mergeInto[person.id] ?? '';
+    if (pick === '') {
+      rowErrors[person.id] = 'Choose the person to merge into.';
+      return;
+    }
+    merging = person.id;
+    try {
+      await postJson(`${base}/${person.id}/merge`, { intoId: Number(pick) });
+      delete mergeInto[person.id];
+      people = await getJson<Person[]>(base);
+      poolsReload++;
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The person could not be merged.';
+    } finally {
+      merging = null;
+    }
+  }
+
   /** The alias typed on each row, by person id. */
   let aliasInputs = $state<Record<number, string>>({});
   let addingAlias = $state<number | null>(null);
@@ -1008,7 +1037,7 @@
   {/if}
 
   <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
-  <Pools {sheet} {people} pot={sheetSettings?.pot ?? ''} />
+  <Pools {sheet} {people} pot={sheetSettings?.pot ?? ''} reload={poolsReload} />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
 
@@ -1140,6 +1169,16 @@
             </select>
           </label>
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
+          <label>
+            Merge into
+            <select data-testid="person-merge-into" bind:value={mergeInto[person.id]} onchange={() => delete rowErrors[person.id]}>
+              <option value="">Choose…</option>
+              {#each people as other (other.id)}
+                <option value={String(other.id)}>{other.name}</option>
+              {/each}
+            </select>
+          </label>
+          <button type="button" data-testid="person-merge" disabled={merging === person.id} onclick={() => mergePerson(person)}>Merge</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} />
