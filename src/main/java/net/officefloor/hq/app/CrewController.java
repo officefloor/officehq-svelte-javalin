@@ -15,7 +15,8 @@ import java.util.Map;
 /**
  * The crews of a sheet: a name (trimmed, not blank, at most once per sheet), a lead chosen from the
  * sheet's people, and members, other people of the sheet. The lead, or a person already in the crew,
- * cannot be added as a member. A crew's due-total is worked out by the front end from its people's.
+ * cannot be added as a member. A crew is also a pool under its name (see {@link PoolController}), so a
+ * crew cannot take a pool's name. A crew's due-total is worked out by the front end from its people's.
  */
 public final class CrewController {
 
@@ -90,6 +91,9 @@ public final class CrewController {
             String lead = personName(c, sheet, leadId);
             if (crewId(c, sheet, name) != null) {
                 throw new ConflictResponse("A crew of that name is already on the sheet", Map.of("reason", "DUPLICATE"));
+            }
+            if (PoolController.poolId(c, sheet, name) != null) {
+                throw new ConflictResponse("A pool of that name is already on the sheet", Map.of("reason", "POOL"));
             }
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)")) {
                 ps.setString(1, sheet);
@@ -181,7 +185,7 @@ public final class CrewController {
         }
     }
 
-    private static Long crewId(Connection c, String sheet, String name) throws SQLException {
+    static Long crewId(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM crew WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);

@@ -4,6 +4,7 @@ import { session } from './session.svelte';
 import { people, liveClaims } from './people.svelte';
 import { claimsOf } from './claims.svelte';
 import { personDueCents, showHundredths } from './rates.svelte';
+import { loadPools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
 
@@ -27,18 +28,20 @@ export async function loadCrews(sheet: string): Promise<void> {
   if (session.sheet === sheet) crews.list = list;
 }
 
-/** Adds a crew led by `leadId`; the store refuses a blank or repeated name. */
+/** Adds a crew led by `leadId`; the store refuses a blank or repeated name, and a pool's name. */
 export async function addCrew(name: string, leadId: number): Promise<void> {
   const sheet = session.sheet;
   const c = await postJson<Crew>(base(sheet), { name, leadId }, session.user);
   if (session.sheet === sheet && !crews.list.some((x) => x.name === c.name)) crews.list.push(c);
+  // A crew is also a pool: its pool follows.
+  await loadPools(sheet);
 }
 
 /** Adds a person to a crew; the store refuses the crew's lead and a person already in it. */
 export async function addCrewMember(crew: string, personId: number): Promise<void> {
   const sheet = session.sheet;
   await postJson<void>(`${base(sheet)}/members`, { crew, personId }, session.user);
-  await loadCrews(sheet);
+  await Promise.all([loadCrews(sheet), loadPools(sheet)]);
 }
 
 /** A crew's due-total: its lead's and its members' due-totals added up; a person whose due-total is

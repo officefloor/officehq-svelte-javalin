@@ -71,6 +71,7 @@
   <span data-testid="pool-name">{pool.name}</span>
   Total <span data-testid="pool-total-share">{fig(pool.totalShare)}</span>
   Balanced <span data-testid="pool-balanced">{pool.balanced ? 'yes' : 'no'}</span>
+  {#if pool.crew}<span data-testid="pool-crew">crew</span>{/if}
   <ul>
     {#each pool.members as m (memberKey(m))}
       <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
@@ -83,16 +84,18 @@
       </li>
     {/each}
   </ul>
-  <div oninput={() => (error = '')} onchange={() => (error = '')}>
-    <select data-testid="pool-member-select" aria-label="Member" bind:value={member}>
-      <option value="">Choose a member…</option>
-      {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
-      {#each pools.list as p (p.name)}<option value="pool:{p.name}">pool:{p.name}</option>{/each}
-    </select>
-    <input data-testid="pool-member-share" aria-label="Share" inputmode="decimal" bind:value={share} />
-    <input data-testid="pool-member-from" aria-label="From" placeholder="from (yyyy-mm-dd)" bind:value={from} />
-    <input data-testid="pool-member-to" aria-label="To" placeholder="to (yyyy-mm-dd)" bind:value={to} />
-    <button type="button" data-testid="pool-member-add" onclick={add}>Add member</button>
-  </div>
-  {#if error}<p data-testid="pool-error" role="alert">{error}</p>{/if}
+  {#if !pool.crew}
+    <div oninput={() => (error = '')} onchange={() => (error = '')}>
+      <select data-testid="pool-member-select" aria-label="Member" bind:value={member}>
+        <option value="">Choose a member…</option>
+        {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+        {#each pools.list.filter((p) => !p.crew) as p (p.name)}<option value="pool:{p.name}">pool:{p.name}</option>{/each}
+      </select>
+      <input data-testid="pool-member-share" aria-label="Share" inputmode="decimal" bind:value={share} />
+      <input data-testid="pool-member-from" aria-label="From" placeholder="from (yyyy-mm-dd)" bind:value={from} />
+      <input data-testid="pool-member-to" aria-label="To" placeholder="to (yyyy-mm-dd)" bind:value={to} />
+      <button type="button" data-testid="pool-member-add" onclick={add}>Add member</button>
+    </div>
+    {#if error}<p data-testid="pool-error" role="alert">{error}</p>{/if}
+  {/if}
 </li>

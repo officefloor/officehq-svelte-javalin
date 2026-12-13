@@ -36,6 +36,11 @@ import java.util.regex.Pattern;
  * A member may also be another pool, with a share like a person's: a pool is a member of at most one
  * pool, never contains itself through any chain, and a chain of pools is at most three deep. A pool that
  * is a member of another has no pot of its own: its pot is its cut in the pool above.
+ * A crew of the sheet is also a pool, listed after the stored pools in the order the crews were added,
+ * under the crew's name: its lead and then its members, in the order added, each at an equal share —
+ * 100.00 split as a person's patrons' shares are (each rounded half to even to two decimals, the
+ * remainder on the lead). A crew's pool is a member of no pool, so it shares out the sheet's pot. Its
+ * members come from the crew alone: no member is added to it here. A pool and a crew never share a name.
  */
 public final class PoolController {
 
@@ -53,7 +58,7 @@ public final class PoolController {
      * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, from, to, active, retired, held, cut}]}].
      * `active` is whether the membership's dates include the sheet's today; an inactive member has no cut.
      * A member is a person (personId set, pool null) or another pool (pool its name, personId null,
-     * never retired). A pool that is a member of none shares out the sheet's pot; a pool that is a
+     * never retired). `crew` is whether the pool is a crew's (see the class). A pool that is a member of none shares out the sheet's pot; a pool that is a
      * member of another shares out its cut there. A member's cut is null in an unbalanced pool or when
      * the pool has no pot.
      */
@@ -76,6 +81,7 @@ public final class PoolController {
                     while (rs.next()) {
                         Map<String, Object> m = new LinkedHashMap<>();
                         m.put("name", rs.getString(2));
+                        m.put("crew", false);
                         m.put("members", new ArrayList<Map<String, Object>>());
                         pools.put(rs.getLong(1), m);
                         totals.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
@@ -137,6 +143,7 @@ public final class PoolController {
                     }
                 }
             }
+            crewPools(c, sheet, held, pools, totals);
         }
         for (Map.Entry<Long, Map<String, Object>> e : pools.entrySet()) {
             BigDecimal total = totals.get(e.getKey());
@@ -151,6 +158,89 @@ public final class PoolController {
             }
         }
         ctx.json(new ArrayList<>(pools.values()));
+    }
+
+    /**
+     * Adds each crew of the sheet as a pool (keyed by the crew's id negated, so never a stored pool's
+     * id): its lead and members at equal shares of 100.00, the remainder on the lead.
+     */
+    @SuppressWarnings("unchecked")
+    private static void crewPools(Connection c, String sheet, Set<Long> held, Map<Long, Map<String, Object>> pools,
+            Map<Long, BigDecimal> totals) throws SQLException {
+        Map<Long, Map<String, Object>> crews = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT k.id, k.name, p.id, p.name, p.retired_from FROM crew k JOIN person p ON p.id = k.lead_id AND p.sheet_id = k.sheet_id "
+                        + "WHERE k.sheet_id = ? ORDER BY k.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("name", rs.getString(2));
+                    m.put("crew", true);
+                    List<Map<String, Object>> members = new ArrayList<>();
+                    members.add(crewMember(rs.getLong(3), rs.getString(4), rs.getDate(5) != null, held));
+                    m.put("members", members);
+                    crews.put(rs.getLong(1), m);
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m JOIN person p ON p.id = m.person_id AND p.sheet_id = m.sheet_id "
+                        + "WHERE m.sheet_id = ? ORDER BY m.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> crew = crews.get(rs.getLong(1));
+                    if (crew != null) {
+                        ((List<Map<String, Object>>) crew.get("members"))
+                                .add(crewMember(rs.getLong(2), rs.getString(3), rs.getDate(4) != null, held));
+                    }
+                }
+            }
+        }
+        for (Map.Entry<Long, Map<String, Object>> e : crews.entrySet()) {
+            List<Map<String, Object>> members = (List<Map<String, Object>>) e.getValue().get("members");
+            List<BigDecimal> shares = equalShares(members.size());
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (int i = 0; i < members.size(); i++) {
+                members.get(i).put("share", shares.get(i).toPlainString());
+                total = total.add(shares.get(i));
+            }
+            pools.put(-e.getKey(), e.getValue());
+            totals.put(-e.getKey(), total);
+        }
+    }
+
+    /** A crew's pool member: a person of the crew, always in force. */
+    private static Map<String, Object> crewMember(long personId, String name, boolean retired, Set<Long> held) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("personId", personId);
+        m.put("pool", null);
+        m.put("name", name);
+        m.put("held", !retired && held.contains(personId));
+        m.put("share", null);
+        m.put("from", null);
+        m.put("to", null);
+        m.put("active", true);
+        m.put("retired", retired);
+        return m;
+    }
+
+    /**
+     * 100.00 split over `n` equally: each share rounded half to even to two decimals, the remainder
+     * (either way) on the first, as a person's patrons' shares are.
+     */
+    static List<BigDecimal> equalShares(int n) {
+        List<BigDecimal> shares = new ArrayList<>();
+        if (n == 0) {
+            return shares;
+        }
+        BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
+        for (int i = 0; i < n; i++) {
+            shares.add(each);
+        }
+        shares.set(0, each.add(HUNDRED.subtract(each.multiply(BigDecimal.valueOf(n)))).setScale(2));
+        return shares;
     }
 
     /** Shares out `pot` (null: none) over the pool's members, then each member pool's cut over its members. */
@@ -272,6 +362,9 @@ public final class PoolController {
             if (poolId(c, sheet, name) != null) {
                 throw new ConflictResponse("A pool of that name is already on the sheet", Map.of("reason", "DUPLICATE"));
             }
+            if (CrewController.crewId(c, sheet, name) != null) {
+                throw new ConflictResponse("A crew of that name is already on the sheet", Map.of("reason", "CREW"));
+            }
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
@@ -282,6 +375,7 @@ public final class PoolController {
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("name", name);
+        m.put("crew", false);
         m.put("totalShare", "0.00");
         m.put("balanced", false);
         m.put("members", List.of());
@@ -329,6 +423,9 @@ public final class PoolController {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
             Long pool = poolId(c, sheet, poolName);
+            if (pool == null && CrewController.crewId(c, sheet, poolName) != null) {
+                throw new ConflictResponse("A crew's pool takes its members from the crew", Map.of("reason", "CREW"));
+            }
             if (pool == null) {
                 throw new BadRequestResponse("No such pool");
             }
@@ -357,6 +454,9 @@ public final class PoolController {
                 }
             } else {
                 memberPool = poolId(c, sheet, memberPoolName);
+                if (memberPool == null && CrewController.crewId(c, sheet, memberPoolName) != null) {
+                    throw new ConflictResponse("A crew's pool is a member of no pool", Map.of("reason", "CREW"));
+                }
                 if (memberPool == null) {
                     throw new BadRequestResponse("No such pool");
                 }
@@ -447,7 +547,7 @@ public final class PoolController {
         }
     }
 
-    private static Long poolId(Connection c, String sheet, String name) throws SQLException {
+    static Long poolId(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM pool WHERE sheet_id = ? AND name = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, name);

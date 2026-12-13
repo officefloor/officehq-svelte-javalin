@@ -33,8 +33,10 @@ export function memberKey(m: PoolMember): string {
 }
 
 /** A pool: `totalShare` is its members' shares added up (inactive members' left out), and it is
- *  `balanced` when that total is exactly 100.00. */
-export type Pool = { name: string; totalShare: string; balanced: boolean; members: PoolMember[] };
+ *  `balanced` when that total is exactly 100.00. A crew is also a pool (`crew` true), under its name:
+ *  its lead and members at equal shares of 100.00 (the remainder on the lead), worked out by the store;
+ *  it takes no members here and is a member of no pool. */
+export type Pool = { name: string; crew: boolean; totalShare: string; balanced: boolean; members: PoolMember[] };
 
 /** A share percent as typed: digits with up to two decimals. */
 export const SHARE = /^\d{1,3}(\.\d{1,2})?$/;

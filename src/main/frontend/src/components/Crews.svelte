@@ -2,6 +2,7 @@
   import { session } from '../session.svelte';
   import { people } from '../people.svelte';
   import { crews, addCrew, loadCrews } from '../crews.svelte';
+  import { pools } from '../pools.svelte';
   import CrewRow from './CrewRow.svelte';
 
   let name = $state('');
@@ -31,6 +32,10 @@
     }
     if (crews.list.some((c) => c.name === input)) {
       formError = 'A crew of that name is already on the sheet.';
+      return;
+    }
+    if (pools.list.some((p) => p.name === input)) {
+      formError = 'A pool of that name is already on the sheet.';
       return;
     }
     if (!lead) {

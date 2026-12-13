@@ -62,7 +62,9 @@
       return;
     }
     if (pools.list.some((p) => p.name === input)) {
-      formError = 'A pool of that name is already on the sheet.';
+      formError = pools.list.some((p) => p.name === input && p.crew)
+        ? 'A crew of that name is already on the sheet.'
+        : 'A pool of that name is already on the sheet.';
       return;
     }
     submitting = true;
