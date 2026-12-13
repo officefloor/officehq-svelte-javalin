@@ -266,6 +266,12 @@ public final class PersonController {
                         throw new NotFoundResponse("No such person");
                     }
                 }
+                // A viewer may change nothing: every selected person is refused, and nothing is written.
+                if (SettingsController.isViewer(c, sheet, user)) {
+                    c.rollback();
+                    ctx.json(Map.of("graded", 0));
+                    return;
+                }
                 LocalDate from = gradeFrom == null ? SheetController.today(c, sheet) : gradeFrom;
                 // The people list is in the order they were added: by id.
                 for (long personId : ids) {

@@ -73,6 +73,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
             config.routes.post("/api/sheets/{id}/paste", PasteController::paste);
             config.routes.get("/api/sheets/{id}/claims", AsOf.read(ClaimController::list));
+            config.routes.get("/api/sheets/{id}/audit", AuditController::list);
             config.routes.get("/api/sheets/{id}/tags", ClaimController::usedTags);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
@@ -104,7 +105,7 @@ public class Application {
         }).start(port);
     }
 
-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign");
+    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "people/grade");
 
     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
