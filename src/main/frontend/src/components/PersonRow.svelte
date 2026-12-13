@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -320,6 +320,30 @@
         : 'Could not move the person.';
     } finally {
       reordering = false;
+    }
+  }
+
+  let inlineGrade = $state<Grade | ''>('');
+  let gradeSaving = false;
+
+  async function saveInlineGrade(): Promise<void> {
+    if (gradeSaving) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    const g = inlineGrade || gradeOf(person);
+    if (!g) {
+      personError = 'Choose a grade.';
+      return;
+    }
+    gradeSaving = true;
+    try {
+      await setPersonGrade(person.id, g);
+      inlineGrade = '';
+    } catch {
+      personError = 'Could not save the grade.';
+    } finally {
+      gradeSaving = false;
     }
   }
 
@@ -1000,6 +1024,11 @@
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-alias-add" onclick={nameAlias}>Add alias</button>
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
+    <select data-testid="person-inline-grade" aria-label="Grade" value={inlineGrade || (gradeOf(person) ?? '')}
+      onchange={(e) => { inlineGrade = e.currentTarget.value as Grade; personError = ''; }}>
+      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+    </select>
+    <button type="button" data-testid="person-inline-grade-save" onclick={saveInlineGrade}>Save grade</button>
     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
     <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
     <span>Tags <span data-testid="person-tags">{(person.tags ?? []).join(', ')}</span></span>

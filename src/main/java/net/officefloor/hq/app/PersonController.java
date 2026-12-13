@@ -401,6 +401,64 @@ public final class PersonController {
     }
 
     /**
+     * Gives one person the grade from the date inside the caller's transaction, as the person form
+     * would: the version raised, the grade recorded, PERSON_EDITED and the rollup lines. Answers the
+     * person as saved.
+     */
+    private static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
+            LocalDate from, String grade) throws SQLException {
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        Map<String, Object> current = find(c, sheet, personId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        recordGrade(c, sheet, personId, from, grade);
+        Map<String, Object> saved = find(c, sheet, personId);
+        Audit.change("PERSON_EDITED", sheet, user, "name=" + current.get("name"),
+                "grade=" + saved.get("grade"));
+        Rollup.audit(c, sheet, user, before);
+        return saved;
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/grade {grade} — the row's own grade select: gives the
+     * person the grade from the sheet's today exactly as the person form would (the version raised,
+     * PERSON_EDITED and the rollup lines). A bad grade or an unknown person is refused and nothing is
+     * written; a viewer is refused before this runs. Answers the person as saved.
+     */
+    public static void inlineGrade(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        String grade = text(ctx.bodyAsClass(Map.class).get("grade"));
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("The grade must be A, B or C");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (find(c, sheet, personId) == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                Map<String, Object> saved = gradeOne(c, sheet, user, personId, SheetController.today(c, sheet), grade);
+                c.commit();
+                ctx.json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/people/grade {ids, grade, gradeFrom} — gives the selected people the grade
      * from the from-date (blank: the sheet's today) together. Each, in list order, is given it exactly
      * as the person form would (the grade recorded from the date, the version raised, PERSON_EDITED and
@@ -465,19 +523,7 @@ public final class PersonController {
                     }
                 }
                 for (long personId : ordered) {
-                    Rollup.Snapshot before = Rollup.before(c, sheet);
-                    Map<String, Object> current = find(c, sheet, personId);
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
-                        ps.setLong(1, personId);
-                        ps.setString(2, sheet);
-                        ps.executeUpdate();
-                    }
-                    recordGrade(c, sheet, personId, from, grade);
-                    Map<String, Object> saved = find(c, sheet, personId);
-                    Audit.change("PERSON_EDITED", sheet, user, "name=" + current.get("name"),
-                            "grade=" + saved.get("grade"));
-                    Rollup.audit(c, sheet, user, before);
+                    gradeOne(c, sheet, user, personId, from, grade);
                 }
                 c.commit();
                 ctx.json(Map.of("graded", ids.size()));

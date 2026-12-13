@@ -98,6 +98,15 @@ export async function retirePerson(id: number, date: string): Promise<Person> {
   return p;
 }
 
+/** Gives the person `grade` from the sheet's today, as the person form would. The
+ *  store refuses a viewer. */
+export async function setPersonGrade(id: number, grade: Grade): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/grade`, { grade }, session.user);
+  replace(sheet, p);
+  return p;
+}
+
 /** Unretires the person on the sheet's today; the store refuses anyone not retired. */
 export async function unretirePerson(id: number): Promise<Person> {
   const sheet = session.sheet;

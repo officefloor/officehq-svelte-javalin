@@ -70,6 +70,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);
+            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::inlineGrade);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
