@@ -17,7 +17,9 @@
     corrects: string | null;
     /** The due-by (YYYY-MM-DD), fixed when the claim was created from the terms of its person's grade
      *  in force on its date (else the sheet's terms); later changes to the terms or its date leave it. */
-    dueBy: string };
+    dueBy: string;
+    /** The claim's status log, oldest first: `<STATUS> by <user> on <date> due=<due>`. */
+    log: string[] };
 
   /** An OPEN or PENDING claim: it goes overdue, bears the late charge, and a hold takes it out. */
   export function isOpen(claim: Claim): boolean {
@@ -368,6 +370,9 @@
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
       {/if}
+      <ol data-testid="claim-log">
+        {#each claim.log ?? [] as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+      </ol>
       {#if rowErrors[claim.id]}<p data-testid="claim-error" role="alert">{rowErrors[claim.id]}</p>{/if}
     </li>
   {/each}
