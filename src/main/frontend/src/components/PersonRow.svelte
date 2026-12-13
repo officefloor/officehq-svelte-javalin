@@ -18,7 +18,7 @@
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, isReviewLate, overdueOf, agedOf, settledOpenOf, scoreOf, bandOf, NA } from '../rates.svelte';
+  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, isReviewLate, overdueOf, agedOf, settledOpenOf, scoreSettledOf, scoreOf, bandOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
@@ -35,8 +35,8 @@
   const aged = $derived(agedOf(live, person));
   // The dues of the counting SETTLED claims, and of the counting OPEN and PENDING ones (before the cap).
   const settledOpen = $derived(settledOpenOf(live, person));
-  // Their score: settled figures / 100, minus 5 per overdue claim, rounded half to even.
-  const score = $derived(scoreOf(settledOpen.settled, overdue.count));
+  // Their score: settled figures (corrections left out) / 100, minus 5 per overdue claim, rounded half to even.
+  const score = $derived(scoreOf(scoreSettledOf(live, person), overdue.count));
   const band = $derived(bandOf(score, settings.scoreMid, settings.scoreHigh));
 
   // The people this person names as patrons, in the order they were named, each with a share (in

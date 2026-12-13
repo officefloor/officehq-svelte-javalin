@@ -73,7 +73,7 @@ public final class Rollup {
 
     /**
      * One person's figures: the due-total is null when it is n/a. {@code settled} is the dues of their
-     * counting SETTLED claims and {@code overdueCount} the number of their counting overdue claims (for
+     * counting SETTLED claims that correct nothing and {@code overdueCount} the number of their counting overdue claims (for
      * their score).
      */
     private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue,
@@ -444,7 +444,8 @@ public final class Rollup {
                             overdue.merge(person, shown, BigDecimal::add);
                         }
                     }
-                    if ("SETTLED".equals(status) && shown != null) {
+                    // The score's settled figures leave out corrections: only SETTLED claims that correct nothing.
+                    if ("SETTLED".equals(status) && shown != null && rs.getObject(10) == null) {
                         settled.merge(person, shown, BigDecimal::add);
                     }
                     due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);

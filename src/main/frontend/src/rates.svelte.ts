@@ -332,8 +332,16 @@ export function settledOpenOf(list: Claim[], person: Person): { settled: bigint;
   return totals;
 }
 
-/** A person's score: the dues of their counting SETTLED claims (in cents) divided by 100 (as a
- *  figure), minus 5 for every counting overdue claim, rounded half to even to a whole number. */
+/** The settled figures a person's score counts: the dues of their SETTLED claims that correct
+ *  nothing (corrections are left out), in cents. */
+export function scoreSettledOf(list: Claim[], person: Person): bigint {
+  let cents = 0n;
+  for (const c of list) {
+    if (c.status === 'SETTLED' && c.corrects === null) cents += claimDueCents(c, person) ?? 0n;
+  }
+  return cents;
+}
+
 /** A score's band against the sheet's whole-number thresholds: HIGH at or above the high one, MID
  *  at or above the mid one, else LOW; '' while either threshold is blank. */
 export function bandOf(score: bigint, mid: string, high: string): '' | 'HIGH' | 'MID' | 'LOW' {
@@ -343,6 +351,9 @@ export function bandOf(score: bigint, mid: string, high: string): '' | 'HIGH' | 
   return 'LOW';
 }
 
+/** A person's score: the dues of their counting SETTLED claims that correct nothing (in cents)
+ *  divided by 100 (as a figure), minus 5 for every counting overdue claim, rounded half to even to
+ *  a whole number. */
 export function scoreOf(settledCents: bigint, overdueCount: number): bigint {
   // In cents of a point: settled cents / 100 figures → points are settledCents / 10000.
   const num = settledCents - 50000n * BigInt(overdueCount);
