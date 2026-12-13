@@ -89,6 +89,8 @@
   let terms = $state('');
   // The person's contact; blank is none.
   let contact = $state('');
+  // The person's tags, comma separated; blank is none.
+  let tags = $state('');
   let formError = $state('');
 
   // Every load of a sheet (including re-loading the same one) re-reads its people.
@@ -367,6 +369,7 @@
     gradeFrom = '';
     terms = '';
     contact = '';
+    tags = '';
     formError = '';
   }
 
@@ -378,6 +381,7 @@
     gradeFrom = '';
     terms = p.terms === null || p.terms === undefined ? '' : String(p.terms);
     contact = p.contact ?? '';
+    tags = (p.tags ?? []).join(', ');
     formError = '';
   }
 
@@ -409,9 +413,9 @@
     submitting = true;
     try {
       if (editingId === null) {
-        await addPerson(name, grade, days, contact.trim());
+        await addPerson(name, grade, days, contact.trim(), tags);
       } else {
-        await updatePerson(editingId, name, grade, from, days, contact.trim(), editingVersion);
+        await updatePerson(editingId, name, grade, from, days, contact.trim(), editingVersion, tags);
       }
       reset();
     } catch (e) {
@@ -422,6 +426,7 @@
         grade = gradeOf(e.current) ?? 'A';
         terms = e.current.terms === null ? '' : String(e.current.terms);
         contact = e.current.contact ?? '';
+        tags = (e.current.tags ?? []).join(', ');
         formError = 'Someone else has saved this person since you opened it. Open it again to edit.';
         return;
       }
@@ -469,6 +474,9 @@
     </label>
     <label>Contact
       <input data-testid="person-form-contact" placeholder="none" bind:value={contact} />
+    </label>
+    <label>Tags
+      <input data-testid="person-form-tags" placeholder="none" bind:value={tags} />
     </label>
     {#if editingId !== null}
       <label>Grade from

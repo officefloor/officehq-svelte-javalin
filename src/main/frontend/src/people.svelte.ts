@@ -1,6 +1,6 @@
 // The people on the active sheet, in list order (their positions; a new person goes at the end). Shared reactive state.
 import { getJson, postJson, HttpError } from './api/http';
-import { claims, loadClaims, isDeferred, type Claim } from './claims.svelte';
+import { claims, loadClaims, isDeferred, noteTags, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
 import { loadPools } from './pools.svelte';
 import { SvelteSet } from 'svelte/reactivity';
@@ -25,6 +25,9 @@ export type Person = {
   terms: number | null;
   /** The person's contact: trimmed and lower-cased, unique on the sheet; null for none. */
   contact: string | null;
+  /** The person's tags: trimmed, lower-cased, without repeats, sorted (empty for none). A claim
+   *  counts in a tag's total when it or its person carries the tag. */
+  tags: string[];
   /** The id of the sheet the person was transferred from; null for anyone not transferred in. */
   transferredFrom: string | null;
   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
@@ -208,9 +211,10 @@ export async function loadPeople(sheet: string): Promise<void> {
   if (session.sheet === sheet) people.list = list;
 }
 
-export async function addPerson(name: string, grade: Grade, terms = '', contact = ''): Promise<Person> {
+export async function addPerson(name: string, grade: Grade, terms = '', contact = '', tags = ''): Promise<Person> {
   const sheet = session.sheet;
-  const p = await postJson<Person>(base(sheet), { name, grade, terms, contact }, session.user);
+  const p = await postJson<Person>(base(sheet), { name, grade, terms, contact, tags }, session.user);
+  if (session.sheet === sheet) noteTags(p.tags);
   if (session.sheet === sheet && !people.list.some((x) => x.id === p.id)) people.list.push({ ...p, watched: false });
   return p;
 }
@@ -235,11 +239,11 @@ function replace(sheet: string, p: Person): void {
  *  sheet's today; a blank from-date with the grade unchanged records nothing). A stale version
  *  rejects with StalePersonError. */
 export async function updatePerson(id: number, name: string, grade: Grade, gradeFrom: string, terms: string,
-  contact: string, version: number): Promise<Person> {
+  contact: string, version: number, tags = ''): Promise<Person> {
   const sheet = session.sheet;
   let p: Person;
   try {
-    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, version }, session.user);
+    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, tags, version }, session.user);
   } catch (e) {
     const body = e instanceof HttpError ? (e.body as { error?: string; person?: Person } | null) : null;
     if (e instanceof HttpError && e.status === 409 && body?.error === 'stale' && body.person) {
@@ -249,6 +253,7 @@ export async function updatePerson(id: number, name: string, grade: Grade, grade
     throw e;
   }
   replace(sheet, p);
+  if (session.sheet === sheet) noteTags(p.tags);
   return p;
 }
 

@@ -81,6 +81,17 @@ public final class PersonController {
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Map<String, Object> person = insert(c, sheet, user, f.name, f.grade, f.terms, f.contact);
+            String tags = ClaimController.tags(ctx.bodyAsClass(Map.class));
+            if (tags != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE person SET tags = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, tags);
+                    ps.setLong(2, (Long) person.get("id"));
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                ClaimController.useTags(c, sheet, tags);
+                person.put("tags", List.of(tags.split(",")));
+            }
             Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(person);
@@ -325,17 +336,19 @@ public final class PersonController {
             throw new BadRequestResponse("Type the from-date as yyyy-mm-dd");
         }
         int version = version(ctx);
+        String tags = ClaimController.tags(ctx.bodyAsClass(Map.class));
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, f.name);
             ps.setObject(2, f.terms, java.sql.Types.INTEGER);
             ps.setString(3, f.contact);
-            ps.setLong(4, personId);
-            ps.setString(5, sheet);
-            ps.setInt(6, version);
+            ps.setString(4, tags);
+            ps.setLong(5, personId);
+            ps.setString(6, sheet);
+            ps.setInt(7, version);
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Map<String, Object> current = find(c, sheet, personId);
@@ -367,6 +380,7 @@ public final class PersonController {
                 stale(ctx, find(c, sheet, personId));
                 return;
             }
+            ClaimController.useTags(c, sheet, tags);
             LocalDate today = SheetController.today(c, sheet);
             if (gradeFrom != null || !f.grade.equals(current.get("grade"))) {
                 recordGrade(c, sheet, personId, gradeFrom == null ? today : gradeFrom, f.grade);
@@ -1571,8 +1585,8 @@ public final class PersonController {
                 // The person, with their terms and contact, and every grade they were given.
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms, contact, transferred_from, list_pos) "
-                                + "VALUES (?, ?, ?, ?, ?, " + NEXT_POS + ")",
+                        "INSERT INTO person (sheet_id, name, terms, contact, transferred_from, tags, list_pos) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, " + NEXT_POS + ")",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);
                     // Arriving to be merged, they hold a name of their own there only until the merge.
@@ -1580,8 +1594,13 @@ public final class PersonController {
                     ps.setObject(3, current.get("terms"));
                     ps.setString(4, into == null ? contact : null);
                     ps.setString(5, sheet);
-                    ps.setString(6, to);
+                    @SuppressWarnings("unchecked")
+                    List<String> personTags = (List<String>) current.get("tags");
+                    String tagText = personTags.isEmpty() ? null : String.join(",", personTags);
+                    ps.setString(6, tagText);
+                    ps.setString(7, to);
                     ps.executeUpdate();
+                    ClaimController.useTags(c, to, tagText);
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
                         newId = keys.getLong(1);
@@ -2222,7 +2241,7 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, transferred_from";
+            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, transferred_from, tags";
 
     /** A person read from a row of {@link #COLUMNS}; their grades are put in by the caller. */
     private static Map<String, Object> person(ResultSet rs) throws SQLException {
@@ -2234,6 +2253,8 @@ public final class PersonController {
         p.put("terms", (Integer) rs.getObject(8));
         p.put("contact", rs.getString(9));
         p.put("transferredFrom", rs.getString(10));
+        String tags = rs.getString(11);
+        p.put("tags", tags == null ? List.of() : List.of(tags.split(",")));
         return p;
     }
 
@@ -2373,6 +2394,7 @@ public final class PersonController {
         p.put("terms", null);
         p.put("contact", null);
         p.put("transferredFrom", null);
+        p.put("tags", List.of());
         p.put("holds", List.of());
         p.put("retirements", List.of());
         p.put("patrons", List.of());

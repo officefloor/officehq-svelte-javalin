@@ -75,13 +75,15 @@ export function sheetSettledOpen(): { settled: string; open: string } {
 }
 
 /** Per tag ever used on the sheet, sorted: the dues of the claims that count (see liveClaims)
- *  carrying it, added up; a claim with several tags counts in each. */
+ *  carrying it, or whose person carries it, added up; a claim with several tags counts in each,
+ *  and once for a tag both it and its person carry. */
 export function tagDueTotals(): { tag: string; total: string }[] {
   const totals = new Map<string, bigint>(claims.tags.map((t) => [t, 0n]));
   for (const p of people.list) {
+    for (const t of p.tags ?? []) if (!totals.has(t)) totals.set(t, 0n);
     for (const c of liveClaims(p, claimsOf(p.id)).filter(counts)) {
-      const tags = c.tags ?? [];
-      if (tags.length === 0) continue;
+      const tags = new Set([...(c.tags ?? []), ...(p.tags ?? [])]);
+      if (tags.size === 0) continue;
       const due = claimDueCents(c, p) ?? 0n;
       for (const t of tags) totals.set(t, (totals.get(t) ?? 0n) + due);
     }

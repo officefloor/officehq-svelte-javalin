@@ -38,8 +38,13 @@ export type ClaimInput = { amount: string; date: string; note: string; corrects:
 export const claims = $state({ sheet: '', list: [] as Claim[], tags: [] as string[], lastBatch: 0 });
 
 /** Adds the claim's tags to the sheet's tags used. */
-function noteTags(c: Claim): void {
-  const all = new Set([...claims.tags, ...(c.tags ?? [])]);
+function noteClaimTags(c: Claim): void {
+  noteTags(c.tags);
+}
+
+/** Adds these tags (a claim's or a person's) to the sheet's tags used. */
+export function noteTags(tags: string[] | undefined): void {
+  const all = new Set([...claims.tags, ...(tags ?? [])]);
   if (all.size !== claims.tags.length) claims.tags = [...all].sort();
 }
 
@@ -87,7 +92,7 @@ export async function addClaim(personId: number, input: ClaimInput): Promise<Cla
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/people/${personId}/claims`, input, session.user);
   if (session.sheet === sheet && !claims.list.some((x) => x.id === c.id)) claims.list.unshift(c);
-  if (session.sheet === sheet) noteTags(c);
+  if (session.sheet === sheet) noteClaimTags(c);
   return c;
 }
 
@@ -95,7 +100,7 @@ export async function updateClaim(id: number, input: ClaimInput): Promise<Claim>
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}`, input, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
-  if (session.sheet === sheet) noteTags(c);
+  if (session.sheet === sheet) noteClaimTags(c);
   return c;
 }
 
