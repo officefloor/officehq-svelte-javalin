@@ -1064,6 +1064,11 @@
         <span data-testid="person-snapshot-line">{line}</span>
       {/each}
     </span>
+    <span>Statements
+      {#each person.statements ?? [] as line, i (i)}
+        <span data-testid="person-statement-line-line">{line}</span>
+      {/each}
+    </span>
     <span>Settled <span data-testid="person-settled-total">{fig(showHundredths(settledOpen.settled))}</span></span>
     <span>Open <span data-testid="person-open-total">{fig(showHundredths(settledOpen.open))}</span></span>
     {#each periods.list as period (period.id)}

@@ -31,6 +31,9 @@ export type Person = {
   /** The person's snapshot lines, one per SNAPSHOT written for them, oldest first, as
    *  "<the day being left> <due-total>" (empty for none). */
   snapshots?: string[];
+  /** The person's statement lines, one per statement still standing, oldest first by date
+   *  (statements a merge or transfer brought over among them), as "<statement date> <due-total>". */
+  statements?: string[];
   /** The id of the sheet the person was transferred from; null for anyone not transferred in. */
   transferredFrom: string | null;
   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
