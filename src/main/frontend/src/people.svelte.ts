@@ -25,6 +25,8 @@ export type Person = {
   terms: number | null;
   /** The person's contact: trimmed and lower-cased, unique on the sheet; null for none. */
   contact: string | null;
+  /** The id of the sheet the person was transferred from; null for anyone not transferred in. */
+  transferredFrom: string | null;
   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
    *  bound by a statement) count in no live total. */
   holds: Hold[];

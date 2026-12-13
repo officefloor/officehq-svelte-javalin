@@ -906,6 +906,7 @@
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
     <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
+    <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
     <span>Settled <span data-testid="person-settled-total">{showHundredths(settledOpen.settled)}</span></span>

@@ -2,6 +2,10 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.Context;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -25,8 +29,20 @@ public final class AuditController {
         String sheet = ctx.pathParam("id").trim();
         String name = ctx.queryParam("name");
         String want = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        List<String> all = Audit.lines();
+        List<String> out = linesOf(all, sheet, want);
+        // A person transferred here: after this sheet's lines come those about them from the sheet they came from.
+        String from = want.isEmpty() ? null : transferredFrom(sheet, want);
+        if (from != null) {
+            out.addAll(linesOf(all, from, want));
+        }
+        ctx.json(out);
+    }
+
+    /** The sheet's lines, newest first, only those about the person when one is wanted. */
+    private static List<String> linesOf(List<String> all, String sheet, String want) {
         List<String> out = new ArrayList<>();
-        for (String line : Audit.lines()) {
+        for (String line : all) {
             if (!sheet.equals(field(line, "sheet").orElse(null))) {
                 continue;
             }
@@ -36,7 +52,22 @@ public final class AuditController {
             out.add(line);
         }
         java.util.Collections.reverse(out);
-        ctx.json(out);
+        return out;
+    }
+
+    /** The sheet the person of that name on this sheet was transferred from (null when none). */
+    private static String transferredFrom(String sheet, String want) {
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT transferred_from FROM person WHERE sheet_id = ? AND name_key = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, want);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Whether the line carries name=<want> or person=<want>, compared as names are compared. */

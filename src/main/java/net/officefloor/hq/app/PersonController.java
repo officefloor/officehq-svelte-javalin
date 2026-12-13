@@ -435,8 +435,20 @@ public final class PersonController {
                     return;
                 }
                 LocalDate from = gradeFrom == null ? SheetController.today(c, sheet) : gradeFrom;
-                // The people list is in the order they were added: by id.
-                for (long personId : ids) {
+                // Each is given the grade in the order the people are listed.
+                List<Long> ordered = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY " + LIST_ORDER)) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (ids.contains(rs.getLong(1))) {
+                                ordered.add(rs.getLong(1));
+                            }
+                        }
+                    }
+                }
+                for (long personId : ordered) {
                     Rollup.Snapshot before = Rollup.before(c, sheet);
                     Map<String, Object> current = find(c, sheet, personId);
                     try (PreparedStatement ps = c.prepareStatement(
@@ -1342,13 +1354,15 @@ public final class PersonController {
                 // The person, with their terms and contact, and every grade they were given.
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms, contact, list_pos) VALUES (?, ?, ?, ?, " + NEXT_POS + ")",
+                        "INSERT INTO person (sheet_id, name, terms, contact, transferred_from, list_pos) "
+                                + "VALUES (?, ?, ?, ?, ?, " + NEXT_POS + ")",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);
                     ps.setString(2, name);
                     ps.setObject(3, current.get("terms"));
                     ps.setString(4, contact);
-                    ps.setString(5, to);
+                    ps.setString(5, sheet);
+                    ps.setString(6, to);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -1966,7 +1980,7 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact";
+            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, transferred_from";
 
     /** A person read from a row of {@link #COLUMNS}; their grades are put in by the caller. */
     private static Map<String, Object> person(ResultSet rs) throws SQLException {
@@ -1977,6 +1991,7 @@ public final class PersonController {
         p.put("retiredFrom", retired == null ? null : retired.toLocalDate().toString());
         p.put("terms", (Integer) rs.getObject(8));
         p.put("contact", rs.getString(9));
+        p.put("transferredFrom", rs.getString(10));
         return p;
     }
 
@@ -2114,6 +2129,7 @@ public final class PersonController {
         p.put("retiredFrom", null);
         p.put("terms", null);
         p.put("contact", null);
+        p.put("transferredFrom", null);
         p.put("holds", List.of());
         p.put("patrons", List.of());
         p.put("aliases", List.of());
