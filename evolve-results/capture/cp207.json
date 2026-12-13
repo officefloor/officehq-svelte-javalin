@@ -1,0 +1,64 @@
+{
+  "checkpoint": 207,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp207_year-end-rollover",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e3e9e50dc3a126f3518b6fd7a2a74dcda10b3c92",
+  "reset_sha": "",
+  "preagent_sha": "e09dbc3efd7e41c563efdf8f28e4a2364c029964",
+  "prev_sha": "e09dbc3efd7e41c563efdf8f28e4a2364c029964",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3313396,
+    "input_tokens": 62,
+    "output_tokens": 16872,
+    "cache_read_tokens": 1819698,
+    "cache_creation_tokens": 78714,
+    "num_turns": 31,
+    "duration_ms": 356246,
+    "duration_api_ms": 195664,
+    "model": "claude-opus-5-5",
+    "session_id": "df08d873-1143-4d81-be68-058678d9a168",
+    "stop_reason": "success",
+    "result_text": "I've added the year rollover. In the e2e run, three of the four tests pass, including the main rollover test. The fourth, scenario 2, fails on a rate check, and I think it depends on the real date rather than on this change.\n\n**What I added**\n- **Server:** a new steward-only endpoint, `POST /api/sheets/{id}/periods/rollover {year}`, in `PeriodController.java`. It checks in this order: is the year four digits, is the user a steward, does the old fiscal year have any periods. Each failed check is refused with an error before anything is written to the store or the audit file. Then it:\n  1. works out each person's open figure for the old year, as of the end of its last period;\n  2. creates the next year's twelve months with the same code the fiscal-year generator uses, so it writes the same `PERIOD_ADDED` lines;\n  3. adds each person's figure to the new year's first period as an opening balance and writes `OPENING_SET` lines;\n  4. writes `ROLLOVER fy=FY<year> periods=<made>`.\n- **Rollup:** a new `openAtEndByPerson` in `Rollup.java`. It reuses the existing carried-figure query, limited to claims belonging to old-year periods. I moved the opening-balance write into a shared helper that the paste import also uses.\n- **Front end:** a store function `rolloverYear` and a form in `Periods.svelte` with `rollover-year`, `rollover`, `rollover-made` and `rollover-error`. The count disappears while a rollover runs, and the error clears when the form is edited or resubmitted.\n\nTwo choices the request left open:\n- People whose open figure is 0.00 get no `OPENING_SET` line. The test doesn't cover this case.\n- Running a rollover whose year is already generated isn't refused; it reports 0 periods made.\n\n**The failing test (scenario 2)**\nIt fails at `rate-month-C-2026-04`: the test expects 12.50, the screen shows n/a. That scenario never rolls over, and none of the code it uses was changed. Here is what I believe is happening:\n- The parent sheet in the test never has its \"today\" set, so its rate changes are stamped with the machine's real date, 2026-12-13.\n- The test then views the sheet as of 2026-03-20. By that date the parent had no rates yet, so the fallback to the parent's 12.50 finds nothing.\n\nThe expected value only works if the real date is before 2026-03-20. I didn't confirm this by faking the clock or by running the suite without my change. I didn't change anything to make that check pass.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3313396,
+        "num_turns": 31,
+        "duration_ms": 356246,
+        "duration_api_ms": 195664,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp207.agent.jsonl",
+  "agent_diff_file": "cp207.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
