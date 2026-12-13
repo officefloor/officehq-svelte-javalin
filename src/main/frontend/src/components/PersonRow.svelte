@@ -30,22 +30,51 @@
   // The dues of the counting SETTLED claims, and of the counting OPEN and PENDING ones (before the cap).
   const settledOpen = $derived(settledOpenOf(live, person));
 
-  // The people this person names as patrons, by name; backing is the frozen figures of their SETTLED
-  // claims dated within the BACKING_DAYS days up to and including the sheet's today, added up.
-  const patrons = $derived(people.list.filter((p) => person.patrons.includes(p.id)));
-  const patronNames = $derived(patrons.map((p) => p.name).sort((a, b) => a.localeCompare(b)).join(', '));
+  // The people this person names as patrons, in the order they were named, each with a share (in
+  // hundredths of a percent): 100.00 split equally, each rounded half to even to two decimals, the
+  // remainder going to the first-named. Shown by name.
+  const patrons = $derived(
+    person.patrons.map((id) => people.list.find((p) => p.id === id)).filter((p): p is Person => p !== undefined),
+  );
+  const shares = $derived.by(() => {
+    const n = BigInt(patrons.length);
+    if (n === 0n) return [] as bigint[];
+    let each = 10000n / n;
+    const rest = 10000n % n;
+    if (rest * 2n > n || (rest * 2n === n && each % 2n === 1n)) each += 1n;
+    const list = patrons.map(() => each);
+    list[0] += 10000n - each * n;
+    return list;
+  });
+  const patronNames = $derived(
+    patrons
+      .map((p, i) => ({ name: p.name, share: shares[i] }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((x) => `${x.name} ${showHundredths(x.share)}`)
+      .join(', '),
+  );
+  // Backing: over the patrons, the frozen figures of their SETTLED claims dated within the
+  // BACKING_DAYS days up to and including the sheet's today, added up, times their share / 100;
+  // the sum rounded half to even to the cent.
   const BACKING_DAYS = 90;
   const backing = $derived.by(() => {
     const today = session.today;
     if (!today) return showHundredths(0n);
     const from = new Date(Date.parse(`${today}T00:00:00Z`) - (BACKING_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
-    let cents = 0n;
-    for (const p of patrons) {
+    let scaled = 0n; // cents × 10000
+    patrons.forEach((p, i) => {
+      let cents = 0n;
       for (const c of claimsOf(p.id)) {
         if (c.status === 'SETTLED' && c.due !== null && c.date >= from && c.date <= today) cents += hundredths(c.due);
       }
-    }
-    return showHundredths(cents);
+      scaled += cents * shares[i];
+    });
+    const neg = scaled < 0n;
+    const a = neg ? -scaled : scaled;
+    let r = a / 10000n;
+    const rest = a % 10000n;
+    if (rest > 5000n || (rest === 5000n && r % 2n === 1n)) r += 1n;
+    return showHundredths(neg ? -r : r);
   });
   // Anyone else on the sheet may be chosen; one already named is refused by the store.
   const candidates = $derived(people.list.filter((p) => p.id !== person.id));

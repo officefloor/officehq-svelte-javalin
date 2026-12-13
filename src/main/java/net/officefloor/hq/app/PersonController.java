@@ -932,17 +932,18 @@ public final class PersonController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person_patron (sheet_id, person_id, patron_id) "
                                 + "SELECT sheet_id, ?, patron_id FROM person_patron p WHERE p.person_id = ? AND p.patron_id <> ? "
-                                + "AND NOT EXISTS (SELECT 1 FROM person_patron q WHERE q.person_id = ? AND q.patron_id = p.patron_id)")) {
+                                + "AND NOT EXISTS (SELECT 1 FROM person_patron q WHERE q.person_id = ? AND q.patron_id = p.patron_id) ORDER BY p.seq")) {
                     ps.setLong(1, intoId);
                     ps.setLong(2, personId);
                     ps.setLong(3, intoId);
                     ps.setLong(4, intoId);
                     ps.executeUpdate();
                 }
-                // Anyone naming the merged person names the other instead (not themselves, no repeats).
+                // Anyone naming the merged person names the other instead (not themselves, no repeats), in the
+                // merged person's place in their naming order.
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person_patron (sheet_id, person_id, patron_id) "
-                                + "SELECT sheet_id, person_id, ? FROM person_patron p WHERE p.patron_id = ? AND p.person_id <> ? "
+                        "INSERT INTO person_patron (sheet_id, person_id, patron_id, seq) "
+                                + "SELECT sheet_id, person_id, ?, seq FROM person_patron p WHERE p.patron_id = ? AND p.person_id <> ? "
                                 + "AND p.person_id <> ? "
                                 + "AND NOT EXISTS (SELECT 1 FROM person_patron q WHERE q.person_id = p.person_id AND q.patron_id = ?)")) {
                     ps.setLong(1, intoId);
@@ -1127,7 +1128,7 @@ public final class PersonController {
             throws SQLException {
         List<Long> ids = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id")) {
+                "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY seq, patron_id")) {
             ps.setString(1, sheet);
             ps.setLong(2, (Long) person.get("id"));
             try (ResultSet rs = ps.executeQuery()) {
@@ -1144,7 +1145,7 @@ public final class PersonController {
     private static Map<Long, List<Long>> patronsOn(Connection c, String sheet) throws SQLException {
         Map<Long, List<Long>> patrons = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id")) {
+                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, seq, patron_id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
