@@ -1,0 +1,64 @@
+{
+  "checkpoint": 103,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp103_claim-templates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has claim templates: a name, an amount and a note, saved from a form (TEMPLATE_SAVED\nname=<name> amount=<amount> note=<note>; a blank name or an amount the claim form would refuse is\nrefused with an error on the form; saving a name again replaces that template). Each person's row\nhas a template select and a button that adds a DRAFT claim with the template's amount and note at\nthat moment, dated like a claim with no date, by every rule of the claim form (CLAIM_ADDED as the\nform writes it). Changing or re-saving the template later does not alter claims made from it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has claim templates: a name, an amount and a note, saved from a form (TEMPLATE_SAVED\nname=<name> amount=<amount> note=<note>; a blank name or an amount the claim form would refuse is\nrefused with an error on the form; saving a name again replaces that template). Each person's row\nhas a template select and a button that adds a DRAFT claim with the template's amount and note at\nthat moment, dated like a claim with no date, by every rule of the claim form (CLAIM_ADDED as the\nform writes it). Changing or re-saving the template later does not alter claims made from it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "51f71592cc98b127bd617fa807afc8b8a956d566",
+  "reset_sha": "",
+  "preagent_sha": "4b6c561f94a2042ce2e42329e007f4f65f1317b3",
+  "prev_sha": "4b6c561f94a2042ce2e42329e007f4f65f1317b3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9646394,
+    "input_tokens": 40,
+    "output_tokens": 11436,
+    "cache_read_tokens": 943397,
+    "cache_creation_tokens": 68385,
+    "num_turns": 21,
+    "duration_ms": 200120,
+    "duration_api_ms": 121333,
+    "model": "claude-opus-5-5",
+    "session_id": "8165c150-3a58-4f2c-8342-ed794ed8891d",
+    "stop_reason": "success",
+    "result_text": "I added claim templates, and `bin/e2e` passes all 4 tests in the spec on the first full run.\n\n**What it does**\n- **Saving a template:** a \"Claim templates\" form takes a name, an amount and a note and lists the saved templates. Each save writes `TEMPLATE_SAVED name=\u2026 amount=\u2026 note=\u2026` to the audit file. Saving a name that already exists replaces that template. A blank name, or an amount the claim form would refuse, shows an error on the form and saves nothing.\n- **Adding from a template:** each person's row has a template select and an \"Add from template\" button. The button sends only the template's name. The server reads the template's current amount and note and runs them through the same code as the claim form, with the date left blank. So the claim gets the same default date and closed-period, retirement and correction checks, and writes the same `CLAIM_ADDED` line. A refusal shows on the claim form's error.\n- **No link back:** the claim copies the amount and note when it is made and keeps no link to the template, so changing or re-saving the template later leaves existing claims alone.\n\n**Changes**\n- New table in `V63__claim_template.sql`, one template per name on each sheet.\n- New `ClaimTemplates.java` with three endpoints, registered in `Application`.\n- In `ClaimController.add`, I moved the existing checks and insert into a helper that both the claim form and the template button call. The claim form behaves exactly as before.\n- New `ClaimTemplates.svelte` (built like `VoidReasons.svelte`), added to `People.svelte`. `Claims.svelte` gets the select and button.\n\n**One rule I added:** a template can't have a negative amount. On the claim form, a negative amount is only accepted when you name the settled claim it corrects, and a template has no field for that, so every claim made from it would be refused.\n\nThe select's empty choice is labelled \"Template\u2026\". The test checks that picking a template called \"None\" fails, so the select must not offer an option with that label.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9646394,
+        "num_turns": 21,
+        "duration_ms": 200120,
+        "duration_api_ms": 121333,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp103.agent.jsonl",
+  "agent_diff_file": "cp103.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
