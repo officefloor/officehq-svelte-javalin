@@ -1,0 +1,214 @@
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 48142a95..95bef37b 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -1,6 +1,12 @@
+ <script lang="ts" module>
+-  /** A plan: an amount from its start every `every` days up to its end; `generated` claims made so far. */
+-  export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
++  /**
++   * A plan: an amount from its start every `every` days, or instead monthly on day `day` of the month,
++   * up to its end; `generated` claims made so far. Exactly one of `every` and `day` is set.
++   */
++  export type Plan = {
++    id: number; personId: number; amount: string; start: string;
++    every: number | null; day: number | null; end: string; generated: number;
++  };
+ </script>
+ 
+ <script lang="ts">
+@@ -18,6 +24,8 @@
+   /** Blank: the sheet's today. */
+   let start = $state('');
+   let every = $state('');
++  /** Blank: the plan runs every N days instead. */
++  let day = $state('');
+   let end = $state('');
+   let error = $state('');
+   let saving = $state(false);
+@@ -30,15 +38,16 @@
+     saving = true;
+     try {
+       const saved = await postJson<Plan>(
+-        `/api/sheets/${encodeURIComponent(sheet)}/people/${personId}/plans`, { amount, start, every, end });
++        `/api/sheets/${encodeURIComponent(sheet)}/people/${personId}/plans`, { amount, start, every, day, end });
+       onadd(saved);
+       amount = '';
+       start = '';
+       every = '';
++      day = '';
+       end = '';
+     } catch (e) {
+       error = e instanceof HttpError && e.status === 400
+-        ? 'A plan needs an amount (up to two decimals, more than 0), every N days (a whole number, at least 1) and an end on or after its start.'
++        ? 'A plan needs an amount (up to two decimals, more than 0), every N days (a whole number, at least 1) or a day of the month (1 to 31), and an end on or after its start.'
+         : 'The plan could not be added.';
+     } finally {
+       saving = false;
+@@ -50,7 +59,8 @@
+   <ul>
+     {#each plans as plan (plan.id)}
+       <li data-testid="plan-row-{plan.id}">
+-        <span data-testid="plan-amount-shown">{plan.amount}</span> from {plan.start} every {plan.every} days to {plan.end};
++        <span data-testid="plan-amount-shown">{plan.amount}</span> from {plan.start}
++        {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end};
+         made <strong data-testid="plan-generated">{plan.generated}</strong>
+       </li>
+     {/each}
+@@ -59,6 +69,7 @@
+     <label>Plan amount <input data-testid="plan-form-amount" bind:value={amount} oninput={() => (error = '')} /></label>
+     <label>from <input data-testid="plan-form-start" placeholder="YYYY-MM-DD (blank: today)" bind:value={start} oninput={() => (error = '')} /></label>
+     <label>every <input data-testid="plan-form-every" placeholder="days" bind:value={every} oninput={() => (error = '')} /></label>
++    <label>or monthly on day <input data-testid="plan-form-day" placeholder="1-31" bind:value={day} oninput={() => (error = '')} /></label>
+     <label>to <input data-testid="plan-form-end" placeholder="YYYY-MM-DD" bind:value={end} oninput={() => (error = '')} /></label>
+     <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
+     {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Plans.java b/src/main/java/net/officefloor/hq/app/Plans.java
+index 59376b9b..722c3ae1 100644
+--- a/src/main/java/net/officefloor/hq/app/Plans.java
++++ b/src/main/java/net/officefloor/hq/app/Plans.java
+@@ -20,7 +20,9 @@ import java.util.Set;
+ import java.util.regex.Pattern;
+ 
+ /**
+- * A person's plans: an amount from a start date every N days up to an end date. Generating makes,
++ * A person's plans: an amount from a start date every N days up to an end date, or instead monthly
++ * on a day of the month (that day in every month from the start's month, a day beyond the month's
++ * length falling on its last day, dates before the start left out). Generating makes,
+  * for every plan on the sheet in the order they were added, a DRAFT claim with the plan's amount for
+  * every plan date (the start, then every N days) up to the end and the sheet's today that has none
+  * yet, dated that day with an empty note, by the claim form's rules: a date the form refuses is
+@@ -32,15 +34,37 @@ public final class Plans {
+ 
+     private static final Pattern EVERY = Pattern.compile("\\d{1,6}");
+ 
++    private static final Pattern DAY = Pattern.compile("\\d{1,2}");
++
+     private Plans() {
+     }
+ 
+     /** The plan form (a blank start is the sheet's today). */
+-    public record PlanForm(String amount, String start, String every, String end) {
++    public record PlanForm(String amount, String start, String every, String day, String end) {
+     }
+ 
+-    /** A plan as the screen shows it, with how many claims it has made so far. */
+-    public record Plan(long id, long personId, String amount, String start, int every, String end, int generated) {
++    /** A plan as the screen shows it, with how many claims it has made so far; one of every and day is null. */
++    public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
++            int generated) {
++
++        /** The plan's dates from its start up to and including {@code last}, in order. */
++        List<LocalDate> datesUpTo(LocalDate last) {
++            List<LocalDate> out = new ArrayList<>();
++            LocalDate from = LocalDate.parse(start);
++            if (day != null) {
++                for (LocalDate month = from.withDayOfMonth(1); !month.isAfter(last); month = month.plusMonths(1)) {
++                    LocalDate d = month.withDayOfMonth(Math.min(day, month.lengthOfMonth()));
++                    if (!d.isBefore(from) && !d.isAfter(last)) {
++                        out.add(d);
++                    }
++                }
++            } else {
++                for (LocalDate d = from; !d.isAfter(last); d = d.plusDays(every)) {
++                    out.add(d);
++                }
++            }
++            return out;
++        }
+     }
+ 
+     public record GenerateResult(int made) {
+@@ -73,10 +97,23 @@ public final class Plans {
+                 throw new BadRequestResponse("An amount is more than 0.00");
+             }
+             String everyText = text(form.every());
+-            if (!EVERY.matcher(everyText).matches() || Integer.parseInt(everyText) < 1) {
+-                throw new BadRequestResponse("Every is a whole number of days, at least 1");
++            String dayText = text(form.day());
++            Integer every = null;
++            Integer day = null;
++            if (!dayText.isEmpty()) {
++                if (!everyText.isEmpty()) {
++                    throw new BadRequestResponse("A plan runs every N days or on a day of the month, not both");
++                }
++                if (!DAY.matcher(dayText).matches() || Integer.parseInt(dayText) < 1 || Integer.parseInt(dayText) > 31) {
++                    throw new BadRequestResponse("A day of the month is a whole number from 1 to 31");
++                }
++                day = Integer.parseInt(dayText);
++            } else {
++                if (!EVERY.matcher(everyText).matches() || Integer.parseInt(everyText) < 1) {
++                    throw new BadRequestResponse("Every is a whole number of days, at least 1");
++                }
++                every = Integer.parseInt(everyText);
+             }
+-            int every = Integer.parseInt(everyText);
+             String startText = text(form.start());
+             LocalDate start = startText.isEmpty() ? SheetController.today(c, sheet) : date(startText);
+             String endText = text(form.end());
+@@ -89,14 +126,15 @@ public final class Plans {
+             }
+             long id;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date, day_of_month) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, personId);
+                 ps.setBigDecimal(3, amount);
+                 ps.setDate(4, Date.valueOf(start));
+-                ps.setInt(5, every);
++                ps.setObject(5, every, java.sql.Types.INTEGER);
+                 ps.setDate(6, Date.valueOf(end));
++                ps.setObject(7, day, java.sql.Types.INTEGER);
+                 ps.executeUpdate();
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+@@ -104,8 +142,8 @@ public final class Plans {
+                 }
+             }
+             Audit.change("PLAN_ADDED", sheet, user, "name=" + person, "amount=" + amount.toPlainString(),
+-                    "start=" + start, "every=" + every, "end=" + end);
+-            ctx.status(201).json(new Plan(id, personId, amount.toPlainString(), start.toString(), every,
++                    "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end);
++            ctx.status(201).json(new Plan(id, personId, amount.toPlainString(), start.toString(), every, day,
+                     end.toString(), 0));
+         });
+     }
+@@ -126,7 +164,7 @@ public final class Plans {
+                 Set<LocalDate> done = madeDates(c, plan.id());
+                 LocalDate end = LocalDate.parse(plan.end());
+                 LocalDate last = end.isBefore(today) ? end : today;
+-                for (LocalDate d = LocalDate.parse(plan.start()); !d.isAfter(last); d = d.plusDays(plan.every())) {
++                for (LocalDate d : plan.datesUpTo(last)) {
+                     if (done.contains(d)) {
+                         continue;
+                     }
+@@ -158,14 +196,14 @@ public final class Plans {
+         List<Plan> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date,"
+-                        + " (SELECT COUNT(*) FROM plan_claim m WHERE m.plan_id = p.id)"
++                        + " (SELECT COUNT(*) FROM plan_claim m WHERE m.plan_id = p.id), p.day_of_month"
+                         + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                            rs.getDate(4).toLocalDate().toString(), rs.getInt(5),
+-                            rs.getDate(6).toLocalDate().toString(), rs.getInt(7)));
++                            rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
++                            rs.getObject(8, Integer.class), rs.getDate(6).toLocalDate().toString(), rs.getInt(7)));
+                 }
+             }
+         }
+diff --git a/src/main/resources/db/migration/V78__plan_day_of_month.sql b/src/main/resources/db/migration/V78__plan_day_of_month.sql
+new file mode 100644
+index 00000000..04a29cd0
+--- /dev/null
++++ b/src/main/resources/db/migration/V78__plan_day_of_month.sql
+@@ -0,0 +1,4 @@
++-- A plan may instead run monthly on a day of the month (1 to 31): then every_days is NULL and
++-- day_of_month holds the day; otherwise day_of_month is NULL.
++ALTER TABLE plan ALTER COLUMN every_days SET NULL;
++ALTER TABLE plan ADD COLUMN day_of_month INT;
