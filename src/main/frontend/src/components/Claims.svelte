@@ -6,7 +6,9 @@
     /** Given when the claim is opened; null for a draft or a voided claim. */
     number: number | null;
     /** The due fixed when the claim was settled; null otherwise (and when settled with no rate). */
-    settledDue: string | null };
+    settledDue: string | null;
+    /** The user who opened the claim; null until it is opened. They may not settle it. */
+    openedBy: string | null };
 
   /** Only open and settled claims count toward claimed, due-total and every total. */
   export function counts(claim: Claim): boolean {
@@ -67,7 +69,9 @@
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be changed that way.`
-          : 'The claim could not be changed.';
+          : err instanceof HttpError && err.status === 403
+            ? 'The user who opened a claim cannot settle it.'
+            : 'The claim could not be changed.';
     } finally {
       changing = null;
     }
@@ -145,6 +149,7 @@
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
+      <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-void" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'void')}>Void</button>
