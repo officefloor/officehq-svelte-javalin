@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -28,8 +30,43 @@ public final class Audit {
     private Audit() {
     }
 
+    /** The records held back by a running {@link #deferred} block on this thread (null: none). */
+    private static final ThreadLocal<List<String>> HELD = new ThreadLocal<>();
+
+    /** Work whose audit records are held back until it completes. */
+    public interface Work {
+        void run() throws SQLException;
+    }
+
+    /**
+     * Run the work with its audit records held back: appended in order once it completes, dropped
+     * when it throws.
+     */
+    public static void deferred(Work work) throws SQLException {
+        List<String> outer = HELD.get();
+        List<String> held = new ArrayList<>();
+        HELD.set(held);
+        try {
+            work.run();
+        } finally {
+            HELD.set(outer);
+        }
+        for (String entry : held) {
+            record(entry);
+        }
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
-    public static synchronized void record(String entry) {
+    public static void record(String entry) {
+        List<String> held = HELD.get();
+        if (held != null) {
+            held.add(entry);
+            return;
+        }
+        append(entry);
+    }
+
+    private static synchronized void append(String entry) {
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {
