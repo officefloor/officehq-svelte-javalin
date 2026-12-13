@@ -1,0 +1,64 @@
+{
+  "checkpoint": 98,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp98_settle-batches",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fe095e6d4028b6313106ab0c610512a5733cc6c5",
+  "reset_sha": "",
+  "preagent_sha": "c0edae905d66a5a4ce0791adad2fd9e555e70e48",
+  "prev_sha": "c0edae905d66a5a4ce0791adad2fd9e555e70e48",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7739902000000002,
+    "input_tokens": 42,
+    "output_tokens": 9591,
+    "cache_read_tokens": 837891,
+    "cache_creation_tokens": 51803,
+    "num_turns": 21,
+    "duration_ms": 213588,
+    "duration_api_ms": 107553,
+    "model": "claude-opus-5-5",
+    "session_id": "d1dbd32c-6982-4348-a9fd-60a9d2399271",
+    "stop_reason": "success",
+    "result_text": "Settle batches are in, and all 4 Playwright tests in `bin/e2e` pass.\n\n**How it works:**\n- **Numbering:** a bulk settle takes the sheet's next batch number (1, 2, \u2026) only when the first claim actually goes through, whether it ends SETTLED or PENDING. A bulk settle where every claim is refused takes no number and doesn't count as a batch.\n- **Per claim:** each claim the bulk settle settles is stamped with that number. A claim settled one at a time shows nothing.\n- **On screen:** each claim row shows its batch in `claim-batch`, and the last batch number appears beside the \"Settle selected\" button in `bulk-settle-batch`. Both are blank when there is none. They load with the sheet and update after each bulk settle.\n\n**Changes:**\n- **Data:** new migration `V60__settle_batch.sql` adds `sheet.last_settle_batch` and `claim.settle_batch`.\n- **Server** (`ClaimController`): `bulkSettle` now allocates the batch number and stamps the claims. Each stamp is written in the same transaction as that claim's settle, so a refused claim writes nothing. A new read endpoint, `GET /api/sheets/{id}/settle-batches`, is registered in `Application`. It returns the same kind of per-claim map the comments endpoint does.\n- **Front end:** `People.svelte` fetches the batch data and shows the last batch number. `Claims.svelte` shows each claim's batch.\n- **Audit:** no new records, since the spec expects none.\n\n**One choice the request didn't settle:** if a claim leaves SETTLED or PENDING (for example a rejected pending claim) and is later settled one at a time, its old batch number is removed. Approving or voiding a claim keeps its number. The front end doesn't update for a one-at-a-time settle until the sheet is reloaded, so until then the row can still show the old number.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7739902000000002,
+        "num_turns": 21,
+        "duration_ms": 213588,
+        "duration_api_ms": 107553,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp98.agent.jsonl",
+  "agent_diff_file": "cp98.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

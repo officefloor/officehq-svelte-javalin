@@ -1,0 +1,210 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index e4782599..068d0d29 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -185,6 +185,7 @@
+     onreassigned,
+     voidReasons,
+     comments,
++    settleBatches,
+     oncommented,
+   }: {
+     sheet: string;
+@@ -216,6 +217,8 @@
+     voidReasons: string[];
+     /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
+     comments: Record<number, string[]>;
++    /** The batch number of each claim a bulk settle settled, by claim id (one settled alone is left out). */
++    settleBatches: Record<number, number>;
+     /** A claim was commented: its comment lines now. */
+     oncommented: (claimId: number, lines: string[]) => void;
+   } = $props();
+@@ -811,6 +814,7 @@
+       <ol data-testid="claim-log">
+         {#each claim.log ?? [] as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+       </ol>
++      <span>Batch <span data-testid="claim-batch">{settleBatches[claim.id] ?? ''}</span></span>
+       <ol data-testid="claim-comments">
+         {#each comments[claim.id] ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
+       </ol>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 578c0f75..e701da9c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -207,6 +207,8 @@
+ 
+   /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
+   let comments = $state<Record<number, string[]>>({});
++  /** The sheet's settle batches: the last batch's number (null: none) and each batch-settled claim's, by id. */
++  let settleBatches = $state<{ last: number | null; claims: Record<number, number> }>({ last: null, claims: {} });
+ 
+   function noteTags(claim: Claim): void {
+     const fresh = (claim.tags ?? []).filter((t) => !usedTags.includes(t));
+@@ -659,7 +661,8 @@
+       const claimIds = shownPeople.flatMap((p) => p.claims.map((c) => c.id)).filter((id) => selectedClaims[id]);
+       const result = await postJson<{ settled: number; refused: number }>(
+         `/api/sheets/${encodeURIComponent(sheet)}/bulk-settle`, { claimIds });
+-      people = await getJson<Person[]>(base);
++      [people, settleBatches] = await Promise.all([getJson<Person[]>(base),
++        getJson<typeof settleBatches>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batches`)]);
+       selectedClaims = {};
+       bulkSettleResult = result;
+     } catch {
+@@ -719,11 +722,13 @@
+     void session.user;
+     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
+     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
++    const batchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/settle-batches`;
+     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
+-      getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl)])
+-      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments]) => {
++      getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl)])
++      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches]) => {
+         if (url !== base) return;
+         comments = loadedComments;
++        settleBatches = batches;
+         session.shown = sheet;
+         usedTags = tags;
+         watchedIds = watched;
+@@ -978,6 +983,7 @@
+     {/if}
+     {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+     <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={bulkSettle}>Settle selected</button>
++    <span>Last batch <strong data-testid="bulk-settle-batch">{settleBatches.last ?? ''}</strong></span>
+     {#if bulkSettleResult}
+       <span>Settled <strong data-testid="bulk-settled">{bulkSettleResult.settled}</strong></span>
+       <span>refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong></span>
+@@ -1069,7 +1075,7 @@
+           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
+           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
+           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
+-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {comments} oncommented={(id, lines) => (comments[id] = lines)} />
++          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} />
+         </li>
+       {/each}
+     </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2ffd9212..fabf7e79 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -75,6 +75,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
+             config.routes.get("/api/sheets/{id}/comments", ClaimComments::list);
++            config.routes.get("/api/sheets/{id}/settle-batches", ClaimController::settleBatches);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", PersonController::quickAdd);
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index b484dc8a..d6fedf18 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -19,6 +19,7 @@ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
+ import java.util.HashMap;
+ import java.util.HashSet;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+@@ -828,10 +829,77 @@ public final class ClaimController {
+      * counted as refused.
+      */
+     public static void bulkSettle(Context ctx) throws SQLException {
+-        int[] counts = bulkChange(ctx, Action.SETTLE);
++        BulkForm form = ctx.bodyAsClass(BulkForm.class);
++        List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
++        // the batch number, taken by the first claim this bulk settle settles (none: no batch)
++        Integer[] batch = {null};
++        int[] counts = bulkApply(ctx, ids, (c, sheet, user, id) -> {
++            change(c, sheet, user, id, Action.SETTLE, null);
++            if (batch[0] == null) {
++                batch[0] = nextSettleBatch(c, sheet);
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setInt(1, batch[0]);
++                ps.setLong(2, id);
++                ps.setString(3, sheet);
++                ps.executeUpdate();
++            }
++        });
+         ctx.json(new BulkSettleResult(counts[0], counts[1]));
+     }
+ 
++    /** Take the sheet's next settle batch number (1, 2, ...), kept as its last batch. */
++    private static int nextSettleBatch(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE sheet SET last_settle_batch = COALESCE(last_settle_batch, 0) + 1 WHERE id = ?")) {
++            ps.setString(1, sheet);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                return rs.getInt(1);
++            }
++        }
++    }
++
++    public record SettleBatches(Integer last, Map<Long, Integer> claims) {
++    }
++
++    /**
++     * The sheet's settle batches: the last batch's number (null: none yet) and the batch number of
++     * each claim a bulk settle settled, by claim id (a claim settled one at a time is left out).
++     */
++    public static void settleBatches(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.ensure(c, sheet, user);
++            Integer last = null;
++            try (PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        last = (Integer) rs.getObject(1);
++                    }
++                }
++            }
++            Map<Long, Integer> claims = new LinkedHashMap<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, settle_batch FROM claim WHERE sheet_id = ? AND settle_batch IS NOT NULL")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        claims.put(rs.getLong(1), rs.getInt(2));
++                    }
++                }
++            }
++            ctx.json(new SettleBatches(last, claims));
++        }
++    }
++
+     /** Apply one action to the selected claims by {@link #bulkApply}. */
+     private static int[] bulkChange(Context ctx, Action action) throws SQLException {
+         BulkForm form = ctx.bodyAsClass(BulkForm.class);
+@@ -1015,7 +1083,9 @@ public final class ClaimController {
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
++                    "UPDATE claim SET status = ?" + (action == Action.SETTLE ? ", settle_batch = NULL" : "")
++                            + " WHERE id = ? AND sheet_id = ? AND status = ?")) {
++                // a settle is one at a time (no batch) unless a bulk settle then marks it with its batch
+                 ps.setString(1, to);
+                 ps.setLong(2, id);
+                 ps.setString(3, sheet);
+diff --git a/src/main/resources/db/migration/V60__settle_batch.sql b/src/main/resources/db/migration/V60__settle_batch.sql
+new file mode 100644
+index 00000000..da5226ee
+--- /dev/null
++++ b/src/main/resources/db/migration/V60__settle_batch.sql
+@@ -0,0 +1,5 @@
++-- Settle batches: a bulk settle that settles at least one claim (one sent to PENDING counts) is a
++-- batch, numbered 1, 2, ... per sheet in the order they happen. The sheet keeps its last batch's
++-- number (null: none yet); each claim settled by a batch keeps that batch's number (null: none).
++ALTER TABLE sheet ADD COLUMN last_settle_batch INT;
++ALTER TABLE claim ADD COLUMN settle_batch INT;
