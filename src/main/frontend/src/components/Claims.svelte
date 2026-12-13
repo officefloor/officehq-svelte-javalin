@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { cents, dueCents, type Rounding } from '../money';
 
-  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     /** Given when the claim is opened; null for a draft or a voided claim. */
     number: string | null;
@@ -331,7 +331,7 @@
   /** The reason typed for rejecting a pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
-  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void' | 'approve' | 'reject'): Promise<void> {
+  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore'): Promise<void> {
     if (changing === claim.id) return;
     delete rowErrors[claim.id];
     const reason = (rejectReasons[claim.id] ?? '').trim();
@@ -362,6 +362,10 @@
           ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 422
           ? 'The claim\'s due is above the proof threshold: add a proof first.'
+          : err instanceof HttpError && err.status === 409 && action === 'restore' && claim.status === 'DELETED'
+          ? 'A deleted claim can be restored only on the day it was deleted.'
+          : err instanceof HttpError && err.status === 409 && action === 'delete'
+          ? 'Only a DRAFT claim can be deleted.'
           : err instanceof HttpError && err.status === 409 && action === 'settle' && deferred(claim, today)
           ? `The claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`
           : err instanceof HttpError && err.status === 409
@@ -845,6 +849,8 @@
         </select>
       {/if}
       <button type="button" data-testid="claim-void" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'void')}>Void</button>
+      <button type="button" data-testid="claim-delete" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'delete')}>Delete</button>
+      <button type="button" data-testid="claim-restore" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'restore')}>Restore</button>
       <select data-testid="claim-reassign-to" aria-label="Move to"
         value={reassignTo[claim.id] ?? ''}
         onchange={(e) => { reassignTo[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }}>

@@ -81,7 +81,7 @@ public final class Holidays {
         }
         List<Row> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID')"
+                "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID', 'DELETED')"
                         + " AND due_by >= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(holiday));

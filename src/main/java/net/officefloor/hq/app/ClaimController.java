@@ -263,7 +263,9 @@ public final class ClaimController {
         SETTLE("SETTLED", "CLAIM_SETTLED", "OPEN"),
         APPROVE("SETTLED", "CLAIM_APPROVED", "PENDING"),
         REJECT("OPEN", "CLAIM_REJECTED", "PENDING"),
-        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED");
+        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED"),
+        DELETE("DELETED", "CLAIM_DELETED", "DRAFT"),
+        RESTORE("DRAFT", "CLAIM_RESTORED", "DELETED");
 
         final String to;
         final String event;
@@ -1059,7 +1061,7 @@ public final class ClaimController {
                 case OPEN -> "open";
                 case SETTLE -> "settle";
                 case VOID -> "void";
-                case APPROVE, REJECT -> null;
+                case APPROVE, REJECT, DELETE, RESTORE -> null;
             };
             if (permission != null && !SettingsController.allowed(c, sheet, user, permission)) {
                 throw new ForbiddenResponse("Your role may not " + permission + " a claim");
@@ -1078,6 +1080,13 @@ public final class ClaimController {
                 List<String> reasons = VoidReasons.of(c, sheet);
                 if (!reasons.isEmpty() && (reason == null || !reasons.contains(reason))) {
                     throw new BadRequestResponse("A void needs a reason from the sheet's list");
+                }
+            }
+            // a deleted claim can be restored only on the sheet's today it was deleted
+            if (action == Action.RESTORE) {
+                LocalDate deletedOn = loggedOn(c, sheet, id, "DELETED");
+                if (deletedOn == null || !SheetController.today(c, sheet).equals(deletedOn)) {
+                    throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
                 }
             }
             boolean voidSettled = action == Action.VOID && current.status().equals("SETTLED");
@@ -1137,7 +1146,7 @@ public final class ClaimController {
             }
             String number = switch (action) {
                 case OPEN -> nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
-                case VOID, SETTLE, APPROVE, REJECT -> current.number();
+                case VOID, SETTLE, APPROVE, REJECT, DELETE, RESTORE -> current.number();
             };
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
             // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
@@ -1790,7 +1799,8 @@ public final class ClaimController {
                     person = rs.getString(6);
                 }
             }
-            if (current.status().equals("SETTLED") || current.status().equals("VOID")) {
+            if (current.status().equals("SETTLED") || current.status().equals("VOID")
+                    || current.status().equals("DELETED")) {
                 throw new ConflictResponse("A " + current.status() + " claim takes no more proofs");
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
@@ -1972,10 +1982,16 @@ public final class ClaimController {
 
     /** The sheet's today on which a claim was last settled, by its status log; null if never. */
     private static LocalDate settledOn(Connection c, String sheet, long id) throws SQLException {
+        return loggedOn(c, sheet, id, "SETTLED");
+    }
+
+    /** The last date the claim's status log shows it moving to a status; null when it never did. */
+    private static LocalDate loggedOn(Connection c, String sheet, long id, String status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
+                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ?")) {
             ps.setString(1, sheet);
             ps.setLong(2, id);
+            ps.setString(3, status);
             try (ResultSet rs = ps.executeQuery()) {
                 Date d = rs.next() ? rs.getDate(1) : null;
                 return d == null ? null : d.toLocalDate();
