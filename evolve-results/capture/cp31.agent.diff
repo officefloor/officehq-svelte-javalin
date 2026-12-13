@@ -1,0 +1,157 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5f60b9c5..8d2e152f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,7 +3,8 @@
+   import { cents, formatCents } from '../money';
+   import Claims, { claimDueNowCents, counts, overdue, type Claim } from './Claims.svelte';
+   import Rates, { rateOn, type Rate } from './Rates.svelte';
+-  import Periods, { periodOf, type Period } from './Periods.svelte';
++  import Periods, { periodOf, periodShownCents, type Period } from './Periods.svelte';
++  import Summary from './Summary.svelte';
+   import Settings from './Settings.svelte';
+   import { session } from '../session.svelte';
+ 
+@@ -26,6 +27,7 @@
+   let { sheet }: { sheet: string } = $props();
+ 
+   const GRADES = ['A', 'B', 'C'];
++  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+ 
+   let people = $state<Person[]>([]);
+   let rates = $state<Rate[]>([]);
+@@ -129,6 +131,27 @@
+     return sum;
+   }
+ 
++  /** Per grade: the people on it today (retired people left out) and their due-totals added up, skipping n/a. */
++  const gradeSummary = $derived(
++    GRADES.map((grade) => {
++      const on = people.filter((p) => p.retiredFrom === null && gradeOn(p, session.today) === grade);
++      return { grade, count: on.length, dueTotal: on.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0) };
++    }),
++  );
++
++  /** Per period: its due-total as its row shows it. */
++  const periodSummary = $derived(
++    periods.map((period) => ({ name: period.name, dueTotal: periodShownCents(period, periodDueTotal) })),
++  );
++
++  /** Per status: how many of the sheet's claims have it. */
++  const statusSummary = $derived(
++    STATUSES.map((status) => ({
++      status,
++      count: people.reduce((sum, p) => sum + p.claims.filter((c) => c.status === status).length, 0),
++    })),
++  );
++
+   /** Put a saved claim in its person's list: replaced in place, or a new one first (newest first). */
+   function claimSaved(claim: Claim): void {
+     const person = people.find((p) => p.id === claim.personId);
+@@ -425,6 +448,8 @@
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{formatCents(overdueTotalAll)}</strong></p>
+ 
++  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} />
++
+   <label>
+     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
+     Show retired
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 587b656a..94e5a866 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,4 +1,6 @@
+ <script lang="ts" module>
++  import { cents } from '../money';
++
+   /**
+    * A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive;
+    * whether it is closed, and the due-total fixed when it was closed (null while open).
+@@ -16,11 +18,16 @@
+   export function periodOf(periods: Period[], date: string): Period | null {
+     return periods.find((p) => p.from <= date && date <= p.to) ?? null;
+   }
++
++  /** A period's due-total as shown, in cents: a closed one's fixed total, an open one's live figure. */
++  export function periodShownCents(period: Period, live: (period: Period) => number): number {
++    return period.closed && period.closedTotal !== null ? cents(period.closedTotal) : live(period);
++  }
+ </script>
+ 
+ <script lang="ts">
+   import { HttpError, postJson } from '../api/http';
+-  import { cents, formatCents } from '../money';
++  import { formatCents } from '../money';
+ 
+   let {
+     sheet,
+@@ -47,7 +54,7 @@
+ 
+   /** A closed period shows the due-total fixed when it was closed; an open one its live figure. */
+   function shownTotal(period: Period): number {
+-    return period.closed && period.closedTotal !== null ? cents(period.closedTotal) : dueTotal(period);
++    return periodShownCents(period, dueTotal);
+   }
+ 
+   async function close(period: Period): Promise<void> {
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+new file mode 100644
+index 00000000..fb648fdc
+--- /dev/null
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -0,0 +1,54 @@
++<script lang="ts">
++  import { formatCents } from '../money';
++
++  let {
++    grades,
++    periods,
++    statuses,
++  }: {
++    /** Per grade: the count of people on it today (retired left out) and their due-totals in cents. */
++    grades: { grade: string; count: number; dueTotal: number }[];
++    /** Per period: its due-total in cents. */
++    periods: { name: string; dueTotal: number }[];
++    /** Per status: the count of claims with it. */
++    statuses: { status: string; count: number }[];
++  } = $props();
++</script>
++
++<section data-testid="summary">
++  <h3>Summary</h3>
++  <table>
++    <thead><tr><th>Grade</th><th>People</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each grades as g (g.grade)}
++        <tr>
++          <td>{g.grade}</td>
++          <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
++          <td data-testid="summary-grade-{g.grade}-due-total">{formatCents(g.dueTotal)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <table>
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each periods as p (p.name)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="summary-period-{p.name}-due-total">{formatCents(p.dueTotal)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <table>
++    <thead><tr><th>Status</th><th>Claims</th></tr></thead>
++    <tbody>
++      {#each statuses as s (s.status)}
++        <tr>
++          <td>{s.status}</td>
++          <td data-testid="summary-status-{s.status}-count">{s.count}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++</section>
