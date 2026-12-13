@@ -149,6 +149,71 @@ public final class Audit {
         ctx.json(shown);
     }
 
+    /**
+     * A claim's timeline: the sheet's audit lines about the claim, newest first, exactly as the file
+     * holds them. For a numbered claim, the lines carrying its number ({@code number=<its number>});
+     * for a claim with no number, the lines naming its person, amount and date together (and no number,
+     * which would be another claim's). It reads the
+     * file; it records nothing.
+     */
+    public static void claimTimeline(Context ctx) throws SQLException {
+        SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        long claimId;
+        try {
+            claimId = Long.parseLong(ctx.pathParam("claimId"));
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("A claim id is required");
+        }
+        String number;
+        String amount;
+        String date;
+        String person;
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT cl.number, cl.amount, cl.claim_date, p.name"
+                        + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                        + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("No such claim on this sheet");
+                }
+                number = rs.getString(1);
+                amount = rs.getBigDecimal(2).setScale(2).toPlainString();
+                date = rs.getDate(3).toLocalDate().toString();
+                person = rs.getString(4);
+            }
+        }
+        List<String> shown = new ArrayList<>();
+        for (String line : lines(sheet, "")) {
+            boolean about = number != null && !number.isBlank()
+                    ? carries(line, "number=", number)
+                    : field(line, "person=", person) && carries(line, "amount=", amount)
+                            && carries(line, "date=", date) && !line.contains(" number=");
+            if (about) {
+                shown.add(line);
+            }
+        }
+        ctx.json(shown);
+    }
+
+    /** Whether the line carries the field {@code key} whose value (running to the next field) is exactly the value. */
+    private static boolean field(String line, String key, String value) {
+        String k = " " + key;
+        int at = line.indexOf(k);
+        while (at >= 0) {
+            int start = at + k.length();
+            java.util.regex.Matcher next = NEXT_FIELD.matcher(line);
+            int end = next.find(start) ? next.start() : line.length();
+            if (line.substring(start, end).equals(value)) {
+                return true;
+            }
+            at = line.indexOf(k, at + 1);
+        }
+        return false;
+    }
+
     /** The sheet's descendants (children, their children, and so on), by id. */
     private static List<String> descendantsOf(String sheet) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {

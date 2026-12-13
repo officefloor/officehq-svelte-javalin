@@ -175,7 +175,7 @@
 </script>
 
 <script lang="ts">
-  import { HttpError, postJson, putJson } from '../api/http';
+  import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { formatCents, validClaimAmount } from '../money';
   import { session } from '../session.svelte';
   import { untrack } from 'svelte';
@@ -494,6 +494,20 @@
           : 'The claim could not be deferred.';
     } finally {
       changing = null;
+    }
+  }
+
+  /** Each claim's timeline as last shown: its audit lines, newest first (absent: not shown). */
+  let timelines = $state<Record<number, string[]>>({});
+
+  /** Show the claim's timeline, re-read from the audit file each time it is asked for. */
+  async function showTimeline(claim: Claim): Promise<void> {
+    delete timelines[claim.id];
+    delete rowErrors[claim.id];
+    try {
+      timelines[claim.id] = await getJson<string[]>(`${sheetBase}/claims/${claim.id}/timeline`);
+    } catch {
+      rowErrors[claim.id] = 'The claim\'s timeline could not be read.';
     }
   }
 
@@ -975,6 +989,12 @@
       <ol data-testid="claim-log">
         {#each claim.log ?? [] as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
       </ol>
+      <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(claim)}>Timeline</button>
+      {#if timelines[claim.id]}
+        <ol data-testid="claim-timeline-lines">
+          {#each timelines[claim.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
+        </ol>
+      {/if}
       <span>Batch <span data-testid="claim-batch">{settleBatches[claim.id] ?? ''}</span></span>
       <ol data-testid="claim-comments">
         {#each comments[claim.id] ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
