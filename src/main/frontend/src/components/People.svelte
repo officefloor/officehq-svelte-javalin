@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, formatCents } from '../money';
-  import Claims, { claimDueCents, counts, overdue, type Claim } from './Claims.svelte';
+  import Claims, { claimDueNowCents, counts, overdue, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -27,6 +27,13 @@
   let floor = $state('1.00');
   /** The sheet's terms in days: a claim is due by its date plus these. */
   let terms = $state(14);
+  /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
+  let latePct = $state('0.00');
+
+  /** A claim's due now in cents, late charge included (null: n/a). */
+  function claimDue(person: Person, c: Claim): number | null {
+    return claimDueNowCents(c, rateOn(rates, person.grade, c.date), floor, { terms, today: session.today, latePct });
+  }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded. */
@@ -59,7 +66,7 @@
     const fixed = (c: Claim) => c.settledDue !== null || (c.stated && c.statedDue !== null);
     if (!hasRateToday && !counted.some(fixed)) return null;
     return counted.reduce(
-      (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date), floor) ?? 0),
+      (sum, c) => sum + (claimDue(person, c) ?? 0),
       0,
     );
   }
@@ -79,7 +86,7 @@
   /** The due in cents of a person's overdue claims that count (a claim with no figure adds nothing). */
   function overdueTotal(person: Person): number {
     return overdueClaims(person).reduce(
-      (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date), floor) ?? 0),
+      (sum, c) => sum + (claimDue(person, c) ?? 0),
       0,
     );
   }
@@ -93,7 +100,7 @@
     for (const p of people) {
       for (const c of p.claims) {
         if (!countsLive(p, c) || c.date < period.from || c.date > period.to) continue;
-        sum += claimDueCents(c, rateOn(rates, p.grade, c.date), floor) ?? 0;
+        sum += claimDue(p, c) ?? 0;
       }
     }
     return sum;
@@ -317,7 +324,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; terms = loaded.terms; }} />
+  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; terms = loaded.terms; latePct = loaded.latePct; }} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
@@ -358,7 +365,7 @@
           <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} {floor} {terms} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} {floor} {terms} {latePct} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

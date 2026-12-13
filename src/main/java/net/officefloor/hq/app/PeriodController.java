@@ -163,7 +163,7 @@ public final class PeriodController {
                         if (!claim.countsLive(rs.getBoolean(3)) || date.isBefore(from) || date.isAfter(to)) {
                             continue;
                         }
-                        BigDecimal figure = ClaimController.figure(c, sheet, rs.getString(2), claim);
+                        BigDecimal figure = ClaimController.due(c, sheet, rs.getString(2), claim);
                         if (figure != null) {
                             total = total.add(figure);
                         }

@@ -4,11 +4,14 @@
 
   /** The sheet's settings: the roles set, the clerk limit ("1.50"; null: no limit) and the floor
    *  ("1.00": no live due is below it) and the terms (days: a claim is due by its date plus these). */
-  export type SheetSettings = { roles: Role[]; clerkLimit: string | null; floor: string; terms: number };
+  export type SheetSettings = { roles: Role[]; clerkLimit: string | null; floor: string; terms: number;
+    /** The late percent ("0.00"): an overdue claim gains it of its figure every full 30 days. */
+    latePct: string };
 </script>
 
 <script lang="ts">
   import { getJson, putJson } from '../api/http';
+  import { validRate } from '../money';
 
   let {
     sheet,
@@ -19,7 +22,7 @@
     onsettings: (settings: SheetSettings) => void;
   } = $props();
 
-  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14 });
+  let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00' });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -29,11 +32,14 @@
 
   let clerkLimit = $state('');
   let floor = $state('');
-  /** Which settings were typed in since the last load or save: only those are saved. */
+  /** Which settings were touched (focused or typed in) since the last load or save: only those are
+   *  saved, so a blank typed over a blank still saves. */
   let clerkLimitTyped = $state(false);
   let floorTyped = $state(false);
   let terms = $state('');
   let termsTyped = $state(false);
+  let latePct = $state('');
+  let latePctTyped = $state(false);
   let settingsError = $state('');
   let settingsSaving = $state(false);
 
@@ -49,6 +55,8 @@
         clerkLimit = loaded.clerkLimit ?? '';
         floor = loaded.floor;
         terms = String(loaded.terms);
+        latePct = loaded.latePct;
+        latePctTyped = false;
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
@@ -100,13 +108,21 @@
       settingsError = 'Terms are a whole number of days, 0 or more, or blank for 14.';
       return;
     }
+    const lateValue = latePct.trim();
+    if (latePctTyped && lateValue !== '' && !validRate(lateValue)) {
+      settingsError = 'A late percent is 0.00 or more with up to two decimals, or blank for 0.00.';
+      return;
+    }
     settingsSaving = true;
     try {
       settings = await putJson<SheetSettings>(url, {
         clerkLimit: clerkLimitTyped ? limit : null,
         floor: floorTyped ? floorValue : null,
         terms: termsTyped ? termsValue : null,
+        latePct: latePctTyped ? lateValue : null,
       });
+      latePct = settings.latePct;
+      latePctTyped = false;
       clerkLimit = settings.clerkLimit ?? '';
       floor = settings.floor;
       terms = String(settings.terms);
@@ -132,6 +148,7 @@
         data-testid="setting-clerk-limit"
         placeholder="blank: no limit"
         bind:value={clerkLimit}
+        onfocus={() => (clerkLimitTyped = true)}
         oninput={() => {
           settingsError = '';
           clerkLimitTyped = true;
@@ -144,6 +161,7 @@
         data-testid="setting-floor"
         placeholder="blank: 1.00"
         bind:value={floor}
+        onfocus={() => (floorTyped = true)}
         oninput={() => {
           settingsError = '';
           floorTyped = true;
@@ -156,9 +174,23 @@
         data-testid="setting-terms"
         placeholder="blank: 14"
         bind:value={terms}
+        onfocus={() => (termsTyped = true)}
         oninput={() => {
           settingsError = '';
           termsTyped = true;
+        }}
+      />
+    </label>
+    <label>
+      Late percent
+      <input
+        data-testid="setting-late-pct"
+        placeholder="blank: 0.00"
+        bind:value={latePct}
+        onfocus={() => (latePctTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          latePctTyped = true;
         }}
       />
     </label>
@@ -168,6 +200,7 @@
   <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
   <p>Floor now <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
   <p>Terms now <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
+  <p>Late percent now <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>

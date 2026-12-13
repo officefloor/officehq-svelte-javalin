@@ -223,7 +223,7 @@ public final class ClaimController {
             // a clerk settles only a claim whose due is at or below the clerk limit (n/a is within any)
             if (action == Action.SETTLE && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
                 BigDecimal limit = SettingsController.clerkLimit(c, sheet);
-                BigDecimal due = figure(c, sheet, grade, current);
+                BigDecimal due = due(c, sheet, grade, current);
                 if (limit != null && due != null && due.compareTo(limit) > 0) {
                     throw new ForbiddenResponse("A clerk can settle a claim only when its due is at or below the clerk limit");
                 }
@@ -243,8 +243,9 @@ public final class ClaimController {
                 case VOID, SETTLE -> current.number();
             };
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
-            // grade's rate in force on the claim's date); it is null when no rate applies
-            BigDecimal settledDue = action == Action.SETTLE ? figure(c, sheet, grade, current) : null;
+            // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
+            // rate applies
+            BigDecimal settledDue = action == Action.SETTLE ? due(c, sheet, grade, current) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET number = ?, settled_due = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setObject(1, number);
@@ -353,6 +354,42 @@ public final class ClaimController {
         BigDecimal due = new BigDecimal(claim.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
                 RoundingMode.HALF_EVEN);
         return due.max(SettingsController.floor(c, sheet));
+    }
+
+    /**
+     * The due a claim shows now: its {@link #figure} plus its late charge (a settled claim's frozen
+     * due already holds it). Null when the figure is n/a.
+     */
+    static BigDecimal due(Connection c, String sheet, String grade, Claim claim) throws SQLException {
+        BigDecimal figure = figure(c, sheet, grade, claim);
+        if (figure == null || claim.settledDue() != null) {
+            return figure;
+        }
+        return figure.add(lateCharge(c, sheet, claim, figure));
+    }
+
+    /**
+     * An overdue claim's late charge: the sheet's late percent of its figure, rounded like a due, for
+     * every full 30 days past its due-by (its date plus the terms) up to the sheet's today. Never bound
+     * by a statement: it keeps following the sheet's today. Zero for a claim that is not overdue.
+     */
+    static BigDecimal lateCharge(Connection c, String sheet, Claim claim, BigDecimal figure) throws SQLException {
+        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+        if (!claim.status().equals("OPEN")) {
+            return zero;
+        }
+        LocalDate dueBy = LocalDate.parse(claim.date()).plusDays(SettingsController.terms(c, sheet));
+        LocalDate today = SheetController.today(c, sheet);
+        if (!dueBy.isBefore(today)) {
+            return zero;
+        }
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
+        if (periods == 0) {
+            return zero;
+        }
+        BigDecimal each = figure.multiply(SettingsController.latePct(c, sheet))
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+        return each.multiply(BigDecimal.valueOf(periods)).setScale(2);
     }
 
     /** A money value as the screen shows it (two decimals), or null. */

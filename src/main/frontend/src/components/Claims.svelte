@@ -40,6 +40,34 @@
     if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
     return rate === null ? null : Math.max(dueCents(cents(claim.amount), rate), cents(floor));
   }
+
+  /** What an overdue claim's late charge follows: the terms, the sheet's today and its late percent. */
+  export type Late = { terms: number; today: string | null; latePct: string };
+
+  /** Whole days from one date (YYYY-MM-DD) to a later one. */
+  function daysBetween(from: string, to: string): number {
+    return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+  }
+
+  /**
+   * An overdue claim's late charge in cents: the late percent of its figure, rounded like a due, for
+   * every full 30 days past its due-by. Never bound by a statement: it follows the sheet's today.
+   */
+  export function lateChargeCents(claim: Claim, figure: number, late: Late): number {
+    if (!overdue(claim, late.terms, late.today) || late.today === null) return 0;
+    const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
+    return periods * dueCents(figure, late.latePct);
+  }
+
+  /**
+   * The due a claim shows now, in cents: its figure ({@link claimDueCents}) plus its late charge; a
+   * settled claim's fixed due already holds the charge. Null when the figure is n/a.
+   */
+  export function claimDueNowCents(claim: Claim, rate: string | null, floor: string, late: Late): number | null {
+    const figure = claimDueCents(claim, rate, floor);
+    if (figure === null || claim.settledDue !== null) return figure;
+    return figure + lateChargeCents(claim, figure, late);
+  }
 </script>
 
 <script lang="ts">
@@ -53,6 +81,7 @@
     rateFor,
     floor,
     terms,
+    latePct,
     today,
     periodFor,
     onsaved,
@@ -66,6 +95,8 @@
     floor: string;
     /** The sheet's terms in days: a claim is due by its date plus these. */
     terms: number;
+    /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
+    latePct: string;
     /** The sheet's today (YYYY-MM-DD). */
     today: string | null;
     /** The name of the period whose dates contain a date, or '' when none does. */
@@ -74,7 +105,7 @@
   } = $props();
 
   function due(claim: Claim): string {
-    const due = claimDueCents(claim, rateFor(claim.date), floor);
+    const due = claimDueNowCents(claim, rateFor(claim.date), floor, { terms, today, latePct });
     return due === null ? 'n/a' : formatCents(due);
   }
 

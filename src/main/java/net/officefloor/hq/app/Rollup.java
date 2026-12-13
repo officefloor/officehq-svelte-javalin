@@ -54,7 +54,7 @@ public final class Rollup {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
-                        BigDecimal figure = ClaimController.figure(c, sheet, grade, claim);
+                        BigDecimal figure = ClaimController.due(c, sheet, grade, claim);
                         if (figure != null) {
                             due = due.add(figure);
                         }

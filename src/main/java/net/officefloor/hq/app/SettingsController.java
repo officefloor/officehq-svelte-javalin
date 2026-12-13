@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
  * and the clerk limit (two decimals; null: no limit). A clerk may settle a claim only when its due
  * is at or below the limit (a due of n/a is within any limit); a steward settles anything. And the
  * floor (two decimals; 1.00 to start with): a claim's live due is at least the floor. And the terms
- * (whole days; 14 to start with): a claim is due by its date plus the terms.
+ * (whole days; 14 to start with): a claim is due by its date plus the terms. And the late percent
+ * (two decimals; 0.00 to start with): an overdue claim gains it of its figure every full 30 days.
  */
 public final class SettingsController {
 
@@ -25,6 +26,8 @@ public final class SettingsController {
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+    private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+    private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     static final int DEFAULT_TERMS = 14;
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
@@ -36,14 +39,14 @@ public final class SettingsController {
     }
 
     /** The settings to save; a key left null is not saved (and not recorded). */
-    public record SettingsForm(String clerkLimit, String floor, String terms) {
+    public record SettingsForm(String clerkLimit, String floor, String terms, String latePct) {
     }
 
     public record Role(String user, String role) {
     }
 
-    /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms. */
-    public record Settings(List<Role> roles, String clerkLimit, String floor, int terms) {
+    /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms, the late percent. */
+    public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct) {
     }
 
     public static void get(Context ctx) throws SQLException {
@@ -97,6 +100,13 @@ public final class SettingsController {
         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
         }
+        String lateText = form == null || form.latePct() == null ? null : form.latePct().trim();
+        if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
+            throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
+        }
+        // a blank late percent takes its default
+        BigDecimal latePct = lateText == null ? null
+                : lateText.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(lateText).setScale(2);
         // blank terms take their default
         Integer terms = termsText == null ? null
                 : termsText.isEmpty() ? DEFAULT_TERMS : Integer.valueOf(termsText);
@@ -132,6 +142,14 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=terms", "value=" + terms);
             }
+            if (latePct != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET late_pct = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, latePct);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=late-pct", "value=" + latePct.toPlainString());
+            }
             // the floor moves every live due, and with them the figures
             Rollup.audit(c, sheet, user, before);
             ctx.json(settings(c, sheet));
@@ -144,6 +162,16 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : DEFAULT_FLOOR;
+            }
+        }
+    }
+
+    /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
+    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT late_pct FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : DEFAULT_LATE_PCT;
             }
         }
     }
@@ -193,7 +221,8 @@ public final class SettingsController {
         }
         BigDecimal limit = clerkLimit(c, sheet);
         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
-                floor(c, sheet).toPlainString(), terms(c, sheet));
+                floor(c, sheet).toPlainString(), terms(c, sheet),
+                latePct(c, sheet).toPlainString());
     }
 
     private static String sheetId(Context ctx) {

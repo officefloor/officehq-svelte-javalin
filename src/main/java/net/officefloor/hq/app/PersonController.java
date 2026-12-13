@@ -202,11 +202,13 @@ public final class PersonController {
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                 for (ClaimController.Claim claim : current.claims()) {
                     boolean counts = claim.countsLive(current.held());
+                    // the statement binds the figure under the claim; its late charge stays live
                     BigDecimal figure = counts ? ClaimController.figure(c, sheet, current.grade(), claim) : null;
                     if (counts) {
                         counted++;
-                        if (figure != null) {
-                            total = total.add(figure);
+                        BigDecimal due = ClaimController.due(c, sheet, current.grade(), claim);
+                        if (due != null) {
+                            total = total.add(due);
                         }
                         fixed |= claim.settledDue() != null || (claim.stated() && claim.statedDue() != null);
                     }
