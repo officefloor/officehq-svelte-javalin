@@ -824,15 +824,25 @@ public final class ClaimController {
         ctx.json(new BulkSettleResult(counts[0], counts[1]));
     }
 
-    /**
-     * Apply one action to the selected claims, in list order, each in its own transaction: the
-     * counts of those that went through and those refused (including ids not on this sheet).
-     */
+    /** Apply one action to the selected claims by {@link #bulkApply}. */
     private static int[] bulkChange(Context ctx, Action action) throws SQLException {
-        String user = SessionController.user(ctx);
-        String sheet = sheetId(ctx);
         BulkForm form = ctx.bodyAsClass(BulkForm.class);
         List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+        return bulkApply(ctx, ids, (c, sheet, user, id) -> change(c, sheet, user, id, action, null));
+    }
+
+    /** One claim's change within a bulk action; refused by an HTTP exception. */
+    private interface ClaimStep {
+        void apply(Connection c, String sheet, String user, long id) throws SQLException;
+    }
+
+    /**
+     * Apply one step to the selected claims, in list order, each in its own transaction: the counts
+     * of those that went through and those refused (including ids not on this sheet).
+     */
+    private static int[] bulkApply(Context ctx, List<Long> ids, ClaimStep step) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
         // a viewer's bulk action goes through with nothing done: every selected claim is refused
         try (Connection c = Database.dataSource().getConnection()) {
             if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
@@ -860,7 +870,7 @@ public final class ClaimController {
         for (long id : ordered) {
             try {
                 // each claim in its own transaction: a refused one writes nothing
-                Database.inTransaction(c -> change(c, sheet, user, id, action, null));
+                Database.inTransaction(c -> step.apply(c, sheet, user, id));
                 done++;
             } catch (HttpResponseException e) {
                 refused++;
@@ -1161,6 +1171,18 @@ public final class ClaimController {
         long toId = form.personId();
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            ctx.json(move(c, sheet, user, id, toId, false));
+        });
+    }
+
+    /**
+     * Move one claim to a person with its audit records, by the rules of {@link #reassign}; refused by
+     * an HTTP exception. {@code samePerson}: a claim already the person's is moved (re-listed as their
+     * newest) rather than refused.
+     */
+    private static Claim move(Connection c, String sheet, String user, long id, long toId, boolean samePerson)
+            throws SQLException {
+        {
             if (!SettingsController.allowed(c, sheet, user, "reassign")) {
                 throw new ForbiddenResponse("Your role may not move a claim to another person");
             }
@@ -1189,7 +1211,7 @@ public final class ClaimController {
             if (!List.of("DRAFT", "OPEN", "PENDING").contains(current.status())) {
                 throw new ConflictResponse("A " + current.status() + " claim cannot be moved to another person");
             }
-            if (toId == current.personId()) {
+            if (toId == current.personId() && !samePerson) {
                 throw new BadRequestResponse("The claim is already this person's");
             }
             // a correction names a settled claim of its own person: it cannot move away from it
@@ -1223,9 +1245,32 @@ public final class ClaimController {
             fields.add("to=" + to);
             Audit.change("CLAIM_REASSIGNED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
-            ctx.json(claim.withLog(logOf(c, sheet, id))
-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)));
+            return claim.withLog(logOf(c, sheet, id))
+                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id));
+        }
+    }
+
+    public record BulkReassignForm(List<Long> claimIds, Long personId) {
+    }
+
+    public record BulkReassignResult(int reassigned, int refused) {
+    }
+
+    /**
+     * Move the selected claims to one person together, in list order, each by exactly the rules of
+     * moving one claim; each that cannot be moved is left as it is, counted as refused.
+     */
+    public static void bulkReassign(Context ctx) throws SQLException {
+        BulkReassignForm form = ctx.bodyAsClass(BulkReassignForm.class);
+        List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+        Long toId = form == null ? null : form.personId();
+        int[] counts = bulkApply(ctx, ids, (c, sheet, user, id) -> {
+            if (toId == null) {
+                throw new BadRequestResponse("Name the person to move the claims to");
+            }
+            move(c, sheet, user, id, toId, true);
         });
+        ctx.json(new BulkReassignResult(counts[0], counts[1]));
     }
 
     public record DeferForm(String until) {

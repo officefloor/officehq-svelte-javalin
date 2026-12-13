@@ -207,7 +207,7 @@ final class AsOf {
             return;
         }
         if (!isRead(ctx)) {
-            if (ctx.path().endsWith("/bulk-open") || ctx.path().endsWith("/bulk-settle")) {
+            if (ctx.path().endsWith("/bulk-open") || ctx.path().endsWith("/bulk-settle") || ctx.path().endsWith("/bulk-reassign")) {
                 return; // counted as all refused by the bulk action itself
             }
             throw new HttpResponseException(HttpStatus.CONFLICT.getCode(), "The sheet is shown as of a date");

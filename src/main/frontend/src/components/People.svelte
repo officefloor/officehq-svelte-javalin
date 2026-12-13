@@ -657,6 +657,37 @@
     }
   }
 
+  /** The person the selected claims are moved to, by id ('' until one is chosen). */
+  let bulkReassignTo = $state('');
+  let bulkReassigning = $state(false);
+  /** The last bulk move's counts; null while one runs or before any. */
+  let bulkReassignResult = $state<{ reassigned: number; refused: number } | null>(null);
+  let bulkReassignError = $state('');
+
+  /** Move every selected claim to the chosen person by the rules of moving one, in list order. */
+  async function bulkReassign(): Promise<void> {
+    if (bulkReassigning) return;
+    bulkReassignResult = null;
+    bulkReassignError = '';
+    if (bulkReassignTo === '') {
+      bulkReassignError = 'Choose the person to move the claims to.';
+      return;
+    }
+    bulkReassigning = true;
+    try {
+      const claimIds = shownPeople.flatMap((p) => p.claims.map((c) => c.id)).filter((id) => selectedClaims[id]);
+      const result = await postJson<{ reassigned: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/bulk-reassign`, { claimIds, personId: Number(bulkReassignTo) });
+      people = await getJson<Person[]>(base);
+      selectedClaims = {};
+      bulkReassignResult = result;
+    } catch {
+      bulkReassignError = 'The claims could not be moved.';
+    } finally {
+      bulkReassigning = false;
+    }
+  }
+
   /** The people on screen: retired people are left out unless "show retired" is on. */
   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -932,6 +963,17 @@
       <span>refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong></span>
     {/if}
     {#if bulkSettleError}<p data-testid="bulk-settle-error" role="alert">{bulkSettleError}</p>{/if}
+    <select data-testid="bulk-reassign-to" aria-label="Move selected to" bind:value={bulkReassignTo}
+      onchange={() => (bulkReassignError = '')}>
+      <option value="">Move to…</option>
+      {#each people as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+    </select>
+    <button type="button" data-testid="bulk-reassign" disabled={bulkReassigning} onclick={bulkReassign}>Move selected</button>
+    {#if bulkReassignResult}
+      <span>Moved <strong data-testid="bulk-reassigned">{bulkReassignResult.reassigned}</strong></span>
+      <span>refused <strong data-testid="bulk-reassign-refused">{bulkReassignResult.refused}</strong></span>
+    {/if}
+    {#if bulkReassignError}<p data-testid="bulk-reassign-error" role="alert">{bulkReassignError}</p>{/if}
   </div>
 
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
