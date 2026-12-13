@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, retirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -343,6 +343,23 @@
       personError = 'Could not retire the person.';
     } finally {
       retiring = false;
+    }
+  }
+
+  let unretiring = false;
+
+  async function unretire(): Promise<void> {
+    if (unretiring) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    unretiring = true;
+    try {
+      await unretirePerson(person.id);
+    } catch {
+      personError = 'Could not unretire the person: they are not retired.';
+    } finally {
+      unretiring = false;
     }
   }
 
@@ -926,6 +943,11 @@
       on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
     <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
       from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
+    <ul class="retirements">
+      {#each person.retirements ?? [] as r, i (i)}
+        <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+      {/each}
+    </ul>
     <span>Active <span data-testid="person-active">{isActive(person, claims) ? 'yes' : 'no'}</span></span>
     <span>Watched <span data-testid="person-watched">{person.watched ? 'yes' : 'no'}</span></span>
     <button type="button" data-testid="person-watch" onclick={watch}>{person.watched ? 'Unwatch' : 'Watch'}</button>
@@ -943,6 +965,7 @@
     <label>Retire from <input data-testid="person-retire-date" placeholder="yyyy-mm-dd" bind:value={retireDate}
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-retire" onclick={retire}>Retire</button>
+    <button type="button" data-testid="person-unretire" onclick={unretire}>Unretire</button>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
     <label>Statement as of <input data-testid="person-statement-asof" placeholder="yyyy-mm-dd" bind:value={statementAsOf}
       oninput={() => (personError = '')} /></label>

@@ -30,6 +30,9 @@ export type Person = {
   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
    *  bound by a statement) count in no live total. */
   holds: Hold[];
+  /** The person's past retirements, earliest from-date first: each from the date they were retired
+   *  from to the day they were unretired. A claim dated after its from and before its to is refused. */
+  retirements: Retirement[];
   /** The ids of the other people on the sheet this person has named as their patrons. */
   patrons: number[];
   /** The other names the person goes by, sorted as names are compared (ignoring case). Like names,
@@ -45,6 +48,9 @@ export type Person = {
 
 /** A hold from `from` to `to` (yyyy-mm-dd, both inclusive); a null `to` runs on without end. */
 export type Hold = { from: string; to: string | null };
+
+/** A past retirement from `from` to `to` (yyyy-mm-dd), the day the person was unretired. */
+export type Retirement = { from: string; to: string };
 
 /** Whether `date` (yyyy-mm-dd) falls within one of the person's holds. */
 export function heldOn(person: Person, date: string): boolean {
@@ -81,6 +87,14 @@ export const view = $state({ showRetired: false });
 export async function retirePerson(id: number, date: string): Promise<Person> {
   const sheet = session.sheet;
   const p = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }, session.user);
+  replace(sheet, p);
+  return p;
+}
+
+/** Unretires the person on the sheet's today; the store refuses anyone not retired. */
+export async function unretirePerson(id: number): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/unretire`, {}, session.user);
   replace(sheet, p);
   return p;
 }
