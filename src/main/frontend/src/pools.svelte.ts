@@ -2,11 +2,24 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 
-/** A pool member: a person of the sheet and their share percent (two decimals). A retired member
- *  (one with a retirement date set, whatever the date) counts 0.00 toward the pool's total. `cut` is
- *  their two-decimal cut of the sheet's pot, as the store works it out; null in an unbalanced pool or
- *  when the sheet has no pot. */
-export type PoolMember = { personId: number; name: string; share: string; retired: boolean; cut: string | null };
+/** A pool member: a person of the sheet (`personId`) or another pool (`pool`, its name), and their
+ *  share percent (two decimals). A retired member (a person with a retirement date set, whatever the
+ *  date) counts 0.00 toward the pool's total. `cut` is their two-decimal cut of the pool's pot, as the
+ *  store works it out; null in an unbalanced pool or when the pool has no pot. A pool that is a
+ *  member of none shares out the sheet's pot; one that is a member of another shares out its cut there. */
+export type PoolMember = {
+  personId: number | null;
+  pool: string | null;
+  name: string;
+  share: string;
+  retired: boolean;
+  cut: string | null;
+};
+
+/** A pool member's key, as it shows in its `data-testid`: the person's id, or `pool-<name>`. */
+export function memberKey(m: PoolMember): string {
+  return m.pool !== null ? `pool-${m.pool}` : String(m.personId);
+}
 
 /** A pool: `totalShare` is its members' shares added up (retired members' as 0.00), and it is
  *  `balanced` when that total is exactly 100.00. */
@@ -39,9 +52,14 @@ export async function addPool(name: string): Promise<void> {
   if (session.sheet === sheet && !pools.list.some((x) => x.name === p.name)) pools.list.push(p);
 }
 
-/** Adds a person to a pool with a share; the store refuses a person already in it or a bad share. */
-export async function addPoolMember(pool: string, personId: number, share: string): Promise<void> {
+/** Adds a person (`{ personId }`) or another pool (`{ memberPool }`) to a pool with a share; the store
+ *  refuses a member already in it, a bad share, and a pool nested against the rules. */
+export async function addPoolMember(
+  pool: string,
+  member: { personId: number } | { memberPool: string },
+  share: string,
+): Promise<void> {
   const sheet = session.sheet;
-  await postJson<void>(`${base(sheet)}/members`, { pool, personId, share }, session.user);
+  await postJson<void>(`${base(sheet)}/members`, { pool, ...member, share }, session.user);
   await loadPools(sheet);
 }
