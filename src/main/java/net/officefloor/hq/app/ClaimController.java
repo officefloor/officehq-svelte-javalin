@@ -891,7 +891,8 @@ public final class ClaimController {
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
             boolean bound = stated;
             Late late = Late.of(c, sheet);
-            due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
+            // A statement binds the due as shown, late charge included: it is frozen as it is.
+            due = bound ? statedDue : dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
                     lateStatus(status, waived(c, sheet, claimId)), f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
@@ -1609,9 +1610,12 @@ public final class ClaimController {
                 if (fixed != null) {
                     return fixed;
                 }
+                // A statement binds the due as shown, late charge included.
+                if (rs.getBoolean(5)) {
+                    return rs.getBigDecimal(6);
+                }
                 String grade = PersonController.gradeOn(c, rs.getLong(1), date);
-                BigDecimal figure = rs.getBoolean(5) ? rs.getBigDecimal(6)
-                        : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate, claimId);
+                BigDecimal figure = liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate, claimId);
                 Late late = Late.of(c, sheet);
                 // A deferred claim is not overdue: it gains no late charge (it is still floored).
                 return dueOf(figure, rs.getBigDecimal(2), rs.getBoolean(10) ? "DEFERRED" : lateStatus(status, rs.getBoolean(11)), date,

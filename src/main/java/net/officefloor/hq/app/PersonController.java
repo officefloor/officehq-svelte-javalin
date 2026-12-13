@@ -713,12 +713,14 @@ public final class PersonController {
                     boolean past = !rs.getDate(3).toLocalDate().isAfter(today);
                     anyFixed |= figure != null && (due != null || stated || otherGrade || past);
                     counted++;
-                    bound.put(id, figure);
-                    // The statement binds the rate figure (unfloored); the late charge keeps following today, and the floor is applied last.
+                    // The statement binds the due as shown, late charge and floor included (a figure
+                    // already bound stays as it is).
                     BigDecimal shown = due != null ? due
+                            : stated ? figure
                             : ClaimController.dueOf(figure, rs.getBigDecimal(2), ClaimController.lateStatus(status, rs.getBoolean(11)), rs.getDate(3).toLocalDate(),
                                     late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
                                     rs.getDate(8).toLocalDate(), late);
+                    bound.put(id, shown);
                     if (shown != null) {
                         total = total.add(shown);
                     }
@@ -778,10 +780,11 @@ public final class PersonController {
                     boolean past = !cl.date().isAfter(date);
                     anyFixed |= figure != null && (due != null || stated || otherGrade || past);
                     counted++;
-                    bound.put(id, figure);
                     BigDecimal shown = due != null ? due
+                            : stated ? figure
                             : ClaimController.dueOf(figure, cl.amount(), ClaimController.lateStatus(cl.status(), cl.waived()), cl.date(),
                                     late.lateFrom(grade, cl.date(), cl.dueBy()), cl.roundDate(), late);
+                    bound.put(id, shown);
                     if (shown != null) {
                         total = total.add(shown);
                     }

@@ -319,7 +319,9 @@ public final class Rollup {
                     // A claim dated under another grade than today's keeps its live figure too.
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
                     LocalDate lateFrom = late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate());
+                    // A statement binds the due as shown, late charge included.
                     BigDecimal shown = fixed != null ? fixed
+                            : stated ? figure
                             : ClaimController.dueOf(figure, amount, ClaimController.lateStatus(rs.getString(7), rs.getBoolean(12)), rs.getDate(3).toLocalDate(),
                                     lateFrom, rs.getDate(8).toLocalDate(), late);
                     // Claimed leaves out corrections: only claims that do not correct another add up.
@@ -459,7 +461,7 @@ public final class Rollup {
                             : liveDue(rates, grade,
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()),
                                     rs.getLong(12));
-                    if (fixed == null) {
+                    if (fixed == null && !rs.getBoolean(5)) {
                         figure = ClaimController.dueOf(figure, rs.getBigDecimal(2), ClaimController.lateStatus(rs.getString(7), rs.getBoolean(13)), rs.getDate(3).toLocalDate(),
                                 late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
                                 rs.getDate(8).toLocalDate(), late);

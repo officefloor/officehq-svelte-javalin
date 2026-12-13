@@ -169,8 +169,8 @@ function roundsHalfUp(c: Claim): boolean {
   return roundDate(c) < (settings.policyDate || session.today);
 }
 
-/** A claim's figure: the due fixed when it was settled, otherwise the rate figure its person's last
- *  statement bound it to, otherwise worked out from the rate of the grade the person had on the
+/** A claim's figure: the due fixed when it was settled, otherwise the due (late charge and floor
+ *  included) its person's last statement bound it to, otherwise worked out from the rate of the grade the person had on the
  *  claim's date, in force on that date, rounded as the policy date says (a due that is n/a stays n/a).
  *  It is not floored: the floor is applied last, after the late charge (see claimDueCents). */
 function figureCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
@@ -203,8 +203,8 @@ export function isReviewLate(c: Claim): boolean {
 
 /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
  *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded
- *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
- *  statement: it keeps following the sheet's today until settling freezes it into the due. A correction
+ *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. It follows the
+ *  sheet's today until a statement binds it (with the figure) or settling freezes it into the due. A correction
  *  gains none, and so does a claim whose late charge was waived. */
 function lateCents(c: Claim, person: Person, figure: bigint): bigint {
   if (c.waived || !isOverdue(c, person) || figure <= 0n) return 0n;
@@ -218,12 +218,13 @@ function lateCents(c: Claim, person: Person, figure: bigint): bigint {
   return cents;
 }
 
-/** A claim's due: a settled claim's fixed due; otherwise the greater of the sheet's floor in force on its
+/** A claim's due: a settled claim's fixed due; a stated claim's bound due; otherwise the greater of the sheet's floor in force on its
  *  date and its figure (see figureCents) with its late charge on top. A correction gains neither floor
  *  nor charge; n/a stays n/a. */
 export function claimDueCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
   const figure = figureCents(c, person, override);
-  if (figure === null || c.due !== null || isCorrection(c)) return figure;
+  // A statement binds the due as shown, late charge and floor included (see figureCents).
+  if (figure === null || c.due !== null || c.stated || isCorrection(c)) return figure;
   const charged = figure + lateCents(c, person, figure);
   const floor = hundredths(floorOn(c.date));
   return charged < floor ? floor : charged;
