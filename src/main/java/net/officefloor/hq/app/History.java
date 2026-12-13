@@ -46,24 +46,24 @@ final class History {
     // ---- claims ----
 
     private static final String CLAIM_COLUMNS =
-            "person_id, amount, claim_date, status, due, stated, stated_due, due_by, deferred_until, round_date";
+            "person_id, amount, claim_date, status, due, stated, stated_due, due_by, deferred_until, round_date, waived";
 
     private static void recordClaims(Connection c, String sheet, LocalDate today) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim_history (sheet_id, claim_id, made_on, " + CLAIM_COLUMNS + ") "
                         + "SELECT n.sheet_id, n.claim_id, n.made_on, n.person_id, n.amount, n.claim_date, n.status, n.due, "
-                        + "n.stated, n.stated_due, n.due_by, n.deferred_until, n.round_date "
+                        + "n.stated, n.stated_due, n.due_by, n.deferred_until, n.round_date, n.waived "
                         + "FROM (SELECT cl.sheet_id AS sheet_id, cl.id AS claim_id, CAST(? AS DATE) AS made_on, "
                         + "cl.person_id AS person_id, cl.amount AS amount, cl.claim_date AS claim_date, cl.status AS status, "
                         + "cl.due AS due, cl.stated AS stated, cl.stated_due AS stated_due, cl.due_by AS due_by, "
-                        + "cl.deferred_until AS deferred_until, " + ClaimController.ROUND_DATE + " AS round_date "
+                        + "cl.deferred_until AS deferred_until, " + ClaimController.ROUND_DATE + " AS round_date, cl.waived AS waived "
                         + "FROM claim cl WHERE cl.sheet_id = ?) n "
                         + "WHERE NOT EXISTS (SELECT 1 FROM claim_history h WHERE h.id = "
                         + "(SELECT MAX(l.id) FROM claim_history l WHERE l.sheet_id = n.sheet_id AND l.claim_id = n.claim_id) "
                         + "AND h.person_id = n.person_id AND h.amount = n.amount AND h.claim_date = n.claim_date "
                         + "AND h.status = n.status AND h.due IS NOT DISTINCT FROM n.due AND h.stated = n.stated "
                         + "AND h.stated_due IS NOT DISTINCT FROM n.stated_due AND h.due_by = n.due_by "
-                        + "AND h.deferred_until IS NOT DISTINCT FROM n.deferred_until AND h.round_date = n.round_date)")) {
+                        + "AND h.deferred_until IS NOT DISTINCT FROM n.deferred_until AND h.round_date = n.round_date AND h.waived = n.waived)")) {
             ps.setDate(1, Date.valueOf(today));
             ps.setString(2, sheet);
             ps.executeUpdate();
@@ -72,7 +72,8 @@ final class History {
 
     /** A claim as it stood. */
     record Claim(long id, long personId, BigDecimal amount, LocalDate date, String status, BigDecimal due,
-            boolean stated, BigDecimal statedDue, LocalDate dueBy, LocalDate deferredUntil, LocalDate roundDate) {
+            boolean stated, BigDecimal statedDue, LocalDate dueBy, LocalDate deferredUntil, LocalDate roundDate,
+            boolean waived) {
     }
 
     /** The sheet's claims as they stood at the end of the date, by id; a claim added later is missing. */
@@ -89,7 +90,7 @@ final class History {
                     claims.put(rs.getLong(1), new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3),
                             rs.getDate(4).toLocalDate(), rs.getString(5), rs.getBigDecimal(6), rs.getBoolean(7),
                             rs.getBigDecimal(8), rs.getDate(9).toLocalDate(), local(rs.getDate(10)),
-                            rs.getDate(11).toLocalDate()));
+                            rs.getDate(11).toLocalDate(), rs.getBoolean(12)));
                 }
             }
         }

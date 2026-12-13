@@ -301,7 +301,7 @@ public final class Rollup {
         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects, cl.id FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects, cl.id, cl.waived FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
             ps.setString(1, sheet);
@@ -320,7 +320,7 @@ public final class Rollup {
                     boolean otherGrade = !java.util.Objects.equals(grade, gradeOn(grades, person, today));
                     LocalDate lateFrom = late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate());
                     BigDecimal shown = fixed != null ? fixed
-                            : ClaimController.dueOf(figure, amount, rs.getString(7), rs.getDate(3).toLocalDate(),
+                            : ClaimController.dueOf(figure, amount, ClaimController.lateStatus(rs.getString(7), rs.getBoolean(12)), rs.getDate(3).toLocalDate(),
                                     lateFrom, rs.getDate(8).toLocalDate(), late);
                     // Claimed leaves out corrections: only claims that do not correct another add up.
                     if (rs.getObject(10) == null) {
@@ -427,7 +427,7 @@ public final class Rollup {
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + "), cl.id FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, " + STATUS_AT_END + ", (" + HELD_SQL + " OR " + RETIRED_SQL + "), cl.id, cl.waived FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
                         + "WHERE cl.sheet_id = ? AND NOT " + DEFERRED_SQL + (carried
                                 ? " AND cl.due_by < ? AND cl.due_by <= ? AND EXISTS (SELECT 1 FROM period hp WHERE hp.sheet_id = cl.sheet_id "
@@ -460,7 +460,7 @@ public final class Rollup {
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()),
                                     rs.getLong(12));
                     if (fixed == null) {
-                        figure = ClaimController.dueOf(figure, rs.getBigDecimal(2), rs.getString(7), rs.getDate(3).toLocalDate(),
+                        figure = ClaimController.dueOf(figure, rs.getBigDecimal(2), ClaimController.lateStatus(rs.getString(7), rs.getBoolean(13)), rs.getDate(3).toLocalDate(),
                                 late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
                                 rs.getDate(8).toLocalDate(), late);
                     }

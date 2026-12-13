@@ -7,7 +7,7 @@
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, waiveClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
@@ -552,6 +552,31 @@
       };
     } finally {
       reminding = false;
+    }
+  }
+
+  let waiving = false;
+
+  async function waive(c: Claim): Promise<void> {
+    if (waiving) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    waiving = true;
+    try {
+      await waiveClaim(c.id);
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? "Only a steward can waive a claim's late charge."
+          : e instanceof HttpError && e.status === 409
+          ? (c.waived ? "The claim's late charge is already waived."
+            : `A ${c.status} claim's late charge cannot be waived; only an OPEN or PENDING one's can.`)
+          : "Could not waive the claim's late charge.",
+      };
+    } finally {
+      waiving = false;
     }
   }
 
@@ -1153,7 +1178,7 @@
   </div>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -1182,6 +1207,8 @@
           <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
           <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
           <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
+          <td><span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span>
+            <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive</button></td>
           <td><span data-testid="claim-reminded">{c.reminded ?? ''}</span>
             <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button></td>
           <td>

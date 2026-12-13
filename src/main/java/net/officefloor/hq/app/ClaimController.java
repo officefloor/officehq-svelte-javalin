@@ -519,6 +519,15 @@ public final class ClaimController {
             }
             return;
         }
+        if ("waive".equals(ctx.pathParam("action"))) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                Map<String, Object> claim = waive(c, sheet, text(ctx.header("X-User")), claimId);
+                c.commit();
+                ctx.json(claim);
+            }
+            return;
+        }
         if ("remind".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
@@ -882,8 +891,8 @@ public final class ClaimController {
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
             boolean bound = stated;
             Late late = Late.of(c, sheet);
-            due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount, status,
-                    f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
+            due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
+                    lateStatus(status, waived(c, sheet, claimId)), f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
             BigDecimal threshold = SettingsController.history(c, sheet).proofThresholdOf(grade, f.date);
@@ -1188,7 +1197,8 @@ public final class ClaimController {
         LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
         String grade = PersonController.gradeOn(c, personId, f.date);
         Late late = Late.of(c, sheet);
-        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount, "OPEN", f.date,
+        BigDecimal due = dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
+                lateStatus("OPEN", waived(c, sheet, claimId)), f.date,
                 late.lateFrom(grade, f.date, dueBy), roundDate, late);
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
@@ -1342,6 +1352,79 @@ public final class ClaimController {
         fields.add("text=" + commentText);
         Audit.change("COMMENT_ADDED", sheet, user, fields.toArray(String[]::new));
         return read(c, sheet, claimId);
+    }
+
+    /** The statuses a claim's late charge may be waived in. */
+    private static final Set<String> WAIVABLE = Set.of("OPEN", "PENDING");
+
+    /**
+     * A steward waives an OPEN or PENDING claim's late charge inside the caller's transaction: from then
+     * on it bears no late charge, whatever its overdue state. Refuses anyone but a steward, a claim in
+     * any other status and one already waived. Writes CLAIM_WAIVED naming the claim.
+     */
+    private static Map<String, Object> waive(Connection c, String sheet, String user, long claimId)
+            throws SQLException {
+        String personName;
+        Fields f;
+        String status;
+        String number;
+        boolean waived;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.waived "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personName = rs.getString(1);
+                f = new Fields(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getString(7));
+                status = rs.getString(5);
+                number = rs.getString(6);
+                waived = rs.getBoolean(8);
+            }
+        }
+        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("Only a steward can waive a claim's late charge", Map.of("reason", "NOT_STEWARD"));
+        }
+        if (!WAIVABLE.contains(status)) {
+            throw new ConflictResponse("A " + status + " claim's late charge cannot be waived");
+        }
+        if (waived) {
+            throw new ConflictResponse("The claim's late charge is already waived", Map.of("reason", "ALREADY_WAIVED"));
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ? AND status = ? AND NOT waived")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            ps.setString(3, status);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        audit("CLAIM_WAIVED", sheet, user, personName, f, number);
+        return read(c, sheet, claimId);
+    }
+
+    /** Whether a claim's late charge is waived. */
+    static boolean waived(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT waived FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /**
+     * The status a claim's late charge is judged by (see {@link #withLate}): a waived claim's is
+     * {@code WAIVED}, which bears none; any other claim's is its own.
+     */
+    static String lateStatus(String status, boolean waived) {
+        return waived ? "WAIVED" : status;
     }
 
     /** The statuses a claim may be reminded in. */
@@ -1512,7 +1595,7 @@ public final class ClaimController {
     private static BigDecimal shownDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ROUND_DATE + ", cl.due_by, " + Rollup.DEFERRED_SQL + " FROM claim cl WHERE cl.id = ? AND cl.sheet_id = ?")) {
+                        + ROUND_DATE + ", cl.due_by, " + Rollup.DEFERRED_SQL + ", cl.waived FROM claim cl WHERE cl.id = ? AND cl.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1531,7 +1614,7 @@ public final class ClaimController {
                         : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate, claimId);
                 Late late = Late.of(c, sheet);
                 // A deferred claim is not overdue: it gains no late charge (it is still floored).
-                return dueOf(figure, rs.getBigDecimal(2), rs.getBoolean(10) ? "DEFERRED" : status, date,
+                return dueOf(figure, rs.getBigDecimal(2), rs.getBoolean(10) ? "DEFERRED" : lateStatus(status, rs.getBoolean(11)), date,
                         late.lateFrom(grade, date, rs.getDate(9).toLocalDate()), roundDate, late);
             }
         }
@@ -1591,11 +1674,12 @@ public final class ClaimController {
         Map<Long, String> splitFrom = new java.util.HashMap<>();
         Map<Long, String> lockedBy = new java.util.HashMap<>();
         java.util.Set<Long> late = new java.util.HashSet<>();
+        java.util.Set<Long> waivedIds = new java.util.HashSet<>();
         Map<Long, String> reminded = new java.util.HashMap<>();
         Map<Long, String> refs = new java.util.HashMap<>();
         Map<Long, String> tagsOf = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, waived FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1612,6 +1696,9 @@ public final class ClaimController {
                     }
                     if (rs.getBoolean(6)) {
                         late.add(rs.getLong(1));
+                    }
+                    if (rs.getBoolean(10)) {
+                        waivedIds.add(rs.getLong(1));
                     }
                     java.sql.Date remindedOn = rs.getDate(7);
                     if (remindedOn != null) {
@@ -1635,6 +1722,7 @@ public final class ClaimController {
             claim.put("splitFrom", splitFrom.get((Long) claim.get("id")));
             claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
             claim.put("lateEntry", late.contains((Long) claim.get("id")));
+            claim.put("waived", waivedIds.contains((Long) claim.get("id")));
             claim.put("reminded", reminded.get((Long) claim.get("id")));
             claim.put("reviewOn", reviewOn.get((Long) claim.get("id")));
             claim.put("ref", refs.get((Long) claim.get("id")));

@@ -205,9 +205,9 @@ export function isReviewLate(c: Claim): boolean {
  *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded
  *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
  *  statement: it keeps following the sheet's today until settling freezes it into the due. A correction
- *  gains none. */
+ *  gains none, and so does a claim whose late charge was waived. */
 function lateCents(c: Claim, person: Person, figure: bigint): bigint {
-  if (!isOverdue(c, person) || figure <= 0n) return 0n;
+  if (c.waived || !isOverdue(c, person) || figure <= 0n) return 0n;
   const from = lateFrom(c, person);
   const periods = Math.floor(daysBetween(from, session.today) / 30);
   let cents = 0n;

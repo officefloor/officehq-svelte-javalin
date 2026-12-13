@@ -687,7 +687,7 @@ public final class PersonController {
         List<Long> unbound = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.id, cl.amount, cl.claim_date, cl.status, cl.due, cl.stated, cl.stated_due, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, " + Rollup.COUNTS + " FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, " + Rollup.COUNTS + ", cl.waived FROM claim cl "
                         + "WHERE cl.person_id = ? AND cl.sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
@@ -716,7 +716,7 @@ public final class PersonController {
                     bound.put(id, figure);
                     // The statement binds the rate figure (unfloored); the late charge keeps following today, and the floor is applied last.
                     BigDecimal shown = due != null ? due
-                            : ClaimController.dueOf(figure, rs.getBigDecimal(2), status, rs.getDate(3).toLocalDate(),
+                            : ClaimController.dueOf(figure, rs.getBigDecimal(2), ClaimController.lateStatus(status, rs.getBoolean(11)), rs.getDate(3).toLocalDate(),
                                     late.lateFrom(grade, rs.getDate(3).toLocalDate(), rs.getDate(9).toLocalDate()),
                                     rs.getDate(8).toLocalDate(), late);
                     if (shown != null) {
@@ -780,7 +780,7 @@ public final class PersonController {
                     counted++;
                     bound.put(id, figure);
                     BigDecimal shown = due != null ? due
-                            : ClaimController.dueOf(figure, cl.amount(), cl.status(), cl.date(),
+                            : ClaimController.dueOf(figure, cl.amount(), ClaimController.lateStatus(cl.status(), cl.waived()), cl.date(),
                                     late.lateFrom(grade, cl.date(), cl.dueBy()), cl.roundDate(), late);
                     if (shown != null) {
                         total = total.add(shown);
@@ -1855,10 +1855,10 @@ public final class PersonController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, opened_by, due_by, due, "
                                 + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
-                                + "corrects, split_from, stated, stated_due, escalated) "
+                                + "corrects, split_from, stated, stated_due, escalated, waived) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, proofs, "
                                 + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
-                                + "stated, stated_due, escalated "
+                                + "stated, stated_due, escalated, waived "
                                 + "FROM claim WHERE id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     for (Moved m : claims) {
