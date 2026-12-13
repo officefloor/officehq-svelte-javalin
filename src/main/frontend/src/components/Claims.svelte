@@ -179,7 +179,7 @@
     today: string | null;
     /** The sheet's policy date ('' when blank: the sheet's today); it decides how a claim rounds. */
     policyDate: string;
-    /** The name of the period whose dates contain a date, or '' when none does. */
+    /** The name of the period whose dates contain a date (a claim's due-by), or '' when none does. */
     periodFor: (date: string) => string;
     onsaved: (claim: Claim) => void;
     /** Whether a claim is selected for a bulk action. */
@@ -217,7 +217,7 @@
           : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be moved to another person.`
           : err instanceof HttpError && err.status === 423
-          ? 'The claim is dated in a closed period.'
+          ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 422
           ? 'That person is retired before the claim\'s date.'
           : 'The claim could not be moved.';
@@ -271,7 +271,7 @@
           : err instanceof HttpError && err.status === 400 && action === 'reject'
           ? 'Give a reason to reject the claim.'
           : err instanceof HttpError && err.status === 423
-          ? 'The claim is dated in a closed period.'
+          ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 422
           ? 'The claim\'s due is above the proof threshold: add a proof first.'
           : err instanceof HttpError && err.status === 409 && action === 'settle' && deferred(claim, today)
@@ -308,7 +308,7 @@
     } catch (err) {
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 423
-          ? 'The claim is dated in a closed period.'
+          ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 409
           ? 'Only an OPEN claim can be deferred.'
           : err instanceof HttpError && err.status === 400
@@ -340,7 +340,7 @@
         err instanceof HttpError && err.status === 403
           ? 'Only a steward can re-date a claim.'
           : err instanceof HttpError && err.status === 423
-          ? 'The claim or its new date is in a closed period.'
+          ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 422
           ? 'The new date is after the person\'s retirement.'
           : err instanceof HttpError && err.status === 409
@@ -375,7 +375,7 @@
     } catch (err) {
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 423
-          ? 'The claim is dated in a closed period.'
+          ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 409
           ? 'Only an OPEN claim that is not deferred can be split.'
           : err instanceof HttpError && err.status === 403
@@ -398,7 +398,7 @@
     } catch (err) {
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 423
-          ? 'The claim is dated in a closed period.'
+          ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim takes no more proofs.`
           : 'The proof could not be added.';
@@ -418,7 +418,7 @@
         err instanceof HttpError && err.status === 403
           ? 'Only a steward may re-settle a claim.'
           : err instanceof HttpError && err.status === 423
-          ? 'The claim is dated in a closed period.'
+          ? 'The claim is due in a closed period.'
           : err instanceof HttpError && err.status === 409
           ? 'Only a SETTLED claim can be re-settled.'
           : 'The claim could not be re-settled.';
@@ -478,7 +478,7 @@
           : err instanceof HttpError && err.status === 423 && err.body !== null
           ? 'Another user is editing this claim: it is locked until they save or cancel.'
           : err instanceof HttpError && err.status === 423
-          ? 'The claim is dated in a closed period: it cannot be edited.'
+          ? 'The claim is due in a closed period: it cannot be edited.'
           : err instanceof HttpError && err.status === 409
           ? 'Only a DRAFT claim can be edited; void it and add a new one.'
           : 'The claim\'s editor could not be opened.';
@@ -538,7 +538,7 @@
       }
       error =
         err instanceof HttpError && err.status === 423
-          ? 'A claim dated in a closed period cannot be added or changed.'
+          ? 'A claim due in a closed period cannot be added or changed.'
           : err instanceof HttpError && err.status === 422
           ? 'The person is retired: a claim dated after their retirement date is refused.'
           : err instanceof HttpError && err.status === 400 && cents(amount) < 0
@@ -577,7 +577,7 @@
       <span>#<span data-testid="claim-number">{claim.number ?? ''}</span></span>
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
-      <span>Period <span data-testid="claim-period">{periodFor(claim.date)}</span></span>
+      <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>

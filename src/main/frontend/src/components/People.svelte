@@ -227,13 +227,13 @@
   }
 
   /**
-   * A person's live due-total for a period in cents: the due shown now of their claims dated in it
+   * A person's live due-total for a period in cents: the due shown now of their claims due by a day in it
    * that counted at the end of its last day.
    */
   function personPeriodLive(p: Person, period: Period): number {
     let sum = 0;
     for (const c of p.claims) {
-      if (c.date < period.from || c.date > period.to || !countsAtEnd(p, c, period)) continue;
+      if (c.dueBy < period.from || c.dueBy > period.to || !countsAtEnd(p, c, period)) continue;
       sum += claimDue(p, c) ?? 0;
     }
     return sum;

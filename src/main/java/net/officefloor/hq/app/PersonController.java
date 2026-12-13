@@ -147,10 +147,14 @@ public final class PersonController {
             SheetController.ensure(c, sheet, user);
             ClaimController.Valid claim = ClaimController.validate(
                     new ClaimController.ClaimForm(body.amount(), null, ""), SettingsController.claimDefaultDate(c, sheet));
-            PeriodController.refuseIfClosed(c, sheet, claim.date());
+            Long found = idByName(c, sheet, form.name());
+            // a person added here has grade A and no own terms
+            PeriodController.refuseIfClosed(c, sheet, found != null
+                    ? ClaimController.dueByFor(c, sheet, found, claim.date())
+                    : claim.date().plusDays(SettingsController.termsFor(c, sheet, "A", claim.date())));
             // quick-add names no claim to correct, so a negative amount is refused
             ClaimController.refuseBadCorrection(c, sheet, null, claim);
-            Long id = idByName(c, sheet, form.name());
+            Long id = found;
             String name;
             if (id == null) {
                 Person added = insert(c, sheet, user, form);

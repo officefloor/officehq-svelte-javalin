@@ -24,8 +24,8 @@ import java.util.Map;
 /**
  * The sheet's periods: a name (unique on the sheet, without regard to case) and a from and to date,
  * inclusive, with no two periods overlapping. A claim belongs to the period whose dates contain its
- * date, or to none; the screen works that out, and each open period's due-total, from these dates.
- * A closed period keeps the due-total it had when it was closed, and no claim dated in it can be
+ * due-by (as fixed when it was added), or to none; the screen works that out, and each open period's due-total, from these dates.
+ * A closed period keeps the due-total it had when it was closed, and no claim due by a day in it can be
  * added, edited, opened, settled or voided (refused with 423 Locked). A steward can reopen a closed
  * period, which makes its due-total live again. Closing also fixes each person's due-total for the
  * period (a person added later has none: 0.00), and the period's fixed due-total is their sum.
@@ -380,7 +380,7 @@ public final class PeriodController {
 
     /**
      * Each person's due-total for a period as the screen shows it, by person id: the due shown now of
-     * their claims dated in it that counted at the end of its last day.
+     * their claims due by a day in it that counted at the end of its last day.
      */
     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
@@ -395,7 +395,7 @@ public final class PeriodController {
                 while (rs.next()) {
                     BigDecimal total = BigDecimal.ZERO.setScale(2);
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
-                        LocalDate date = LocalDate.parse(claim.date());
+                        LocalDate date = LocalDate.parse(claim.dueBy());
                         if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()),
                                 PersonController.retiredOn(retiredFrom.get(rs.getLong(1)), today))) {
                             continue;
