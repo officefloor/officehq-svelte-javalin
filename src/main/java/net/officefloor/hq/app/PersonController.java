@@ -431,7 +431,7 @@ public final class PersonController {
      * would: the version raised, the grade recorded, PERSON_EDITED and the rollup lines. Answers the
      * person as saved.
      */
-    private static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
+    static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
             LocalDate from, String grade) throws SQLException {
         return gradeOne(c, sheet, user, personId, from, grade, true);
     }

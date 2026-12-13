@@ -1,7 +1,8 @@
 // The grades of the active sheet and which of them are retired. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import type { Grade } from './people.svelte';
+import { loadPeople, type Grade } from './people.svelte';
+import { loadClaims } from './claims.svelte';
 
 /** `retired` lists the sheet's retired grades: one cannot be chosen for a new person or in an edit. */
 export const grades = $state({ sheet: '', retired: [] as Grade[] });
@@ -33,4 +34,14 @@ export async function retireGrade(grade: Grade): Promise<void> {
   if (session.sheet === sheet && !grades.retired.includes(grade)) {
     grades.retired = [...grades.retired, grade].sort();
   }
+}
+
+/** A steward merges `from` into `into`: everyone whose grade in force today is `from` is given
+ *  `into` from the sheet's today. Answers how many people were changed; the people and claims are
+ *  re-read. */
+export async function mergeGrade(from: Grade, into: Grade): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ merged: number }>(`${base(sheet)}/merge`, { from, into }, session.user);
+  if (session.sheet === sheet) await Promise.all([loadPeople(sheet), loadClaims(sheet)]);
+  return r.merged;
 }
