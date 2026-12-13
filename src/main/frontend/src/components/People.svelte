@@ -359,11 +359,22 @@
       .join(', ');
   }
 
-  /** A person's backing in cents: their patrons' due-totals added up, skipping n/a; 0 with none. */
+  /**
+   * A person's backing in cents: the sum of their patrons' settled figures over their SETTLED claims
+   * dated within the 90 days up to and including the sheet's today (each at its frozen figure); 0 with none.
+   */
   function backing(person: Person): number {
+    const today = session.today;
+    if (!today) return 0;
+    const since = addDays(today, -89);
     return person.patrons.reduce((sum, id) => {
       const patron = people.find((p) => p.id === id);
-      return sum + (patron ? (dueTotal(patron) ?? 0) : 0);
+      if (!patron) return sum;
+      return patron.claims.reduce(
+        (s, c) => s + (c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= today
+          ? cents(c.settledDue) : 0),
+        sum,
+      );
     }, 0);
   }
 
