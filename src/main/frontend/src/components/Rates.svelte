@@ -2,9 +2,10 @@
   /**
    * A grade's rate on the sheet: a percent with two decimals ("12.50"), in force from its from-date
    * (YYYY-MM-DD; null: from the beginning of time) until the grade's next one, or through its to-date
-   * (null: no end).
+   * (null: no end). `version` is how many versions it has had (setting it again keeps the old value as
+   * an older version); the rate shown and in force is the newest.
    */
-  export type Rate = { grade: string; rate: string; from: string | null; to: string | null };
+  export type Rate = { grade: string; rate: string; from: string | null; to: string | null; version?: number | null };
 
   /**
    * The grade's rate in force on a date: the one with the latest from-date on or before it, or null;
@@ -217,6 +218,7 @@
         <span data-testid="rate-grade">{r.grade}</span> from {r.from ?? 'start'}:
         <span data-testid="rate-pct">{r.rate}</span>
         {#if r.to !== null}through <span data-testid="rate-to">{r.to}</span>{/if}
+        {#if r.version != null}(version <span data-testid="rate-version">{r.version}</span>){/if}
       </li>
     {/each}
   </ul>
