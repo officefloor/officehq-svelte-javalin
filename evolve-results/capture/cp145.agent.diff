@@ -1,0 +1,218 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index e9f3f99..2d54e1f 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -279,3 +279,15 @@ export async function bulkReassign(ids: number[], personId: number): Promise<{ r
+   }
+   return res;
+ }
++
++/** Re-dates the selected claims to `date` (yyyy-mm-dd) together; the store re-dates each it can, in
++ *  list order, by the rules of re-dating one claim, and leaves the rest. */
++export async function bulkRedate(ids: number[], date: string): Promise<{ redated: number; refused: number }> {
++  const sheet = session.sheet;
++  const res = await postJson<{ redated: number; refused: number }>(`${base(sheet)}/claims/redate`, { ids, date }, session.user);
++  if (session.sheet === sheet) {
++    selectedClaims.clear();
++    await loadClaims(sheet);
++  }
++  return res;
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9cd4358..de41e34 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import {
+     people, view, SORT_KEYS, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
+   } from '../people.svelte';
+-  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
++  import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate } from '../claims.svelte';
+   import { loadRates, personDueCents, claimDueCents, showDue } from '../rates.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import Rates from './Rates.svelte';
+@@ -141,6 +141,9 @@
+     reassignTo = '';
+     reassignResult = null;
+     reassignError = '';
++    redateDate = '';
++    redateResult = null;
++    redateError = '';
+     bulkGradeValue = 'A';
+     bulkGradeFrom = '';
+     bulkGraded = null;
+@@ -195,6 +198,31 @@
+     }
+   }
+ 
++  // The last bulk re-date's counts; gone while one runs.
++  let redateDate = $state('');
++  let redateResult = $state<{ redated: number; refused: number } | null>(null);
++  let redateError = $state('');
++  let redateRunning = false;
++
++  async function redateSelected(): Promise<void> {
++    if (redateRunning) return;
++    redateResult = null;
++    redateError = '';
++    const date = redateDate.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      redateError = 'Type the new date as yyyy-mm-dd.';
++      return;
++    }
++    redateRunning = true;
++    try {
++      redateResult = await bulkRedate([...selectedClaims], date);
++    } catch {
++      redateError = 'Could not re-date the selected claims.';
++    } finally {
++      redateRunning = false;
++    }
++  }
++
+   // The last bulk settle's counts; gone while one runs.
+   let settleResult = $state<{ settled: number; refused: number } | null>(null);
+   let settleError = $state('');
+@@ -604,6 +632,17 @@
+     {#if reassignError}<span data-testid="bulk-reassign-error" role="alert">{reassignError}</span>{/if}
+   </p>
+ 
++  <p>
++    <label>Re-date to <input data-testid="bulk-redate-date" placeholder="yyyy-mm-dd" bind:value={redateDate}
++      oninput={() => (redateError = '')} /></label>
++    <button type="button" data-testid="bulk-redate" onclick={redateSelected}>Re-date selected ({selectedClaims.size})</button>
++    {#if redateResult}
++      Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
++      refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong>
++    {/if}
++    {#if redateError}<span data-testid="bulk-redate-error" role="alert">{redateError}</span>{/if}
++  </p>
++
+   <p oninput={() => (bulkGradeError = '')}>
+     <label>Grade
+       <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index bdddfb9..cf73710 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -96,6 +96,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
+             config.routes.get("/api/sheets/{id}/claims/settle-batch", AsOf.read(ClaimController::lastSettleBatch));
+             config.routes.post("/api/sheets/{id}/claims/reassign", ClaimController::bulkReassign);
++            config.routes.post("/api/sheets/{id}/claims/redate", ClaimController::bulkRedate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+@@ -128,7 +129,7 @@ public class Application {
+         }).start(port);
+     }
+ 
+-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "people/grade", "people/retire");
++    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "claims/redate", "people/grade", "people/retire");
+ 
+     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+@@ -147,7 +148,7 @@ public class Application {
+         }
+     }
+ 
+-    private static final java.util.Set<String> ARCHIVED_PASSES = java.util.Set.of("load", "archive", "claims/open", "claims/settle", "claims/reassign");
++    private static final java.util.Set<String> ARCHIVED_PASSES = java.util.Set.of("load", "archive", "claims/open", "claims/settle", "claims/reassign", "claims/redate");
+ 
+     private static void refuseArchived(Context ctx) throws java.sql.SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d6b7089..83f0406 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1582,6 +1582,49 @@ public final class ClaimController {
+         ctx.json(Map.of("reassigned", done, "refused", refused));
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/redate {ids, date} — re-dates the given claims together. Each is
++     * re-dated in list order (people in list order, newest claim first within a person) by the rules
++     * of re-dating it alone, each in its own transaction with its own audit lines; one that cannot be
++     * re-dated is left as it is. Answers how many were re-dated and how many were refused.
++     */
++    public static void bulkRedate(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        String user = text(ctx.header("X-User"));
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        LocalDate newDate;
++        try {
++            newDate = LocalDate.parse(text(body.get("date")), ISO_DATE);
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("The new date must be yyyy-mm-dd");
++        }
++        Object raw = body.get("ids");
++        if (!(raw instanceof List<?> given)) {
++            throw new BadRequestResponse("The claims are required");
++        }
++        Set<Long> wanted = new java.util.HashSet<>();
++        for (Object o : given) {
++            wanted.add(id(text(o), "No such claim"));
++        }
++        List<Long> ordered = listOrder(sheet, wanted);
++        int done = 0;
++        int refused = wanted.size() - ordered.size();
++        for (long claimId : ordered) {
++            try (Connection c = Database.dataSource().getConnection()) {
++                c.setAutoCommit(false);
++                try {
++                    redate(c, sheet, user, claimId, newDate);
++                    c.commit();
++                    done++;
++                } catch (io.javalin.http.HttpResponseException e) {
++                    c.rollback();
++                    refused++;
++                }
++            }
++        }
++        ctx.json(Map.of("redated", done, "refused", refused));
++    }
++
+     /**
+      * Moves one claim to person {@code toId} inside the caller's transaction, writing CLAIM_REASSIGNED
+      * and the rollup; refuses (writing nothing) a move its status, period, user or the person does not
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 43c2339..3c44228 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -407,6 +407,16 @@ public final class PersonController {
+      */
+     private static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
+             LocalDate from, String grade) throws SQLException {
++        return gradeOne(c, sheet, user, personId, from, grade, true);
++    }
++
++    /**
++     * As {@link #gradeOne(Connection, String, String, long, LocalDate, String)}; {@code always}: false
++     * records the grade only when it differs from the person's current one, as the person form does
++     * when no from-date is given.
++     */
++    private static Map<String, Object> gradeOne(Connection c, String sheet, String user, long personId,
++            LocalDate from, String grade, boolean always) throws SQLException {
+         Rollup.Snapshot before = Rollup.before(c, sheet);
+         Map<String, Object> current = find(c, sheet, personId);
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -415,7 +425,9 @@ public final class PersonController {
+             ps.setString(2, sheet);
+             ps.executeUpdate();
+         }
+-        recordGrade(c, sheet, personId, from, grade);
++        if (always || !grade.equals(current.get("grade"))) {
++            recordGrade(c, sheet, personId, from, grade);
++        }
+         Map<String, Object> saved = find(c, sheet, personId);
+         Audit.change("PERSON_EDITED", sheet, user, "name=" + current.get("name"),
+                 "grade=" + saved.get("grade"));
+@@ -448,7 +460,7 @@ public final class PersonController {
+                 if (find(c, sheet, personId) == null) {
+                     throw new NotFoundResponse("No such person");
+                 }
+-                Map<String, Object> saved = gradeOne(c, sheet, user, personId, SheetController.today(c, sheet), grade);
++                Map<String, Object> saved = gradeOne(c, sheet, user, personId, SheetController.today(c, sheet), grade, false);
+                 c.commit();
+                 ctx.json(saved);
+             } catch (RuntimeException | SQLException e) {

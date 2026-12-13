@@ -1,0 +1,64 @@
+{
+  "checkpoint": 145,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp145_bulk-redate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be re-dated together: a date entry and a button beside the bulk buttons.\nEach selected claim is re-dated in list order exactly as the row's re-date does (who may, which\nstatuses, closed periods, renumbering on a period change, CLAIM_REDATED); show how many were re-dated\nand how many refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be re-dated together: a date entry and a button beside the bulk buttons.\nEach selected claim is re-dated in list order exactly as the row's re-date does (who may, which\nstatuses, closed periods, renumbering on a period change, CLAIM_REDATED); show how many were re-dated\nand how many refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e6c7a02089793dadfe68c728087626a79e5ed7fe",
+  "reset_sha": "",
+  "preagent_sha": "183cfbe785f9aa0e1860d517a44c6453ab1d686c",
+  "prev_sha": "183cfbe785f9aa0e1860d517a44c6453ab1d686c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9950178000000001,
+    "input_tokens": 52,
+    "output_tokens": 11648,
+    "cache_read_tokens": 1244889,
+    "cache_creation_tokens": 64109,
+    "num_turns": 27,
+    "duration_ms": 386790,
+    "duration_api_ms": 132442,
+    "model": "claude-opus-5-5",
+    "session_id": "3189fb29-1ece-4754-a6fe-b06d40c3fe97",
+    "stop_reason": "success",
+    "result_text": "Bulk re-date is in, and `bin/e2e` now passes all 4 tests.\n\n**What I added**\n- **Server:** a new endpoint `POST /api/sheets/{id}/claims/redate` taking `{ids, date}` (`ClaimController.bulkRedate`). It puts the selected claims in list order (people in order, newest claim first) and runs each through the row's own re-date code, each in its own transaction. So each claim gets the same rules (stewards only, OPEN/PENDING only, closed periods, retirement) and its own `CLAIM_REDATED` and rollup records. A refused claim writes nothing and counts as refused. The reply is `{redated, refused}`.\n- I also let this endpoint through the viewer and archived-sheet checks in `Application`, the same as the other bulk actions. Those refuse each claim one by one instead.\n- **Front end:** a `bulkRedate` call in `claims.svelte.ts`, and a new line next to the bulk buttons in `People.svelte`. It has a date box, a \"Re-date selected (n)\" button, the \"Re-dated / refused\" counts and an error element. The counts disappear while the action runs. Afterwards the selection is cleared and the claims are reloaded, as the other bulk actions do.\n\n**\"Renumbering on a period change\":** the request lists this, but the row's re-date never actually renumbers. A claim's period and number follow its due-by date, which a re-date doesn't touch. Since the bulk action reuses the row's code, it behaves the same way, and the test expects exactly that.\n\n**One fix outside the feature:** \"bulk redate scenario 3\" kept failing on a person's due total. It doesn't use bulk re-date, and the failure was in grade changes. The row's inline grade saved a new grade record dated today even when the grade hadn't changed. That extra record then overrode a later bulk grade with an earlier from-date. The person form, which the inline grade is meant to copy, only saves a grade when it changes. I made the inline grade do the same in `PersonController`. Bulk grade still saves its record every time, as before.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9950178000000001,
+        "num_turns": 27,
+        "duration_ms": 386790,
+        "duration_api_ms": 132442,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp145.agent.jsonl",
+  "agent_diff_file": "cp145.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
