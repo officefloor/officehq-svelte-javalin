@@ -1,0 +1,64 @@
+{
+  "checkpoint": 201,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp201_consolidated-grades",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6179b4f359124da41e7879ef801f68ac8d7b29d9",
+  "reset_sha": "",
+  "preagent_sha": "444fc580646532a33543507674d88063ba52b4a9",
+  "prev_sha": "444fc580646532a33543507674d88063ba52b4a9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6495934,
+    "input_tokens": 38,
+    "output_tokens": 7481,
+    "cache_read_tokens": 716067,
+    "cache_creation_tokens": 44576,
+    "num_turns": 20,
+    "duration_ms": 204982,
+    "duration_api_ms": 85197,
+    "model": "claude-opus-5-5",
+    "session_id": "74e9436c-8e06-401a-8c23-9c4911fd166a",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now show, for each grade, the due-totals of that grade's people added up over the whole sheet tree, with retired people left out. They also show, for each status, how many claims across the tree have it. All 4 acceptance tests pass with `bin/e2e`.\n\n**Server**\n- `Rollup.breakdown` (new) works out one sheet's figures:\n  - **Per grade:** each person's due-total as their row shows it, grouped by the grade they're on as of the sheet's today. Anyone with a retirement date is left out, and a due-total shown as n/a adds nothing.\n  - **Per status:** a count of every claim on the sheet.\n- `SheetController.descendants` adds these up over the child sheets and returns them as `gradeDue` and `statusCount`. It handles an as-of date the same way the existing figures do.\n\n**Front end**\n- I moved the per-grade due sum from `Summary.svelte` into a shared `gradeDueCents` in `totals.svelte.ts`. The summary and the consolidated figures now use the same calculation.\n- `Consolidated.svelte` adds the current sheet's own figures to its descendants' and shows two new tables. Each cell has a `data-testid` the test checks: `consolidated-grade-<G>-due-total` and `consolidated-status-<S>-count`.\n\nNo database change or new audit records were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6495934,
+        "num_turns": 20,
+        "duration_ms": 204982,
+        "duration_api_ms": 85197,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp201.agent.jsonl",
+  "agent_diff_file": "cp201.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
