@@ -1,0 +1,98 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 62258159..c7816032 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -471,6 +471,28 @@
+     }
+   }
+ 
++  /** The grade chosen in each row's inline select, by person id (unset: the grade the row shows). */
++  let inlineGrades = $state<Record<number, string>>({});
++  let inlineGrading = $state<number | null>(null);
++
++  /** Save the grade chosen on the person's row from the sheet's today; the stored person replaces the row. */
++  async function saveInlineGrade(person: Person): Promise<void> {
++    if (inlineGrading === person.id) return;
++    delete rowErrors[person.id];
++    delete patronErrors[person.id];
++    inlineGrading = person.id;
++    const grade = inlineGrades[person.id] ?? gradeOn(person, session.today) ?? 'A';
++    try {
++      const saved = await postJson<Person>(`${base}/${person.id}/grade`, { grade });
++      people = people.map((p) => (p.id === saved.id ? saved : p));
++      delete inlineGrades[person.id];
++    } catch (e) {
++      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The grade could not be saved.';
++    } finally {
++      inlineGrading = null;
++    }
++  }
++
+   /** The retire date typed on each row, by person id (blank: the sheet's today). */
+   let retireDates = $state<Record<number, string>>({});
+   let retiring = $state<number | null>(null);
+@@ -1454,6 +1476,10 @@
+           <button type="button" data-testid="person-move-up" disabled={moving === person.id} onclick={() => movePerson(person, 'up')}>Up</button>
+           <button type="button" data-testid="person-move-down" disabled={moving === person.id} onclick={() => movePerson(person, 'down')}>Down</button>
+           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
++          <select data-testid="person-inline-grade" value={inlineGrades[person.id] ?? gradeOn(person, session.today) ?? 'A'} onchange={(e) => { inlineGrades[person.id] = e.currentTarget.value; delete rowErrors[person.id]; }}>
++            {#each GRADES as grade (grade)}<option value={grade}>{grade}</option>{/each}
++          </select>
++          <button type="button" data-testid="person-inline-grade-save" disabled={inlineGrading === person.id} onclick={() => saveInlineGrade(person)}>Save grade</button>
+           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
+           <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
+           <span>Tags <strong data-testid="person-tags">{(person.tags ?? []).join(', ')}</strong></span>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d4b44b5d..87231339 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -99,6 +99,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
++            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::inlineGrade);
+             config.routes.get("/api/sheets/{id}/watches", PersonWatches::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonWatches::set);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 5462c1ed..32b69b91 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -382,6 +382,37 @@ public final class PersonController {
+         return saved;
+     }
+ 
++    /** The inline grade form on a person's row: the grade chosen. */
++    public record InlineGradeForm(String grade) {
++    }
++
++    /**
++     * Give one person the chosen grade from the sheet's today, from the select on their row: saved
++     * exactly as the person form would save them with everything else left as stored, with the same
++     * PERSON_EDITED and rollup records. Refused (400) for a grade not A, B or C, (404) for a person
++     * not on the sheet; a refusal changes nothing.
++     */
++    public static void inlineGrade(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        long id = ctx.pathParamAsClass("personId", Long.class).get();
++        InlineGradeForm body = ctx.bodyAsClass(InlineGradeForm.class);
++        ValidForm valid = validate(new PersonForm("-", body == null ? null : body.grade(), null, null, null, null));
++        Database.inTransaction(c -> {
++            Person current = person(c, sheet, id);
++            if (current == null) {
++                throw new NotFoundResponse("No such person on this sheet");
++            }
++            Person saved = save(c, sheet, user, current, new ValidForm(current.name(), valid.grade(), null,
++                    current.version(), current.terms(), current.contact()));
++            if (saved == null) {
++                ctx.status(HttpStatus.PRECONDITION_FAILED).json(person(c, sheet, id));
++                return;
++            }
++            ctx.json(saved);
++        });
++    }
++
+     /** The bulk grade form: the selected people, the grade, and its from-date (blank: the sheet's today). */
+     public record BulkGradeForm(List<Long> personIds, String grade, String from) {
+     }
