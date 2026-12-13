@@ -5,6 +5,7 @@
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, periodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
+  import Header from './Header.svelte';
   import Settings from './Settings.svelte';
   import { session } from '../session.svelte';
 
@@ -492,6 +493,7 @@
 </script>
 
 <section data-testid="people">
+  <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} />
   <h3>People</h3>
   <form data-testid="person-form" onsubmit={submit}>
     <label>
