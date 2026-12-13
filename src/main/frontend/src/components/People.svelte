@@ -229,6 +229,8 @@
 
   /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
   let comments = $state<Record<number, string[]>>({});
+  /** Each claim's lines (`<label> <qty> x <unit>`), in the order added, by claim id. */
+  let claimLines = $state<Record<number, string[]>>({});
   /** The sheet's settle batches: the last batch's number (null: none) and each batch-settled claim's, by id. */
   let settleBatches = $state<{ last: number | null; claims: Record<number, number> }>({ last: null, claims: {} });
 
@@ -1031,15 +1033,18 @@
     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
     const batchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/settle-batches`;
+    const linesUrl = `/api/sheets/${encodeURIComponent(sheet)}/claim-lines`;
     const plansUrl = `/api/sheets/${encodeURIComponent(sheet)}/plans`;
     getJson<Plan[]>(plansUrl).then((loaded) => {
       if (url === base) plans = loaded;
     }).catch(() => (plans = []));
     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
-      getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl)])
-      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches]) => {
+      getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl),
+      getJson<Record<number, string[]>>(linesUrl)])
+      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches, loadedLines]) => {
         if (url !== base) return;
         comments = loadedComments;
+        claimLines = loadedLines;
         settleBatches = batches;
         session.shown = sheet;
         usedTags = tags;
@@ -1545,7 +1550,7 @@
           <button type="button" data-testid="person-transfer" disabled={transferring === person.id} onclick={() => transferPerson(person)}>Transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
         </li>
       {/each}
     </ul>

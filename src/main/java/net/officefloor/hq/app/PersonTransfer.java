@@ -202,6 +202,7 @@ public final class PersonTransfer {
         for (Moved claim : claims) {
             execute(c, "UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", to, sheet, claim.id());
             execute(c, "UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", to, sheet, claim.id());
+            execute(c, "UPDATE claim_line SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", to, sheet, claim.id());
             execute(c, "UPDATE claim_bind SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", to, sheet, claim.id());
             if (claim.tags() != null) {
                 tags.addAll(ClaimController.readTags(claim.tags()));

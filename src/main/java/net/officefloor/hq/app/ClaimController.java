@@ -677,6 +677,11 @@ public final class ClaimController {
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(dueBy));
             PersonController.refuseIfRetired(c, sheet, personId, v.date());
             refuseBadCorrection(c, sheet, personId, v);
+            // a claim with lines has their total as its amount: an edit may not type another
+            BigDecimal lined = ClaimLines.total(c, sheet, id);
+            if (lined != null && lined.compareTo(v.amount()) != 0) {
+                throw new BadRequestResponse("A claim with lines has their total as its amount");
+            }
             if (refusedUsedRef(ctx, c, sheet, v.ref(), id)) {
                 return;
             }
@@ -2072,6 +2077,18 @@ public final class ClaimController {
             }
         }
         return out;
+    }
+
+    /** One claim of the sheet as the screen shows it, or 404 when there is no such claim. */
+    static Claim one(Connection c, String sheet, long id) throws SQLException {
+        for (List<Claim> claims : bySheet(c, sheet).values()) {
+            for (Claim claim : claims) {
+                if (claim.id() == id) {
+                    return claim;
+                }
+            }
+        }
+        throw new NotFoundResponse("No such claim on this sheet");
     }
 
     private static Claim claim(long id, long personId, Valid v, String status, String number,

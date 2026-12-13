@@ -197,6 +197,8 @@
     comments,
     settleBatches,
     oncommented,
+    lines,
+    onlined,
   }: {
     sheet: string;
     personId: number;
@@ -233,7 +235,73 @@
     settleBatches: Record<number, number>;
     /** A claim was commented: its comment lines now. */
     oncommented: (claimId: number, lines: string[]) => void;
+    /** Each claim's lines (`<label> <qty> x <unit>`), in the order added, by claim id. */
+    lines: Record<number, string[]>;
+    /** A line was added to a claim: its lines now. */
+    onlined: (claimId: number, lines: string[]) => void;
   } = $props();
+
+  /** The line typed for each claim (label, quantity, unit amount), by claim id. */
+  let lineForms = $state<Record<number, { label: string; qty: string; unit: string }>>({});
+
+  function lineForm(id: number): { label: string; qty: string; unit: string } {
+    return lineForms[id] ?? { label: '', qty: '', unit: '' };
+  }
+
+  function typeLine(id: number, field: 'label' | 'qty' | 'unit', value: string): void {
+    lineForms[id] = { ...lineForm(id), [field]: value };
+    delete rowErrors[id];
+  }
+
+  /**
+   * Add a line to a DRAFT claim: its amount becomes its lines' total. Refused for a blank label, a
+   * quantity that is not a whole number of at least 1, a unit amount with more than two decimals, a
+   * claim that is not a DRAFT, due in a closed period or locked by another user.
+   */
+  async function addLine(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const f = lineForm(claim.id);
+    const label = f.label.trim();
+    const qty = f.qty.trim();
+    const unit = f.unit.trim();
+    if (label === '') {
+      rowErrors[claim.id] = 'A line needs a label.';
+      return;
+    }
+    if (!/^\d+$/.test(qty) || Number(qty) < 1) {
+      rowErrors[claim.id] = 'A quantity is a whole number of at least 1.';
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(unit)) {
+      rowErrors[claim.id] = 'A unit amount is a number with up to two decimals.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      const added = await postJson<{ claim: Claim; lines: string[] }>(`${sheetBase}/claims/${claim.id}/lines`, { label, qty, unit });
+      delete lineForms[claim.id];
+      onlined(claim.id, added.lines);
+      onsaved(added.claim);
+    } catch (err) {
+      // the refusal is shown on the row; an earlier refusal of the form does not stay showing
+      error = '';
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Your role may not edit a claim.'
+          : err instanceof HttpError && err.status === 423 && err.body !== null
+          ? 'Another user is editing this claim: it is locked until they save or cancel.'
+          : err instanceof HttpError && err.status === 423
+          ? 'A claim due in a closed period cannot be changed.'
+          : err instanceof HttpError && err.status === 409
+          ? 'Only a DRAFT claim takes lines.'
+          : err instanceof HttpError && err.status === 400
+          ? 'Check the line: a label, a quantity of at least 1 and a unit amount with two decimals.'
+          : 'The line could not be added.';
+    } finally {
+      changing = null;
+    }
+  }
 
   /** The comment typed for each claim, by claim id. */
   let commentTexts = $state<Record<number, string>>({});
@@ -818,6 +886,16 @@
       <span data-testid="claim-date">{claim.date}</span>
       <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
+      <ol data-testid="claim-lines">
+        {#each lines[claim.id] ?? [] as line, i (i)}<li data-testid="claim-lines-line">{line}</li>{/each}
+      </ol>
+      <input data-testid="claim-line-label" aria-label="Line label" placeholder="label"
+        value={lineForm(claim.id).label} oninput={(e) => typeLine(claim.id, 'label', e.currentTarget.value)} />
+      <input data-testid="claim-line-qty" aria-label="Line quantity" placeholder="qty"
+        value={lineForm(claim.id).qty} oninput={(e) => typeLine(claim.id, 'qty', e.currentTarget.value)} />
+      <input data-testid="claim-line-unit" aria-label="Line unit amount" placeholder="unit"
+        value={lineForm(claim.id).unit} oninput={(e) => typeLine(claim.id, 'unit', e.currentTarget.value)} />
+      <button type="button" data-testid="claim-line-add" disabled={changing === claim.id} onclick={() => addLine(claim)}>Add line</button>
       <span>Ref <span data-testid="claim-ref">{claim.ref ?? ''}</span></span>
       <span>Tags <span data-testid="claim-tags">{(claim.tags ?? []).join(', ')}</span></span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
