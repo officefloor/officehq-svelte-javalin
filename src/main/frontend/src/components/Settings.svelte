@@ -13,6 +13,9 @@
     /** Period numbering from (YYYY-MM-DD; '' when off). While set and the sheet's today is on or
      *  after it, a claim opened is numbered within its period (P2-1; X-1 for no period). */
     periodNumberingFrom: string;
+    /** The entry date (YYYY-MM-DD; '' when blank: off). While set, a new claim with no date given
+     *  is dated it instead of the sheet's today. */
+    entryDate: string;
     /** The grace days (whole days; '' when off). When the sheet's today is changed, every open
      *  period whose to-date plus these is before the new today is closed. */
     graceDays: string;
@@ -87,7 +90,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -107,6 +110,8 @@
   let latePctTyped = $state(false);
   let policyDate = $state('');
   let policyDateTyped = $state(false);
+  let entryDate = $state('');
+  let entryDateTyped = $state(false);
   let periodNumberingFrom = $state('');
   let periodNumberingFromTyped = $state(false);
   let graceDays = $state('');
@@ -157,6 +162,8 @@
         latePctTyped = false;
         policyDate = loaded.policyDate;
         policyDateTyped = false;
+        entryDate = loaded.entryDate;
+        entryDateTyped = false;
         periodNumberingFrom = loaded.periodNumberingFrom;
         periodNumberingFromTyped = false;
         graceDays = loaded.graceDays;
@@ -253,6 +260,11 @@
       settingsError = "A policy date is a date (YYYY-MM-DD), or blank for the sheet's today.";
       return;
     }
+    const entryValue = entryDate.trim();
+    if (entryDateTyped && entryValue !== '' && !validDate(entryValue)) {
+      settingsError = 'An entry date is a date (YYYY-MM-DD), or blank for off.';
+      return;
+    }
     const numberingValue = periodNumberingFrom.trim();
     if (periodNumberingFromTyped && numberingValue !== '' && !validDate(numberingValue)) {
       settingsError = 'Period numbering from is a date (YYYY-MM-DD), or blank for off.';
@@ -302,6 +314,7 @@
         terms: termsTyped ? termsValue : null,
         latePct: latePctTyped ? lateValue : null,
         policyDate: policyDateTyped ? policyValue : null,
+        entryDate: entryDateTyped ? entryValue : null,
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         graceDays: graceDaysTyped ? graceValue : null,
         gradeTerms: gradeValues,
@@ -324,6 +337,8 @@
       permissionsTyped = {};
       policyDate = settings.policyDate;
       policyDateTyped = false;
+      entryDate = settings.entryDate;
+      entryDateTyped = false;
       periodNumberingFrom = settings.periodNumberingFrom;
       periodNumberingFromTyped = false;
       graceDays = settings.graceDays;
@@ -490,6 +505,19 @@
       />
     </label>
     <label>
+      Entry date
+      <input
+        data-testid="setting-entry-date"
+        placeholder="blank: off"
+        bind:value={entryDate}
+        onfocus={() => (entryDateTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          entryDateTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Period numbering from
       <input
         data-testid="setting-period-numbering-from"
@@ -617,6 +645,7 @@
   {/each}
   <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
+  <p>Entry date <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>

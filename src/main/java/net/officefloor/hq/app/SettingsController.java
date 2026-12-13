@@ -121,7 +121,8 @@ public final class SettingsController {
     /** The settings to save; a key left null is not saved (and not recorded). */
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
+            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+            String entryDate) {
     }
 
     public record Role(String user, String role) {
@@ -132,7 +133,7 @@ public final class SettingsController {
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
-            String graceDays, String noteThreshold) {
+            String graceDays, String noteThreshold, String entryDate) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -226,6 +227,16 @@ public final class SettingsController {
             }
         }
         LocalDate policy = policyDate;
+        String entryText = form == null || form.entryDate() == null ? null : form.entryDate().trim();
+        LocalDate entryParsed = null;
+        if (entryText != null && !entryText.isEmpty()) {
+            try {
+                entryParsed = LocalDate.parse(entryText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("An entry date is a date (YYYY-MM-DD), or blank for off");
+            }
+        }
+        LocalDate entry = entryParsed;
         String numberingText = form == null || form.periodNumberingFrom() == null ? null : form.periodNumberingFrom().trim();
         LocalDate numberingDate = null;
         if (numberingText != null && !numberingText.isEmpty()) {
@@ -322,6 +333,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=policy-date",
                         "value=" + (policy == null ? "" : policy.toString()));
+            }
+            if (entryText != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                    ps.setDate(1, entry == null ? null : Date.valueOf(entry));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=entry-date",
+                        "value=" + (entry == null ? "" : entry.toString()));
             }
             if (numberingText != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET period_numbering_from = ? WHERE id = ?")) {
@@ -452,6 +472,22 @@ public final class SettingsController {
                 return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
             }
         }
+    }
+
+    /** The sheet's entry date, or null when it is off. */
+    static LocalDate entryDateSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
+
+    /** The date a new claim given no date takes: the entry date while it is set, else the sheet's today. */
+    static LocalDate claimDefaultDate(Connection c, String sheet) throws SQLException {
+        LocalDate entry = entryDateSet(c, sheet);
+        return entry != null ? entry : SheetController.today(c, sheet);
     }
 
     /** The sheet's period numbering from-date, or null when it is off. */
@@ -606,6 +642,7 @@ public final class SettingsController {
         BigDecimal limit = clerkLimit(c, sheet);
         LocalDate policy = policyDateSet(c, sheet);
         LocalDate numbering = periodNumberingFrom(c, sheet);
+        LocalDate entry = entryDateSet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         BigDecimal cap = cap(c, sheet);
         BigDecimal threshold = proofThreshold(c, sheet, today);
@@ -627,7 +664,8 @@ public final class SettingsController {
                 cap == null ? "" : cap.toPlainString(), history(c, sheet),
                 threshold == null ? "" : threshold.toPlainString(), permissions,
                 grace == null ? "" : String.valueOf(grace),
-                noteThreshold == null ? "" : noteThreshold.toPlainString());
+                noteThreshold == null ? "" : noteThreshold.toPlainString(),
+                entry == null ? "" : entry.toString());
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

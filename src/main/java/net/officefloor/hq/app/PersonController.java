@@ -133,7 +133,7 @@ public final class PersonController {
     }
 
     /**
-     * Quick-add: a DRAFT claim of the amount, dated the sheet's today with an empty note, for the
+     * Quick-add: a DRAFT claim of the amount, dated the entry date while set (else the sheet's today) with an empty note, for the
      * named person (matched as names are compared: trimmed, without regard to case), who is added
      * with grade A when not on the sheet. All of it is checked before anything is written, so a
      * refusal leaves no new person and no audit record. Answers with the person as stored now.
@@ -146,7 +146,7 @@ public final class PersonController {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             ClaimController.Valid claim = ClaimController.validate(
-                    new ClaimController.ClaimForm(body.amount(), null, ""), SheetController.today(c, sheet));
+                    new ClaimController.ClaimForm(body.amount(), null, ""), SettingsController.claimDefaultDate(c, sheet));
             PeriodController.refuseIfClosed(c, sheet, claim.date());
             // quick-add names no claim to correct, so a negative amount is refused
             ClaimController.refuseBadCorrection(c, sheet, null, claim);
@@ -262,9 +262,18 @@ public final class PersonController {
         List<Long> ids = form == null || form.personIds() == null ? List.of() : form.personIds();
         ValidForm valid = validate(new PersonForm("-", form == null ? null : form.grade(),
                 form == null ? null : form.from(), null, null));
+        // a viewer's bulk grade goes through with nothing done, as the other bulk actions do
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.asOfOf(ctx) != null) {
+                ctx.json(new BulkGradeResult(0));
+                return;
+            }
+        }
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            LocalDate from = valid.gradeFrom() == null ? SheetController.today(c, sheet) : valid.gradeFrom();
+            // a blank from-date stays blank: the save treats it as the person form does
+            LocalDate from = valid.gradeFrom();
             int changed = 0;
             for (Person current : people(c, sheet)) {
                 if (!ids.contains(current.id())) {

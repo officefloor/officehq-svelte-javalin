@@ -243,7 +243,7 @@ public final class ClaimController {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             String person = personName(c, sheet, personId);
-            Valid v = validate(form, SheetController.today(c, sheet));
+            Valid v = validate(form, SettingsController.claimDefaultDate(c, sheet));
             PeriodController.refuseIfClosed(c, sheet, v.date());
             PersonController.refuseIfRetired(c, sheet, personId, v.date());
             refuseBadCorrection(c, sheet, personId, v);
@@ -263,7 +263,7 @@ public final class ClaimController {
 
     /**
      * Paste lines of {@code name,amount,date,note} (the note may hold commas or be absent; a blank
-     * date is the sheet's today): every line is checked first by the claim form's rules, for a person
+     * date is the entry date while set, else the sheet's today): every line is checked first by the claim form's rules, for a person
      * on the sheet by name (trimmed, case-insensitive); when one fails nothing is added (400),
      * otherwise a DRAFT claim is added per line, in order.
      */
@@ -274,7 +274,7 @@ public final class ClaimController {
         String text = form == null || form.text() == null ? "" : form.text();
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            LocalDate today = SheetController.today(c, sheet);
+            LocalDate today = SettingsController.claimDefaultDate(c, sheet);
             List<PastedClaim> checked = new ArrayList<>();
             int lineNo = 0;
             for (String line : text.split("\\r?\\n")) {
