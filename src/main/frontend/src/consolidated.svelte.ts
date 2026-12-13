@@ -4,10 +4,15 @@
 import { getJson } from './api/http';
 import { session } from './session.svelte';
 
+export type PersonFigures = { keys: string[]; dueCents: bigint | null; overdueCents: bigint };
+
 export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n,
   // Per grade, the descendants' due-totals of the people on it (retired left out), added up; per
   // status, how many of their claims have it.
   gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number>,
+  // Each of the descendants' people: the keys their name and aliases are compared by (lower-cased),
+  // their due-total (null when n/a) and overdue-total.
+  persons: [] as PersonFigures[],
   // The sheet's own figures as the store works them out (null until read), as of the same date.
   self: null as { people: number; dueCents: bigint; overdueCents: bigint } | null });
 
@@ -27,11 +32,13 @@ export async function loadDescendants(sheet: string): Promise<void> {
     descendants.overdueCents = 0n;
     descendants.gradeDueCents = {};
     descendants.statusCounts = {};
+    descendants.persons = [];
     descendants.self = null;
   }
   if (!sheet) return;
   type Figures = { people: number; dueTotal: string; overdueTotal: string };
-  const res = await getJson<Figures & { gradeDue: Record<string, string>; statusCount: Record<string, number>; self: Figures | null }>(
+  const res = await getJson<Figures & { gradeDue: Record<string, string>; statusCount: Record<string, number>; self: Figures | null;
+    persons: { keys: string[]; due: string | null; overdue: string }[] }>(
     `/api/sheets/${encodeURIComponent(sheet)}/descendants`);
   if (session.sheet === sheet) {
     descendants.people = res.people;
@@ -39,8 +46,26 @@ export async function loadDescendants(sheet: string): Promise<void> {
     descendants.overdueCents = cents(res.overdueTotal);
     descendants.gradeDueCents = Object.fromEntries(Object.entries(res.gradeDue).map(([g, v]) => [g, cents(v)]));
     descendants.statusCounts = res.statusCount;
+    descendants.persons = res.persons.map((p) => ({
+      keys: p.keys, dueCents: p.due === null ? null : cents(p.due), overdueCents: cents(p.overdue) }));
     descendants.self = res.self
       ? { people: res.self.people, dueCents: cents(res.self.dueTotal), overdueCents: cents(res.self.overdueTotal) }
       : null;
   }
+}
+
+/** How many people the figures are of, counting once those whose names or aliases match (as names
+ *  are compared): people sharing a key, directly or through others, are one person. */
+export function distinctPeople(all: PersonFigures[]): number {
+  const parent = all.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const owner = new Map<string, number>();
+  all.forEach((p, i) => {
+    for (const key of p.keys) {
+      const j = owner.get(key);
+      if (j === undefined) owner.set(key, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  return all.filter((_, i) => find(i) === i).length;
 }

@@ -2,10 +2,11 @@
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { people } from '../people.svelte';
-  import { sheetDueCents, sheetOverdueCents, gradeDueCents, statusCounts } from '../totals.svelte';
-  import { GRADES } from '../people.svelte';
-  import { showHundredths } from '../rates.svelte';
-  import { descendants, loadDescendants } from '../consolidated.svelte';
+  import { gradeDueCents, statusCounts, trimmedSum } from '../totals.svelte';
+  import { GRADES, liveClaims } from '../people.svelte';
+  import { claimsOf } from '../claims.svelte';
+  import { showHundredths, personDueCents, overdueOf } from '../rates.svelte';
+  import { descendants, loadDescendants, distinctPeople, type PersonFigures } from '../consolidated.svelte';
 
   // Every load of a sheet (including re-loading the same one) re-reads its descendants' figures.
   $effect(() => {
@@ -13,14 +14,23 @@
     loadDescendants(session.sheet).catch(() => {});
   });
 
-  // The sheet's own figures, as its header shows them, plus its descendants'. Shown as of a date,
-  // both are as of that date: the header's figures are, and the descendants' are read with it.
+  // The sheet's own people's figures, as their rows show them, plus its descendants'. Shown as of a
+  // date, both are as of that date: the rows' figures are, and the descendants' are read with it.
   const below = $derived(descendants.sheet === session.sheet ? descendants
-    : { people: 0, dueCents: 0n, overdueCents: 0n, gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number> });
-  const own = $derived({ people: people.list.length, dueCents: sheetDueCents(), overdueCents: sheetOverdueCents().cents });
-  const peopleCount = $derived(own.people + below.people);
-  const dueTotal = $derived(showHundredths(own.dueCents + below.dueCents));
-  const overdueTotal = $derived(showHundredths(own.overdueCents + below.overdueCents));
+    : { persons: [] as PersonFigures[], gradeDueCents: {} as Record<string, bigint>, statusCounts: {} as Record<string, number> });
+  const own = $derived(people.list.map((p): PersonFigures => {
+    const list = liveClaims(p, claimsOf(p.id));
+    return {
+      keys: [p.name, ...(p.aliases ?? [])].map((n) => n.trim().toLowerCase()),
+      dueCents: personDueCents(list, p),
+      overdueCents: overdueOf(list, p).cents,
+    };
+  }));
+  const tree = $derived([...own, ...below.persons]);
+  // Each person counts once over the tree; the totals are trimmed once over all its people.
+  const peopleCount = $derived(distinctPeople(tree));
+  const dueTotal = $derived(showHundredths(trimmedSum(tree.flatMap((p) => (p.dueCents === null ? [] : [p.dueCents])))));
+  const overdueTotal = $derived(showHundredths(trimmedSum(tree.map((p) => p.overdueCents))));
   // Per grade: the people on it today (retired left out), their due-totals added up over the tree.
   const byGrade = $derived(GRADES.map((grade) => ({
     grade, total: showHundredths(gradeDueCents(grade) + (below.gradeDueCents[grade] ?? 0n)),

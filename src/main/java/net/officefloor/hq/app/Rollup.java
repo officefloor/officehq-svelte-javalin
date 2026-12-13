@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The figures of a sheet — each person's claimed (corrections left out) and due-total, and the sheet's claimed-total and
@@ -324,6 +325,34 @@ public final class Rollup {
 
     /** One person's live due-total as their row shows it (null when n/a). */
     public record PersonDue(long id, String name, BigDecimal due) {
+    }
+
+    /**
+     * One person's figures as their row shows them, with the keys their name and aliases are compared
+     * by (lower-cased): their due-total (null when n/a) and overdue-total.
+     */
+    public record PersonFigures(Set<String> keys, BigDecimal due, BigDecimal overdue) {
+    }
+
+    /** Each person's {@link PersonFigures} on the sheet, in list order. */
+    public static List<PersonFigures> personFigures(Connection c, String sheet) throws SQLException {
+        Map<Long, Set<String>> aliases = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    aliases.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashSet<>()).add(rs.getString(2));
+                }
+            }
+        }
+        List<PersonFigures> all = new ArrayList<>();
+        for (Map.Entry<Long, Figures> e : take(c, sheet).people.entrySet()) {
+            Set<String> keys = new java.util.LinkedHashSet<>();
+            keys.add(e.getValue().name().trim().toLowerCase(java.util.Locale.ROOT));
+            keys.addAll(aliases.getOrDefault(e.getKey(), Set.of()));
+            all.add(new PersonFigures(keys, e.getValue().due(), e.getValue().overdue()));
+        }
+        return all;
     }
 
     /** Each person's live due-total on the sheet, in list order. */

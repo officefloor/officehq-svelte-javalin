@@ -15,6 +15,8 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -177,7 +179,9 @@ public final class SheetController {
     /**
      * GET /api/sheets/{id}/descendants — the figures of the sheet's descendants (its children, the
      * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
-     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; and
+     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; each of their people's figures
+     * ({@code persons}: {@code keys}, the lower-cased name and aliases names are compared by, {@code due},
+     * null when n/a, and {@code overdue}); and
      * the sheet's own figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}).
      * Sent with an as-of date, every figure is as of that date: each sheet of the tree (its parent is not dated, as everywhere) as it stood at the end of
      * that day, with that date as the sheet's today.
@@ -189,6 +193,7 @@ public final class SheetController {
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
         Map<String, Object> self = null;
+        List<Map<String, Object>> figures = new ArrayList<>();
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
         Rollup.GRADES.forEach(g -> gradeDue.put(g, BigDecimal.ZERO));
         Map<String, Integer> statusCount = new LinkedHashMap<>();
@@ -222,6 +227,14 @@ public final class SheetController {
                 }
                 people += t.people();
                 due = due.add(t.dueTotal());
+                List<Rollup.PersonFigures> pf = asOf == null ? Rollup.personFigures(c, at) : AsOf.read(at, asOf, ac -> Rollup.personFigures(ac, at));
+                for (Rollup.PersonFigures f : pf) {
+                    Map<String, Object> one = new LinkedHashMap<>();
+                    one.put("keys", new ArrayList<>(f.keys()));
+                    one.put("due", f.due() == null ? null : f.due().setScale(2).toPlainString());
+                    one.put("overdue", f.overdue().setScale(2).toPlainString());
+                    figures.add(one);
+                }
                 Rollup.Breakdown b = asOf == null ? Rollup.breakdown(c, at) : AsOf.read(at, asOf, ac -> Rollup.breakdown(ac, at));
                 b.gradeDue().forEach((g, v) -> gradeDue.merge(g, v, BigDecimal::add));
                 b.statusCount().forEach((st, n) -> statusCount.merge(st, n, Integer::sum));
@@ -237,6 +250,7 @@ public final class SheetController {
         m.put("gradeDue", grades);
         m.put("statusCount", statusCount);
         m.put("self", self);
+        m.put("persons", figures);
         ctx.json(m);
     }
 
