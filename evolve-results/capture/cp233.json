@@ -1,0 +1,64 @@
+{
+  "checkpoint": 233,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp233_due-by-override",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can set a claim's due-by directly (a date entry and a button on a DRAFT, OPEN or PENDING\nclaim; CLAIM_DUE_BY_SET naming the claim and ending old=<old due-by> new=<new>; anyone else or any\nother status is refused). A due-by set this way stays as set: a holiday added later does not move\nit. Overdue, the late charge, grace and the period the claim belongs to follow the set date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can set a claim's due-by directly (a date entry and a button on a DRAFT, OPEN or PENDING\nclaim; CLAIM_DUE_BY_SET naming the claim and ending old=<old due-by> new=<new>; anyone else or any\nother status is refused). A due-by set this way stays as set: a holiday added later does not move\nit. Overdue, the late charge, grace and the period the claim belongs to follow the set date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "80cd41a3cdf0ae792945f22588555b502e24dd6f",
+  "reset_sha": "",
+  "preagent_sha": "347b38b671053a4cd01d662473e9ba8c023e39ec",
+  "prev_sha": "347b38b671053a4cd01d662473e9ba8c023e39ec",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8747261999999999,
+    "input_tokens": 48,
+    "output_tokens": 10220,
+    "cache_read_tokens": 1055511,
+    "cache_creation_tokens": 57379,
+    "num_turns": 24,
+    "duration_ms": 282552,
+    "duration_api_ms": 110945,
+    "model": "claude-opus-5-5",
+    "session_id": "27d10f9b-adef-4d97-a336-2ae2f47be30d",
+    "stop_reason": "success",
+    "result_text": "A steward can now set a claim's due-by directly, and `bin/e2e` passes: all 4 tests, the new due-by test and the 3 existing scenarios.\n\n**How it works**\n- **Who and when:** only a steward can do it, and only on a DRAFT, OPEN or PENDING claim. Anyone else, or any other status, gets the claim's error message and nothing is written.\n- **Closed periods:** I also refuse the change if the claim's current due-by or the new one falls in a closed period. The request didn't ask for this; it follows the existing re-date action.\n- **Audit:** each change writes `CLAIM_DUE_BY_SET person=\u2026 amount=\u2026 date=\u2026 old=<old due-by> new=<new>`, plus the usual rollup lines if the totals change.\n- **Holidays:** a claim now remembers that its due-by was set by hand. Adding a holiday later no longer moves that claim's due-by; other claims still move as before.\n- **Overdue, late charge, grace and period:** these were already worked out from the stored due-by, so they follow the set date without further changes.\n- **Copies:** cloning a sheet or transferring a claim keeps the \"set by hand\" marker.\n\n**What changed**\n- **Database:** new migration `V123__claim_due_by_set.sql` adds the `due_by_set` column to `claim`.\n- **Server:**\n  - `ClaimController` gets a new `due-by` claim action.\n  - `HolidayController` skips claims whose due-by was set by hand.\n  - `CloneController` and `PersonController` copy the new column.\n- **Front end:** `claims.svelte.ts` gets `setClaimDueBy`. `PersonRow.svelte` gets the date field (`claim-due-by-new`) and button (`claim-set-due-by`) on each claim row, with errors shown in `claim-error`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8747261999999999,
+        "num_turns": 24,
+        "duration_ms": 282552,
+        "duration_api_ms": 110945,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp233.agent.jsonl",
+  "agent_diff_file": "cp233.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

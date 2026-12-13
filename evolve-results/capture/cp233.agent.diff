@@ -1,0 +1,250 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index c0cf9377..854f2b5f 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -230,6 +230,16 @@ export async function redateClaim(id: number, date: string): Promise<Claim> {
+   return c;
+ }
+ 
++/** A steward sets a DRAFT, OPEN or PENDING claim's due-by to `date` (yyyy-mm-dd). It stays as set: a
++ *  holiday added later does not move it; its period, overdue state, grace and late charge follow it.
++ *  The store refuses anyone but a steward, any other status, and a claim or date in a closed period. */
++export async function setClaimDueBy(id: number, date: string): Promise<Claim> {
++  const sheet = session.sheet;
++  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/due-by`, { date }, session.user);
++  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
++  return c;
++}
++
+ /** A steward assigns a REVIEW claim's review to `user`. The store refuses a blank user, a claim in any
+  *  other status, and anyone but a steward (by role or delegation). */
+ export async function assignReview(id: number, user: string): Promise<Claim> {
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 6a134055..4b7683b5 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -8,7 +8,7 @@
+     takeStatement, cancelStatement, setPersonGrade, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
+   } from '../people.svelte';
+   import {
+-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
++    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, setClaimDueBy, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+     selectedClaims, loadClaims,
+   } from '../claims.svelte';
+   import { csvValue, downloadCsv } from '../csv';
+@@ -844,6 +844,40 @@
+     }
+   }
+ 
++  // The due-by typed for each claim, by claim id.
++  let dueByDates = $state<Record<number, string>>({});
++  let settingDueBy = false;
++
++  async function setDue(c: Claim): Promise<void> {
++    if (settingDueBy) return;
++    rowError = null;
++    personError = '';
++    patronError = '';
++    const date = (dueByDates[c.id] ?? '').trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      rowError = { id: c.id, message: 'Type the new due-by as yyyy-mm-dd.' };
++      return;
++    }
++    settingDueBy = true;
++    try {
++      await setClaimDueBy(c.id, date);
++      delete dueByDates[c.id];
++    } catch (e) {
++      rowError = {
++        id: c.id,
++        message: isPeriodClosed(e)
++          ? 'The claim, or its new due-by, is inside a closed period.'
++          : isNotSteward(e)
++          ? 'Only a steward can set a claim\'s due-by.'
++          : e instanceof HttpError && e.status === 409
++          ? `A ${c.status} claim's due-by cannot be set; only a DRAFT, OPEN or PENDING one's can.`
++          : 'Could not set the claim\'s due-by.',
++      };
++    } finally {
++      settingDueBy = false;
++    }
++  }
++
+   // The person chosen to move each claim to, by claim id.
+   let moveTo = $state<Record<number, string>>({});
+   let moving = false;
+@@ -1577,6 +1611,10 @@
+               value={redateDates[c.id] ?? ''}
+               oninput={(e) => { redateDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+             <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
++            <input data-testid="claim-due-by-new" aria-label="New due-by" placeholder="Due by yyyy-mm-dd"
++              value={dueByDates[c.id] ?? ''}
++              oninput={(e) => { dueByDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
++            <button type="button" data-testid="claim-set-due-by" onclick={() => setDue(c)}>Set due-by</button>
+             <input data-testid="claim-split-amount" aria-label="Amount to split off" placeholder="Split off"
+               inputmode="decimal" value={splitAmounts[c.id] ?? ''}
+               oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index b743e2e2..c51a9105 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -598,6 +598,27 @@ public final class ClaimController {
+             }
+             return;
+         }
++        if ("due-by".equals(ctx.pathParam("action"))) {
++            Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
++            LocalDate newDueBy;
++            try {
++                newDueBy = LocalDate.parse(text(body.get("date")), ISO_DATE);
++            } catch (DateTimeParseException e) {
++                throw new BadRequestResponse("The new due-by must be yyyy-mm-dd");
++            }
++            try (Connection c = Database.dataSource().getConnection()) {
++                c.setAutoCommit(false);
++                try {
++                    Map<String, Object> claim = setDueBy(c, sheet, text(ctx.header("X-User")), claimId, newDueBy);
++                    c.commit();
++                    ctx.json(claim);
++                } catch (RuntimeException | SQLException e) {
++                    c.rollback();
++                    throw e;
++                }
++            }
++            return;
++        }
+         if ("waive".equals(ctx.pathParam("action"))) {
+             try (Connection c = Database.dataSource().getConnection()) {
+                 c.setAutoCommit(false);
+@@ -1349,6 +1370,69 @@ public final class ClaimController {
+         return read(c, sheet, claimId);
+     }
+ 
++    /** The statuses a claim's due-by may be set from. */
++    private static final Set<String> DUE_BY_SETTABLE = Set.of("DRAFT", "OPEN", "PENDING");
++
++    /**
++     * A steward sets a DRAFT, OPEN or PENDING claim's due-by directly, inside the caller's transaction.
++     * Refuses anyone but a steward, any other status, and a claim whose period (by its due-by now or the
++     * new one) is closed. The due-by stays as set: a holiday added later does not move it. Overdue, the
++     * late charge, grace and the claim's period follow it. Writes CLAIM_DUE_BY_SET and the rollup.
++     */
++    private static Map<String, Object> setDueBy(Connection c, String sheet, String user, long claimId, LocalDate newDueBy)
++            throws SQLException {
++        SheetController.refuseArchived(c, sheet);
++        SettingsController.refuseViewer(c, sheet, user);
++        Rollup.Snapshot before = Rollup.before(c, sheet);
++        String personName;
++        BigDecimal amount;
++        LocalDate date;
++        String status;
++        String number;
++        LocalDate oldDueBy;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT p.name, cl.amount, cl.claim_date, cl.status, cl.number, cl.due_by "
++                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
++                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such claim");
++                }
++                personName = rs.getString(1);
++                amount = rs.getBigDecimal(2);
++                date = rs.getDate(3).toLocalDate();
++                status = rs.getString(4);
++                number = rs.getString(5);
++                oldDueBy = rs.getDate(6).toLocalDate();
++            }
++        }
++        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++            throw new ForbiddenResponse("Only a steward can set a claim's due-by", Map.of("reason", "NOT_STEWARD"));
++        }
++        if (!DUE_BY_SETTABLE.contains(status)) {
++            throw new ConflictResponse("A " + status + " claim's due-by cannot be set", Map.of("reason", "STATUS"));
++        }
++        // The claim leaves the period its due-by is in now and joins the one the new due-by falls in.
++        PeriodController.refuseIfClosed(c, sheet, oldDueBy);
++        PeriodController.refuseIfClosed(c, sheet, newDueBy);
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ?")) {
++            ps.setDate(1, Date.valueOf(newDueBy));
++            ps.setLong(2, claimId);
++            ps.setString(3, sheet);
++            ps.setString(4, status);
++            if (ps.executeUpdate() == 0) {
++                throw new ConflictResponse("The claim was changed by someone else");
++            }
++        }
++        Audit.change("CLAIM_DUE_BY_SET", sheet, user, withNumber(number, List.of("person=" + personName,
++                "amount=" + amount.setScale(2).toPlainString(), "date=" + date), "old=" + oldDueBy, "new=" + newDueBy));
++        Rollup.audit(c, sheet, user, before);
++        return read(c, sheet, claimId);
++    }
++
+     /** A claim's stored due-by. */
+     private static LocalDate storedDueBy(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT due_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index ebd9e597..f8b56045 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -264,10 +264,10 @@ public final class CloneController {
+                         }
+                         long now = insert(c, "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, "
+                                 + "opened_by, due_by, due, deferred_until, proofs, late_entry, reminded_on, tags, void_reason, "
+-                                + "edited_by, terms, corrects, split_from, ext_ref, settle_batch, escalated, waived, proof_photos, held) "
++                                + "edited_by, terms, corrects, split_from, ext_ref, settle_batch, escalated, waived, proof_photos, held, due_by_set) "
+                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, "
+                                 + "proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
+-                                + "ext_ref, settle_batch, escalated, waived, proof_photos, held FROM claim WHERE id = ?", to, p.getValue(), was);
++                                + "ext_ref, settle_batch, escalated, waived, proof_photos, held, due_by_set FROM claim WHERE id = ?", to, p.getValue(), was);
+                         claims.add(new Copied(was, now, number != null, opened.toLocalDate(),
+                                 rs.getDate(6).toLocalDate(), number));
+                     }
+diff --git a/src/main/java/net/officefloor/hq/app/HolidayController.java b/src/main/java/net/officefloor/hq/app/HolidayController.java
+index 4829a250..e204aef5 100644
+--- a/src/main/java/net/officefloor/hq/app/HolidayController.java
++++ b/src/main/java/net/officefloor/hq/app/HolidayController.java
+@@ -95,13 +95,13 @@ public final class HolidayController {
+     /**
+      * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is
+      * on or after the new holiday: worked out again from the claim's date, with the terms it was
+-     * fixed with, over the holidays now on the sheet.
++     * fixed with, over the holidays now on the sheet. A due-by a steward set directly stays as set.
+      */
+     private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
+         Set<LocalDate> holidays = holidaysOf(c, sheet);
+         try (PreparedStatement sel = c.prepareStatement(
+                 "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID') "
+-                        + "AND due_by >= ? AND terms IS NOT NULL");
++                        + "AND due_by >= ? AND terms IS NOT NULL AND NOT due_by_set");
+                 PreparedStatement upd = c.prepareStatement(
+                         "UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?")) {
+             sel.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 53c37959..ef1108ce 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -2173,10 +2173,10 @@ public final class PersonController {
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, opened_by, due_by, due, "
+                                 + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
+-                                + "corrects, split_from, stated, stated_due, escalated, waived, proof_photos, held) "
++                                + "corrects, split_from, stated, stated_due, escalated, waived, proof_photos, held, due_by_set) "
+                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, proofs, "
+                                 + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
+-                                + "stated, stated_due, escalated, waived, proof_photos, held "
++                                + "stated, stated_due, escalated, waived, proof_photos, held, due_by_set "
+                                 + "FROM claim WHERE id = ?",
+                         Statement.RETURN_GENERATED_KEYS)) {
+                     for (Moved m : claims) {
+diff --git a/src/main/resources/db/migration/V123__claim_due_by_set.sql b/src/main/resources/db/migration/V123__claim_due_by_set.sql
+new file mode 100644
+index 00000000..5324035e
+--- /dev/null
++++ b/src/main/resources/db/migration/V123__claim_due_by_set.sql
+@@ -0,0 +1,2 @@
++-- A due-by a steward set directly stays as set: a holiday added later does not move it.
++ALTER TABLE claim ADD COLUMN due_by_set BOOLEAN DEFAULT FALSE NOT NULL;
