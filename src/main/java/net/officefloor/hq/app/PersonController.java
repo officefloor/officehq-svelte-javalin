@@ -899,6 +899,86 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/retire {ids, date} — retires the selected people together from the
+     * date (blank: the sheet's today). Each, in list order, is retired exactly as the row's retire
+     * does (the retirement date set, the version raised, PERSON_RETIRED and the rollup lines). An empty
+     * selection, an unknown person or a bad date refuses the whole change before anything is written;
+     * a viewer's is refused for every person. Answers {retired}, the number of people retired.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String dateText = text(body.get("date"));
+        LocalDate date;
+        try {
+            date = dateText.isEmpty() ? null : LocalDate.parse(dateText);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestResponse("Type the date as yyyy-mm-dd");
+        }
+        java.util.TreeSet<Long> ids = new java.util.TreeSet<>();
+        if (body.get("ids") instanceof List<?> list) {
+            for (Object o : list) {
+                try {
+                    ids.add(o instanceof Number n ? n.longValue() : Long.parseLong(text(o)));
+                } catch (NumberFormatException e) {
+                    throw new BadRequestResponse("No such person");
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                for (long personId : ids) {
+                    if (find(c, sheet, personId) == null) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                }
+                // A viewer may change nothing: every selected person is refused, and nothing is written.
+                if (SettingsController.isViewer(c, sheet, user)) {
+                    c.rollback();
+                    ctx.json(Map.of("retired", 0));
+                    return;
+                }
+                LocalDate from = date == null ? SheetController.today(c, sheet) : date;
+                List<Long> ordered = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY " + LIST_ORDER)) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (ids.contains(rs.getLong(1))) {
+                                ordered.add(rs.getLong(1));
+                            }
+                        }
+                    }
+                }
+                for (long personId : ordered) {
+                    Rollup.Snapshot before = Rollup.before(c, sheet);
+                    Map<String, Object> current = find(c, sheet, personId);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        ps.setDate(1, Date.valueOf(from));
+                        ps.setLong(2, personId);
+                        ps.setString(3, sheet);
+                        ps.executeUpdate();
+                    }
+                    Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.get("name"), "from=" + from);
+                    Rollup.audit(c, sheet, user, before);
+                }
+                c.commit();
+                ctx.json(Map.of("retired", ordered.size()));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/people/{personId}/retire {date} — retires the person from the date (a
      * blank date is the sheet's today). A person with a retirement date counts as retired at once.
      */

@@ -314,3 +314,16 @@ export async function bulkGrade(ids: number[], grade: Grade, gradeFrom: string):
   }
   return r.graded;
 }
+
+/** Retires the selected people from `date` (blank: the sheet's today) together, each in list order
+ *  as the row's retire would. One change: a refusal writes nothing. Answers how many were retired;
+ *  the selection is cleared and the people re-read. */
+export async function bulkRetire(ids: number[], date: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ retired: number }>(`${base(sheet)}/retire`, { ids, date }, session.user);
+  if (session.sheet === sheet) {
+    selectedPeople.clear();
+    await loadPeople(sheet);
+  }
+  return r.retired;
+}

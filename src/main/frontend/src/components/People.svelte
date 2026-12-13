@@ -2,7 +2,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
+    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
@@ -97,6 +97,9 @@
     bulkGradeFrom = '';
     bulkGraded = null;
     bulkGradeError = '';
+    bulkRetireDate = '';
+    bulkRetired = null;
+    bulkRetireError = '';
     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
       .catch(() => (formError = 'Could not read the people on this sheet.'));
   });
@@ -193,6 +196,37 @@
       bulkGradeError = 'Could not change the grade of the selected people.';
     } finally {
       bulkGrading = false;
+    }
+  }
+
+  // The bulk retire: the selected people are retired from the date (blank: the sheet's today); the
+  // last count is gone while one runs.
+  let bulkRetireDate = $state('');
+  let bulkRetired = $state<number | null>(null);
+  let bulkRetireError = $state('');
+  let bulkRetiring = false;
+
+  async function retireSelected(): Promise<void> {
+    if (bulkRetiring) return;
+    bulkRetired = null;
+    bulkRetireError = '';
+    const date = bulkRetireDate.trim();
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      bulkRetireError = 'Type the date as yyyy-mm-dd.';
+      return;
+    }
+    const ids = shown.filter((p) => selectedPeople.has(p.id)).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkRetireError = 'Select at least one person.';
+      return;
+    }
+    bulkRetiring = true;
+    try {
+      bulkRetired = await bulkRetire(ids, date);
+    } catch {
+      bulkRetireError = 'Could not retire the selected people.';
+    } finally {
+      bulkRetiring = false;
     }
   }
 
@@ -500,6 +534,13 @@
     <button type="button" data-testid="bulk-grade-apply" onclick={gradeSelected}>Grade selected ({selectedPeople.size})</button>
     {#if bulkGraded !== null}Changed <strong data-testid="bulk-graded">{bulkGraded}</strong>{/if}
     {#if bulkGradeError}<span data-testid="person-error" role="alert">{bulkGradeError}</span>{/if}
+  </p>
+
+  <p oninput={() => (bulkRetireError = '')}>
+    <label>Retire from <input data-testid="bulk-retire-date" placeholder="today" bind:value={bulkRetireDate} /></label>
+    <button type="button" data-testid="bulk-retire" onclick={retireSelected}>Retire selected ({selectedPeople.size})</button>
+    {#if bulkRetired !== null}Retired <strong data-testid="bulk-retired">{bulkRetired}</strong>{/if}
+    {#if bulkRetireError}<span data-testid="person-error" role="alert">{bulkRetireError}</span>{/if}
   </p>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
