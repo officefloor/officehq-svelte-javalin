@@ -83,7 +83,7 @@
     pasteAdded = null;
     pasteError = '';
     importText = '';
-    importAdded = null;
+    importResult = null;
     importError = '';
     bulkResult = null;
     bulkError = '';
@@ -260,14 +260,14 @@
 
   // The import box: lines of name,grade,terms,contact; the last import's count is gone while one runs.
   let importText = $state('');
-  let importAdded = $state<number | null>(null);
+  let importResult = $state<{ added: number; updated: number } | null>(null);
   let importError = $state('');
   let importing = false;
 
   async function submitImport(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (importing) return;
-    importAdded = null;
+    importResult = null;
     importError = '';
     if (!importText.trim()) {
       importError = 'Paste at least one line of name,grade,terms,contact.';
@@ -275,7 +275,7 @@
     }
     importing = true;
     try {
-      importAdded = await importPeople(importText);
+      importResult = await importPeople(importText);
     } catch (e) {
       const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
       importError = message ? `Nobody was imported: ${message}.` : 'Nobody was imported.';
@@ -427,7 +427,8 @@
       <textarea data-testid="import-people" rows="4" bind:value={importText}></textarea>
     </label>
     <button type="submit" data-testid="import-submit">Import people</button>
-    {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
+    {#if importResult !== null}Added <strong data-testid="import-added">{importResult.added}</strong>,
+      updated <strong data-testid="import-updated">{importResult.updated}</strong>{/if}
     {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 

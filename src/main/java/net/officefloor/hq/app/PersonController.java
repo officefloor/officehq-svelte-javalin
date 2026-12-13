@@ -82,8 +82,10 @@ public final class PersonController {
     /**
      * POST /api/sheets/{id}/people/import {text} — lines of {@code name,grade,terms,contact} (the last
      * two may be absent or blank). Every line is checked by the person form's rules, and a name or
-     * contact given twice in the paste is refused, before anything is written; then each person is
-     * added in order as the form adds them. One bad line refuses the whole paste. Answers {added}.
+     * contact given twice in the paste is refused, before anything is written; then, in order, a line
+     * whose name matches a person on the sheet (by name or alias) updates them as the form would, and
+     * any other line adds a person as the form adds them. One bad line refuses the whole paste.
+     * Answers {added, updated}.
      */
     public static void importPeople(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
@@ -129,24 +131,86 @@ public final class PersonController {
             c.setAutoCommit(false);
             Audit.hold();
             try {
+                // Each line is matched against the sheet as it stands before the import.
+                List<Long> matches = new ArrayList<>();
+                java.util.Set<Long> matched = new java.util.HashSet<>();
+                n = 0;
                 for (Fields f : lines) {
-                    requireUniqueName(c, sheet, f.name(), null);
-                    requireUniqueContact(c, sheet, f.contact(), null);
+                    n++;
+                    Map<String, Object> existing = findByName(c, sheet, f.name());
+                    Long id = existing == null ? null : (Long) existing.get("id");
+                    if (id != null && !matched.add(id)) {
+                        throw new BadRequestResponse("Line " + n + ": " + existing.get("name") + " is given twice");
+                    }
+                    matches.add(id);
                 }
-                for (Fields f : lines) {
+                int added = 0;
+                int updated = 0;
+                for (int i = 0; i < lines.size(); i++) {
+                    Fields f = lines.get(i);
+                    Long id = matches.get(i);
                     Rollup.Snapshot before = Rollup.before(c, sheet);
-                    insert(c, sheet, user, f.name(), f.grade(), f.terms(), f.contact());
+                    if (id == null) {
+                        insert(c, sheet, user, f.name(), f.grade(), f.terms(), f.contact());
+                        added++;
+                    } else {
+                        importUpdate(c, sheet, user, id, f);
+                        updated++;
+                    }
                     Rollup.audit(c, sheet, user, before);
                 }
                 c.commit();
                 Audit.release();
-                ctx.json(Map.of("added", lines.size()));
+                ctx.json(Map.of("added", added, "updated", updated));
             } catch (RuntimeException | SQLException e) {
                 Audit.discard();
                 c.rollback();
                 throw e;
             }
         }
+    }
+
+    /**
+     * Updates a matched person from an import line inside the caller's transaction, as the person
+     * form saves them: the name is kept, the grade is recorded from the sheet's today when it differs
+     * from the one in force, and the terms and contact are set only when the line gives them. Writes
+     * PERSON_EDITED as the form does (the caller follows it with the rollup).
+     */
+    private static void importUpdate(Connection c, String sheet, String user, long personId, Fields f)
+            throws SQLException {
+        Map<String, Object> current = find(c, sheet, personId);
+        Integer terms = f.terms() != null ? f.terms() : (Integer) current.get("terms");
+        String contact = f.contact() != null ? f.contact() : (String) current.get("contact");
+        @SuppressWarnings("unchecked")
+        List<String> ownAliases = (List<String>) current.get("aliases");
+        for (String alias : ownAliases) {
+            requireNotInTree(c, sheet, alias, personId);
+        }
+        requireUniqueContact(c, sheet, contact, personId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET terms = ?, contact = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            ps.setObject(1, terms, java.sql.Types.INTEGER);
+            ps.setString(2, contact);
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            try {
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw failure(e, "Could not save the person");
+            }
+        }
+        if (!f.grade().equals(current.get("grade"))) {
+            recordGrade(c, sheet, personId, SheetController.today(c, sheet), f.grade());
+        }
+        Map<String, Object> saved = find(c, sheet, personId);
+        List<String> fields = new ArrayList<>(List.of("name=" + current.get("name"), "grade=" + saved.get("grade")));
+        if (!java.util.Objects.equals(terms, current.get("terms"))) {
+            fields.add("terms=" + (terms == null ? "" : terms));
+        }
+        if (!java.util.Objects.equals(contact, current.get("contact"))) {
+            fields.add("contact=" + (contact == null ? "" : contact));
+        }
+        Audit.change("PERSON_EDITED", sheet, user, fields.toArray(String[]::new));
     }
 
     /**

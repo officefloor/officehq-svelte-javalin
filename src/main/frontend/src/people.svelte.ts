@@ -278,14 +278,15 @@ export async function pasteClaims(text: string): Promise<number> {
 }
 
 /** The import box: lines of `name,grade,terms,contact` (the last two may be absent or blank), each
- *  a person added in order as the person form would. One change: if any line fails the form's rules,
- *  or repeats a name or contact of the paste, nothing is added. Answers how many were added; the
+ *  in order: a line naming a person on the sheet (by name or alias) updates them as the person form
+ *  would, any other line adds a person. One change: if any line fails the form's rules, or repeats a
+ *  name or contact of the paste, nothing is imported. Answers how many were added and updated; the
  *  people are re-read so they show in the store's order. */
-export async function importPeople(text: string): Promise<number> {
+export async function importPeople(text: string): Promise<{ added: number; updated: number }> {
   const sheet = session.sheet;
-  const r = await postJson<{ added: number }>(`${base(sheet)}/import`, { text }, session.user);
+  const r = await postJson<{ added: number; updated: number }>(`${base(sheet)}/import`, { text }, session.user);
   if (session.sheet === sheet) await loadPeople(sheet);
-  return r.added;
+  return r;
 }
 
 /** Gives the selected people `grade` from `gradeFrom` (blank: the sheet's today) together, each in
