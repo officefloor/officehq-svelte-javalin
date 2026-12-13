@@ -1,5 +1,7 @@
 package net.officefloor.hq.app;
 
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +12,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -114,6 +117,78 @@ public final class Audit {
             throw new IllegalStateException(e);
         }
     }
+
+    /**
+     * The audit viewer: the sheet's lines exactly as the file holds them, newest first; with a name
+     * in {@code name}, only the lines about that person ({@code name=} or {@code person=} it, compared
+     * as names are compared: trimmed, without regard to case). It reads the file; it records nothing.
+     */
+    public static void view(Context ctx) {
+        SessionController.user(ctx);
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        String filter = ctx.queryParam("name");
+        ctx.json(lines(sheet, filter == null ? "" : filter));
+    }
+
+    /** The sheet's audit lines, newest first, about the named person when a name is given. */
+    static List<String> lines(String sheet, String name) {
+        String wanted = name.trim().toLowerCase(Locale.ROOT);
+        List<String> all;
+        synchronized (Audit.class) {
+            try {
+                all = Files.exists(FILE) ? Files.readAllLines(FILE, StandardCharsets.UTF_8) : List.of();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        List<String> shown = new ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            String line = all.get(i);
+            if (!line.isEmpty() && carries(line, "sheet=", sheet)
+                    && (wanted.isEmpty() || about(line, wanted))) {
+                shown.add(line);
+            }
+        }
+        return shown;
+    }
+
+    /** Whether the line carries the field {@code key} with exactly the value. */
+    private static boolean carries(String line, String key, String value) {
+        String field = " " + key + value;
+        int at = line.indexOf(field);
+        while (at >= 0) {
+            int end = at + field.length();
+            if (end == line.length() || line.charAt(end) == ' ') {
+                return true;
+            }
+            at = line.indexOf(field, at + 1);
+        }
+        return false;
+    }
+
+    /** Whether the line names the person (lower-cased, trimmed) in a name= or person= field. */
+    private static boolean about(String line, String wanted) {
+        String lower = line.toLowerCase(Locale.ROOT);
+        for (String key : new String[] {" name=", " person="}) {
+            int at = lower.indexOf(key);
+            while (at >= 0) {
+                int start = at + key.length();
+                // the value runs to the next " key=" field, so a name may hold spaces
+                java.util.regex.Matcher next = NEXT_FIELD.matcher(lower);
+                int end = next.find(start) ? next.start() : lower.length();
+                if (lower.substring(start, end).trim().equals(wanted)) {
+                    return true;
+                }
+                at = lower.indexOf(key, at + 1);
+            }
+        }
+        return false;
+    }
+
+    private static final java.util.regex.Pattern NEXT_FIELD = java.util.regex.Pattern.compile(" [a-z][a-z0-9_-]*=");
 
     /** Remove the audit file. */
     public static synchronized void clear() {
