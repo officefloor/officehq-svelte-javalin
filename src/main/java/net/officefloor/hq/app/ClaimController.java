@@ -34,7 +34,7 @@ public final class ClaimController {
 
     /**
      * A claim as the screen shows it: the amount with two decimals, the date as YYYY-MM-DD, and its
-     * number (null when it has none: a draft or a voided claim) and the due fixed when it was settled
+     * number (null when it has none: a draft, or a claim voided while a draft; a voided claim keeps its number) and the due fixed when it was settled
      * (null unless settled while its grade had a rate; the screen then works the due out live), and
      * who opened it (null until it is opened), and whether it is bound to a statement ({@code stated})
      * with the figure it was bound to ({@code statedDue}; null when that figure was n/a).
@@ -146,6 +146,10 @@ public final class ClaimController {
                     was = rs.getDate(9).toLocalDate();
                 }
             }
+            // only a draft may be edited: to change an open claim, void it and add a new one
+            if (!status.equals("DRAFT")) {
+                throw new ConflictResponse("Only a DRAFT claim can be edited; void it and add a new one");
+            }
             // neither the date it had nor the date it moves to may be in a closed period
             PeriodController.refuseIfClosed(c, sheet, was);
             PeriodController.refuseIfClosed(c, sheet, v.date());
@@ -221,8 +225,7 @@ public final class ClaimController {
             }
             Integer number = switch (action) {
                 case OPEN -> nextNumber(c, sheet);
-                case VOID -> null;
-                case SETTLE -> current.number();
+                case VOID, SETTLE -> current.number();
             };
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
             // grade's rate in force on the claim's date); it is null when no rate applies
@@ -247,8 +250,8 @@ public final class ClaimController {
             }
             Claim claim = new Claim(id, current.personId(), current.amount(), current.date(), current.note(),
                     action.to, number, money(settledDue), openedBy, current.stated(), current.statedDue());
-            // a void's record carries the number the claim had
-            audit(action.event, sheet, user, person, action == Action.VOID ? current : claim);
+            // a voided claim keeps its number, and its record carries it
+            audit(action.event, sheet, user, person, claim);
             Rollup.audit(c, sheet, user, before);
             ctx.json(claim);
         });

@@ -98,6 +98,13 @@
   }
 
   function openEditor(claim: Claim): void {
+    if (claim.status !== 'DRAFT') {
+      // only a draft can be edited: an open claim is voided and added again instead
+      if (editingId === claim.id) resetForm();
+      error = '';
+      rowErrors[claim.id] = `A ${claim.status} claim cannot be edited; void it and add a new one.`;
+      return;
+    }
     editingId = claim.id;
     amount = claim.amount;
     date = claim.date;
@@ -107,6 +114,7 @@
   }
 
   function cancel(): void {
+    if (editingId !== null) delete rowErrors[editingId];
     resetForm();
     error = '';
   }
@@ -116,6 +124,7 @@
     // a second submit before the first has answered is dropped, so it stores one claim, not two
     if (saving) return;
     error = '';
+    if (editingId !== null) delete rowErrors[editingId];
     if (!validAmount(amount)) {
       error = 'An amount is a number of 0.00 or more with up to two decimals.';
       return;
@@ -130,6 +139,11 @@
       onsaved(saved);
       resetForm();
     } catch (err) {
+      if (editingId !== null && err instanceof HttpError && err.status === 409) {
+        // the claim is no longer a draft (another user opened it): refused on the claim
+        rowErrors[editingId] = 'Only a DRAFT claim can be edited; void it and add a new one.';
+        return;
+      }
       error =
         err instanceof HttpError && err.status === 423
           ? 'A claim dated in a closed period cannot be added or changed.'
