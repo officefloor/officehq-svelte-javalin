@@ -4,7 +4,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, SORT_KEYS, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
+    people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate } from '../claims.svelte';
   import { loadRates, personDueCents, claimDueCents, showDue } from '../rates.svelte';
@@ -55,8 +55,8 @@
     });
   });
 
-  // OPEN claims dated within a hold (unless bound by a statement) count in no total.
-  const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id))).filter((c) => c.corrects === null)));
+  // A hold leaves a claim in the claimed total (it leaves only the due figures).
+  const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => claimedClaims(p, claimsOf(p.id))).filter((c) => c.corrects === null)));
 
   // The sheet's totals, the same figures the header repeats.
   const dueTotal = $derived(sheetDueTotal());

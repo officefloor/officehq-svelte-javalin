@@ -42,6 +42,13 @@ public final class Rollup {
     static final String COUNTS;
 
     /**
+     * The claims whose amount counts in claimed, over claim {@code cl}: those that count in a live
+     * total ({@link #COUNTS}) and also those left out of it only by a hold (held themselves or dated
+     * within one of their person's holds); a hold takes a claim out of the due figures only.
+     */
+    static final String CLAIMED;
+
+    /**
      * Whether claim {@code cl}'s person has reached their retirement date: the sheet's today (the real
      * date when the sheet has none set) on or after it.
      */
@@ -54,6 +61,8 @@ public final class Rollup {
                 + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT cl.held AND NOT " + RETIRED_SQL + " AND NOT EXISTS (SELECT 1 FROM person_hold h "
                 + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
                 + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
+        CLAIMED = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND cl.stated) "
+                + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT " + RETIRED_SQL + ")))";
     }
 
     /**
@@ -301,9 +310,9 @@ public final class Rollup {
         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
-                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects, cl.id, cl.waived FROM claim cl "
+                        + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects, cl.id, cl.waived, " + COUNTS + " FROM claim cl "
                         + "JOIN person p ON p.id = cl.person_id "
-                        + "WHERE cl.sheet_id = ? AND " + COUNTS)) {
+                        + "WHERE cl.sheet_id = ? AND " + CLAIMED)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -327,6 +336,10 @@ public final class Rollup {
                     // Claimed leaves out corrections: only claims that do not correct another add up.
                     if (rs.getObject(10) == null) {
                         claimed.merge(person, amount, BigDecimal::add);
+                    }
+                    // A held claim counts in claimed only: it leaves the due figures while held.
+                    if (!rs.getBoolean(13)) {
+                        continue;
                     }
                     // Overdue: OPEN or PENDING with its due-by plus its grade's grace before today; its due (n/a adds nothing) counts.
                     String status = rs.getString(7);

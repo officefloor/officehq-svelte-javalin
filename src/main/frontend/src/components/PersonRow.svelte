@@ -4,7 +4,7 @@
   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -21,10 +21,10 @@
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
 
-  // OPEN claims dated within a hold (and not bound by a statement) count in neither figure.
+  // OPEN claims dated within a hold (and not bound by a statement) count in no due figure.
   const live = $derived(liveClaims(person, claims));
-  // Claimed leaves out corrections (claims that correct another).
-  const claimed = $derived(sumAmounts(live.filter((c) => c.corrects === null)));
+  // Claimed counts held claims too, and leaves out corrections (claims that correct another).
+  const claimed = $derived(sumAmounts(claimedClaims(person, claims).filter((c) => c.corrects === null)));
   const dueTotal = $derived(showDue(personDueCents(live, person)));
   // How far the sum of their figures is above the sheet's cap (0.00 when it is not).
   const excess = $derived(showHundredths(personExcessCents(live, person)));

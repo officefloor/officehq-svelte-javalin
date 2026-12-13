@@ -221,6 +221,13 @@ export function liveClaims(person: Person, list: Claim[]): Claim[] {
     || ((c.status === 'OPEN' || c.status === 'PENDING') && !c.held && !heldOn(person, c.date) && !retiredNow(person))));
 }
 
+/** The claims whose amount counts in claimed: those that count (see liveClaims) and those a hold
+ *  (the claim's own or its person's) leaves out; a hold takes a claim out of the due figures only. */
+export function claimedClaims(person: Person, list: Claim[]): Claim[] {
+  return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || ((c.status === 'OPEN' || c.status === 'PENDING') && c.stated)
+    || ((c.status === 'OPEN' || c.status === 'PENDING') && !retiredNow(person))));
+}
+
 /** How many days, up to and including the sheet's today, a claim keeps its person active. */
 const ACTIVE_DAYS = 30;
 
