@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { people } from '../people.svelte';
-  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures, myCrewDueTotal, stewardDashboard, myReviewsCount } from '../totals.svelte';
+  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures, myCrewDueTotal, stewardDashboard, myReviewsCount, watchedDueTotal } from '../totals.svelte';
   import { session } from '../session.svelte';
   import { isSteward } from '../settings.svelte';
 
@@ -17,6 +17,8 @@
   // The steward's dashboard, shown only to a user who is a steward (on the as-of date, when one is set).
   // How many REVIEW claims are assigned to the signed-in user.
   const myReviews = $derived(myReviewsCount(session.user));
+  // The due-totals of the people the signed-in user watches, added up.
+  const watched = $derived(watchedDueTotal());
   const dash = $derived(isSteward(session.user) ? stewardDashboard() : null);
 </script>
 
@@ -31,6 +33,7 @@
   <span>My overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
   <span>My crews due <strong data-testid="my-crew-due-total">{fig(myCrew ?? '')}</strong></span>
   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+  <span>Watched due <strong data-testid="watched-due-total">{fig(watched)}</strong></span>
   <span>Pending <strong data-testid="dash-pending-count">{dash?.pending ?? ''}</strong></span>
   <span>In review <strong data-testid="dash-review-count">{dash?.review ?? ''}</strong></span>
   <span>Overdue <strong data-testid="dash-overdue-count">{dash?.overdue ?? ''}</strong></span>

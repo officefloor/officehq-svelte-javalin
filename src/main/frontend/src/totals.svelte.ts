@@ -208,3 +208,14 @@ export function myCrewDueTotal(user: string): string | null {
   for (const c of led) cents += crewDueCents(c);
   return showHundredths(cents);
 }
+
+/** The signed-in user's watched total: the due-totals of the people they watch, as their rows show
+ *  them, simply added up (a due-total that is n/a adds nothing); 0.00 when they watch no one. */
+export function watchedDueTotal(): string {
+  let cents = 0n;
+  for (const p of people.list) {
+    if (!p.watched) continue;
+    cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
+  }
+  return showHundredths(cents);
+}
