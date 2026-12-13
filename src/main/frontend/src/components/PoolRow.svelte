@@ -78,6 +78,7 @@
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{fig(m.share)}</span>
         <span data-testid="pool-cut">{fig(m.cut ?? '')}</span>
+        {#each m.cutHistory ?? [] as h (h.period)}<span data-testid="pool-cut-{h.period}" title={h.period}>{fig(h.cut ?? '')}</span>{/each}
         {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
         {#if !m.active}<span data-testid="pool-member-inactive">not in force</span>{/if}
         {#if m.retired}<span data-testid="pool-member-retired">retired</span>{/if}

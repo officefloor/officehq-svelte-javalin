@@ -25,6 +25,9 @@ export type PoolMember = {
   /** A person with a hold in force on the sheet's today: no cut, their share spread over the others. */
   held: boolean;
   cut: string | null;
+  /** For every period whose to-date is on or before the sheet's today (by from-date): the member's
+   *  cut as it stood at the end of that period, null when there was none. */
+  cutHistory?: { period: string; cut: string | null }[];
 };
 
 /** A pool member's key, as it shows in its `data-testid`: the person's id, or `pool-<name>`. */
