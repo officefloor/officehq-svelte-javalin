@@ -1,0 +1,381 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index d49c961..aae4eb5 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -23,6 +23,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   lateEntry: boolean;
+   /** The last sheet's today a reminder was written for the claim (yyyy-mm-dd); null when never reminded. */
+   reminded: string | null;
++  /** The sheet's today the claim last went to REVIEW (yyyy-mm-dd); null when it never did.  See isReviewLate (rates). */
++  reviewOn: string | null;
+   /** The claim's external reference (null for none); unique on the sheet without regard to case. */
+   ref: string | null;
+   /** The claim's tags: trimmed, lower-cased, without repeats, sorted (empty for none). */
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 88fe89a..1a89f57 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -17,7 +17,7 @@
+   import { voidReasons } from '../voidReasons.svelte';
+   import { templates, claimFromTemplate } from '../templates.svelte';
+   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
+-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
++  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, isReviewLate, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
+ 
+   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+ 
+@@ -1153,7 +1153,7 @@
+   </div>
+ 
+   <table data-testid="claims-list">
+-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
++    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+     <tbody>
+       {#each claims as c (c.id)}
+         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
+@@ -1168,6 +1168,7 @@
+           <td data-testid="claim-due-by">{dueBy(c)}</td>
+           <td data-testid="claim-overdue">{isOverdue(c, person) ? 'yes' : 'no'}</td>
+           <td data-testid="claim-status">{c.status}</td>
++          <td data-testid="claim-review-late">{isReviewLate(c) ? 'yes' : 'no'}</td>
+           <td data-testid="claim-batch">{c.batch ?? ''}</td>
+           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
+           <td data-testid="claim-ref">{c.ref ?? ''}</td>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 39689a4..bdd4179 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -39,6 +39,7 @@
+   // Grace days: blank means off (no period is closed when the sheet's today moves).
+   let graceDays = $state('');
+   let escalateAfter = $state('');
++  let reviewSla = $state('');
+   // The month (1 to 12) the fiscal year starts in; not dated.
+   let fiscalStartMonth = $state('');
+   // The entry date: blank means off (a new claim without a date takes the sheet's today).
+@@ -62,7 +63,7 @@
+     seenToday = today;
+     if (!first) loadSettings(sheet).catch(() => {});
+   });
+-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
++  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
+   $effect(() => {
+     const inForce = settings.clerkLimit ?? '';
+     if (!touched.limit) limit = inForce;
+@@ -135,6 +136,10 @@
+     const inForce = settings.escalateAfter;
+     if (!touched.escalateAfter) escalateAfter = inForce;
+   });
++  $effect(() => {
++    const inForce = settings.reviewSla;
++    if (!touched.reviewSla) reviewSla = inForce;
++  });
+   $effect(() => {
+     const inForce = settings.fiscalStartMonth;
+     if (!touched.fiscalStartMonth) fiscalStartMonth = inForce;
+@@ -383,6 +388,14 @@
+       }
+       values.escalateAfter = value;
+     }
++    if (touched.reviewSla) {
++      const value = reviewSla.trim();
++      if (value && !/^\d{1,4}$/.test(value)) {
++        settingsError = 'The review SLA must be a whole number of days, 0 or more.';
++        return;
++      }
++      values.reviewSla = value;
++    }
+     if (touched.fiscalStartMonth) {
+       const value = fiscalStartMonth.trim();
+       if (value && !(/^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 12)) {
+@@ -436,7 +449,7 @@
+     try {
+       await saveSettings(values);
+       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
+-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
++      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
+       gradeTermsTouched = { A: false, B: false, C: false };
+       gradeGraceTouched = { A: false, B: false, C: false };
+       gradeProofThresholdTouched = { A: false, B: false, C: false };
+@@ -586,6 +599,11 @@
+         onfocus={() => (touched.escalateAfter = true)} oninput={() => (touched.escalateAfter = true)} />
+     </label>
+     <span>In force: <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></span>
++    <label>Review SLA (days)
++      <input data-testid="setting-review-sla" inputmode="numeric" placeholder="none" bind:value={reviewSla}
++        onfocus={() => (touched.reviewSla = true)} oninput={() => (touched.reviewSla = true)} />
++    </label>
++    <span>In force: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></span>
+     <label>Fiscal year start month
+       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1" bind:value={fiscalStartMonth}
+         onfocus={() => (touched.fiscalStartMonth = true)} oninput={() => (touched.fiscalStartMonth = true)} />
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 795d54b..0eaf175 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../locale.svelte';
+   import { people, liveClaims, isActive, gradeOf, GRADES } from '../people.svelte';
+   import { claimsOf } from '../claims.svelte';
+-  import { statusCounts, classicSheetDueCents } from '../totals.svelte';
++  import { statusCounts, reviewLateCount, classicSheetDueCents } from '../totals.svelte';
+   import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
+   import { personDueCents, showDue, showHundredths } from '../rates.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+@@ -46,6 +46,9 @@
+ 
+   // Per status: how many claims on the sheet have it.
+   const byStatus = $derived(statusCounts());
++
++  // How many REVIEW claims are past the review SLA.
++  const reviewLate = $derived(reviewLateCount());
+ </script>
+ 
+ <section data-testid="summary">
+@@ -86,6 +89,7 @@
+       {/each}
+     </tbody>
+   </table>
++  <p>Late for review: <span data-testid="summary-review-late-count">{reviewLate}</span></p>
+   <table data-testid="summary-void-reasons">
+     <thead><tr><th>Void reason</th><th>Claims voided with it</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index cddaa49..5a92d3b 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -195,6 +195,13 @@ function addDays(date: string, days: number): string {
+   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+ }
+ 
++/** Whether a REVIEW claim is late for review: the sheet has a review SLA and the claim's review day
++ *  (the sheet's today it went to REVIEW) plus the SLA days is before the sheet's today. */
++export function isReviewLate(c: Claim): boolean {
++  if (c.status !== 'REVIEW' || settings.reviewSla === '' || !c.reviewOn) return false;
++  return addDays(c.reviewOn, Number(settings.reviewSla)) < session.today;
++}
++
+ /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
+  *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded
+  *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. Never bound by a
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index 096c98b..73a822d 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -43,7 +43,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
+ export type Permissions = Record<PermAction, string>;
+ const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+ 
+-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; reviewThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; escalateAfter: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; parent: string };
++type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; reviewThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; escalateAfter: string; reviewSla: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; parent: string };
+ 
+ /** Every value is the one in force on the sheet's today.
+  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
+@@ -61,7 +61,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
+  *  `reviewThreshold` likewise the figure above which a claim's due goes to REVIEW when opened;
+  *  `entryDate` is the yyyy-mm-dd date a new claim takes when none is given (in place of the sheet's
+  *  today), or '' when off. */
+-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, reviewThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, rounding: '', policyDate: '', periodNumberingFrom: '', graceDays: '', escalateAfter: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
++export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, reviewThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, rounding: '', policyDate: '', periodNumberingFrom: '', graceDays: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+ 
+ /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
+ function inForceOn(values: DatedValues, date: string, start: string): string {
+@@ -129,6 +129,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.periodNumberingFrom = '';
+     settings.graceDays = '';
+     settings.escalateAfter = '';
++    settings.reviewSla = '';
+     settings.fiscalStartMonth = '1';
+     settings.entryDate = '';
+     settings.pot = '';
+@@ -158,6 +159,7 @@ export async function loadSettings(sheet: string): Promise<void> {
+     settings.periodNumberingFrom = s.periodNumberingFrom;
+     settings.graceDays = s.graceDays;
+     settings.escalateAfter = s.escalateAfter ?? '';
++    settings.reviewSla = s.reviewSla ?? '';
+     settings.fiscalStartMonth = s.fiscalStartMonth;
+     settings.entryDate = s.entryDate;
+     settings.pot = s.pot;
+@@ -198,7 +200,7 @@ export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'te
+ export type DatedKey = (typeof DATED_KEYS)[number];
+ 
+ /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
+-export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'escalateAfter' | 'fiscalStartMonth' | 'entryDate' | 'pot' | 'alertThreshold' | 'parent' | `perm-${PermAction}`, string>>;
++export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'fiscalStartMonth' | 'entryDate' | 'pot' | 'alertThreshold' | 'parent' | `perm-${PermAction}`, string>>;
+ 
+ /** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit, cap, proof, note or review threshold means none, a blank floor, terms or late percent the
+  *  default, blank terms of a grade the sheet's terms, blank grace days of a grade none, a blank policy date the sheet's today, a blank period numbering from-date turns it off,
+@@ -223,6 +225,7 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
+     settings.periodNumberingFrom = r.periodNumberingFrom;
+     settings.graceDays = r.graceDays;
+     settings.escalateAfter = r.escalateAfter ?? '';
++    settings.reviewSla = r.reviewSla ?? '';
+     settings.fiscalStartMonth = r.fiscalStartMonth;
+     settings.entryDate = r.entryDate;
+     settings.pot = r.pot;
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 67ea262..4856d96 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -3,7 +3,7 @@
+ import { people, liveClaims } from './people.svelte';
+ import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
+ import { crews, crewDueCents } from './crews.svelte';
+-import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
++import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, isReviewLate } from './rates.svelte';
+ 
+ /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
+ export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
+@@ -13,6 +13,11 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
+   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
+ }
+ 
++/** How many claims on the sheet are late for review (see isReviewLate). */
++export function reviewLateCount(): number {
++  return claims.list.filter(isReviewLate).length;
++}
++
+ /** People's figures added up, leaving out the single highest and the single lowest when three or
+  *  more people have a figure. */
+ export function trimmedSum(figures: bigint[]): bigint {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index cda6071..4eb6301 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1547,11 +1547,16 @@ public final class ClaimController {
+     /** Puts on each claim of the sheet its status log ({@code log}: its lines, oldest first), its deferred-until date ({@code deferredUntil}, null when never deferred) and its proofs count ({@code proofs}). */
+     static void withLogs(Connection c, String sheet, List<Map<String, Object>> claims) throws SQLException {
+         Map<Long, List<String>> logs = new java.util.HashMap<>();
++        // Each claim's review day: the sheet's today its last REVIEW log line was written.
++        Map<Long, String> reviewOn = new java.util.HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
++                    if ("REVIEW".equals(rs.getString(2))) {
++                        reviewOn.put(rs.getLong(1), rs.getDate(4).toLocalDate().toString());
++                    }
+                     logs.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " by "
+                             + rs.getString(3) + " on " + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
+                 }
+@@ -1632,6 +1637,7 @@ public final class ClaimController {
+             claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
+             claim.put("lateEntry", late.contains((Long) claim.get("id")));
+             claim.put("reminded", reminded.get((Long) claim.get("id")));
++            claim.put("reviewOn", reviewOn.get((Long) claim.get("id")));
+             claim.put("ref", refs.get((Long) claim.get("id")));
+             String t = tagsOf.get((Long) claim.get("id"));
+             claim.put("tags", t == null ? List.of() : List.of(t.split(",")));
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index eab1804..c4c75be 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -98,9 +98,9 @@ public final class CloneController {
+ 
+     private static void copy(Connection c, String from, String to, String user) throws SQLException {
+         // The sheet itself, with its today and the settings kept on it; its numbering starts afresh.
+-        update(c, "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, escalate_after, entry_date, "
++        update(c, "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, escalate_after, review_sla, entry_date, "
+                 + "pot, alert_threshold, parent_id, last_settle_batch) "
+-                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, escalate_after, entry_date, pot, alert_threshold, parent_id, "
++                + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, escalate_after, review_sla, entry_date, pot, alert_threshold, parent_id, "
+                 + "last_settle_batch FROM sheet WHERE id = ?", to, user, from);
+         update(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
+                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 5146f5c..20d6c97 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -110,6 +110,8 @@ public final class SettingsController {
+         m.put("graceDays", grace == null ? "" : grace.toString());
+         Integer escalate = escalateAfter(c, sheet);
+         m.put("escalateAfter", escalate == null ? "" : escalate.toString());
++        Integer reviewSla = reviewSla(c, sheet);
++        m.put("reviewSla", reviewSla == null ? "" : reviewSla.toString());
+         m.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
+         LocalDate entry = entryDate(c, sheet);
+         m.put("entryDate", entry == null ? "" : entry.toString());
+@@ -219,7 +221,7 @@ public final class SettingsController {
+ 
+     /**
+      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
+-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
++     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
+      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
+      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
+      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
+@@ -234,6 +236,7 @@ public final class SettingsController {
+         boolean setNumbering = body.containsKey("periodNumberingFrom");
+         boolean setGrace = body.containsKey("graceDays");
+         boolean setEscalate = body.containsKey("escalateAfter");
++        boolean setReviewSla = body.containsKey("reviewSla");
+         boolean setFiscal = body.containsKey("fiscalStartMonth");
+         int fiscal = 1;
+         if (setFiscal) {
+@@ -301,6 +304,16 @@ public final class SettingsController {
+                 escalate = Integer.parseInt(text);
+             }
+         }
++        Integer reviewSla = null;
++        if (setReviewSla) {
++            String text = text(body.get("reviewSla"));
++            if (!text.isEmpty()) {
++                if (!DAYS.matcher(text).matches()) {
++                    throw new BadRequestResponse("The review SLA must be a whole number of days, 0 or more");
++                }
++                reviewSla = Integer.parseInt(text);
++            }
++        }
+         List<DatedSave> saves = new ArrayList<>();
+         for (DatedKey k : datedKeys()) {
+             if (!body.containsKey(k.field())) {
+@@ -458,6 +471,19 @@ public final class SettingsController {
+                 }
+                 Audit.change("SETTING_CHANGED", sheet, by, "key=escalate-after", "value=" + (escalate == null ? "" : escalate));
+             }
++            if (setReviewSla) {
++                // The review SLA only marks REVIEW claims late; it moves no figure.
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
++                    if (reviewSla == null) {
++                        ps.setNull(1, java.sql.Types.INTEGER);
++                    } else {
++                        ps.setInt(1, reviewSla);
++                    }
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, by, "key=review-sla", "value=" + (reviewSla == null ? "" : reviewSla));
++            }
+             if (setFiscal) {
+                 // The fiscal year start month only names fiscal years; it moves no figure.
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+@@ -599,6 +625,20 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's review SLA in days, or null when blank (none). */
++    static Integer reviewSla(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                int v = rs.getInt(1);
++                return rs.wasNull() ? null : v;
++            }
++        }
++    }
++
+     /** The sheet's escalation gap in days, or null when blank (off). */
+     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V97__review_sla.sql b/src/main/resources/db/migration/V97__review_sla.sql
+new file mode 100644
+index 0000000..28d5746
+--- /dev/null
++++ b/src/main/resources/db/migration/V97__review_sla.sql
+@@ -0,0 +1,2 @@
++-- The sheet's review SLA in days (blank: none).
++ALTER TABLE sheet ADD COLUMN review_sla INT;
