@@ -7,6 +7,10 @@
   let sheetInput = $state('');
   let sheetError = $state('');
   let loading = $state(false);
+  let todayInput = $state('');
+  let savingToday = $state(false);
+
+  type SheetView = { id: string; today: string };
 
   async function signIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -30,13 +34,34 @@
     }
     loading = true;
     session.sheet = null;
+    session.today = null;
     try {
-      const res = await getJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}`);
+      const res = await getJson<SheetView>(`/api/sheets/${encodeURIComponent(id)}`);
       session.sheet = res.id;
+      session.today = res.today;
+      todayInput = res.today;
     } catch {
       sheetError = 'The sheet could not be loaded.';
     } finally {
       loading = false;
+    }
+  }
+
+  async function saveToday(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    sheetError = '';
+    if (!session.sheet) return;
+    savingToday = true;
+    try {
+      const res = await postJson<SheetView>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, {
+        today: todayInput.trim(),
+      });
+      session.today = res.today;
+      todayInput = res.today;
+    } catch {
+      sheetError = 'Type a date as YYYY-MM-DD.';
+    } finally {
+      savingToday = false;
     }
   }
 </script>
@@ -57,6 +82,19 @@
   {#if session.sheet}
     <section data-testid="sheet">
       <h2>Sheet <span data-testid="sheet-current-id">{session.sheet}</span></h2>
+      <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+      <form data-testid="sheet-today-form" onsubmit={saveToday}>
+        <label>
+          Change today
+          <input
+            data-testid="sheet-today-input"
+            placeholder="YYYY-MM-DD"
+            bind:value={todayInput}
+            oninput={() => (sheetError = '')}
+          />
+        </label>
+        <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
+      </form>
       <p data-testid="home-empty">Nothing here yet.</p>
     </section>
   {:else}
