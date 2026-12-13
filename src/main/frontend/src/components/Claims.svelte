@@ -192,7 +192,7 @@
     } catch (err) {
       rowErrors[claim.id] =
         err instanceof HttpError && err.status === 403
-          ? 'Only a steward may move a claim to another person.'
+          ? 'Your role may not move a claim to another person.'
           : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be moved to another person.`
           : err instanceof HttpError && err.status === 423
@@ -258,7 +258,9 @@
           : err instanceof HttpError && err.status === 409
           ? `A ${claim.status} claim cannot be changed that way.`
           : err instanceof HttpError && err.status === 403
-            ? 'You may not settle this claim: its opener cannot.'
+            ? action === 'settle'
+              ? 'You may not settle this claim: your role may not, or you opened it.'
+              : `Your role may not ${action} a claim.`
             : 'The claim could not be changed.';
     } finally {
       changing = null;

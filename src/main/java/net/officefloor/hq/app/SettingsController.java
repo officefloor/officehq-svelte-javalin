@@ -46,9 +46,62 @@ public final class SettingsController {
     static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
     private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold");
+    /** The actions of the permission matrix, in order, with the roles each takes when its entry is blank. */
+    static final Map<String, List<String>> PERMISSION_DEFAULTS = permissionDefaults();
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
     private SettingsController() {
+    }
+
+    private static Map<String, List<String>> permissionDefaults() {
+        Map<String, List<String>> m = new LinkedHashMap<>();
+        m.put("open", List.of(CLERK, STEWARD));
+        m.put("settle", List.of(CLERK, STEWARD));
+        m.put("void", List.of(CLERK, STEWARD));
+        m.put("reassign", List.of(STEWARD));
+        m.put("close", List.of(CLERK, STEWARD));
+        m.put("reopen", List.of(STEWARD));
+        return java.util.Collections.unmodifiableMap(m);
+    }
+
+    /** A typed permission entry as stored: its roles trimmed, without repeats, comma separated ("" for blank). */
+    private static String permissionValue(String action, String text) {
+        List<String> roles = new ArrayList<>();
+        for (String part : text.split(",", -1)) {
+            String role = part.trim();
+            if (role.isEmpty()) {
+                if (text.trim().isEmpty()) {
+                    continue;
+                }
+                throw new BadRequestResponse("The roles for " + action + " are a comma separated list of clerk and steward, or blank");
+            }
+            if (!ROLES.contains(role)) {
+                throw new BadRequestResponse("The roles for " + action + " are a comma separated list of clerk and steward, or blank");
+            }
+            if (!roles.contains(role)) {
+                roles.add(role);
+            }
+        }
+        return String.join(",", roles);
+    }
+
+    /** The roles entry set for an action ("" when blank: the standing rule). */
+    private static String permissionSet(Connection c, String sheet, String action) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, action);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : "";
+            }
+        }
+    }
+
+    /** Whether the user's role on the sheet may take an action of the permission matrix. */
+    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+        String set = permissionSet(c, sheet, action);
+        List<String> roles = set.isEmpty() ? PERMISSION_DEFAULTS.get(action) : List.of(set.split(","));
+        return roles.contains(roleOf(c, sheet, user));
     }
 
     public record RoleForm(String user, String role) {
@@ -57,7 +110,7 @@ public final class SettingsController {
     /** The settings to save; a key left null is not saved (and not recorded). */
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold) {
+            String proofThreshold, Map<String, String> permissions) {
     }
 
     public record Role(String user, String role) {
@@ -67,7 +120,7 @@ public final class SettingsController {
     /** {@code gradeTerms}: each grade's own terms in days ("" when it uses the sheet's terms). */
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
-            Map<String, List<DatedValue>> history, String proofThreshold) {
+            Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -189,6 +242,20 @@ public final class SettingsController {
         // a blank floor takes its default
         BigDecimal floor = floorText == null ? null
                 : floorText.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(floorText).setScale(2);
+        // each permission entry to save, in action order; "" is blank
+        Map<String, String> permForm = form == null || form.permissions() == null ? Map.of() : form.permissions();
+        for (String action : permForm.keySet()) {
+            if (!PERMISSION_DEFAULTS.containsKey(action)) {
+                throw new BadRequestResponse("An action is open, settle, void, reassign, close or reopen");
+            }
+        }
+        Map<String, String> permissions = new LinkedHashMap<>();
+        for (String action : PERMISSION_DEFAULTS.keySet()) {
+            String text = permForm.get(action);
+            if (text != null) {
+                permissions.put(action, permissionValue(action, text));
+            }
+        }
         Map<String, String> fromForm = form == null || form.from() == null ? Map.of() : form.from();
         Map<String, LocalDate> fromGiven = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : fromForm.entrySet()) {
@@ -248,6 +315,25 @@ public final class SettingsController {
             if (thresholdText != null) {
                 record(c, sheet, user, "proof-threshold", threshold == null ? null : threshold.toPlainString(),
                         fromGiven, today);
+            }
+            for (Map.Entry<String, String> e : permissions.entrySet()) {
+                if (e.getValue().isEmpty()) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.setString(3, e.getValue());
+                        ps.executeUpdate();
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=perm-" + e.getKey(), "value=" + e.getValue());
             }
             // the floor moves every live due, and with them the figures
             Rollup.audit(c, sheet, user, before);
@@ -424,12 +510,16 @@ public final class SettingsController {
             Integer own = gradeTerms(c, sheet, grade, today);
             gradeTerms.put(grade, own != null ? String.valueOf(own) : "");
         }
+        Map<String, String> permissions = new LinkedHashMap<>();
+        for (String action : PERMISSION_DEFAULTS.keySet()) {
+            permissions.put(action, permissionSet(c, sheet, action));
+        }
         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
                 floor(c, sheet, today).toPlainString(), terms(c, sheet, today),
                 latePct(c, sheet, today).toPlainString(), policy == null ? "" : policy.toString(),
                 numbering == null ? "" : numbering.toString(), gradeTerms,
                 cap == null ? "" : cap.toPlainString(), history(c, sheet),
-                threshold == null ? "" : threshold.toPlainString());
+                threshold == null ? "" : threshold.toPlainString(), permissions);
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

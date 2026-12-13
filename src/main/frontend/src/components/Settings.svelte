@@ -21,7 +21,10 @@
     proofThreshold: string;
     /** Each dated setting's recorded values by key (floor, late-pct, terms, terms-A..C, clerk-limit,
      *  cap), oldest from-date first; a null value is a blank. */
-    history: Record<string, DatedValue[]> };
+    history: Record<string, DatedValue[]>;
+    /** The permission matrix: each action's roles as a comma separated list ('' when blank: the
+     *  standing rule, open, settle, void and close by clerk and steward; reassign and reopen by steward). */
+    permissions: Record<string, string> };
 
   /** A dated setting's value recorded from a date (null: blank). */
   export type DatedValue = { from: string; value: string | null };
@@ -38,6 +41,21 @@
 
   /** The grades that may have terms of their own. */
   const GRADES = ['A', 'B', 'C'] as const;
+
+  /** The actions of the permission matrix, with the roles each takes when its entry is blank. */
+  const PERMISSIONS = [
+    { action: 'open', standing: 'clerk,steward' },
+    { action: 'settle', standing: 'clerk,steward' },
+    { action: 'void', standing: 'clerk,steward' },
+    { action: 'reassign', standing: 'steward' },
+    { action: 'close', standing: 'clerk,steward' },
+    { action: 'reopen', standing: 'steward' },
+  ] as const;
+
+  /** Whether a typed permission entry is blank or a comma separated list of clerk and steward. */
+  function validRoles(text: string): boolean {
+    return text === '' || text.split(',').every((r) => r.trim() === 'clerk' || r.trim() === 'steward');
+  }
 </script>
 
 <script lang="ts">
@@ -62,7 +80,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {} });
+    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -91,6 +109,9 @@
   /** Each grade's own terms as typed, and which were touched since the last load or save. */
   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<string, boolean>>({});
+  /** Each permission entry as typed, and which were touched since the last load or save. */
+  let permissions = $state<Record<string, string>>({});
+  let permissionsTyped = $state<Record<string, boolean>>({});
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
   let fromDates = $state<Record<string, string>>({});
   let settingsError = $state('');
@@ -135,6 +156,8 @@
         termsTyped = false;
         gradeTerms = { ...loaded.gradeTerms };
         gradeTermsTyped = {};
+        permissions = { ...loaded.permissions };
+        permissionsTyped = {};
         fromDates = {};
         onsettings(loaded);
       })
@@ -194,6 +217,16 @@
       }
       gradeValues[grade] = value;
     }
+    const permissionValues: Record<string, string> = {};
+    for (const { action } of PERMISSIONS) {
+      if (!permissionsTyped[action]) continue;
+      const value = (permissions[action] ?? '').trim();
+      if (!validRoles(value)) {
+        settingsError = `The roles for ${action} are a comma separated list of clerk and steward, or blank for the standing rule.`;
+        return;
+      }
+      permissionValues[action] = value;
+    }
     const lateValue = latePct.trim();
     if (latePctTyped && lateValue !== '' && !validRate(lateValue)) {
       settingsError = 'A late percent is 0.00 or more with up to two decimals, or blank for 0.00.';
@@ -247,6 +280,7 @@
         gradeTerms: gradeValues,
         cap: capTyped ? capValue : null,
         proofThreshold: proofThresholdTyped ? thresholdValue : null,
+        permissions: permissionValues,
         from,
       });
       fromDates = {};
@@ -256,6 +290,8 @@
       proofThresholdTyped = false;
       gradeTerms = { ...settings.gradeTerms };
       gradeTermsTyped = {};
+      permissions = { ...settings.permissions };
+      permissionsTyped = {};
       policyDate = settings.policyDate;
       policyDateTyped = false;
       periodNumberingFrom = settings.periodNumberingFrom;
@@ -484,6 +520,21 @@
         }}
       />
     </label>
+    {#each PERMISSIONS as p (p.action)}
+      <label>
+        Roles that may {p.action}
+        <input
+          data-testid="setting-perm-{p.action}"
+          placeholder="blank: {p.standing}"
+          bind:value={permissions[p.action]}
+          onfocus={() => (permissionsTyped[p.action] = true)}
+          oninput={() => {
+            settingsError = '';
+            permissionsTyped[p.action] = true;
+          }}
+        />
+      </label>
+    {/each}
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
@@ -499,6 +550,10 @@
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
+  {#each PERMISSIONS as p (p.action)}
+    <p>Roles that may {p.action} <strong data-testid="setting-perm-{p.action}-current">{settings.permissions[p.action] ?? ''}</strong>
+      {settings.permissions[p.action] ? '' : `(the standing rule: ${p.standing})`}</p>
+  {/each}
 
   <h4>Roles</h4>
   <form data-testid="role-form" onsubmit={saveRole}>

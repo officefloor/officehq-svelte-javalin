@@ -67,7 +67,9 @@
       onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${period.id}/close`, {}));
     } catch (err) {
       rowErrors[period.id] =
-        err instanceof HttpError && err.status === 409
+        err instanceof HttpError && err.status === 403
+          ? 'Your role may not close a period.'
+          : err instanceof HttpError && err.status === 409
           ? 'The period is already closed.'
           : 'The period could not be closed.';
     } finally {
@@ -84,7 +86,7 @@
     } catch (err) {
       rowErrors[period.id] =
         err instanceof HttpError && err.status === 403
-          ? 'Only a steward can reopen a period.'
+          ? 'Your role may not reopen a period.'
           : err instanceof HttpError && err.status === 409
             ? 'The period is not closed.'
             : 'The period could not be reopened.';

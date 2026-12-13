@@ -502,6 +502,16 @@ public final class ClaimController {
                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
             }
             boolean steward = SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD);
+            // the permission matrix: which roles may open, settle or void
+            String permission = switch (action) {
+                case OPEN -> "open";
+                case SETTLE -> "settle";
+                case VOID -> "void";
+                case APPROVE, REJECT -> null;
+            };
+            if (permission != null && !SettingsController.allowed(c, sheet, user, permission)) {
+                throw new ForbiddenResponse("Your role may not " + permission + " a claim");
+            }
             // only a steward approves or rejects a pending claim, and its opener may not approve it
             if ((action == Action.APPROVE || action == Action.REJECT) && !steward) {
                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
@@ -674,8 +684,8 @@ public final class ClaimController {
         long toId = form.personId();
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
-                throw new ForbiddenResponse("Only a steward can move a claim to another person");
+            if (!SettingsController.allowed(c, sheet, user, "reassign")) {
+                throw new ForbiddenResponse("Your role may not move a claim to another person");
             }
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Claim current;
