@@ -1035,6 +1035,11 @@
     <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
     <span>Claimed <span data-testid="person-claimed">{claimed}</span></span>
     <span>Due <span data-testid="person-due-total">{dueTotal}</span></span>
+    <span>Snapshots
+      {#each person.snapshots ?? [] as line, i (i)}
+        <span data-testid="person-snapshot-line">{line}</span>
+      {/each}
+    </span>
     <span>Settled <span data-testid="person-settled-total">{showHundredths(settledOpen.settled)}</span></span>
     <span>Open <span data-testid="person-open-total">{showHundredths(settledOpen.open)}</span></span>
     {#each periods.list as period (period.id)}

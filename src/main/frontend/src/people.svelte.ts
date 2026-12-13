@@ -28,6 +28,9 @@ export type Person = {
   /** The person's tags: trimmed, lower-cased, without repeats, sorted (empty for none). A claim
    *  counts in a tag's total when it or its person carries the tag. */
   tags: string[];
+  /** The person's snapshot lines, one per SNAPSHOT written for them, oldest first, as
+   *  "<the day being left> <due-total>" (empty for none). */
+  snapshots?: string[];
   /** The id of the sheet the person was transferred from; null for anyone not transferred in. */
   transferredFrom: string | null;
   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not

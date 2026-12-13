@@ -156,11 +156,45 @@ public final class Rollup {
         alerts(c, sheet, user, null, now);
     }
 
-    /** Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}. */
-    public static void snapshot(String sheet, String user, Snapshot at) {
-        for (Figures f : at.people.values()) {
-            Audit.change("SNAPSHOT", sheet, user, "name=" + f.name, "due-total=" + show(f.due));
+    /**
+     * Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}, and
+     * keeps each as one of the person's snapshot lines for the day being left ({@code day}).
+     */
+    public static void snapshot(Connection c, String sheet, String user, Snapshot at, LocalDate day)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_snapshot (sheet_id, person_id, on_date, due_total) VALUES (?, ?, ?, ?)")) {
+            for (Map.Entry<Long, Figures> e : at.people.entrySet()) {
+                Figures f = e.getValue();
+                ps.setString(1, sheet);
+                ps.setLong(2, e.getKey());
+                ps.setDate(3, java.sql.Date.valueOf(day));
+                ps.setBigDecimal(4, f.due == null ? null : f.due.setScale(2));
+                ps.executeUpdate();
+                Audit.change("SNAPSHOT", sheet, user, "name=" + f.name, "due-total=" + show(f.due));
+            }
         }
+    }
+
+    /** Each person's snapshot lines on the sheet (or only {@code personId}'s), oldest first, as "day due-total". */
+    public static Map<Long, List<String>> snapshotLines(Connection c, String sheet, Long personId)
+            throws SQLException {
+        Map<Long, List<String>> lines = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, on_date, due_total FROM person_snapshot WHERE sheet_id = ?"
+                        + (personId == null ? "" : " AND person_id = ?") + " ORDER BY id")) {
+            ps.setString(1, sheet);
+            if (personId != null) {
+                ps.setLong(2, personId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(rs.getDate(2).toLocalDate() + " " + show(rs.getBigDecimal(3)));
+                }
+            }
+        }
+        return lines;
     }
 
     private static boolean same(BigDecimal a, BigDecimal b) {

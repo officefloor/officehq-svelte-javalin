@@ -56,6 +56,7 @@ public final class PersonController {
             Map<Long, List<Dated>> grades = gradesOn(c, sheet);
             Map<Long, List<Map<String, Object>>> holds = holdsOn(c, sheet, null);
             Map<Long, List<Map<String, Object>>> retirements = retirementsOn(c, sheet, null);
+            Map<Long, List<String>> snapshots = Rollup.snapshotLines(c, sheet, null);
             LocalDate today = SheetController.today(c, sheet);
             Set<Long> watched = watchedBy(c, sheet, text(ctx.queryParam("user")));
             Set<String> tree = treeNames(c, sheet);
@@ -66,6 +67,7 @@ public final class PersonController {
                 p.put("patrons", patrons.getOrDefault((Long) p.get("id"), List.of()));
                 p.put("aliases", aliases.getOrDefault((Long) p.get("id"), List.of()));
                 p.put("clashing", clashes(tree, p));
+                p.put("snapshots", snapshots.getOrDefault((Long) p.get("id"), List.of()));
                 putGrades(p, grades.getOrDefault((Long) p.get("id"), List.of()), today);
             }
         }
@@ -2508,6 +2510,7 @@ public final class PersonController {
         p.put("retirements", retirementsOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
         p.put("aliases", aliasesOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
         p.put("clashing", clashes(treeNames(c, sheet), p));
+        p.put("snapshots", Rollup.snapshotLines(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
         return p;
     }
 
@@ -2533,6 +2536,7 @@ public final class PersonController {
         p.put("patrons", List.of());
         p.put("aliases", List.of());
         p.put("clashing", false);
+        p.put("snapshots", List.of());
         return p;
     }
 
