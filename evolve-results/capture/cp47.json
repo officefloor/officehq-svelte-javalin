@@ -1,0 +1,64 @@
+{
+  "checkpoint": 47,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp47_person-period-figures",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f800e0210956c2dc8d7e547dc018e63a103c3891",
+  "reset_sha": "",
+  "preagent_sha": "b197f4eb702fc1b1e5b0b972a664a05e8071a167",
+  "prev_sha": "b197f4eb702fc1b1e5b0b972a664a05e8071a167",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6188183999999999,
+    "input_tokens": 26,
+    "output_tokens": 7191,
+    "cache_read_tokens": 487992,
+    "cache_creation_tokens": 47162,
+    "num_turns": 14,
+    "duration_ms": 133439,
+    "duration_api_ms": 71920,
+    "model": "claude-opus-5-5",
+    "session_id": "443548e4-d9a5-4834-baf9-41aa4077d105",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows a due-total for every period on the sheet, and `bin/e2e` passes all 4 tests in the spec.\n\n- **Stored data:** a new migration, `V34__period_person_total.sql`, adds a `period_person_total` table. It holds one fixed figure per person for each closed period.\n- **Server (`PeriodController.java`):**\n  - **Close:** works out each person's due-total for the period, stores it for everyone on the sheet, and sets the period's fixed total to the sum of those figures. The `PERIOD_CLOSED \u2026 total=` audit record now carries that sum.\n  - **Reopen:** deletes the stored figures, so they go back to being live.\n  - **Period list:** each period now comes with its stored per-person figures.\n- **Front end:**\n  - **Person rows (`People.svelte`):** each row shows `person-period-<name>-due-total` for every period. It is the live figure while the period is open, and the stored figure once it is closed. A person added after the close shows 0.00.\n  - **Period totals (`Periods.svelte`):** the period row's due-total and the summary's period total are now always the sum of the people's figures, instead of showing the stored total directly.\n\nThe per-person period figures leave out the sheet's cap. The request didn't mention it, and the period totals already worked that way.\n\nThe period total counts everyone on the sheet, including retired people hidden from the list. So with \"show retired\" off, it can be more than the sum of the rows you can see.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6188183999999999,
+        "num_turns": 14,
+        "duration_ms": 133439,
+        "duration_api_ms": 71920,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp47.agent.jsonl",
+  "agent_diff_file": "cp47.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
