@@ -1,0 +1,159 @@
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 6713447..c91616f 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -71,7 +71,8 @@
+           every <span data-testid="plan-every">{plan.every}</span> days
+         {/if}
+         to <span data-testid="plan-end">{plan.end}</span>;
+-        made <span data-testid="plan-generated">{plan.generated}</span>
++        made <span data-testid="plan-generated">{plan.generated}</span>;
++        next <span data-testid="plan-next-dates">{plan.nextDates.join(', ')}</span>
+       </li>
+     {/each}
+   </ul>
+diff --git a/src/main/frontend/src/plans.svelte.ts b/src/main/frontend/src/plans.svelte.ts
+index 9c3d78d..dc2f77d 100644
+--- a/src/main/frontend/src/plans.svelte.ts
++++ b/src/main/frontend/src/plans.svelte.ts
+@@ -6,7 +6,9 @@ import { loadClaims } from './claims.svelte';
+ /** A plan: a DRAFT claim of `amount` on every plan date (from `start`, every `every` days, or
+  *  monthly on day `day` of the month, falling on a shorter month's last day) up to
+  *  `end` and the sheet's today, made by generating; `generated` is how many it has made so far. */
+-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
++export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number;
++  /** The first five plan dates after the sheet's today and on or before the end, in order. */
++  nextDates: string[] };
+ 
+ export const plans = $state({ sheet: '', list: [] as Plan[] });
+ 
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index f58808c..6a06844 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,6 +1,7 @@
+ // The session: who is signed in and which sheet is active. Shared reactive state.
+ import { postJson, setAsOfHeader } from './api/http';
+ import { loadPeriods } from './periods.svelte';
++import { loadPlans } from './plans.svelte';
+ 
+ // asOf: the date this screen shows the sheet as of ('' for none); it belongs to this screen only.
+ export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '' });
+@@ -27,7 +28,8 @@ export async function setToday(date: string): Promise<void> {
+   if (res.id === session.sheet) {
+     session.today = res.today;
+     // A new today may close periods past their grace days: re-read them.
+-    await loadPeriods(res.id).catch(() => {});
++    // A plan's next dates follow the sheet's today: re-read the plans.
++    await Promise.all([loadPeriods(res.id).catch(() => {}), loadPlans(res.id).catch(() => {})]);
+   }
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 2cdc2b7..19b2036 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -40,22 +40,31 @@ public final class PlanController {
+     private PlanController() {
+     }
+ 
+-    /** GET /api/sheets/{id}/plans — every plan on the sheet, in the order added, with how many claims each made. */
++    /** How many next dates a plan shows. */
++    private static final int NEXT_DATES = 5;
++
++    /**
++     * GET /api/sheets/{id}/plans — every plan on the sheet, in the order added, with how many claims each made
++     * and its next dates: the first five plan dates after the sheet's today and on or before the end.
++     */
+     public static void list(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         List<Map<String, Object>> plans = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement(
++        try (Connection c = Database.dataSource().getConnection()) {
++            LocalDate today = SheetController.today(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
+                         "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, p.month_day, "
+                                 + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = p.id) "
+                                 + "FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    plans.add(plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
+-                            (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7), rs.getInt(8)));
++                    Plan p = new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
++                            (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7));
++                    plans.add(plan(p, rs.getInt(8), today));
+                 }
+             }
++            }
+         }
+         ctx.json(plans);
+     }
+@@ -129,7 +138,7 @@ public final class PlanController {
+                 Audit.change("PLAN_ADDED", sheet, user, "name=" + name, "amount=" + amount.toPlainString(),
+                         "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end);
+                 c.commit();
+-                ctx.json(plan(id, personId, amount, start, every, end, day, 0));
++                ctx.json(plan(new Plan(id, personId, amount, start, every, end, day), 0, SheetController.today(c, sheet)));
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+                 throw e;
+@@ -156,6 +165,30 @@ public final class PlanController {
+             }
+             return out;
+         }
++
++        /** The first {@code limit} plan dates after {@code today} and on or before the end, in order. */
++        List<LocalDate> nextDates(LocalDate today, int limit) {
++            List<LocalDate> out = new ArrayList<>();
++            if (day != null) {
++                YearMonth m = YearMonth.from(start.isAfter(today) ? start : today);
++                for (; out.size() < limit && !m.atDay(1).isAfter(end); m = m.plusMonths(1)) {
++                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
++                    if (!d.isBefore(start) && d.isAfter(today) && !d.isAfter(end)) {
++                        out.add(d);
++                    }
++                }
++            } else {
++                LocalDate d = start;
++                if (!d.isAfter(today)) {
++                    long steps = java.time.temporal.ChronoUnit.DAYS.between(start, today) / every + 1;
++                    d = start.plusDays(steps * every);
++                }
++                for (; out.size() < limit && !d.isAfter(end); d = d.plusDays(every)) {
++                    out.add(d);
++                }
++            }
++            return out;
++        }
+     }
+ 
+     /** POST /api/sheets/{id}/plans/generate — makes the plans' due claims; answers {made}. */
+@@ -237,17 +270,17 @@ public final class PlanController {
+         }
+     }
+ 
+-    private static Map<String, Object> plan(long id, long personId, BigDecimal amount, LocalDate start, Integer every,
+-            LocalDate end, Integer day, int generated) {
++    private static Map<String, Object> plan(Plan p, int generated, LocalDate today) {
+         Map<String, Object> m = new LinkedHashMap<>();
+-        m.put("id", id);
+-        m.put("personId", personId);
+-        m.put("amount", amount.setScale(2).toPlainString());
+-        m.put("start", start.toString());
+-        m.put("every", every);
+-        m.put("day", day);
+-        m.put("end", end.toString());
++        m.put("id", p.id());
++        m.put("personId", p.personId());
++        m.put("amount", p.amount().setScale(2).toPlainString());
++        m.put("start", p.start().toString());
++        m.put("every", p.every());
++        m.put("day", p.day());
++        m.put("end", p.end().toString());
+         m.put("generated", generated);
++        m.put("nextDates", p.nextDates(today, NEXT_DATES).stream().map(LocalDate::toString).toList());
+         return m;
+     }
+ 
