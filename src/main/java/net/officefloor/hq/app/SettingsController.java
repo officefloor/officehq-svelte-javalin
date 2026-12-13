@@ -21,7 +21,7 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 
 /**
- * A sheet's settings: the role of each user name (clerk by default, steward, or viewer), the clerk limit,
+ * A sheet's settings: the role of each user name (clerk by default, steward, viewer, or restricted), the clerk limit,
  * the floor, the cap, the terms, the late percent, the policy date and the period numbering from-date.
  */
 public final class SettingsController {
@@ -29,10 +29,11 @@ public final class SettingsController {
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     static final String VIEWER = "viewer";
+    static final String RESTRICTED = "restricted";
     /** The roles the permission matrix may name. */
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     /** The roles a user name may be assigned. */
-    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
+    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern PCT = Pattern.compile("\\d{1,4}(\\.\\d{1,2})?");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
@@ -169,7 +170,7 @@ public final class SettingsController {
             throw new BadRequestResponse("A user name is required");
         }
         if (!ASSIGNABLE.contains(role)) {
-            throw new BadRequestResponse("The role must be clerk, steward or viewer");
+            throw new BadRequestResponse("The role must be clerk, steward, viewer or restricted");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);

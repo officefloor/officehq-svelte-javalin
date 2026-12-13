@@ -3,6 +3,7 @@
 import { people, liveClaims, gradeOf, type Grade } from './people.svelte';
 import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
 import { crews, crewDueCents } from './crews.svelte';
+import { isRestricted } from './settings.svelte';
 import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
@@ -172,6 +173,23 @@ function myPerson(user: string) {
   const key = nameKey(user);
   if (!key) return undefined;
   return people.list.find((q) => nameKey(q.name) === key || (q.aliases ?? []).some((a) => nameKey(a) === key));
+}
+
+/** The ids of the people a restricted user sees on the people list: the person with the user's
+ *  name (see myFigures) and the leads and members of every crew that person leads or belongs to.
+ *  Null when the user is not restricted (they see everyone). Every figure stays over everyone. */
+export function visiblePeople(user: string): Set<number> | null {
+  if (!isRestricted(user)) return null;
+  const ids = new Set<number>();
+  const p = myPerson(user);
+  if (!p) return ids;
+  ids.add(p.id);
+  for (const c of crews.list) {
+    if (c.leadId !== p.id && !c.members.some((m) => m.personId === p.id)) continue;
+    if (c.leadId !== null) ids.add(c.leadId);
+    for (const m of c.members) ids.add(m.personId);
+  }
+  return ids;
 }
 
 /** The signed-in user's crew total: the due-totals of the crews led by the person who has the

@@ -5,11 +5,12 @@ import { loadPools } from './pools.svelte';
 import { loadInheritedRates } from './rates.svelte';
 import type { Grade } from './people.svelte';
 
-export type Role = 'clerk' | 'steward' | 'viewer';
+export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
 /** The roles the permission matrix may name. */
 export const ROLES: Role[] = ['clerk', 'steward'];
-/** The roles a user name may be assigned: a viewer sees everything and may change nothing. */
-export const ASSIGNABLE_ROLES: Role[] = ['clerk', 'steward', 'viewer'];
+/** The roles a user name may be assigned: a viewer sees everything and may change nothing; a restricted user
+ *  sees on the people list only the people of the crews they lead or belong to, and themselves. */
+export const ASSIGNABLE_ROLES: Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
 export type RoleEntry = { user: string; role: Role };
 /** A delegation of the steward role to `user` by the steward `by`, from `from` to `to` (yyyy-mm-dd, inclusive). */
 export type Delegation = { id: number; user: string; from: string; to: string; by: string };
@@ -196,6 +197,14 @@ export function isViewer(user: string): boolean {
   const today = session.today;
   if (settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return false;
   return settings.roles.some((r) => r.user === user && r.role === 'viewer');
+}
+
+/** Whether the user is restricted on the sheet's today: one with the restricted role and no
+ *  delegation of the steward role in force (a delegated steward is a steward in every rule). */
+export function isRestricted(user: string): boolean {
+  const today = session.today;
+  if (settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return false;
+  return settings.roles.some((r) => r.user === user && r.role === 'restricted');
 }
 
 /** Whether the user is a steward on the sheet's today (the as-of date when the sheet is shown as of

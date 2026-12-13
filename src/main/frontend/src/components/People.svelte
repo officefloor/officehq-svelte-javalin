@@ -27,13 +27,15 @@
   import Activity from './Activity.svelte';
   import Summary from './Summary.svelte';
   import Duplicates from './Duplicates.svelte';
-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
+  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey, visiblePeople } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
   import { loadHolidays } from '../holidays.svelte';
 
   // Retired people have no row unless "show retired" is on; once their retirement date is reached
   // only their settled claims and those bound by a statement count in the totals.
-  const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
+  // A restricted user has rows only for the people of their crews and themselves.
+  const visible = $derived(visiblePeople(session.user));
+  const shown = $derived(people.list.filter((p) => (view.showRetired || p.retiredFrom === null) && (visible === null || visible.has(p.id))));
 
   // The rows as this screen sorts them; only the screen's order changes, never the list order.
   // Array.prototype.sort is stable, so equal keys keep list order.
