@@ -1,0 +1,76 @@
+{
+  "checkpoint": 164,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp164_correction-limit",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    30,
+    34,
+    35,
+    51,
+    144
+  ],
+  "replaced_tests": [
+    "cp144_numbering-per-fiscal-year.spec.ts::numbering per fiscal year scenario 2",
+    "cp30_corrections.spec.ts::corrections",
+    "cp34_bulk-open.spec.ts::bulk open scenario 1",
+    "cp35_numbering-per-period.spec.ts::numbering per period scenario 2",
+    "cp51_proofs.spec.ts::proofs scenario 1"
+  ],
+  "request": {
+    "spec": "A correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0e7cd8ffbdefe5e90dff113c5d4b9daaa2d57610",
+  "reset_sha": "",
+  "preagent_sha": "ae8ecb09f73e304a4685a1cee00c502a6f7cfff2",
+  "prev_sha": "ae8ecb09f73e304a4685a1cee00c502a6f7cfff2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40793359999999995,
+    "input_tokens": 20,
+    "output_tokens": 4084,
+    "cache_read_tokens": 317468,
+    "cache_creation_tokens": 32835,
+    "num_turns": 11,
+    "duration_ms": 508022,
+    "duration_api_ms": 50973,
+    "model": "claude-opus-5-5",
+    "session_id": "8266cf8d-5a7b-4b0a-b61a-474392bab6e9",
+    "stop_reason": "success",
+    "result_text": "The server now refuses a correction that is larger than what is left of the claim it corrects. All 4 tests in `bin/e2e` pass.\n\n**How it works:** the change is in the existing correction check, `refuseBadCorrection` in `ClaimController.java`. After finding the settled claim being corrected, it adds up the corrections already made against it, leaving out VOID and DELETED ones. If the new correction is bigger than what remains, the request is refused and the claim form shows the error. The message includes the remaining amount, for example \"\u2026(20.00)\". Nothing is written to the store or the audit file. No front-end change was needed, because the form already shows the server's error.\n\n**Where it applies:** every path that checks corrections gets this rule: adding a claim, editing a draft, changing an amount, moving a claim, pasting, and generating claims from plans. When a claim is being edited or moved, its own current amount is left out of the total so it isn't counted against itself.\n\n**Two behaviours you might not expect:**\n- **Drafts count.** Draft corrections are counted against the limit, not just open or settled ones. The test needs this: a draft correction of \u221230.00 has to make a later \u221220.01 fail.\n- **Paste lines aren't checked against each other.** Each pasted line is compared with what is already stored, not with other lines in the same paste. Two lines that are each within the limit but go over it together would both be accepted.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40793359999999995,
+        "num_turns": 11,
+        "duration_ms": 508022,
+        "duration_api_ms": 50973,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp164.agent.jsonl",
+  "agent_diff_file": "cp164.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
