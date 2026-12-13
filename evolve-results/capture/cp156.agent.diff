@@ -1,0 +1,788 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 20c856b5..2bc7d9c1 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -3,6 +3,8 @@
+ 
+   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'REVIEW' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
++    /** Its place in the order of changes: a forward-only rate applies to it only when saved before it. */
++    seq?: number | null;
+     /** Given when the claim is opened; null for a draft or a voided claim. */
+     number: string | null;
+     /** The due fixed when the claim was settled; null otherwise (and when settled with no rate). */
+@@ -208,7 +210,7 @@
+     personId: number;
+     claims: Claim[];
+     /** The person's grade rate in force on a date, or null when none applies (due shows n/a). */
+-    rateFor: (date: string) => string | null;
++    rateFor: (date: string, seq?: number | null) => string | null;
+     /** The floor in force on a date: no live due of a claim of that date is below it. */
+     floorOn: (date: string) => string;
+     /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
+@@ -383,7 +385,7 @@
+ 
+   function due(claim: Claim): string {
+     const rounding = roundingOf(claim, policyDate, today, correctedDate, roundingOn);
+-    const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePctOn, grace: graceFor(claim) }, rounding);
++    const due = claimDueNowCents(claim, rateFor(claim.date, claim.seq), floorOn(claim.date), { today, latePctOn, grace: graceFor(claim) }, rounding);
+     return due === null ? 'n/a' : formatCents(due);
+   }
+ 
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cef26785..e0ff16e3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -98,16 +98,16 @@
+   }
+ 
+   /** The rate for the person's grade in force on a date, at that grade's rate in force on it. */
+-  function personRateOn(person: Person, date: string | null): string | null {
++  function personRateOn(person: Person, date: string | null, claimSeq?: number | null): string | null {
+     const grade = gradeOn(person, date);
+-    return grade === null ? null : rateInherited(rates, inheritedRates, grade, date);
++    return grade === null ? null : rateInherited(rates, inheritedRates, grade, date, claimSeq);
+   }
+ 
+   /** A claim's due now in cents, late charge included (null: n/a). */
+   function claimDue(person: Person, c: Claim): number | null {
+     const rounding = roundingOf(c, policyDate, session.today,
+       (number) => person.claims.find((other) => other.number === number)?.date ?? null, roundingOn);
+-    return claimDueNowCents(c, personRateOn(person, c.date), floorOn(c.date), { today: session.today, latePctOn, grace: graceOf(person, c) }, rounding);
++    return claimDueNowCents(c, personRateOn(person, c.date, c.seq), floorOn(c.date), { today: session.today, latePctOn, grace: graceOf(person, c) }, rounding);
+   }
+   let loadError = $state('');
+   let editingId = $state<number | null>(null);
+@@ -1652,7 +1652,7 @@
+           <button type="button" data-testid="person-transfer" disabled={transferring === person.id} onclick={() => transferPerson(person)}>Transfer</button>
+           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
+           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
+-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
++          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date, seq) => personRateOn(person, date, seq)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} {roundingOn} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} lines={claimLines} onlined={(id, lines) => (claimLines[id] = lines)} />
+         </li>
+       {/each}
+     </ul>
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index ae44bdf8..000cf58f 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -5,16 +5,33 @@
+    * (null: no end). `version` is how many versions it has had (setting it again keeps the old value as
+    * an older version); the rate shown and in force is the newest.
+    */
+-  export type Rate = { grade: string; rate: string; from: string | null; to: string | null; version?: number | null };
++  export type Rate = { grade: string; rate: string; from: string | null; to: string | null; version?: number | null;
++    /** Set on a forward-only rate (saved with a from-date on or after the sheet's today): it applies only to claims with a greater seq. */
++    seq?: number | null;
++    /** The versions a forward-only rate replaced that may still apply to claims added before it, newest first. */
++    older?: Rate[];
++  };
++
++  /** The version of a rate that applies to a claim with a seq (none given: the rate in force), or null. */
++  function versionFor(r: Rate, claimSeq: number | null | undefined): Rate | null {
++    if (claimSeq === null || claimSeq === undefined) return r;
++    for (const v of [r, ...(r.older ?? [])]) {
++      if (v.seq === null || v.seq === undefined || claimSeq > v.seq) return v;
++    }
++    return null;
++  }
+ 
+   /**
+    * The grade's rate in force on a date: the one with the latest from-date on or before it, or null;
+-   * null too when that rate's to-date is before the date.
++   * null too when that rate's to-date is before the date. Given a claim's seq, the rate as it applies
++   * to that claim: a forward-only rate saved after the claim was added is passed over.
+    */
+-  export function rateOn(rates: Rate[], grade: string, date: string | null): string | null {
++  export function rateOn(rates: Rate[], grade: string, date: string | null, claimSeq?: number | null): string | null {
+     let best: Rate | null = null;
+-    for (const r of rates) {
+-      if (r.grade !== grade) continue;
++    for (const found of rates) {
++      if (found.grade !== grade) continue;
++      const r = versionFor(found, claimSeq);
++      if (r === null) continue;
+       if (r.from !== null && (date === null || r.from > date)) continue;
+       if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+     }
+@@ -26,11 +43,12 @@
+    * The grade's rate in force on a date on a sheet: the sheet's own, else (with none of its own in
+    * force) the first of its ancestors' (`inherited`, the parent's rates first) that has one; or null.
+    */
+-  export function rateInherited(rates: Rate[], inherited: Rate[][], grade: string, date: string | null): string | null {
+-    const own = rateOn(rates, grade, date);
++  export function rateInherited(rates: Rate[], inherited: Rate[][], grade: string, date: string | null,
++    claimSeq?: number | null): string | null {
++    const own = rateOn(rates, grade, date, claimSeq);
+     if (own !== null) return own;
+     for (const ancestor of inherited) {
+-      const found = rateOn(ancestor, grade, date);
++      const found = rateOn(ancestor, grade, date, claimSeq);
+       if (found !== null) return found;
+     }
+     return null;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 936ee474..d0304cf3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -69,7 +69,28 @@ public final class ClaimController {
+             String number, String settledDue, String openedBy, boolean stated, String statedDue,
+             String corrects, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs,
+             String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref, List<String> tags,
+-            String voidReason) {
++            String voidReason, Long seq) {
++
++        /** A claim not yet ordered against the rates (seq null: as if added now). */
++        public Claim(long id, long personId, String amount, String date, String note, String status,
++                String number, String settledDue, String openedBy, boolean stated, String statedDue,
++                String corrects, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs,
++                String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref, List<String> tags,
++                String voidReason) {
++            this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
++                    corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, remindedOn,
++                    ref, tags, voidReason, null);
++        }
++
++        /**
++         * The claim with its place in the order of changes (its added_seq): a forward-only rate applies to
++         * it only when saved before it (null: as if added now).
++         */
++        Claim withSeq(Long to) {
++            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
++                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
++                    remindedOn, ref, tags, voidReason, to);
++        }
+ 
+         /** A claim voided with no reason (or not voided). */
+         public Claim(long id, long personId, String amount, String date, String note, String status,
+@@ -85,7 +106,7 @@ public final class ClaimController {
+         Claim withVoidReason(String to) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
+-                    remindedOn, ref, tags, to);
++                    remindedOn, ref, tags, to, seq);
+         }
+ 
+         /** A claim with no external reference. */
+@@ -101,7 +122,7 @@ public final class ClaimController {
+         Claim withRef(String to) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
+-                    remindedOn, to, tags, voidReason);
++                    remindedOn, to, tags, voidReason, seq);
+         }
+ 
+         /** A claim with its lock and late-entry mark, never reminded. */
+@@ -117,7 +138,7 @@ public final class ClaimController {
+         Claim withReminded(LocalDate on) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
+-                    on == null ? null : on.toString(), ref, tags, voidReason);
++                    on == null ? null : on.toString(), ref, tags, voidReason, seq);
+         }
+ 
+         /** A claim with its lock, not a late entry. */
+@@ -132,7 +153,7 @@ public final class ClaimController {
+         /** The claim marked a late entry (added while the period of its due-by was soft-closed) or not. */
+         Claim withLateEntry(boolean late) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, late, remindedOn, ref, tags, voidReason);
++                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, late, remindedOn, ref, tags, voidReason, seq);
+         }
+ 
+         /** A claim as it is changed: its lock (who has its editor open) is not reported. */
+@@ -147,7 +168,7 @@ public final class ClaimController {
+         /** The claim with the user whose open editor locks it (null: not locked). */
+         Claim withLockedBy(String user) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, user, lateEntry, remindedOn, ref, tags, voidReason);
++                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, user, lateEntry, remindedOn, ref, tags, voidReason, seq);
+         }
+ 
+         public Claim(long id, long personId, String amount, String date, String note, String status,
+@@ -160,19 +181,19 @@ public final class ClaimController {
+         /** The claim with its status log. */
+         Claim withLog(List<String> log) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason);
++                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq);
+         }
+ 
+         /** The claim with its proofs count. */
+         Claim withProofs(int count) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, count, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason);
++                    statedDue, corrects, dueBy, log, deferredUntil, deferred, count, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq);
+         }
+ 
+         /** The claim with the number of the claim it was split from (null: not split off another). */
+         Claim withSplitFrom(String from) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, from, lockedBy, lateEntry, remindedOn, ref, tags, voidReason);
++                    statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, from, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq);
+         }
+ 
+         /**
+@@ -182,14 +203,14 @@ public final class ClaimController {
+         Claim withDeferral(LocalDate until, LocalDate today) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, until == null ? null : until.toString(),
+-                    until != null && status.equals("OPEN") && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason);
++                    until != null && status.equals("OPEN") && today.isBefore(until), proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, voidReason, seq);
+         }
+ 
+         /** The claim with its tags, sorted (none: empty). */
+         Claim withTags(List<String> to) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
+-                    remindedOn, ref, to == null ? List.of() : to, voidReason);
++                    remindedOn, ref, to == null ? List.of() : to, voidReason, seq);
+         }
+ 
+         /** A claim with a negative amount is a correction of the settled claim it names. */
+@@ -713,8 +734,9 @@ public final class ClaimController {
+                 keys.next();
+                 id = keys.getLong(1);
+             }
+-            Claim claim = claim(id, personId, v, "DRAFT", null, null, null, false, null, dueBy.toString())
++            Claim stored = claim(id, personId, v, "DRAFT", null, null, null, false, null, dueBy.toString())
+                     .withLateEntry(late);
++            Claim claim = stored.withSeq(seqOf(c, stored));
+             List<String> extra = new ArrayList<>();
+             if (v.ref() != null) {
+                 extra.add("ref=" + v.ref());
+@@ -812,7 +834,7 @@ public final class ClaimController {
+             audit("CLAIM_EDITED", sheet, user, person, claim);
+             Rollup.audit(c, sheet, user, before);
+             ctx.json(claim.withLog(logOf(c, sheet, id))
+-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)));
++                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+         });
+     }
+ 
+@@ -1426,7 +1448,7 @@ public final class ClaimController {
+             Rollup.audit(c, sheet, user, before);
+             log(c, sheet, user, claim, settledDue);
+             ctx.json(claim.withLog(logOf(c, sheet, id))
+-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)));
++                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+         });
+     }
+ 
+@@ -1637,7 +1659,7 @@ public final class ClaimController {
+             fields.add("until=" + until);
+             Audit.change("CLAIM_DEFERRED", sheet, user, fields.toArray(String[]::new));
+             Rollup.audit(c, sheet, user, before);
+-            ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)));
++            ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+         });
+     }
+ 
+@@ -1696,7 +1718,7 @@ public final class ClaimController {
+             audit("REMIND", sheet, user, person, current);
+             ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(deferredUntil(c, sheet, id), today)
+                     .withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id))
+-                    .withLateEntry(lateEntryOf(c, sheet, id)).withReminded(today).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)));
++                    .withLateEntry(lateEntryOf(c, sheet, id)).withReminded(today).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+         });
+     }
+ 
+@@ -2000,7 +2022,7 @@ public final class ClaimController {
+             fields.add("proofs=" + proofs);
+             Audit.change("CLAIM_PROOF_ADDED", sheet, user, fields.toArray(String[]::new));
+             ctx.json(current.withLog(logOf(c, sheet, id))
+-                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofs).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)));
++                    .withDeferral(deferredUntil(c, sheet, id), SheetController.today(c, sheet)).withProofs(proofs).withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+         });
+     }
+ 
+@@ -2231,7 +2253,7 @@ public final class ClaimController {
+         LocalDate today = SheetController.today(c, sheet);
+         Map<Long, List<Claim>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason"
++                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason, added_seq"
+                         + " FROM claim WHERE sheet_id = ? ORDER BY list_seq DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -2245,7 +2267,8 @@ public final class ClaimController {
+                             .withDeferral(rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate(), today)
+                             .withLockedBy(rs.getString(17)).withLateEntry(rs.getBoolean(18))
+                             .withReminded(rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate())
+-                            .withRef(rs.getString(20)).withTags(readTags(rs.getString(21))).withVoidReason(rs.getString(22));
++                            .withRef(rs.getString(20)).withTags(readTags(rs.getString(21))).withVoidReason(rs.getString(22))
++                            .withSeq(rs.getObject(23) == null ? null : rs.getLong(23));
+                     out.computeIfAbsent(cl.personId(), k -> new ArrayList<>()).add(cl);
+                 }
+             }
+@@ -2298,7 +2321,7 @@ public final class ClaimController {
+         LocalDate date = LocalDate.parse(claim.date());
+         String grade = PersonGrades.on(grades, date);
+         BigDecimal rate = grade == null ? null
+-                : grade.equals(overGrade) ? overRate : RateController.rateOn(c, sheet, grade, date);
++                : grade.equals(overGrade) ? overRate : RateController.rateFor(c, sheet, grade, date, seqOf(c, claim));
+         if (rate == null) {
+             return null;
+         }
+@@ -2306,6 +2329,24 @@ public final class ClaimController {
+                 rounding(c, sheet, claim));
+     }
+ 
++    /**
++     * A claim's place in the order of changes (see {@link RateController#appliesTo}): the one it carries,
++     * else the one stored for it; null for a claim not stored yet (as if added now).
++     */
++    static Long seqOf(Connection c, Claim claim) throws SQLException {
++        return claim.seq() != null ? claim.seq() : storedSeq(c, claim.id());
++    }
++
++    /** The seq stored for a claim (its added_seq), or null when there is no such claim. */
++    static Long storedSeq(Connection c, long id) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT added_seq FROM claim WHERE id = ?")) {
++            ps.setLong(1, id);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getObject(1) != null ? rs.getLong(1) : null;
++            }
++        }
++    }
++
+     /**
+      * The due a claim shows now: the greater of the floor in force on its date and its {@link #figure}
+      * plus its late charge (a settled claim's frozen due stands as it is; a correction has no floor and
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index d051dd91..186cf9a9 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -29,7 +29,7 @@ final class History {
+     // ---- recording ----------------------------------------------------------------------------
+ 
+     /** A rate set for a grade and from-date (null: from the start), replacing the one standing for them. */
+-    static void rate(Connection c, String sheet, String grade, BigDecimal rate, Date from, Date to)
++    static void rate(Connection c, String sheet, String grade, BigDecimal rate, Date from, Date to, Long savedSeq)
+             throws SQLException {
+         Date today = Date.valueOf(SheetController.today(c, sheet));
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -42,13 +42,15 @@ final class History {
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO rate_history (sheet_id, grade, rate, from_date, to_date, made_on) VALUES (?, ?, ?, ?, ?, ?)")) {
++                "INSERT INTO rate_history (sheet_id, grade, rate, from_date, to_date, made_on, saved_seq)"
++                        + " VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+             ps.setString(1, sheet);
+             ps.setString(2, grade);
+             ps.setBigDecimal(3, rate);
+             ps.setDate(4, from);
+             ps.setDate(5, to);
+             ps.setDate(6, today);
++            ps.setObject(7, savedSeq);
+             ps.executeUpdate();
+         }
+     }
+@@ -143,21 +145,30 @@ final class History {
+     /** The rate for a grade in force on a date, as the rates stood at the end of a day; null: none. */
+     static BigDecimal rateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf)
+             throws SQLException {
+-        BigDecimal own = ownRateOn(c, sheet, grade, date, asOf);
++        return rateFor(c, sheet, grade, date, asOf, null);
++    }
++
++    /**
++     * {@link #rateOn} as it applies to a claim with a seq (null: the rate in force): a forward-only rate
++     * saved after the claim was added is passed over (see {@link RateController#rateFor}).
++     */
++    static BigDecimal rateFor(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf, Long claimSeq)
++            throws SQLException {
++        BigDecimal own = ownRateOn(c, "rate_history", sheet, grade, date, asOf, claimSeq);
+         if (own != null) {
+             return own;
+         }
+-        return inheritedRateOn(c, sheet, grade, date, asOf);
++        return inheritedRateOn(c, sheet, grade, date, asOf, claimSeq);
+     }
+ 
+     /**
+      * The rate for a grade in force on a date taken from the sheet's ancestors (the parent's, else its
+      * parent's, up to three levels up), as their rates stood at the end of a day; null: none.
+      */
+-    static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf)
+-            throws SQLException {
++    static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf,
++            Long claimSeq) throws SQLException {
+         for (String ancestor : SheetController.ancestors(c, sheet)) {
+-            BigDecimal inherited = ownRateOn(c, "PUBLIC.rate_history", ancestor, grade, date, asOf);
++            BigDecimal inherited = ownRateOn(c, "PUBLIC.rate_history", ancestor, grade, date, asOf, claimSeq);
+             if (inherited != null) {
+                 return inherited;
+             }
+@@ -169,31 +180,80 @@ final class History {
+     static List<RateController.Rate> ratesStood(Connection c, String sheet, LocalDate asOf) throws SQLException {
+         List<RateController.Rate> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT grade, rate, from_date, to_date FROM PUBLIC.rate_history WHERE sheet_id = ?" + STOOD
+-                        + " ORDER BY grade, from_date NULLS FIRST")) {
++                "SELECT grade, rate, from_date, to_date, saved_seq, id FROM PUBLIC.rate_history WHERE sheet_id = ?"
++                        + STOOD + " ORDER BY grade, from_date NULLS FIRST")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(asOf));
+             ps.setDate(3, Date.valueOf(asOf));
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Date from = rs.getDate(3);
+-                    Date to = rs.getDate(4);
++                    Long seq = rs.getObject(5) == null ? null : rs.getLong(5);
+                     out.add(new RateController.Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+-                            from == null ? null : from.toLocalDate().toString(),
+-                            to == null ? null : to.toLocalDate().toString()));
++                            from == null ? null : from.toLocalDate().toString(), text(rs.getDate(4)), null, seq,
++                            seq == null ? List.of() : olderStood(c, sheet, rs.getString(1), from, rs.getLong(6), asOf)));
+                 }
+             }
+         }
+         return out;
+     }
+ 
+-    private static BigDecimal ownRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf)
+-            throws SQLException {
+-        return ownRateOn(c, "rate_history", sheet, grade, date, asOf);
++    /** The versions a forward-only rate replaced, made on or before a day: newest first, through the first that applies to all. */
++    private static List<RateController.Rate> olderStood(Connection c, String sheet, String grade, Date from, long id,
++            LocalDate asOf) throws SQLException {
++        List<RateController.Rate> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT rate, to_date, saved_seq FROM PUBLIC.rate_history WHERE sheet_id = ? AND grade = ?"
++                        + " AND from_date IS NOT DISTINCT FROM ? AND id < ? AND made_on <= ? ORDER BY id DESC")) {
++            ps.setString(1, sheet);
++            ps.setString(2, grade);
++            ps.setDate(3, from);
++            ps.setLong(4, id);
++            ps.setDate(5, Date.valueOf(asOf));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Long seq = rs.getObject(3) == null ? null : rs.getLong(3);
++                    out.add(new RateController.Rate(grade, rs.getBigDecimal(1).setScale(2).toPlainString(),
++                            from == null ? null : from.toLocalDate().toString(), text(rs.getDate(2)), null, seq,
++                            List.of()));
++                    if (seq == null) {
++                        break;
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
++    private static String text(Date date) {
++        return date == null ? null : date.toLocalDate().toString();
+     }
+ 
+     private static BigDecimal ownRateOn(Connection c, String table, String sheet, String grade, LocalDate date,
+-            LocalDate asOf) throws SQLException {
++            LocalDate asOf, Long claimSeq) throws SQLException {
++        if (claimSeq != null) {
++            // every version made by then, latest from-date first and newest first within it: the first that applies wins
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT rate, to_date, saved_seq FROM " + table + " WHERE sheet_id = ? AND grade = ?"
++                            + " AND (from_date IS NULL OR from_date <= ?) AND made_on <= ?"
++                            + " ORDER BY from_date DESC NULLS LAST, id DESC")) {
++                ps.setString(1, sheet);
++                ps.setString(2, grade);
++                ps.setDate(3, Date.valueOf(date));
++                ps.setDate(4, Date.valueOf(asOf));
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        Long savedSeq = rs.getObject(3) == null ? null : rs.getLong(3);
++                        if (!RateController.appliesTo(savedSeq, claimSeq)) {
++                            continue;
++                        }
++                        Date to = rs.getDate(2);
++                        return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
++                    }
++                    return null;
++                }
++            }
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT rate, to_date FROM " + table + " WHERE sheet_id = ? AND grade = ?"
+                         + " AND (from_date IS NULL OR from_date <= ?)" + STOOD
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d8f53656..267998ce 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -623,7 +623,7 @@ public final class PersonController {
+         ClaimController.Claim then = new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(),
+                 claim.date(), claim.note(), status.status(), claim.number(), settledDue, claim.openedBy(),
+                 binding.stated(), binding.statedDue(), claim.corrects(), claim.dueBy(), claim.log(),
+-                claim.deferredUntil(), deferred, claim.proofs(), claim.splitFrom());
++                claim.deferredUntil(), deferred, claim.proofs(), claim.splitFrom()).withSeq(claim.seq());
+         if (!then.countsLive(holds, retired)) {
+             return new Stated(false, null, null);
+         }
+@@ -642,7 +642,7 @@ public final class PersonController {
+         }
+         LocalDate date = LocalDate.parse(claim.date());
+         String grade = PersonGrades.on(grades, date);
+-        BigDecimal rate = grade == null ? null : History.rateOn(c, sheet, grade, date, day);
++        BigDecimal rate = grade == null ? null : History.rateFor(c, sheet, grade, date, day, ClaimController.seqOf(c, claim));
+         if (rate == null) {
+             return null;
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 6834b41f..2f1b62e1 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -41,10 +41,18 @@ public final class RateController {
+     /**
+      * A grade's rate as the screen shows it: two decimals, its from-date (null: from the start) and its
+      * to-date (null: until the grade's next rate), and how many versions it has had (null where not known).
++     * {@code seq} is set on a forward-only rate (saved with a from-date on or after the sheet's today): it
++     * applies only to claims whose seq is greater. {@code older} are the versions it replaced that may
++     * still apply to claims added before it, newest first, down to the first one that applies to all.
+      */
+-    public record Rate(String grade, String rate, String from, String to, Integer version) {
++    public record Rate(String grade, String rate, String from, String to, Integer version, Long seq,
++            List<Rate> older) {
+         public Rate(String grade, String rate, String from, String to) {
+-            this(grade, rate, from, to, null);
++            this(grade, rate, from, to, null, null, List.of());
++        }
++
++        public Rate(String grade, String rate, String from, String to, Integer version) {
++            this(grade, rate, from, to, version, null, List.of());
+         }
+     }
+ 
+@@ -123,10 +131,13 @@ public final class RateController {
+         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+         Date from = rate.from() == null ? null : Date.valueOf(rate.from());
+         Date to = rate.to() == null ? null : Date.valueOf(rate.to());
++        // forward-only: a from-date on or after the sheet's today applies only to claims added after now
++        Long savedSeq = from != null && !from.toLocalDate().isBefore(SheetController.today(c, sheet))
++                ? nextSeq(c) : null;
+         int version = 1;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO grade_rate_version (sheet_id, grade, from_date, version, rate, to_date)"
+-                        + " SELECT sheet_id, grade, from_date, version, rate, to_date FROM grade_rate"
++                "INSERT INTO grade_rate_version (sheet_id, grade, from_date, version, rate, to_date, saved_seq)"
++                        + " SELECT sheet_id, grade, from_date, version, rate, to_date, saved_seq FROM grade_rate"
+                         + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+             ps.setString(1, sheet);
+             ps.setString(2, rate.grade());
+@@ -152,16 +163,18 @@ public final class RateController {
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)")) {
++                "INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date, version, saved_seq)"
++                        + " VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+             ps.setString(1, sheet);
+             ps.setString(2, rate.grade());
+             ps.setBigDecimal(3, new BigDecimal(rate.rate()));
+             ps.setDate(4, from);
+             ps.setDate(5, to);
+             ps.setInt(6, version);
++            ps.setObject(7, savedSeq);
+             ps.executeUpdate();
+         }
+-        History.rate(c, sheet, rate.grade(), new BigDecimal(rate.rate()), from, to);
++        History.rate(c, sheet, rate.grade(), new BigDecimal(rate.rate()), from, to, savedSeq);
+         List<String> fields = new ArrayList<>(List.of("grade=" + rate.grade(), "rate=" + rate.rate()));
+         if (rate.from() != null) {
+             fields.add("from=" + rate.from());
+@@ -173,6 +186,23 @@ public final class RateController {
+         Rollup.audit(c, sheet, user, before);
+     }
+ 
++    /** The next place in the order of changes that claims and forward-only rates are ordered by. */
++    static long nextSeq(Connection c) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT NEXT VALUE FOR PUBLIC.change_seq");
++                ResultSet rs = ps.executeQuery()) {
++            rs.next();
++            return rs.getLong(1);
++        }
++    }
++
++    /**
++     * Whether a rate version applies to a claim: one with no saved seq applies to every claim; a
++     * forward-only one only to a claim added after it was saved (a claim with no seq: as if added now).
++     */
++    static boolean appliesTo(Long savedSeq, Long claimSeq) {
++        return savedSeq == null || claimSeq == null || claimSeq > savedSeq;
++    }
++
+     /** What a preview of a candidate rate reports: how many claims' due would change, and by how much in all. */
+     public record Preview(int count, String diff) {
+     }
+@@ -258,22 +288,55 @@ public final class RateController {
+     private static List<Rate> rates(Connection c, String table, String sheet) throws SQLException {
+         List<Rate> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT grade, rate, from_date, to_date, version FROM " + table + " WHERE sheet_id = ?"
++                "SELECT grade, rate, from_date, to_date, version, saved_seq FROM " + table + " WHERE sheet_id = ?"
+                         + " ORDER BY grade, from_date NULLS FIRST")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    Date from = rs.getDate(3);
+-                    Date to = rs.getDate(4);
++                    Long seq = rs.getObject(6) == null ? null : rs.getLong(6);
+                     out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+-                            from == null ? null : from.toLocalDate().toString(),
+-                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
++                            text(rs.getDate(3)), text(rs.getDate(4)), rs.getInt(5), seq, List.of()));
++                }
++            }
++        }
++        for (int i = 0; i < out.size(); i++) {
++            Rate r = out.get(i);
++            if (r.seq() != null) {
++                out.set(i, new Rate(r.grade(), r.rate(), r.from(), r.to(), r.version(), r.seq(),
++                        older(c, table + "_version", sheet, r.grade(), r.from())));
++            }
++        }
++        return out;
++    }
++
++    /** The older versions of a rate that may still apply to some claim: newest first, through the first that applies to all. */
++    private static List<Rate> older(Connection c, String table, String sheet, String grade, String from)
++            throws SQLException {
++        List<Rate> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT rate, to_date, version, saved_seq FROM " + table + " WHERE sheet_id = ? AND grade = ?"
++                        + " AND from_date IS NOT DISTINCT FROM ? ORDER BY version DESC")) {
++            ps.setString(1, sheet);
++            ps.setString(2, grade);
++            ps.setDate(3, from == null ? null : Date.valueOf(from));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Long seq = rs.getObject(4) == null ? null : rs.getLong(4);
++                    out.add(new Rate(grade, rs.getBigDecimal(1).setScale(2).toPlainString(), from,
++                            text(rs.getDate(2)), rs.getInt(3), seq, List.of()));
++                    if (seq == null) {
++                        break;
++                    }
+                 }
+             }
+         }
+         return out;
+     }
+ 
++    private static String text(Date date) {
++        return date == null ? null : date.toLocalDate().toString();
++    }
++
+     /**
+      * The rates of the sheet's ancestors as the screen uses them: the parent's own rates first, then its
+      * parent's, up to {@link SheetController#MAX_ANCESTORS} levels up (as they stood at the end of the as-of
+@@ -301,8 +364,18 @@ public final class RateController {
+      * parent's rate for the grade and date is used, then the parent's parent, up to three levels up.
+      */
+     static BigDecimal rateOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+-        BigDecimal own = ownRateOn(c, "grade_rate", sheet, grade, date);
+-        return own != null ? own : inheritedRateOn(c, sheet, grade, date);
++        return rateFor(c, sheet, grade, date, null);
++    }
++
++    /**
++     * {@link #rateOn} as it applies to a claim with a seq (null: the rate in force): a forward-only rate
++     * version saved after the claim was added is passed over, for the version it replaced or else the
++     * rate of an earlier from-date.
++     */
++    static BigDecimal rateFor(Connection c, String sheet, String grade, LocalDate date, Long claimSeq)
++            throws SQLException {
++        BigDecimal own = ownRateOn(c, "grade_rate", sheet, grade, date, claimSeq);
++        return own != null ? own : inheritedRateOn(c, sheet, grade, date, claimSeq);
+     }
+ 
+     /**
+@@ -311,14 +384,15 @@ public final class RateController {
+      * ancestors' rates are read as they stand now; while the sheet is shown as of a date, as they stood at
+      * the end of it.
+      */
+-    static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
++    static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date, Long claimSeq)
++            throws SQLException {
+         LocalDate asOf = AsOf.date();
+         if (asOf != null) {
+             // shown as of a date: the ancestors' rates as they stood at its end
+-            return History.inheritedRateOn(c, sheet, grade, date, asOf);
++            return History.inheritedRateOn(c, sheet, grade, date, asOf, claimSeq);
+         }
+         for (String ancestor : SheetController.ancestors(c, sheet)) {
+-            BigDecimal inherited = ownRateOn(c, "PUBLIC.grade_rate", ancestor, grade, date);
++            BigDecimal inherited = ownRateOn(c, "PUBLIC.grade_rate", ancestor, grade, date, claimSeq);
+             if (inherited != null) {
+                 return inherited;
+             }
+@@ -327,20 +401,45 @@ public final class RateController {
+     }
+ 
+     /** The rate a sheet itself has in a rate table for a grade in force on a date (none taken from a parent), or null. */
+-    private static BigDecimal ownRateOn(Connection c, String table, String sheet, String grade, LocalDate date)
+-            throws SQLException {
++    private static BigDecimal ownRateOn(Connection c, String table, String sheet, String grade, LocalDate date,
++            Long claimSeq) throws SQLException {
++        if (claimSeq == null) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT rate, to_date FROM " + table + " WHERE sheet_id = ? AND grade = ?"
++                            + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
++                ps.setString(1, sheet);
++                ps.setString(2, grade);
++                ps.setDate(3, Date.valueOf(date));
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        return null;
++                    }
++                    Date to = rs.getDate(2);
++                    return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
++                }
++            }
++        }
++        // every version, latest from-date first and newest first within it: the first that applies wins
++        String cols = "rate, to_date, from_date, version, saved_seq";
++        String where = " WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)";
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT rate, to_date FROM " + table + " WHERE sheet_id = ? AND grade = ?"
+-                        + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
+-            ps.setString(1, sheet);
+-            ps.setString(2, grade);
+-            ps.setDate(3, Date.valueOf(date));
++                "SELECT " + cols + " FROM " + table + where + " UNION ALL SELECT " + cols + " FROM " + table
++                        + "_version" + where + " ORDER BY from_date DESC NULLS LAST, version DESC")) {
++            for (int i = 0; i < 2; i++) {
++                ps.setString(1 + 3 * i, sheet);
++                ps.setString(2 + 3 * i, grade);
++                ps.setDate(3 + 3 * i, Date.valueOf(date));
++            }
+             try (ResultSet rs = ps.executeQuery()) {
+-                if (!rs.next()) {
+-                    return null;
++                while (rs.next()) {
++                    Long savedSeq = rs.getObject(5) == null ? null : rs.getLong(5);
++                    if (!appliesTo(savedSeq, claimSeq)) {
++                        continue;
++                    }
++                    Date to = rs.getDate(2);
++                    return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
+                 }
+-                Date to = rs.getDate(2);
+-                return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
++                return null;
+             }
+         }
+     }
+diff --git a/src/main/resources/db/migration/V86__forward_only_rates.sql b/src/main/resources/db/migration/V86__forward_only_rates.sql
+new file mode 100644
+index 00000000..10a25d82
+--- /dev/null
++++ b/src/main/resources/db/migration/V86__forward_only_rates.sql
+@@ -0,0 +1,9 @@
++-- Forward-only rates. Every change that orders a claim against a rate takes the next value of
++-- change_seq: a claim takes one when it is added (added_seq, by any path), and a rate saved with a
++-- from-date on or after the sheet's today takes one when it is saved (saved_seq). Such a rate applies
++-- only to claims whose added_seq is greater; a rate with no saved_seq applies to every claim.
++CREATE SEQUENCE change_seq START WITH 1;
++ALTER TABLE claim ADD COLUMN added_seq BIGINT DEFAULT NEXT VALUE FOR change_seq;
++ALTER TABLE grade_rate ADD COLUMN saved_seq BIGINT;
++ALTER TABLE grade_rate_version ADD COLUMN saved_seq BIGINT;
++ALTER TABLE rate_history ADD COLUMN saved_seq BIGINT;
