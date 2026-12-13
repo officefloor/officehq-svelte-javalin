@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.HttpResponseException;
 import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
@@ -275,8 +276,82 @@ public final class PersonController {
                 ps.setString(4, sheet);
                 ps.executeUpdate();
             }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO statement (person_id, sheet_id, seq, stated_total, statement_date) VALUES (?, ?, ?, ?, ?)")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                ps.setInt(3, current.statementCount() + 1);
+                ps.setBigDecimal(4, dueTotal);
+                ps.setDate(5, Date.valueOf(today));
+                ps.executeUpdate();
+            }
             Audit.change("STATEMENT", sheet, user, "name=" + current.name(),
                     "due-total=" + (dueTotal == null ? "n/a" : money(dueTotal)), "claims=" + counted);
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(person(c, sheet, id));
+        });
+    }
+
+    /**
+     * Cancel the person's last statement: the claims it bound are live again (a figure an earlier
+     * statement bound is not restored), the statement count goes down by one, and the row shows the
+     * statement before it (or none). Only a steward may; refused (403) for anyone else, (409) for a
+     * person with no statement.
+     */
+    public static void cancelStatement(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can cancel a statement");
+            }
+            Person current = person(c, sheet, id);
+            if (current == null) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            if (current.statementCount() <= 0) {
+                throw new ConflictResponse("This person has no statement to cancel");
+            }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            int seq = current.statementCount();
+            // the last statement bound (or unbound) every claim, so any claim still bound is bound by it
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE person_id = ? AND seq = ?")) {
+                ps.setLong(1, id);
+                ps.setInt(2, seq);
+                ps.executeUpdate();
+            }
+            BigDecimal previousTotal = null;
+            Date previousDate = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT stated_total, statement_date FROM statement WHERE person_id = ? AND seq = ?")) {
+                ps.setLong(1, id);
+                ps.setInt(2, seq - 1);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        previousTotal = rs.getBigDecimal(1);
+                        previousDate = rs.getDate(2);
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ?"
+                            + " WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, previousTotal);
+                ps.setDate(2, previousDate);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change("STATEMENT_CANCELLED", sheet, user, "name=" + current.name(),
+                    "due-total=" + (current.statedTotal() == null ? "n/a" : current.statedTotal()));
             Rollup.audit(c, sheet, user, before);
             ctx.json(person(c, sheet, id));
         });

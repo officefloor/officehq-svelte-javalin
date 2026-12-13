@@ -280,6 +280,24 @@
     }
   }
 
+  let unstating = $state<number | null>(null);
+
+  /** Cancel the person's last statement; the stored person (with their claims live again) replaces the row. */
+  async function cancelStatement(person: Person): Promise<void> {
+    if (unstating === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    unstating = person.id;
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/statement/cancel`, {});
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The statement could not be cancelled.';
+    } finally {
+      unstating = null;
+    }
+  }
+
   /** The retire date typed on each row, by person id (blank: the sheet's today). */
   let retireDates = $state<Record<number, string>>({});
   let retiring = $state<number | null>(null);
@@ -763,6 +781,7 @@
           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
           <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
+          <button type="button" data-testid="person-unstate" disabled={unstating === person.id} onclick={() => cancelStatement(person)}>Cancel statement</button>
           <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>
           <span>Last stated <strong data-testid="person-stated-total">{statedTotal(person)}</strong></span>
           <span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>
