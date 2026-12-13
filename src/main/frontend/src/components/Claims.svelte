@@ -23,7 +23,9 @@
     /** The date an OPEN claim was deferred until (YYYY-MM-DD); null when it was never deferred. */
     deferredUntil: string | null;
     /** How many proofs the claim has; one above the proof threshold needs one to be settled or approved. */
-    proofs: number };
+    proofs: number;
+    /** The number of the claim this one was split off; null unless it was split off another. */
+    splitFrom: string | null };
 
   /**
    * A deferred claim: OPEN and deferred until a date the sheet's today has not reached. Until then it
@@ -309,6 +311,43 @@
     }
   }
 
+  /** The amount typed to split off each claim, by claim id. */
+  let splitAmounts = $state<Record<number, string>>({});
+
+  /**
+   * Split an amount off an OPEN claim: it keeps the rest, and a new OPEN claim with the amount split
+   * off is listed first under the person.
+   */
+  async function split(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const amount = (splitAmounts[claim.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount) || cents(amount) <= 0 || cents(amount) >= cents(claim.amount)) {
+      rowErrors[claim.id] = 'Split off an amount more than 0.00 and less than the claim\'s amount.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      const result = await postJson<{ original: Claim; created: Claim }>(`${sheetBase}/claims/${claim.id}/split`, { amount });
+      delete splitAmounts[claim.id];
+      onsaved(result.original);
+      onsaved(result.created);
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 423
+          ? 'The claim is dated in a closed period.'
+          : err instanceof HttpError && err.status === 409
+          ? 'Only an OPEN claim that is not deferred can be split.'
+          : err instanceof HttpError && err.status === 403
+          ? 'Your role may not open a claim, so it may not split one.'
+          : err instanceof HttpError && err.status === 400
+          ? 'Split off an amount more than 0.00 and less than the claim\'s amount.'
+          : 'The claim could not be split.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** Raise a claim's proofs count by one; not on a SETTLED or VOID claim, nor in a closed period. */
   async function addProof(claim: Claim): Promise<void> {
     if (changing === claim.id) return;
@@ -467,12 +506,17 @@
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <span>Deferred <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span></span>
       <span>until <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span></span>
+      <span>Split from #<span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span></span>
       <span>Proofs <span data-testid="claim-proofs">{claim.proofs ?? 0}</span></span>
       <button type="button" data-testid="claim-proof" disabled={changing === claim.id} onclick={() => addProof(claim)}>Add proof</button>
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="YYYY-MM-DD"
         value={deferDates[claim.id] ?? ''}
         oninput={(e) => { deferDates[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-defer" disabled={changing === claim.id} onclick={() => defer(claim)}>Defer</button>
+      <input data-testid="claim-split-amount" aria-label="Amount to split off" placeholder="amount"
+        value={splitAmounts[claim.id] ?? ''}
+        oninput={(e) => { splitAmounts[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <button type="button" data-testid="claim-split" disabled={changing === claim.id} onclick={() => split(claim)}>Split</button>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" disabled={changing === claim.id} onclick={() => resettle(claim)}>Re-settle</button>
