@@ -1,0 +1,262 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 72718f7c..133046e0 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -24,6 +24,9 @@
+     /** The alert threshold ("2.50"; '' when blank: off), not dated: a person whose due-total
+      *  crosses above it in a change is recorded with an ALERT line. */
+     alertThreshold: string;
++    /** The escalation gap (whole days; '' when blank: off), not dated: reminding a claim whose
++     *  previous reminder was at least this many days before the sheet's today escalates it. */
++    escalateAfter: string;
+     /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
+      *  from the first of that month in calendar year yyyy for twelve months. */
+     fiscalStartMonth: number;
+@@ -119,7 +122,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
++    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', escalateAfter: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -149,6 +152,8 @@
+   let potTyped = $state(false);
+   let alertThreshold = $state('');
+   let alertThresholdTyped = $state(false);
++  let escalateAfter = $state('');
++  let escalateAfterTyped = $state(false);
+   let fiscalStartMonth = $state('');
+   let fiscalStartMonthTyped = $state(false);
+   let parent = $state('');
+@@ -222,6 +227,8 @@
+         potTyped = false;
+         alertThreshold = loaded.alertThreshold;
+         alertThresholdTyped = false;
++        escalateAfter = loaded.escalateAfter;
++        escalateAfterTyped = false;
+         fiscalStartMonth = String(loaded.fiscalStartMonth);
+         fiscalStartMonthTyped = false;
+         parent = loaded.parent;
+@@ -371,6 +378,11 @@
+       settingsError = 'An alert threshold is an amount of 0.00 or more with up to two decimals, or blank for off.';
+       return;
+     }
++    const escalateValue = escalateAfter.trim();
++    if (escalateAfterTyped && escalateValue !== '' && !/^\d{1,4}$/.test(escalateValue)) {
++      settingsError = 'An escalation gap is a whole number of days, 0 or more, or blank for off.';
++      return;
++    }
+     const fiscalValue = fiscalStartMonth.trim();
+     if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
+       settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
+@@ -434,6 +446,7 @@
+         graceDays: graceDaysTyped ? graceValue : null,
+         pot: potTyped ? potValue : null,
+         alertThreshold: alertThresholdTyped ? alertValue : null,
++        escalateAfter: escalateAfterTyped ? escalateValue : null,
+         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
+         parent: parentTyped ? parent.trim() : null,
+         gradeTerms: gradeValues,
+@@ -478,6 +491,8 @@
+       potTyped = false;
+       alertThreshold = settings.alertThreshold;
+       alertThresholdTyped = false;
++      escalateAfter = settings.escalateAfter;
++      escalateAfterTyped = false;
+       fiscalStartMonth = String(settings.fiscalStartMonth);
+       fiscalStartMonthTyped = false;
+       parent = settings.parent;
+@@ -735,6 +750,19 @@
+         }}
+       />
+     </label>
++    <label>
++      Escalate after (days)
++      <input
++        data-testid="setting-escalate-after"
++        placeholder="blank: off"
++        bind:value={escalateAfter}
++        onfocus={() => (escalateAfterTyped = true)}
++        oninput={() => {
++          settingsError = '';
++          escalateAfterTyped = true;
++        }}
++      />
++    </label>
+     <label>
+       Fiscal year start month
+       <input
+@@ -949,6 +977,7 @@
+   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
+   <p>Pot <strong data-testid="setting-pot-current">{figure(settings.pot)}</strong></p>
+   <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold)}</strong></p>
++  <p>Escalate after <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></p>
+   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
+   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
+   <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f5b4c2ea..85a8ebcb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1696,7 +1696,9 @@ public final class ClaimController {
+     /**
+      * Remind an OPEN or PENDING claim: written as REMIND, and the claim's reminded date becomes the
+      * sheet's today. Refused (409) for a claim in any other status, or one already reminded on the
+-     * sheet's today.
++     * sheet's today. When the sheet has an escalation gap and the claim's previous reminder was at
++     * least that many days before the sheet's today, the claim escalates: ESCALATE is written after
++     * the REMIND line, once per claim ever.
+      */
+     public static void remind(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+@@ -1708,9 +1710,10 @@ public final class ClaimController {
+             Claim current;
+             String person;
+             LocalDate reminded;
++            boolean escalated;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
+-                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.reminded_on"
++                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.reminded_on, cl.escalated"
+                             + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                             + " WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                 ps.setLong(1, id);
+@@ -1726,6 +1729,7 @@ public final class ClaimController {
+                             rs.getDate(13).toLocalDate().toString());
+                     person = rs.getString(6);
+                     reminded = rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate();
++                    escalated = rs.getBoolean(15);
+                 }
+             }
+             if (!current.open()) {
+@@ -1746,6 +1750,16 @@ public final class ClaimController {
+                 }
+             }
+             audit("REMIND", sheet, user, person, current);
++            Integer gap = SettingsController.escalateAfter(c, sheet);
++            if (gap != null && !escalated && reminded != null && !reminded.plusDays(gap).isAfter(today)) {
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, id);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                audit("ESCALATE", sheet, user, person, current);
++            }
+             ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(deferredUntil(c, sheet, id), today)
+                     .withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id))
+                     .withLateEntry(lateEntryOf(c, sheet, id)).withReminded(today).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withSeq(storedSeq(c, id)));
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index abeaad1d..d9273d24 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -49,6 +49,7 @@ import java.util.regex.Pattern;
+  * from the first of that month in calendar year yyyy for twelve months.
+  * <p>
+  * And the alert threshold (two decimals, or blank: off; not dated): see {@link Rollup#audit}.
++ * And the escalation gap (whole days, or blank: off; not dated): see {@link ClaimController#remind}.
+  * <p>
+  * And the review threshold (two decimals, or blank: none; dated, review-threshold): a claim whose due is
+  * above the threshold in force on its date goes to REVIEW when opened, for a steward to review.
+@@ -147,7 +148,7 @@ public final class SettingsController {
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
+-            String rounding, String reviewThreshold) {
++            String rounding, String reviewThreshold, String escalateAfter) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -160,7 +161,7 @@ public final class SettingsController {
+             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
+             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
+             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
+-            String rounding, String reviewThreshold) {
++            String rounding, String reviewThreshold, String escalateAfter) {
+     }
+ 
+     /** A dated setting's value recorded from a date (null: blank). */
+@@ -269,6 +270,11 @@ public final class SettingsController {
+             throw new BadRequestResponse("Grace days are a whole number of days, 0 or more, or blank for off");
+         }
+         Integer graceDays = graceText == null || graceText.isEmpty() ? null : Integer.valueOf(graceText);
++        String escalateText = form == null || form.escalateAfter() == null ? null : form.escalateAfter().trim();
++        if (escalateText != null && !escalateText.isEmpty() && !TERMS.matcher(escalateText).matches()) {
++            throw new BadRequestResponse("An escalation gap is a whole number of days, 0 or more, or blank for off");
++        }
++        Integer escalateAfter = escalateText == null || escalateText.isEmpty() ? null : Integer.valueOf(escalateText);
+         String lateText = form == null || form.latePct() == null ? null : form.latePct().trim();
+         if (lateText != null && !lateText.isEmpty() && !PERCENT.matcher(lateText).matches()) {
+             throw new BadRequestResponse("A late percent is 0.00 or more with up to two decimals");
+@@ -486,6 +492,19 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, user, "key=grace-days",
+                         "value=" + (graceDays == null ? "" : String.valueOf(graceDays)));
+             }
++            if (escalateText != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET escalate_after = ? WHERE id = ?")) {
++                    if (escalateAfter == null) {
++                        ps.setNull(1, java.sql.Types.INTEGER);
++                    } else {
++                        ps.setInt(1, escalateAfter);
++                    }
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, user, "key=escalate-after",
++                        "value=" + (escalateAfter == null ? "" : String.valueOf(escalateAfter)));
++            }
+             if (potText != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                     ps.setBigDecimal(1, pot);
+@@ -682,6 +701,20 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's escalation gap in days, or null when it is off. */
++    static Integer escalateAfter(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    int v = rs.getInt(1);
++                    return rs.wasNull() ? null : v;
++                }
++                return null;
++            }
++        }
++    }
++
+     /** The sheet's alert threshold, or null when it is off. */
+     static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+@@ -893,6 +926,7 @@ public final class SettingsController {
+         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
+         BigDecimal reviewThreshold = reviewThreshold(c, sheet, today);
+         Integer grace = graceDays(c, sheet);
++        Integer escalate = escalateAfter(c, sheet);
+         BigDecimal pot = pot(c, sheet);
+         BigDecimal alertThreshold = alertThreshold(c, sheet);
+         String parent = SheetController.parent(c, sheet);
+@@ -927,7 +961,8 @@ public final class SettingsController {
+                 pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet),
+                 alertThreshold == null ? "" : alertThreshold.toPlainString(),
+                 roundingName(roundingMode(c, sheet, today)),
+-                reviewThreshold == null ? "" : reviewThreshold.toPlainString());
++                reviewThreshold == null ? "" : reviewThreshold.toPlainString(),
++                escalate == null ? "" : String.valueOf(escalate));
+     }
+ 
+     private static String roundingName(RoundingMode mode) {
+diff --git a/src/main/resources/db/migration/V89__escalate_after.sql b/src/main/resources/db/migration/V89__escalate_after.sql
+new file mode 100644
+index 00000000..ffe838b6
+--- /dev/null
++++ b/src/main/resources/db/migration/V89__escalate_after.sql
+@@ -0,0 +1,5 @@
++-- The sheet's escalation gap (whole days; null: off; not dated). Reminding a claim whose previous
++-- reminder was at least that many days before the sheet's today writes an ESCALATE line after the
++-- REMIND line, once per claim ever: the claim's escalated mark records that it was.
++ALTER TABLE sheet ADD COLUMN escalate_after INT;
++ALTER TABLE claim ADD COLUMN escalated BOOLEAN DEFAULT FALSE NOT NULL;
