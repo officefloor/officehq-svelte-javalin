@@ -1355,8 +1355,8 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} — a steward moves a DRAFT, OPEN or
-     * PENDING claim to another person on the sheet. It keeps its number and date, loses any figure a
-     * statement bound it to, and lists as its new person's newest claim. Answers the moved claim.
+     * PENDING claim to another person on the sheet. It keeps its date, takes the next number in its
+     * sequence (a draft has none), loses any figure a statement bound it to, and lists as its new person's newest claim. Answers the moved claim.
      */
     public static void reassign(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
@@ -1467,15 +1467,21 @@ public final class ClaimController {
             PersonController.refuseIfRetired(c, sheet, toId, f.date);
             // A correction names a settled claim of its own person; it must do so for the new one too.
             refuseBadCorrection(c, sheet, toId, f);
+            // A numbered claim takes the next number in the sequence it would be numbered in now; its
+            // old number is never used again. A draft has no number and gets none.
+            if (number != null) {
+                number = nextNumber(c, sheet, dueBy);
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                    "UPDATE claim SET person_id = ?, number = ?, stated = FALSE, stated_due = NULL, "
                             + "list_seq = NEXT VALUE FOR claim_list_seq "
                             + "WHERE id = ? AND sheet_id = ? AND status = ? AND person_id = ?")) {
                 ps.setLong(1, toId);
-                ps.setLong(2, claimId);
-                ps.setString(3, sheet);
-                ps.setString(4, status);
-                ps.setLong(5, fromId);
+                ps.setString(2, number);
+                ps.setLong(3, claimId);
+                ps.setString(4, sheet);
+                ps.setString(5, status);
+                ps.setLong(6, fromId);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
