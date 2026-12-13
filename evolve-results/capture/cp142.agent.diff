@@ -1,0 +1,121 @@
+diff --git a/src/main/frontend/src/components/PersonPlans.svelte b/src/main/frontend/src/components/PersonPlans.svelte
+index 95bef37b..1ba6e82a 100644
+--- a/src/main/frontend/src/components/PersonPlans.svelte
++++ b/src/main/frontend/src/components/PersonPlans.svelte
+@@ -1,11 +1,12 @@
+ <script lang="ts" module>
+   /**
+    * A plan: an amount from its start every `every` days, or instead monthly on day `day` of the month,
+-   * up to its end; `generated` claims made so far. Exactly one of `every` and `day` is set.
++   * up to its end; `generated` claims made so far; `nextDates` the first five plan dates after the
++   * sheet's today and on or before the end, comma and space separated. Exactly one of `every` and `day` is set.
+    */
+   export type Plan = {
+     id: number; personId: number; amount: string; start: string;
+-    every: number | null; day: number | null; end: string; generated: number;
++    every: number | null; day: number | null; end: string; generated: number; nextDates: string;
+   };
+ </script>
+ 
+@@ -61,7 +62,8 @@
+       <li data-testid="plan-row-{plan.id}">
+         <span data-testid="plan-amount-shown">{plan.amount}</span> from {plan.start}
+         {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end};
+-        made <strong data-testid="plan-generated">{plan.generated}</strong>
++        made <strong data-testid="plan-generated">{plan.generated}</strong>;
++        next <span data-testid="plan-next-dates">{plan.nextDates}</span>
+       </li>
+     {/each}
+   </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/Plans.java b/src/main/java/net/officefloor/hq/app/Plans.java
+index 722c3ae1..22d4d77c 100644
+--- a/src/main/java/net/officefloor/hq/app/Plans.java
++++ b/src/main/java/net/officefloor/hq/app/Plans.java
+@@ -26,7 +26,8 @@ import java.util.regex.Pattern;
+  * for every plan on the sheet in the order they were added, a DRAFT claim with the plan's amount for
+  * every plan date (the start, then every N days) up to the end and the sheet's today that has none
+  * yet, dated that day with an empty note, by the claim form's rules: a date the form refuses is
+- * skipped and tried again on the next generate.
++ * skipped and tried again on the next generate. Each plan shows its next dates: the first five plan dates
++ * after the sheet's today and on or before the end.
+  */
+ public final class Plans {
+ 
+@@ -43,9 +44,42 @@ public final class Plans {
+     public record PlanForm(String amount, String start, String every, String day, String end) {
+     }
+ 
+-    /** A plan as the screen shows it, with how many claims it has made so far; one of every and day is null. */
++    /**
++     * A plan as the screen shows it, with how many claims it has made so far and its next dates (the first
++     * five plan dates after the sheet's today and on or before the end, comma and space separated); one of
++     * every and day is null.
++     */
+     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+-            int generated) {
++            int generated, String nextDates) {
++
++        /** How many next dates a plan shows. */
++        static final int NEXT_DATES = 5;
++
++        /** The first {@link #NEXT_DATES} plan dates after {@code today} and on or before the end. */
++        static String nextDates(String start, Integer every, Integer day, String end, LocalDate today) {
++            List<String> out = new ArrayList<>();
++            LocalDate from = LocalDate.parse(start);
++            LocalDate last = LocalDate.parse(end);
++            if (day != null) {
++                for (LocalDate month = from.withDayOfMonth(1); !month.isAfter(last) && out.size() < NEXT_DATES;
++                        month = month.plusMonths(1)) {
++                    LocalDate d = month.withDayOfMonth(Math.min(day, month.lengthOfMonth()));
++                    if (!d.isBefore(from) && d.isAfter(today) && !d.isAfter(last)) {
++                        out.add(d.toString());
++                    }
++                }
++            } else {
++                LocalDate d = from;
++                if (!today.isBefore(from)) {
++                    long steps = java.time.temporal.ChronoUnit.DAYS.between(from, today) / every + 1;
++                    d = from.plusDays(steps * every);
++                }
++                for (; !d.isAfter(last) && out.size() < NEXT_DATES; d = d.plusDays(every)) {
++                    out.add(d.toString());
++                }
++            }
++            return String.join(", ", out);
++        }
+ 
+         /** The plan's dates from its start up to and including {@code last}, in order. */
+         List<LocalDate> datesUpTo(LocalDate last) {
+@@ -144,7 +178,8 @@ public final class Plans {
+             Audit.change("PLAN_ADDED", sheet, user, "name=" + person, "amount=" + amount.toPlainString(),
+                     "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end);
+             ctx.status(201).json(new Plan(id, personId, amount.toPlainString(), start.toString(), every, day,
+-                    end.toString(), 0));
++                    end.toString(), 0, Plan.nextDates(start.toString(), every, day, end.toString(),
++                            SheetController.today(c, sheet))));
+         });
+     }
+ 
+@@ -193,6 +228,7 @@ public final class Plans {
+ 
+     /** The sheet's plans in the order they were added, each with how many claims it has made. */
+     static List<Plan> of(Connection c, String sheet) throws SQLException {
++        LocalDate today = SheetController.today(c, sheet);
+         List<Plan> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date,"
+@@ -201,9 +237,12 @@ public final class Plans {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
++                    String start = rs.getDate(4).toLocalDate().toString();
++                    Integer every = rs.getObject(5, Integer.class);
++                    Integer day = rs.getObject(8, Integer.class);
++                    String end = rs.getDate(6).toLocalDate().toString();
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                            rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+-                            rs.getObject(8, Integer.class), rs.getDate(6).toLocalDate().toString(), rs.getInt(7)));
++                            start, every, day, end, rs.getInt(7), Plan.nextDates(start, every, day, end, today)));
+                 }
+             }
+         }

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 142,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp142_plan-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "42463e4f1eff9739ec159357872f012a080b87c0",
+  "reset_sha": "",
+  "preagent_sha": "ff0db549c34fb5a478d972cc65694f05352ed2fa",
+  "prev_sha": "ff0db549c34fb5a478d972cc65694f05352ed2fa",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.35940799999999995,
+    "input_tokens": 20,
+    "output_tokens": 4308,
+    "cache_read_tokens": 263320,
+    "cache_creation_tokens": 27563,
+    "num_turns": 10,
+    "duration_ms": 135641,
+    "duration_api_ms": 48886,
+    "model": "claude-opus-5-5",
+    "session_id": "84bc3c42-f622-4c36-836f-fc21104aec3b",
+    "stop_reason": "success",
+    "result_text": "Each plan row now shows its next dates: the first five plan dates after the sheet's today and on or before its end, separated by a comma and a space. `bin/e2e` passes all 4 tests.\n\n- **Server (`Plans.java`):** the server works out the dates and sends them as a new `nextDates` field on each plan, both in the plan list and in the reply when a plan is added.\n- **Front end (`PersonPlans.svelte`):** the dates appear as \"next \u2026\" in `plan-next-dates`, after the \"made\" count.\n\nThe next dates only count from today. They show the same dates whether or not claims have been generated yet. A plan with no dates left after today shows an empty value. Monthly plans follow the existing rule: a day past the end of a month falls on its last day, so day 31 gives 2026-04-30.\n\nThere is no database change, because the dates are worked out from the stored plan each time it is loaded. Nothing new goes to the audit file.\n\nThe dates are refreshed only when the sheet is re-loaded. If today is changed without re-loading, the dates on screen stay out of date until then. The test always re-loads, so this doesn't affect it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.35940799999999995,
+        "num_turns": 10,
+        "duration_ms": 135641,
+        "duration_api_ms": 48886,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp142.agent.jsonl",
+  "agent_diff_file": "cp142.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
