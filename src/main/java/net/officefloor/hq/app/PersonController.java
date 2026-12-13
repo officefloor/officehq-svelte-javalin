@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -14,6 +15,7 @@ import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -35,7 +37,16 @@ public final class PersonController {
      * last statement's due-total (null: n/a, or none taken) and date (null: none taken).
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
-            int statementCount, String statedTotal, String statementDate) {
+            int statementCount, String statedTotal, String statementDate, String retiredFrom) {
+
+        /** A person with a retirement date set counts as retired, whatever the date. */
+        public boolean retired() {
+            return retiredFrom != null;
+        }
+    }
+
+    /** The retire form: the date the person is retired from (blank: the sheet's today). */
+    public record RetireForm(String date) {
     }
 
     public static void list(Context ctx) throws SQLException {
@@ -75,7 +86,7 @@ public final class PersonController {
             }
             Audit.change("PERSON_ADDED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
             Rollup.audit(c, sheet, user, before);
-            return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null);
+            return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null);
         }
     }
 
@@ -107,6 +118,7 @@ public final class PersonController {
                 name = added.name();
             } else {
                 name = person(c, sheet, id).name();
+                refuseIfRetired(c, sheet, id, claim.date());
             }
             ClaimController.insert(c, sheet, user, id, name, claim);
             ctx.status(201).json(person(c, sheet, id));
@@ -159,7 +171,7 @@ public final class PersonController {
                 Rollup.audit(c, sheet, user, before);
                 ctx.json(new Person(id, form.name(), form.grade(), current.version() + 1,
                         ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
-                        current.statementCount(), current.statedTotal(), current.statementDate()));
+                        current.statementCount(), current.statedTotal(), current.statementDate(), current.retiredFrom()));
             }
         });
     }
@@ -222,6 +234,64 @@ public final class PersonController {
         });
     }
 
+    /**
+     * Retire the person from a date (blank: the sheet's today). They count as retired at once; a
+     * claim of theirs dated after it is refused from then on. Their claims keep counting.
+     */
+    public static void retire(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        RetireForm form = ctx.bodyAsClass(RetireForm.class);
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            Person current = person(c, sheet, id);
+            if (current == null) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            String text = form == null || form.date() == null ? "" : form.date().trim();
+            LocalDate from;
+            if (text.isEmpty()) {
+                from = SheetController.today(c, sheet);
+            } else {
+                try {
+                    from = LocalDate.parse(text);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
+                }
+            }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setDate(1, Date.valueOf(from));
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.name(), "from=" + from);
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(person(c, sheet, id));
+        });
+    }
+
+    /** Refuse (422) a claim dated after the person's retirement date. */
+    static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Date from = rs.getDate(1);
+                    if (from != null && date.isAfter(from.toLocalDate())) {
+                        throw new HttpResponseException(422,
+                                "The person is retired from " + from.toLocalDate());
+                    }
+                }
+            }
+        }
+    }
+
     private static String money(BigDecimal value) {
         return value == null ? null : value.setScale(2).toPlainString();
     }
@@ -233,7 +303,7 @@ public final class PersonController {
     /** One person as stored now, with their claims; null when not on the sheet. */
     private static Person person(Connection c, String sheet, long id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, grade, version, statement_count, stated_total, statement_date"
+                "SELECT name, grade, version, statement_count, stated_total, statement_date, retired_from"
                         + " FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, id);
             ps.setString(2, sheet);
@@ -243,7 +313,7 @@ public final class PersonController {
                 }
                 return new Person(id, rs.getString(1), rs.getString(2), rs.getLong(3),
                         ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
-                        rs.getInt(4), money(rs.getBigDecimal(5)), date(rs.getDate(6)));
+                        rs.getInt(4), money(rs.getBigDecimal(5)), date(rs.getDate(6)), date(rs.getDate(7)));
             }
         }
     }
@@ -293,14 +363,14 @@ public final class PersonController {
         List<Person> out = new ArrayList<>();
         var claims = ClaimController.bySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, statement_count, stated_total, statement_date"
+                "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from"
                         + " FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4), claims.getOrDefault(id, List.of()),
-                            rs.getInt(5), money(rs.getBigDecimal(6)), date(rs.getDate(7))));
+                            rs.getInt(5), money(rs.getBigDecimal(6)), date(rs.getDate(7)), date(rs.getDate(8))));
                 }
             }
         }

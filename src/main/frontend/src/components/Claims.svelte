@@ -147,6 +147,8 @@
       error =
         err instanceof HttpError && err.status === 423
           ? 'A claim dated in a closed period cannot be added or changed.'
+          : err instanceof HttpError && err.status === 422
+          ? 'The person is retired: a claim dated after their retirement date is refused.'
           : err instanceof HttpError && err.status === 400
           ? 'Check the amount and the date (YYYY-MM-DD).'
           : 'The claim could not be saved.';

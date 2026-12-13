@@ -78,6 +78,7 @@ public final class ClaimController {
             String person = personName(c, sheet, personId);
             Valid v = validate(form, SheetController.today(c, sheet));
             PeriodController.refuseIfClosed(c, sheet, v.date());
+            PersonController.refuseIfRetired(c, sheet, personId, v.date());
             ctx.status(201).json(insert(c, sheet, user, personId, person, v));
         });
     }
@@ -153,6 +154,7 @@ public final class ClaimController {
             // neither the date it had nor the date it moves to may be in a closed period
             PeriodController.refuseIfClosed(c, sheet, was);
             PeriodController.refuseIfClosed(c, sheet, v.date());
+            PersonController.refuseIfRetired(c, sheet, personId, v.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, v.amount());

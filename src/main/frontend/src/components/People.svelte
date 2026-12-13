@@ -9,7 +9,9 @@
   /** `version` goes up with every save; an editor saves against the version it loaded. */
   type Person = { id: number; name: string; grade: string; version: number; claims: Claim[];
     /** How many statements were taken; the last one's due-total (null: n/a or none) and date. */
-    statementCount: number; statedTotal: string | null; statementDate: string | null };
+    statementCount: number; statedTotal: string | null; statementDate: string | null;
+    /** The date the person is retired from; set means retired, whatever the date. */
+    retiredFrom: string | null };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -96,6 +98,34 @@
       stating = null;
     }
   }
+
+  /** The retire date typed on each row, by person id (blank: the sheet's today). */
+  let retireDates = $state<Record<number, string>>({});
+  let retiring = $state<number | null>(null);
+
+  /** Retire the person from the typed date; the stored person replaces the row. */
+  async function retire(person: Person): Promise<void> {
+    if (retiring === person.id) return;
+    delete rowErrors[person.id];
+    retiring = person.id;
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/retire`, {
+        date: (retireDates[person.id] ?? '').trim(),
+      });
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete retireDates[person.id];
+    } catch (err) {
+      rowErrors[person.id] =
+        err instanceof HttpError && err.status === 400
+          ? 'Type the retirement date as YYYY-MM-DD.'
+          : 'The person could not be retired.';
+    } finally {
+      retiring = null;
+    }
+  }
+
+  /** The people on screen: retired people are left out unless "show retired" is on. */
+  const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
   function statedTotal(person: Person): string {
     if (person.statementCount === 0) return '';
@@ -247,12 +277,17 @@
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
 
+  <label>
+    <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
+    Show retired
+  </label>
+
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
-  {#if people.length === 0}
+  {#if shownPeople.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <ul data-testid="people-list">
-      {#each people as person (person.id)}
+      {#each shownPeople as person (person.id)}
         <li data-testid="person-row-{person.id}">
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
           <span data-testid="person-grade">{person.grade}</span>
@@ -263,6 +298,13 @@
           <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>
           <span>Last stated <strong data-testid="person-stated-total">{statedTotal(person)}</strong></span>
           <span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>
+          <span>Retired <strong data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</strong></span>
+          <span>from <strong data-testid="person-retired-from">{person.retiredFrom ?? ''}</strong></span>
+          <label>
+            Retire from
+            <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <button type="button" data-testid="person-retire" disabled={retiring === person.id} onclick={() => retire(person)}>Retire</button>
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
