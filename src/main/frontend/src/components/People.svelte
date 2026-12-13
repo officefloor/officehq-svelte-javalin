@@ -974,6 +974,33 @@
     }
   }
 
+  /** The new date of a bulk re-date. */
+  let bulkRedateDate = $state('');
+  let bulkRedating = $state(false);
+  /** The last bulk re-date's counts; null while one runs or before any. */
+  let bulkRedateResult = $state<{ redated: number; refused: number } | null>(null);
+  let bulkRedateError = $state('');
+
+  /** Re-date every selected claim by the rules of re-dating one, in list order. */
+  async function bulkRedate(): Promise<void> {
+    if (bulkRedating) return;
+    bulkRedateResult = null;
+    bulkRedateError = '';
+    bulkRedating = true;
+    try {
+      const claimIds = shownPeople.flatMap((p) => p.claims.map((c) => c.id)).filter((id) => selectedClaims[id]);
+      const result = await postJson<{ redated: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/bulk-redate`, { claimIds, date: bulkRedateDate.trim() });
+      people = await getJson<Person[]>(base);
+      selectedClaims = {};
+      bulkRedateResult = result;
+    } catch {
+      bulkRedateError = 'The claims could not be re-dated.';
+    } finally {
+      bulkRedating = false;
+    }
+  }
+
   /** The people on screen: retired people are left out unless "show retired" is on. */
   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -1452,6 +1479,15 @@
       <span>refused <strong data-testid="bulk-reassign-refused">{bulkReassignResult.refused}</strong></span>
     {/if}
     {#if bulkReassignError}<p data-testid="bulk-reassign-error" role="alert">{bulkReassignError}</p>{/if}
+    <label>Re-date to
+      <input data-testid="bulk-redate-date" placeholder="YYYY-MM-DD" bind:value={bulkRedateDate} oninput={() => (bulkRedateError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-redate" disabled={bulkRedating} onclick={bulkRedate}>Re-date selected</button>
+    {#if bulkRedateResult}
+      <span>Re-dated <strong data-testid="bulk-redated">{bulkRedateResult.redated}</strong></span>
+      <span>refused <strong data-testid="bulk-redate-refused">{bulkRedateResult.refused}</strong></span>
+    {/if}
+    {#if bulkRedateError}<p data-testid="bulk-redate-error" role="alert">{bulkRedateError}</p>{/if}
   </div>
 
   <label>Sort by

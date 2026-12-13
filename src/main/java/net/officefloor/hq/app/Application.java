@@ -116,6 +116,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
+            config.routes.post("/api/sheets/{id}/bulk-redate", ClaimController::bulkRedate);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);

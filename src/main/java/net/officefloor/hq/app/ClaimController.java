@@ -1583,18 +1583,30 @@ public final class ClaimController {
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("claimId", Long.class).get();
         RedateForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(RedateForm.class);
-        String text = form == null || form.date() == null ? "" : form.date().trim();
+        LocalDate date = redateDate(form == null ? null : form.date());
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            ctx.json(redateOne(c, sheet, user, id, date));
+        });
+    }
+
+    /** The new date of a re-date; refused (400) when missing or not a date. */
+    private static LocalDate redateDate(String given) {
+        String text = given == null ? "" : given.trim();
         if (text.isEmpty()) {
             throw new BadRequestResponse("A new date for the claim is required");
         }
-        LocalDate date;
         try {
-            date = LocalDate.parse(text);
+            return LocalDate.parse(text);
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
         }
-        Database.inTransaction(c -> {
-            SheetController.ensure(c, sheet, user);
+    }
+
+    /** Re-date one claim with its audit records, by the rules of {@link #redate}; refused by an HTTP exception. */
+    private static Claim redateOne(Connection c, String sheet, String user, long id, LocalDate date)
+            throws SQLException {
+        {
             if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
                 throw new ForbiddenResponse("Only a steward can re-date a claim");
             }
@@ -1645,10 +1657,28 @@ public final class ClaimController {
                     current.statedDue(), current.corrects(), current.dueBy());
             audit("CLAIM_REDATED", sheet, user, person, claim, null, "old=" + old, "new=" + date);
             Rollup.audit(c, sheet, user, before);
-            ctx.json(claim.withLog(logOf(c, sheet, id))
+            return claim.withLog(logOf(c, sheet, id))
                     .withDeferral(deferredUntil(c, sheet, id), today).withProofs(proofsOf(c, sheet, id))
-                    .withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)));
-        });
+                    .withSplitFrom(splitFromOf(c, sheet, id)).withLateEntry(lateEntryOf(c, sheet, id)).withReminded(remindedOf(c, sheet, id)).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id));
+        }
+    }
+
+    public record BulkRedateForm(List<Long> claimIds, String date) {
+    }
+
+    public record BulkRedateResult(int redated, int refused) {
+    }
+
+    /**
+     * Re-date the selected claims together, in list order, each by exactly the rules of re-dating
+     * one claim; each that cannot be re-dated is left as it is, counted as refused.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        BulkRedateForm form = ctx.bodyAsClass(BulkRedateForm.class);
+        List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+        String given = form == null ? null : form.date();
+        int[] counts = bulkApply(ctx, ids, (c, sheet, user, id) -> redateOne(c, sheet, user, id, redateDate(given)));
+        ctx.json(new BulkRedateResult(counts[0], counts[1]));
     }
 
     public record SplitForm(String amount) {
