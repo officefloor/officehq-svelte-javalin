@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf } from '../session.svelte';
   import People from '../components/People.svelte';
   import Header from '../components/Header.svelte';
   import Consolidated from '../components/Consolidated.svelte';
@@ -13,8 +13,16 @@
   let todayInput = $state('');
   let asOfInput = $state('');
   let asOfError = $state('');
+  let cloneInput = $state('');
+  // The id of the last clone made from the sheet on screen ('' for none, or while a clone runs).
+  let clonedTo = $state('');
+  $effect(() => {
+    // A sheet loaded (again) starts with no clone made.
+    void session.loadCount;
+    clonedTo = '';
+  });
   // A submit still waiting for its answer: a second submit of the same form meanwhile is ignored.
-  const pending = { signIn: false, sheet: false, today: false, archive: false, asOf: false };
+  const pending = { signIn: false, sheet: false, today: false, archive: false, clone: false, asOf: false };
 
   async function once(key: keyof typeof pending, event: SubmitEvent, run: () => Promise<void>): Promise<void> {
     event.preventDefault();
@@ -101,6 +109,22 @@
     }
   }
 
+  async function submitClone(): Promise<void> {
+    if (pending.clone) return;
+    pending.clone = true;
+    sheetError = '';
+    clonedTo = '';
+    const sheet = session.sheet;
+    try {
+      const to = await cloneSheet(cloneInput.trim());
+      if (session.sheet === sheet) clonedTo = to;
+    } catch {
+      sheetError = 'Could not clone the sheet: only a steward can, to an id never used.';
+    } finally {
+      pending.clone = false;
+    }
+  }
+
   async function submitArchive(): Promise<void> {
     if (pending.archive) return;
     pending.archive = true;
@@ -149,6 +173,11 @@
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={submitArchive}>Archive sheet</button>
+    </p>
+    <p>
+      <label>Clone to <input data-testid="sheet-clone-to" bind:value={cloneInput} oninput={() => (sheetError = '')} /></label>
+      <button type="button" data-testid="sheet-clone" onclick={submitClone}>Clone sheet</button>
+      Last clone: <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
     </p>
     <People />
   {:else}

@@ -38,6 +38,13 @@ export async function archiveSheet(): Promise<void> {
   if (res.id === session.sheet) session.archived = res.archived;
 }
 
+/** Clone the active sheet to another, never used, id (a steward only); answers that id. */
+export async function cloneSheet(toSheet: string): Promise<string> {
+  const res = await postJson<{ id: string; toSheet: string }>(
+    `/api/sheets/${encodeURIComponent(session.sheet)}/clone`, { toSheet }, session.user);
+  return res.toSheet;
+}
+
 /** Show the active sheet as it stood at the end of `date` (yyyy-mm-dd), or as it is now ('');
  *  the sheet is re-read, with the as-of date standing in for its today. */
 export async function setAsOf(date: string): Promise<void> {

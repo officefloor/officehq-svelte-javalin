@@ -122,6 +122,18 @@ public final class Rollup {
         }
     }
 
+    /** Writes a ROLLUP line for every person on the sheet, in list order, then its TOTALS line. */
+    public static void auditAll(Connection c, String sheet, String user) throws SQLException {
+        History.record(c, sheet);
+        Snapshot now = take(c, sheet);
+        for (Figures f : now.people.values()) {
+            Audit.change("ROLLUP", sheet, user, "person=" + f.name, "claimed=" + show(f.claimed),
+                    "due-total=" + show(f.due), "overdue-total=" + show(f.overdue));
+        }
+        Audit.change("TOTALS", sheet, user, "claimed-total=" + show(now.claimedTotal),
+                "due-total=" + show(now.dueTotal), "overdue-total=" + show(now.overdueTotal));
+    }
+
     /** Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}. */
     public static void snapshot(String sheet, String user, Snapshot at) {
         for (Figures f : at.people.values()) {

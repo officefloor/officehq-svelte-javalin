@@ -60,6 +60,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+            config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
             config.routes.get("/api/sheets/{id}/people", AsOf.read(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
