@@ -184,6 +184,8 @@
     people,
     onreassigned,
     voidReasons,
+    comments,
+    oncommented,
   }: {
     sheet: string;
     personId: number;
@@ -212,7 +214,41 @@
     onreassigned: (claim: Claim) => void;
     /** The sheet's void reasons: while there are any, a void needs one chosen from them. */
     voidReasons: string[];
+    /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
+    comments: Record<number, string[]>;
+    /** A claim was commented: its comment lines now. */
+    oncommented: (claimId: number, lines: string[]) => void;
   } = $props();
+
+  /** The comment typed for each claim, by claim id. */
+  let commentTexts = $state<Record<number, string>>({});
+
+  /** Comment a claim; a blank comment is refused. */
+  async function addComment(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const text = (commentTexts[claim.id] ?? '').trim();
+    if (text === '') {
+      rowErrors[claim.id] = 'A comment cannot be empty.';
+      return;
+    }
+    changing = claim.id;
+    try {
+      oncommented(claim.id, await postJson<string[]>(`${sheetBase}/claims/${claim.id}/comments`, { text }));
+      delete commentTexts[claim.id];
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Your role may not comment a claim.'
+          : err instanceof HttpError && err.status === 423
+          ? 'The sheet is archived.'
+          : err instanceof HttpError && err.status === 409
+          ? 'The sheet is shown as of a date; nothing can be changed.'
+          : 'The comment could not be added.';
+    } finally {
+      changing = null;
+    }
+  }
 
   /** The void reason chosen for each claim, by claim id. */
   let voidChoices = $state<Record<number, string>>({});
@@ -775,6 +811,13 @@
       <ol data-testid="claim-log">
         {#each claim.log ?? [] as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
       </ol>
+      <ol data-testid="claim-comments">
+        {#each comments[claim.id] ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
+      </ol>
+      <input data-testid="claim-comment-text" aria-label="Comment" placeholder="comment"
+        value={commentTexts[claim.id] ?? ''}
+        oninput={(e) => { commentTexts[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <button type="button" data-testid="claim-comment-add" disabled={changing === claim.id} onclick={() => addComment(claim)}>Comment</button>
       {#if rowErrors[claim.id]}<p data-testid="claim-error" role="alert">{rowErrors[claim.id]}</p>{/if}
     </li>
   {/each}

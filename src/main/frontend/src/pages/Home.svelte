@@ -54,6 +54,7 @@
       const res = await postJson<{ name: string }>('/api/signin', { name });
       session.user = res.name;
       session.sheet = null;
+      session.shown = null;
     } catch {
       signinError = 'Type a name to sign in.';
     }
@@ -69,6 +70,7 @@
     }
     loading = true;
     session.sheet = null;
+    session.shown = null;
     session.today = null;
     try {
       const res = await getJson<SheetView>(`/api/sheets/${encodeURIComponent(id)}`);
@@ -140,7 +142,7 @@
   </form>
   {#if session.sheet}
     <section data-testid="sheet">
-      <h2>Sheet <span data-testid="sheet-current-id">{session.sheet}</span></h2>
+      <h2>Sheet <span data-testid="sheet-current-id">{session.shown === session.sheet ? session.sheet : ''}</span></h2>
       <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
       <p>
         Archived <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>

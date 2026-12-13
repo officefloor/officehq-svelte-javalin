@@ -205,6 +205,9 @@
   /** Every tag used on the sheet as last loaded, with those saved since (a tag stays once used). */
   let usedTags = $state<string[]>([]);
 
+  /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
+  let comments = $state<Record<number, string[]>>({});
+
   function noteTags(claim: Claim): void {
     const fresh = (claim.tags ?? []).filter((t) => !usedTags.includes(t));
     if (fresh.length > 0) usedTags = [...usedTags, ...fresh];
@@ -672,17 +675,23 @@
     const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
     void session.user;
     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
+    const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
-      getJson<string[]>(tagsUrl)])
-      .then(([list, loaded, loadedPeriods, watched, tags]) => {
+      getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl)])
+      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments]) => {
         if (url !== base) return;
+        comments = loadedComments;
+        session.shown = sheet;
         usedTags = tags;
         watchedIds = watched;
         rates = loaded;
         periods = loadedPeriods;
         people = list;
       })
-      .catch(() => (loadError = 'The people could not be loaded.'));
+      .catch(() => {
+        loadError = 'The people could not be loaded.';
+        session.shown = sheet;
+      });
   });
 
   function resetForm(): void {
@@ -998,7 +1007,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {comments} oncommented={(id, lines) => (comments[id] = lines)} />
         </li>
       {/each}
     </ul>
