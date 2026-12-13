@@ -32,6 +32,8 @@
     remindedOn?: string | null;
     /** The claim's external reference (trimmed); null when it has none. Unique on the sheet, ignoring case. */
     ref?: string | null;
+    /** The claim's tags: trimmed, lower-cased, without repeats, sorted (none: empty). */
+    tags?: string[];
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
     lockedBy?: string | null };
 
@@ -259,6 +261,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -499,7 +502,7 @@
     changing = claim.id;
     try {
       const saved = await putJson<Claim>(`${sheetBase}/claims/${claim.id}`, {
-        amount: typed, date: claim.date, note: claim.note, corrects, ref: claim.ref ?? '',
+        amount: typed, date: claim.date, note: claim.note, corrects, ref: claim.ref ?? '', tags: (claim.tags ?? []).join(','),
       });
       delete inlineAmounts[claim.id];
       if (editingId === claim.id) resetForm();
@@ -533,6 +536,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
   }
 
   function fillEditor(claim: Claim): void {
@@ -542,6 +546,7 @@
     note = claim.note;
     corrects = claim.corrects === null ? '' : claim.corrects;
     ref = claim.ref ?? '';
+    tags = (claim.tags ?? []).join(', ');
   }
 
   // the editor this user left open (their lock on a draft) opens again when the sheet is loaded
@@ -623,7 +628,7 @@
     }
     saving = true;
     try {
-      const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim() };
+      const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim(), tags };
       const saved =
         editingId === null
           ? await postJson<Claim>(`${sheetBase}/people/${personId}/claims`, body)
@@ -672,6 +677,7 @@
     <input data-testid="claim-form-corrects" placeholder="for a negative amount" bind:value={corrects} oninput={() => (error = '')} />
   </label>
   <label>Reference <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} /></label>
+  <label>Tags <input data-testid="claim-form-tags" placeholder="comma separated" bind:value={tags} oninput={() => (error = '')} /></label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -689,6 +695,7 @@
       <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
       <span>Ref <span data-testid="claim-ref">{claim.ref ?? ''}</span></span>
+      <span>Tags <span data-testid="claim-tags">{(claim.tags ?? []).join(', ')}</span></span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>

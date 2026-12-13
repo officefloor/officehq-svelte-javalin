@@ -201,6 +201,26 @@
     return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
   }
 
+  /** Every tag used on the sheet as last loaded, with those saved since (a tag stays once used). */
+  let usedTags = $state<string[]>([]);
+
+  function noteTags(claim: Claim): void {
+    const fresh = (claim.tags ?? []).filter((t) => !usedTags.includes(t));
+    if (fresh.length > 0) usedTags = [...usedTags, ...fresh];
+  }
+
+  /** Every tag ever used on the sheet, sorted: those loaded or saved, and those its claims carry. */
+  const sheetTags = $derived(
+    [...new Set([...usedTags, ...people.flatMap((p) => p.claims.flatMap((c) => c.tags ?? []))])].sort(),
+  );
+
+  /** A tag's due-total in cents: the due of the claims that count which carry it (not capped nor trimmed). */
+  function tagDueTotal(tag: string): number {
+    return people.reduce((sum, p) => sum + p.claims
+      .filter((c) => (c.tags ?? []).includes(tag) && countsLive(p, c))
+      .reduce((s, c) => s + (claimDue(p, c) ?? 0), 0), 0);
+  }
+
   /** The sheet's due-total: everyone's due-total (n/a is no figure), trimmed. */
   const dueTotalAll = $derived(
     trimmedTotal(people.map(dueTotal).filter((d): d is number => d !== null)),
@@ -302,6 +322,7 @@
 
   /** Put a saved claim in its person's list: replaced in place, or a new one first (newest first). */
   function claimSaved(claim: Claim): void {
+    noteTags(claim);
     const person = people.find((p) => p.id === claim.personId);
     if (!person) return;
     const at = person.claims.findIndex((c) => c.id === claim.id);
@@ -638,9 +659,12 @@
     loadError = '';
     const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
     void session.user;
-    Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl)])
-      .then(([list, loaded, loadedPeriods, watched]) => {
+    const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
+    Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
+      getJson<string[]>(tagsUrl)])
+      .then(([list, loaded, loadedPeriods, watched, tags]) => {
         if (url !== base) return;
+        usedTags = tags;
         watchedIds = watched;
         rates = loaded;
         periods = loadedPeriods;
@@ -840,6 +864,13 @@
   <p>Open total <strong data-testid="rollup-open-total">{formatCents(openTotalAll)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
     totalling <strong data-testid="rollup-overdue-total">{formatCents(overdueTotalAll)}</strong></p>
+  {#if sheetTags.length > 0}
+    <ul data-testid="tag-totals">
+      {#each sheetTags as tag (tag)}
+        <li>Tag {tag}: due <strong data-testid="tag-{tag}-due-total">{formatCents(tagDueTotal(tag))}</strong></li>
+      {/each}
+    </ul>
+  {/if}
 
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} />
 
