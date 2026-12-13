@@ -333,11 +333,12 @@ public final class ClaimController {
 
     /**
      * The due-by a new claim of the person dated on a date would be fixed with: its date plus the
-     * terms it would get. The claim belongs to the period containing this day.
+     * terms it would get, moved past any of the sheet's holidays (to the next day that is not one).
+     * The claim belongs to the period containing this day.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), date);
-        return date.plusDays(termsFor(c, sheet, personId, grade, date));
+        return Holidays.pastHolidays(c, sheet, date.plusDays(termsFor(c, sheet, personId, grade, date)));
     }
 
     /** Add a validated DRAFT claim for the person, with its audit records. */
