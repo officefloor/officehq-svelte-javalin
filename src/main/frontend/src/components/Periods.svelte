@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, rolloverYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, rolloverYear, undoRollover, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -153,6 +153,24 @@
     }
   }
 
+  let undoing = false;
+
+  async function undoLastRollover(): Promise<void> {
+    if (undoing) return;
+    rollError = '';
+    undoing = true;
+    try {
+      await undoRollover();
+    } catch (e) {
+      const title = e instanceof HttpError && e.body && typeof e.body === 'object' && 'title' in e.body
+        ? String((e.body as { title: unknown }).title)
+        : '';
+      rollError = title || 'Could not undo the rollover.';
+    } finally {
+      undoing = false;
+    }
+  }
+
   let quartersYear = $state('');
 
   // Shares the generated count and error with the other generators.
@@ -277,6 +295,7 @@
   <form data-testid="rollover-form" onsubmit={rollover} oninput={() => (rollError = '')}>
     <label>Roll over fiscal year <input data-testid="rollover-year" placeholder="yyyy" bind:value={rollYear} /></label>
     <button type="submit" data-testid="rollover">Roll the year over</button>
+    <button type="button" data-testid="rollover-undo" onclick={undoLastRollover}>Undo the last rollover</button>
     {#if rolled !== null}<span>Periods made: <strong data-testid="rollover-made">{rolled}</strong></span>{/if}
     {#if rollError}<p data-testid="rollover-error" role="alert">{rollError}</p>{/if}
   </form>

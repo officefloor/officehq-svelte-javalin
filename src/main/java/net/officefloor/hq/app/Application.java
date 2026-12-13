@@ -41,7 +41,8 @@ public class Application {
 
             // A viewer may change nothing: every POST to a sheet by a viewer is refused, except
             // loading it, the bulk actions, which refuse each selected item themselves, and generating
-            // the plans' claims, which makes nothing for a viewer (each claim is skipped, as one the form refuses).
+            // the plans' claims, which makes nothing for a viewer (each claim is skipped, as one the form refuses),
+            // and generating monthly periods, which likewise makes none for a viewer.
             // A screen showing the sheet as of a date may change nothing: every POST sent with an as-of
             // date is refused, except loading the sheet.
             config.routes.before("/api/sheets/{id}/*", AsOf::refuse);
@@ -147,6 +148,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods/openings", PeriodController::importOpenings);
             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFiscalYear);
             config.routes.post("/api/sheets/{id}/periods/rollover", PeriodController::rollover);
+            config.routes.post("/api/sheets/{id}/periods/rollover/undo", PeriodController::undoRollover);
             config.routes.post("/api/sheets/{id}/periods/generate-quarters", PeriodController::generateQuarters);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", PeriodController::softClose);
@@ -156,7 +158,7 @@ public class Application {
         }).start(port);
     }
 
-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate");
+    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate", "periods/generate");
 
     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
