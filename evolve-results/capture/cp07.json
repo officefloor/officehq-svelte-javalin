@@ -1,0 +1,64 @@
+{
+  "checkpoint": 7,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp07_rates-and-due",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a rate for each grade: a percent with two decimals, set on the screen (RATE_SET\ngrade=<grade> rate=<rate> in the audit). A claim's due is its amount times the rate for its\nperson's grade, divided by 100, rounded half up to two decimals (a half rounds away from zero:\n1.025 becomes 1.03). Show due on each claim. Show each person's due-total: their claimed times\ntheir grade's rate, divided by 100, rounded the same way. Show the sheet's due-total: everyone's\ndue-total added up. A grade with no rate makes its claims' due and its people's due-total n/a,\nand a total skips n/a.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a rate for each grade: a percent with two decimals, set on the screen (RATE_SET\ngrade=<grade> rate=<rate> in the audit). A claim's due is its amount times the rate for its\nperson's grade, divided by 100, rounded half up to two decimals (a half rounds away from zero:\n1.025 becomes 1.03). Show due on each claim. Show each person's due-total: their claimed times\ntheir grade's rate, divided by 100, rounded the same way. Show the sheet's due-total: everyone's\ndue-total added up. A grade with no rate makes its claims' due and its people's due-total n/a,\nand a total skips n/a.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "865dded161627b3731396bcaec67405581fcba3d",
+  "reset_sha": "",
+  "preagent_sha": "738d3f4b639e2ca6cbd6fdaf0f123bec5ee91bfa",
+  "prev_sha": "738d3f4b639e2ca6cbd6fdaf0f123bec5ee91bfa",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7910042,
+    "input_tokens": 28,
+    "output_tokens": 8955,
+    "cache_read_tokens": 601201,
+    "cache_creation_tokens": 61444,
+    "num_turns": 16,
+    "duration_ms": 144813,
+    "duration_api_ms": 87506,
+    "model": "claude-opus-5-5",
+    "session_id": "6646ab76-7be8-47e9-b5ca-9603234d79cb",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a rate for each grade, and due is shown on every claim, on every person and for the whole sheet. `bin/e2e` passes all 4 tests in the spec.\n\n- **Stored data:** a new migration, `V6__grade_rate.sql`, adds a `grade_rate` table holding one rate per sheet and grade, with two decimals. A grade with no row has no rate.\n- **Server:** a new `RateController` with two endpoints, registered in `Application`:\n  - `GET /api/sheets/{id}/rates` lists the sheet's rates.\n  - `PUT /api/sheets/{id}/rates` sets one. It only accepts grade A, B or C and a percent of 0.00 or more with up to two decimals, and writes `RATE_SET sheet=\u2026 by=\u2026 grade=\u2026 rate=\u2026` to the audit file. Setting a grade to the rate it already has still writes a record, as the test expects. A refused rate shows `rate-form-error` and writes nothing.\n- **Front end:** a new `Rates` component holds the rate form and shows each grade's current rate, or `n/a` for a grade with none.\n- **Where due is worked out:** in the browser, from the loaded rates. It uses whole cents and exact integer arithmetic in `money.ts`, rounding half up, so 1.025 becomes 1.03. This means due updates straight away when a rate, a person's grade or a claim changes.\n- **What's shown:** `claim-due` on each claim, `person-due-total` on each person and `rollup-due-total` for the sheet. A grade with no rate shows `n/a`, and the sheet total skips those people.\n\nThe rate form is capped at 99,999.99% because of the column size. The change request didn't set an upper limit, so that cap is my choice.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7910042,
+        "num_turns": 16,
+        "duration_ms": 144813,
+        "duration_api_ms": 87506,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp07.agent.jsonl",
+  "agent_diff_file": "cp07.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
