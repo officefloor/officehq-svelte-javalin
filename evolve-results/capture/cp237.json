@@ -1,0 +1,64 @@
+{
+  "checkpoint": 237,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp237_today-permission",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fcb63b0230664bba57c36d25e5e5471a7843487a",
+  "reset_sha": "",
+  "preagent_sha": "4baf1720f1616cefc209bcf8efe12a485468853e",
+  "prev_sha": "4baf1720f1616cefc209bcf8efe12a485468853e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4402162,
+    "input_tokens": 30,
+    "output_tokens": 4779,
+    "cache_read_tokens": 450341,
+    "cache_creation_tokens": 31806,
+    "num_turns": 16,
+    "duration_ms": 199438,
+    "duration_api_ms": 63067,
+    "model": "claude-opus-5-5",
+    "session_id": "14fd9183-eacf-4ffd-85dd-775a33c149f3",
+    "stop_reason": "success",
+    "result_text": "The permission matrix now includes `today`, and all 4 tests in `bin/e2e` pass.\n\n- **Server:** `today` is now one of the matrix actions in `SettingsController.java`. It is saved, audited and read back the same way as the other actions, so saving it writes `SETTING_CHANGED ... key=perm-today value=<roles>`. Left blank, it keeps the standing rule: clerk, steward and restricted may change today, and a viewer may not.\n- **The check:** in `SheetController.setToday`, a role that isn't allowed is refused with a 403 before anything is written. The screen shows that refusal in the existing `sheet-error`.\n- **Front end:** the Settings form shows `today` alongside the other actions, with the `setting-perm-today` input and its `setting-perm-today-current` value.\n\nThe roles you can name for `today` are still only clerk and steward, as for every other action. So you can't build an explicit list that includes \"restricted\"; that role only gets in through the blank standing rule.\n\nNo database migration was needed, because the existing permission table already holds any action name.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4402162,
+        "num_turns": 16,
+        "duration_ms": 199438,
+        "duration_api_ms": 63067,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp237.agent.jsonl",
+  "agent_diff_file": "cp237.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
