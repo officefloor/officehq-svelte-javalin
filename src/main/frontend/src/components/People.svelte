@@ -2,6 +2,7 @@
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, dueCents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
+  import { until } from '../ready.svelte';
   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personCarriedShownCents, personPeriodShownCents, type Period } from './Periods.svelte';
@@ -64,6 +65,11 @@
   let periods = $state<Period[]>([]);
   /** The sheet's settings as last loaded or saved: its dated figures are read on a date from them. */
   let sheetSettings = $state<SheetSettings | null>(null);
+  /** The people (with rates, periods and the rest) and the ancestors' rates are loaded for the sheet as shown. */
+  let peopleLoaded = $state(false);
+  let inheritedLoaded = $state(false);
+  /** Everything the people and claims figures are worked out from has loaded (or failed to). */
+  const figuresReady = $derived((peopleLoaded && inheritedLoaded && sheetSettings !== null) || loadError !== '');
   /** The floor in force on a date: no live due of a claim of that date is below it. */
   function floorOn(date: string): string {
     return sheetSettings === null ? '1.00' : settingOn(sheetSettings, 'floor', date, '1.00');
@@ -844,7 +850,8 @@
   }
 
   /** Download every person (retired included), in list order, as a CSV file. */
-  function exportPeople(): void {
+  async function exportPeople(): Promise<void> {
+    await until(() => figuresReady);
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of people) {
       lines.push([p.name, gradeOn(p, session.today) ?? '', p.retiredFrom ?? '', showDue(dueTotal(p))].map(csvValue).join(','));
@@ -856,7 +863,8 @@
    * Download every claim as a CSV file: people in list order (retired included, shown or not), each
    * person's claims oldest first, with their figures as the screen shows them.
    */
-  function exportClaims(): void {
+  async function exportClaims(): Promise<void> {
+    await until(() => figuresReady);
     const lines = ['person,number,date,amount,due,status,period'];
     for (const p of people) {
       for (const c of [...p.claims].reverse()) {
@@ -1130,11 +1138,13 @@
     void session.parent;
     void session.asOf;
     void session.user;
+    inheritedLoaded = false;
     getJson<Rate[][]>(url)
       .then((loaded) => {
         if (url === `/api/sheets/${encodeURIComponent(sheet)}/rates/inherited`) inheritedRates = loaded;
       })
-      .catch(() => (inheritedRates = []));
+      .catch(() => (inheritedRates = []))
+      .finally(() => (inheritedLoaded = true));
   });
 
   $effect(() => {
@@ -1142,6 +1152,7 @@
     const ratesUrl = `/api/sheets/${encodeURIComponent(sheet)}/rates`;
     const periodsUrl = `/api/sheets/${encodeURIComponent(sheet)}/periods`;
     loadError = '';
+    peopleLoaded = false;
     const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
     void session.user;
     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
@@ -1166,6 +1177,7 @@
         rates = loaded;
         periods = loadedPeriods;
         people = list;
+        peopleLoaded = true;
       })
       .catch(() => {
         loadError = 'The people could not be loaded.';
@@ -1489,7 +1501,7 @@
   {/if}
 
   <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
-  <Pools {sheet} {people} pot={sheetSettings?.pot ?? ''} reload={poolsReload} oncuts={(byPerson) => (personCuts = byPerson)} />
+  <Pools {sheet} {people} ready={figuresReady} pot={sheetSettings?.pot ?? ''} reload={poolsReload} oncuts={(byPerson) => (personCuts = byPerson)} />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
   <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />

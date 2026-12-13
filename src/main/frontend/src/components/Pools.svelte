@@ -3,6 +3,7 @@
   import { cents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
   import { session } from '../session.svelte';
+  import { until } from '../ready.svelte';
 
   /** A member: a person (personId) or another pool (pool, its name), with its optional membership dates. */
   type Member = {
@@ -21,6 +22,7 @@
     people,
     pot,
     reload = 0,
+    ready = true,
     oncuts,
   }: {
     sheet: string;
@@ -30,6 +32,8 @@
     pot: string;
     /** Goes up when the pools must be read again (a merge moved their members). */
     reload?: number;
+    /** The people and the sheet's settings (its pot) are loaded for the sheet as shown. */
+    ready?: boolean;
     /** Told each person's cut total in cents, by person id: their cuts across every pool they are in. */
     oncuts?: (byPerson: Record<number, number>) => void;
   } = $props();
@@ -47,14 +51,21 @@
 
   const url = $derived(`/api/sheets/${encodeURIComponent(sheet)}/pools`);
 
+  /** The pools are loaded for the sheet as shown (or failed to load). */
+  let poolsLoaded = $state(false);
+
   $effect(() => {
     const at = url;
     void reload;
+    poolsLoaded = false;
     getJson<Pool[]>(at)
       .then((loaded) => {
         if (at === url) pools = loaded;
       })
-      .catch(() => (error = 'The pools could not be loaded.'));
+      .catch(() => (error = 'The pools could not be loaded.'))
+      .finally(() => {
+        if (at === url) poolsLoaded = true;
+      });
   });
 
   /** The prefix that marks a pool chosen as a member in the member select. */
@@ -189,7 +200,8 @@
    * Download the pools as a CSV file: pools in the order added, each pool's members in the order
    * added, a pool member as pool:<name>, and each cut as the screen shows it (empty when none).
    */
-  function exportPools(): void {
+  async function exportPools(): Promise<void> {
+    await until(() => poolsLoaded && ready);
     const lines = ['pool,member,share,cut'];
     for (const pool of pools) {
       const poolCuts = allCuts.get(pool.name) ?? null;
