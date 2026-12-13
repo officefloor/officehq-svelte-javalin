@@ -26,6 +26,7 @@
   import AuditViewer from './AuditViewer.svelte';
   import Activity from './Activity.svelte';
   import Summary from './Summary.svelte';
+  import Duplicates from './Duplicates.svelte';
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
   import { loadHolidays } from '../holidays.svelte';
@@ -555,6 +556,7 @@
 <Activity />
 
 <Summary />
+<Duplicates />
 
 <section data-testid="people">
   <h2>People</h2>
