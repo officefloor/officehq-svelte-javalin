@@ -53,25 +53,76 @@ public final class PersonController {
         PersonForm form = validate(ctx.bodyAsClass(PersonForm.class));
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            requireUniqueName(c, sheet, form.name(), null);
-            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setString(2, form.name());
-                ps.setString(3, form.grade());
-                executeUnique(ps);
-                long id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    id = keys.getLong(1);
-                }
-                Audit.change("PERSON_ADDED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
-                Rollup.audit(c, sheet, user, before);
-                ctx.status(201).json(new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null));
-            }
+            ctx.status(201).json(insert(c, sheet, user, form));
         });
+    }
+
+    /** Add a validated person to the sheet, with its audit records; refused (409) when the name is in use. */
+    static Person insert(Connection c, String sheet, String user, PersonForm form) throws SQLException {
+        requireUniqueName(c, sheet, form.name(), null);
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setString(2, form.name());
+            ps.setString(3, form.grade());
+            executeUnique(ps);
+            long id;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                id = keys.getLong(1);
+            }
+            Audit.change("PERSON_ADDED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
+            Rollup.audit(c, sheet, user, before);
+            return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null);
+        }
+    }
+
+    /** The quick-add bar's input: a person's name and a claim amount. */
+    public record QuickAddForm(String name, String amount) {
+    }
+
+    /**
+     * Quick-add: a DRAFT claim of the amount, dated the sheet's today with an empty note, for the
+     * named person (matched as names are compared: trimmed, without regard to case), who is added
+     * with grade A when not on the sheet. All of it is checked before anything is written, so a
+     * refusal leaves no new person and no audit record. Answers with the person as stored now.
+     */
+    public static void quickAdd(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        QuickAddForm body = ctx.bodyAsClass(QuickAddForm.class);
+        PersonForm form = validate(new PersonForm(body == null ? null : body.name(), "A", null));
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            ClaimController.Valid claim = ClaimController.validate(
+                    new ClaimController.ClaimForm(body.amount(), null, ""), SheetController.today(c, sheet));
+            PeriodController.refuseIfClosed(c, sheet, claim.date());
+            Long id = idByName(c, sheet, form.name());
+            String name;
+            if (id == null) {
+                Person added = insert(c, sheet, user, form);
+                id = added.id();
+                name = added.name();
+            } else {
+                name = person(c, sheet, id).name();
+            }
+            ClaimController.insert(c, sheet, user, id, name, claim);
+            ctx.status(201).json(person(c, sheet, id));
+        });
+    }
+
+    /** The id of the person on the sheet with this name (trimmed, case-insensitive), or null. */
+    private static Long idByName(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
     }
 
     public static void update(Context ctx) throws SQLException {

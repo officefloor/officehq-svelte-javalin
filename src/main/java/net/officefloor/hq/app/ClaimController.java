@@ -65,7 +65,7 @@ public final class ClaimController {
         }
     }
 
-    private record Valid(BigDecimal amount, LocalDate date, String note) {
+    record Valid(BigDecimal amount, LocalDate date, String note) {
     }
 
     public static void add(Context ctx) throws SQLException {
@@ -78,27 +78,33 @@ public final class ClaimController {
             String person = personName(c, sheet, personId);
             Valid v = validate(form, SheetController.today(c, sheet));
             PeriodController.refuseIfClosed(c, sheet, v.date());
-            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setLong(2, personId);
-                ps.setBigDecimal(3, v.amount());
-                ps.setDate(4, Date.valueOf(v.date()));
-                ps.setString(5, v.note());
-                ps.executeUpdate();
-                long id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    id = keys.getLong(1);
-                }
-                Claim claim = claim(id, personId, v, "DRAFT", null, null, null, false, null);
-                audit("CLAIM_ADDED", sheet, user, person, claim);
-                Rollup.audit(c, sheet, user, before);
-                ctx.status(201).json(claim);
-            }
+            ctx.status(201).json(insert(c, sheet, user, personId, person, v));
         });
+    }
+
+    /** Add a validated DRAFT claim for the person, with its audit records. */
+    static Claim insert(Connection c, String sheet, String user, long personId, String person, Valid v)
+            throws SQLException {
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, v.amount());
+            ps.setDate(4, Date.valueOf(v.date()));
+            ps.setString(5, v.note());
+            ps.executeUpdate();
+            long id;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                id = keys.getLong(1);
+            }
+            Claim claim = claim(id, personId, v, "DRAFT", null, null, null, false, null);
+            audit("CLAIM_ADDED", sheet, user, person, claim);
+            Rollup.audit(c, sheet, user, before);
+            return claim;
+        }
     }
 
     public static void update(Context ctx) throws SQLException {
@@ -333,7 +339,7 @@ public final class ClaimController {
         return value == null ? null : value.setScale(2).toPlainString();
     }
 
-    private static Valid validate(ClaimForm form, LocalDate today) {
+    static Valid validate(ClaimForm form, LocalDate today) {
         String amount = form == null || form.amount() == null ? "" : form.amount().trim();
         if (amount.isEmpty()) {
             throw new BadRequestResponse("An amount is required");

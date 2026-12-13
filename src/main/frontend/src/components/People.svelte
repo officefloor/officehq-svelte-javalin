@@ -133,6 +133,40 @@
     formError = '';
   }
 
+  let quickName = $state('');
+  let quickAmount = $state('');
+  let quickError = $state('');
+  let quickSaving = $state(false);
+
+  /** Quick-add a draft claim for the named person (added with grade A when not on the sheet). */
+  async function quickAdd(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (quickSaving) return;
+    quickError = '';
+    if (quickName.trim() === '') {
+      quickError = 'A name is required.';
+      return;
+    }
+    quickSaving = true;
+    try {
+      const saved = await postJson<Person>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, {
+        name: quickName.trim(),
+        amount: quickAmount.trim(),
+      });
+      if (people.some((p) => p.id === saved.id)) people = people.map((p) => (p.id === saved.id ? saved : p));
+      else people.push(saved);
+      quickName = '';
+      quickAmount = '';
+    } catch (err) {
+      quickError =
+        err instanceof HttpError && err.status === 400
+          ? 'Type a name and an amount of 0.00 or more with up to two decimals.'
+          : 'The claim could not be added.';
+    } finally {
+      quickSaving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     // a second submit before the first has answered is dropped, so it stores nothing twice
@@ -198,6 +232,13 @@
       <button type="button" data-testid="person-form-cancel" onclick={() => { resetForm(); formError = ''; }}>Cancel</button>
     {/if}
     {#if formError}<p data-testid="person-form-error" role="alert">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="quick-add" onsubmit={quickAdd}>
+    <label>Name <input data-testid="quick-name" bind:value={quickName} oninput={() => (quickError = '')} /></label>
+    <label>Amount <input data-testid="quick-amount" bind:value={quickAmount} oninput={() => (quickError = '')} /></label>
+    <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
+    {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
