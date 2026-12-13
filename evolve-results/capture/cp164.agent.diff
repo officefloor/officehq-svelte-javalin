@@ -1,0 +1,66 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d0304cf3..f5b4c2ea 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -444,6 +444,16 @@ public final class ClaimController {
+      * other claim may not name one. Refused (400) otherwise.
+      */
+     static void refuseBadCorrection(Connection c, String sheet, Long personId, Valid v) throws SQLException {
++        refuseBadCorrection(c, sheet, personId, v, null);
++    }
++
++    /**
++     * As {@link #refuseBadCorrection(Connection, String, Long, Valid)}, and a correction may not exceed
++     * what remains of its target: the target's amount less the corrections already made against it
++     * (VOID or DELETED ones, and the claim being edited ({@code editedId}), left out).
++     */
++    static void refuseBadCorrection(Connection c, String sheet, Long personId, Valid v, Long editedId)
++            throws SQLException {
+         boolean negative = v.amount().signum() < 0;
+         if (!negative) {
+             if (v.corrects() != null) {
+@@ -455,14 +465,34 @@ public final class ClaimController {
+             throw new BadRequestResponse("A negative amount is a correction: name the settled claim it corrects");
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = 'SETTLED'")) {
++                "SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = 'SETTLED'")) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+             ps.setString(3, v.corrects());
++            BigDecimal target;
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (!rs.next()) {
+                     throw new BadRequestResponse("A correction names a SETTLED claim of the same person");
+                 }
++                target = rs.getBigDecimal(1);
++            }
++            BigDecimal corrected;
++            try (PreparedStatement sum = c.prepareStatement(
++                    "SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ? AND corrects = ?"
++                            + " AND status NOT IN ('VOID', 'DELETED') AND id <> ?")) {
++                sum.setString(1, sheet);
++                sum.setLong(2, personId);
++                sum.setString(3, v.corrects());
++                sum.setLong(4, editedId == null ? -1L : editedId);
++                try (ResultSet rs = sum.executeQuery()) {
++                    rs.next();
++                    corrected = rs.getBigDecimal(1).negate();
++                }
++            }
++            BigDecimal remains = target.subtract(corrected);
++            if (v.amount().negate().compareTo(remains) > 0) {
++                throw new BadRequestResponse("A correction may not exceed what remains of the claim it corrects ("
++                        + money(remains.max(BigDecimal.ZERO)) + ")");
+             }
+         }
+     }
+@@ -806,7 +836,7 @@ public final class ClaimController {
+             // its period is that of its due-by, fixed at creation, which an edit leaves as it is
+             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(dueBy));
+             PersonController.refuseIfRetired(c, sheet, personId, v.date());
+-            refuseBadCorrection(c, sheet, personId, v);
++            refuseBadCorrection(c, sheet, personId, v, id);
+             // a claim with lines has their total as its amount: an edit may not type another
+             BigDecimal lined = ClaimLines.total(c, sheet, id);
+             if (lined != null && lined.compareTo(v.amount()) != 0) {
