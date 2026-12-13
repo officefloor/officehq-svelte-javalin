@@ -118,6 +118,8 @@ public final class SettingsController {
         m.put("escalateAfter", escalate == null ? "" : escalate.toString());
         Integer reviewSla = reviewSla(c, sheet);
         m.put("reviewSla", reviewSla == null ? "" : reviewSla.toString());
+        Integer pendingSla = pendingSla(c, sheet);
+        m.put("pendingSla", pendingSla == null ? "" : pendingSla.toString());
         Integer maxOpen = maxOpen(c, sheet);
         m.put("maxOpen", maxOpen == null ? "" : maxOpen.toString());
         Integer scoreMid = scoreThreshold(c, sheet, "score_mid");
@@ -241,7 +243,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, clerk-limit-A?, clerk-limit-B?, clerk-limit-C?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, maxOpen?, scoreMid?, scoreHigh?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, pendingSla?, maxOpen?, scoreMid?, scoreHigh?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -257,6 +259,7 @@ public final class SettingsController {
         boolean setGrace = body.containsKey("graceDays");
         boolean setEscalate = body.containsKey("escalateAfter");
         boolean setReviewSla = body.containsKey("reviewSla");
+        boolean setPendingSla = body.containsKey("pendingSla");
         boolean setMaxOpen = body.containsKey("maxOpen");
         boolean setScoreMid = body.containsKey("scoreMid");
         boolean setScoreHigh = body.containsKey("scoreHigh");
@@ -369,6 +372,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("The review SLA must be a whole number of days, 0 or more");
                 }
                 reviewSla = Integer.parseInt(text);
+            }
+        }
+        Integer pendingSla = null;
+        if (setPendingSla) {
+            String text = text(body.get("pendingSla"));
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new BadRequestResponse("The pending SLA must be a whole number of days, 0 or more");
+                }
+                pendingSla = Integer.parseInt(text);
             }
         }
         Integer maxOpen = null;
@@ -554,6 +567,19 @@ public final class SettingsController {
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=review-sla", "value=" + (reviewSla == null ? "" : reviewSla));
+            }
+            if (setPendingSla) {
+                // The pending SLA only marks PENDING claims late; it moves no figure.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pending_sla = ? WHERE id = ?")) {
+                    if (pendingSla == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, pendingSla);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=pending-sla", "value=" + (pendingSla == null ? "" : pendingSla));
             }
             if (setMaxOpen) {
                 // The maximum only refuses opening claims; it moves no figure.
@@ -827,6 +853,20 @@ public final class SettingsController {
     /** The sheet's maximum of OPEN or PENDING claims per person, or null when blank (none). */
     static Integer maxOpen(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT max_open FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** The sheet's pending SLA in days, or null when blank (none). */
+    static Integer pendingSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pending_sla FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {

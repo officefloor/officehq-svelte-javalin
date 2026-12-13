@@ -31,6 +31,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   reminded: string | null;
   /** The sheet's today the claim last went to REVIEW (yyyy-mm-dd); null when it never did.  See isReviewLate (rates). */
   reviewOn: string | null;
+  /** The sheet's today the claim last went to PENDING (yyyy-mm-dd); null when it never did.  See isPendingLate (rates). */
+  pendingOn: string | null;
   /** The user a steward assigned the claim's review to; null when never assigned (kept once the review is done). */
   reviewAssignee: string | null;
   /** The claim's external reference (null for none); unique on the sheet without regard to case. */

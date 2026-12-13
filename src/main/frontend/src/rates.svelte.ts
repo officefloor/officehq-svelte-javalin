@@ -202,6 +202,13 @@ export function isReviewLate(c: Claim): boolean {
   return addDays(c.reviewOn, Number(settings.reviewSla)) < figureDay();
 }
 
+/** Whether a PENDING claim is late: the sheet has a pending SLA and the claim's pending day
+ *  (the sheet's today it last went to PENDING) plus the SLA days is before the sheet's today. */
+export function isPendingLate(c: Claim): boolean {
+  if (c.status !== 'PENDING' || settings.pendingSla === '' || !c.pendingOn) return false;
+  return addDays(c.pendingOn, Number(settings.pendingSla)) < figureDay();
+}
+
 /** A claim's late charge in cents: for each full 30 days an overdue claim is overdue, the sheet's late
  *  percent in force on that boundary date (its due-by plus its grace, see lateFrom, plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), each rounded
  *  as the policy date says, added up; a boundary whose percent is 0.00 adds nothing. It follows the

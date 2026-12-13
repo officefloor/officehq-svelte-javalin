@@ -6,7 +6,7 @@ import { crews, crewDueCents } from './crews.svelte';
 import { isRestricted } from './settings.svelte';
 import { descendants } from './consolidated.svelte';
 import { session } from './session.svelte';
-import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
+import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate, isPendingLate } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
@@ -47,6 +47,11 @@ export function myReviewsCount(user: string): number {
 /** How many claims on the sheet are late for review (see isReviewLate). */
 export function reviewLateCount(): number {
   return claims.list.filter(isReviewLate).length;
+}
+
+/** How many claims on the sheet are late while pending (see isPendingLate). */
+export function pendingLateCount(): number {
+  return claims.list.filter(isPendingLate).length;
 }
 
 /** People's figures added up, leaving out the single highest and the single lowest when three or

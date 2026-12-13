@@ -45,6 +45,7 @@
   let graceDays = $state('');
   let escalateAfter = $state('');
   let reviewSla = $state('');
+  let pendingSla = $state('');
   let maxOpen = $state('');
   let scoreMid = $state('');
   let scoreHigh = $state('');
@@ -76,7 +77,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, maxOpen: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, pendingSla: false, maxOpen: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -158,6 +159,10 @@
   $effect(() => {
     const inForce = settings.reviewSla;
     if (!touched.reviewSla) reviewSla = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.pendingSla;
+    if (!touched.pendingSla) pendingSla = inForce;
   });
   $effect(() => {
     const inForce = settings.maxOpen;
@@ -449,6 +454,14 @@
       }
       values.reviewSla = value;
     }
+    if (touched.pendingSla) {
+      const value = pendingSla.trim();
+      if (value && !/^\d{1,4}$/.test(value)) {
+        settingsError = 'The pending SLA must be a whole number of days, 0 or more.';
+        return;
+      }
+      values.pendingSla = value;
+    }
     if (touched.maxOpen) {
       const value = maxOpen.trim();
       if (value && !/^\d{1,4}$/.test(value)) {
@@ -550,7 +563,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, maxOpen: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, pendingSla: false, maxOpen: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -717,6 +730,11 @@
         onfocus={() => (touched.reviewSla = true)} oninput={() => (touched.reviewSla = true)} />
     </label>
     <span>In force: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></span>
+    <label>Pending SLA (days)
+      <input data-testid="setting-pending-sla" inputmode="numeric" placeholder="none" bind:value={pendingSla}
+        onfocus={() => (touched.pendingSla = true)} oninput={() => (touched.pendingSla = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-pending-sla-current">{settings.pendingSla}</strong></span>
     <label>Max open claims per person
       <input data-testid="setting-max-open" inputmode="numeric" placeholder="none" bind:value={maxOpen}
         onfocus={() => (touched.maxOpen = true)} oninput={() => (touched.maxOpen = true)} />

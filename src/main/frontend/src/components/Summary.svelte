@@ -3,7 +3,7 @@
   import { fig } from '../locale.svelte';
   import { people, isActive, gradeOf } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
-  import { statusCounts, reviewLateCount, classicSheetDueCents, gradeDueCents } from '../totals.svelte';
+  import { statusCounts, reviewLateCount, pendingLateCount, classicSheetDueCents, gradeDueCents } from '../totals.svelte';
   import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
   import { showDue, showHundredths } from '../rates.svelte';
   import { voidReasons } from '../voidReasons.svelte';
@@ -48,6 +48,9 @@
 
   // How many REVIEW claims are past the review SLA.
   const reviewLate = $derived(reviewLateCount());
+
+  // How many PENDING claims are past the pending SLA.
+  const pendingLate = $derived(pendingLateCount());
 </script>
 
 <section data-testid="summary">
@@ -89,6 +92,7 @@
     </tbody>
   </table>
   <p>Late for review: <span data-testid="summary-review-late-count">{reviewLate}</span></p>
+  <p>Late while pending: <span data-testid="summary-pending-late-count">{pendingLate}</span></p>
   <table data-testid="summary-void-reasons">
     <thead><tr><th>Void reason</th><th>Claims voided with it</th></tr></thead>
     <tbody>
