@@ -66,23 +66,26 @@ public final class PersonController {
      * {@code aliases} their aliases, sorted as names are compared; {@code clashing} whether their name
      * or an alias is used as a name or alias on another sheet of the sheet's tree; {@code tags} the
      * person's tags, sorted (none: empty); {@code snapshots} their snapshot lines, oldest first, each
-     * as {@code <the day being left> <due-total>}.
+     * as {@code <the day being left> <due-total>}; {@code statements} their statement lines still
+     * standing, oldest first, each as {@code <statement date> <due-total>}.
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin,
-            List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
+            List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots,
+            List<String> statements) {
 
         /** The person with their holds: held when they have any. */
         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
                 Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
-                List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
+                List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots,
+                List<String> statements) {
             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
                     !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags,
-                    snapshots);
+                    snapshots, statements);
         }
 
         /** A person with a retirement date set counts as retired, whatever the date. */
@@ -157,7 +160,7 @@ public final class PersonController {
             Rollup.audit(c, sheet, user, before);
             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
                     List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
-                    List.of(), tags, List.of());
+                    List.of(), tags, List.of(), List.of());
         }
     }
 
@@ -1152,7 +1155,8 @@ public final class PersonController {
                         rs.getObject(7, Integer.class), rs.getString(8), aliases,
                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
                         rs.getString(9), PersonRetirements.of(c, sheet, id),
-                        ClaimController.readTags(rs.getString(10)), PersonSnapshots.of(c, sheet, id));
+                        ClaimController.readTags(rs.getString(10)), PersonSnapshots.of(c, sheet, id),
+                        PersonStatements.of(c, sheet, id));
             }
         }
     }
@@ -1249,6 +1253,7 @@ public final class PersonController {
         var treeKeys = PersonAliases.treeKeys(c, sheet);
         var retirements = PersonRetirements.bySheet(c, sheet);
         var snapshots = PersonSnapshots.bySheet(c, sheet);
+        var statements = PersonStatements.bySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
@@ -1266,7 +1271,8 @@ public final class PersonController {
                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
                             rs.getString(10), retirements.getOrDefault(id, List.of()),
                             ClaimController.readTags(rs.getString(11)),
-                            snapshots.getOrDefault(id, List.of())));
+                            snapshots.getOrDefault(id, List.of()),
+                            statements.getOrDefault(id, List.of())));
                 }
             }
         }

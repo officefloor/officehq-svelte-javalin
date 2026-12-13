@@ -46,6 +46,8 @@
     tags?: string[];
     /** The person's snapshot lines, oldest first: `<the day being left> <due-total>`. */
     snapshots?: string[];
+    /** The person's statement lines still standing, oldest first: `<statement date> <due-total>`. */
+    statements?: string[];
     /** The person's aliases, sorted as names are compared. */
     aliases: string[];
     /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
@@ -1648,6 +1650,9 @@
           {#if shows('statement-count')}<span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>{/if}
           {#if shows('stated-total')}<span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>{/if}
           {#if shows('statement-date')}<span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>{/if}
+          <span>Statement lines
+            {#each person.statements ?? [] as line, i (i)}<strong data-testid="person-statement-line-line">{line}</strong>{' '}{/each}
+          </span>
           {#if shows('retired')}<span>Retired <strong data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</strong></span>{/if}
           <span>from <strong data-testid="person-retired-from">{person.retiredFrom ?? ''}</strong></span>
           <label>
