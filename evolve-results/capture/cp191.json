@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dc14ecf69ecff85b028da329a251cd2b6123f297",
+  "reset_sha": "",
+  "preagent_sha": "a0d2aee592d2471f047e3436d0ddb8b87579641f",
+  "prev_sha": "a0d2aee592d2471f047e3436d0ddb8b87579641f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2816606000000004,
+    "input_tokens": 58,
+    "output_tokens": 13025,
+    "cache_read_tokens": 1768803,
+    "cache_creation_tokens": 83396,
+    "num_turns": 30,
+    "duration_ms": 266265,
+    "duration_api_ms": 151801,
+    "model": "claude-opus-5-5",
+    "session_id": "9d9c3393-2bab-4b99-8ae3-5ad4d921935d",
+    "stop_reason": "success",
+    "result_text": "I've implemented the per-grade clerk limit. **3 of the 4 acceptance tests pass. Scenario 1 still fails**, at a step that has nothing to do with clerk limits, and I've left it failing on purpose until you decide.\n\n**What changed**\n- **Server (`SettingsController`):** there are new dated settings `clerk-limit-A`, `clerk-limit-B` and `clerk-limit-C`. They are saved and dated the same way as the floor and the other per-grade settings. A blank value means the grade has no limit of its own. Saving one writes `SETTING_CHANGED key=clerk-limit-<grade> value=<amount>`, with `from=<date>` when a date is given. The settings response now includes `gradeClerkLimit`. A new lookup, `clerkLimitOf`, gives the limit for a person: their grade's limit on the sheet's today if one is set, otherwise the sheet's limit.\n- **Server (`ClaimController`):** when a clerk settles a claim, it now checks against that per-person limit instead of the sheet's.\n- **Front end (`settings.svelte.ts`, `Settings.svelte`):** each grade gets a clerk-limit field, a from-date field and an \"own limit\" display, using the `setting-clerk-limit-<g>`, `-from` and `-current` test ids.\n- **No database migration was needed:** these use the same dated-settings storage as the existing per-grade settings.\n\n**Why scenario 1 fails (line 223)**\nThe test has a steward move a draft correction claim (amount \u22121.00, correcting `X-1`) from Cam to Ben, and expects the move to succeed. The move function in `ClaimController` deliberately refuses this: a correction must name a settled claim of the person it belongs to, and `X-1` is Cam's, not Ben's. The code comment there says \"it must do so for the new one too.\" Because the move is refused, the claim shows its error and the step fails. I worked this out from the code; I didn't reproduce the request against the API.\n\nPassing this step means removing that check when a claim is moved, which reverses a deliberate rule outside this change request. I didn't want to do that without asking. Should I drop the check on moves so the test passes, or leave the rule in place? I also can't see yet whether scenario 1 passes after that step.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2816606000000004,
+        "num_turns": 30,
+        "duration_ms": 266265,
+        "duration_api_ms": 151801,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
