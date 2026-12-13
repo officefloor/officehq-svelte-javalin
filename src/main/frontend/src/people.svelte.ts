@@ -214,11 +214,11 @@ export async function undoTransfer(id: number): Promise<void> {
 }
 
 /** The claims of a person that count in the live totals: SETTLED ones, OPEN or PENDING ones bound by a
- *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold, while the
+ *  statement (whatever their date), and other OPEN or PENDING ones neither held themselves nor dated within a hold, while the
  *  person has not reached their retirement date; never a claim still deferred. */
 export function liveClaims(person: Person, list: Claim[]): Claim[] {
   return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || ((c.status === 'OPEN' || c.status === 'PENDING') && c.stated)
-    || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date) && !retiredNow(person))));
+    || ((c.status === 'OPEN' || c.status === 'PENDING') && !c.held && !heldOn(person, c.date) && !retiredNow(person))));
 }
 
 /** How many days, up to and including the sheet's today, a claim keeps its person active. */

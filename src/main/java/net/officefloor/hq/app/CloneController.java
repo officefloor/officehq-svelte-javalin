@@ -262,10 +262,10 @@ public final class CloneController {
                         }
                         long now = insert(c, "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, "
                                 + "opened_by, due_by, due, deferred_until, proofs, late_entry, reminded_on, tags, void_reason, "
-                                + "edited_by, terms, corrects, split_from, ext_ref, settle_batch, escalated, waived, proof_photos) "
+                                + "edited_by, terms, corrects, split_from, ext_ref, settle_batch, escalated, waived, proof_photos, held) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, "
                                 + "proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
-                                + "ext_ref, settle_batch, escalated, waived, proof_photos FROM claim WHERE id = ?", to, p.getValue(), was);
+                                + "ext_ref, settle_batch, escalated, waived, proof_photos, held FROM claim WHERE id = ?", to, p.getValue(), was);
                         claims.add(new Copied(was, now, number != null, opened.toLocalDate(),
                                 rs.getDate(6).toLocalDate(), number));
                     }

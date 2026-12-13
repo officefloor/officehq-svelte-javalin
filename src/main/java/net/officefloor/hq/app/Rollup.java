@@ -36,7 +36,7 @@ public final class Rollup {
     /**
      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
      * SETTLED ones, OPEN or PENDING ones bound by a statement (whatever their date), and other OPEN or PENDING
-     * ones not dated within one of their person's holds and whose person has not reached their retirement
+     * ones neither held themselves nor dated within one of their person's holds and whose person has not reached their retirement
      * date ({@link #RETIRED_SQL}); never a claim still deferred ({@link #DEFERRED_SQL}).
      */
     static final String COUNTS;
@@ -51,7 +51,7 @@ public final class Rollup {
 
     static {
         COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND cl.stated) "
-                + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT " + RETIRED_SQL + " AND NOT EXISTS (SELECT 1 FROM person_hold h "
+                + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT cl.held AND NOT " + RETIRED_SQL + " AND NOT EXISTS (SELECT 1 FROM person_hold h "
                 + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
                 + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
     }
@@ -64,9 +64,9 @@ public final class Rollup {
     private static final String STATUS_AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = cl.id "
             + "AND l.sheet_id = cl.sheet_id AND l.on_date <= ? ORDER BY l.id DESC LIMIT 1)";
 
-    /** Whether claim {@code cl} is dated within one of its person's holds. */
-    private static final String HELD_SQL = "EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = cl.person_id "
-            + "AND h.from_date <= cl.claim_date AND (h.to_date IS NULL OR h.to_date >= cl.claim_date))";
+    /** Whether claim {@code cl} is held itself or dated within one of its person's holds. */
+    private static final String HELD_SQL = "(cl.held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = cl.person_id "
+            + "AND h.from_date <= cl.claim_date AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))";
 
     /** One person's figures: the due-total is null when it is n/a. */
     private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {

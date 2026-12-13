@@ -530,6 +530,24 @@ public final class ClaimController {
             }
             return;
         }
+        if ("hold".equals(ctx.pathParam("action"))) {
+            String user = text(ctx.header("X-User"));
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    Rollup.Snapshot before = Rollup.before(c, sheet);
+                    toggleHold(c, sheet, user, claimId);
+                    Rollup.audit(c, sheet, user, before);
+                    Map<String, Object> claim = read(c, sheet, claimId);
+                    c.commit();
+                    ctx.json(claim);
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                }
+            }
+            return;
+        }
         if ("remind".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
@@ -1425,6 +1443,55 @@ public final class ClaimController {
         return read(c, sheet, claimId);
     }
 
+    /** The statuses a claim may be held or released in. */
+    private static final Set<String> HOLDABLE = Set.of("OPEN", "PENDING");
+
+    /**
+     * Holds an OPEN or PENDING claim, or releases a held one, inside the caller's transaction. While
+     * held it leaves the live totals as a held person's claims do (a figure bound by a statement stays
+     * in). Refuses a claim in any other status. Writes CLAIM_HELD or CLAIM_RELEASED naming the claim.
+     */
+    private static void toggleHold(Connection c, String sheet, String user, long claimId) throws SQLException {
+        String personName;
+        Fields f;
+        String status;
+        String number;
+        boolean held;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.held "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personName = rs.getString(1);
+                f = new Fields(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getString(7));
+                status = rs.getString(5);
+                number = rs.getString(6);
+                held = rs.getBoolean(8);
+            }
+        }
+        if (!HOLDABLE.contains(status)) {
+            throw new ConflictResponse("A " + status + " claim cannot be " + (held ? "released" : "held"),
+                    Map.of("reason", "NOT_HOLDABLE"));
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? AND status = ? AND held = ?")) {
+            ps.setBoolean(1, !held);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.setString(4, status);
+            ps.setBoolean(5, held);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        audit(held ? "CLAIM_RELEASED" : "CLAIM_HELD", sheet, user, personName, f, number);
+    }
+
     /** Whether a claim's late charge is waived. */
     static boolean waived(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT waived FROM claim WHERE id = ? AND sheet_id = ?")) {
@@ -1726,11 +1793,12 @@ public final class ClaimController {
         Map<Long, String> lockedBy = new java.util.HashMap<>();
         java.util.Set<Long> late = new java.util.HashSet<>();
         java.util.Set<Long> waivedIds = new java.util.HashSet<>();
+        java.util.Set<Long> heldIds = new java.util.HashSet<>();
         Map<Long, String> reminded = new java.util.HashMap<>();
         Map<Long, String> refs = new java.util.HashMap<>();
         Map<Long, String> tagsOf = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, waived, proof_photos FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, waived, proof_photos, held FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1751,6 +1819,9 @@ public final class ClaimController {
                     }
                     if (rs.getBoolean(10)) {
                         waivedIds.add(rs.getLong(1));
+                    }
+                    if (rs.getBoolean(12)) {
+                        heldIds.add(rs.getLong(1));
                     }
                     java.sql.Date remindedOn = rs.getDate(7);
                     if (remindedOn != null) {
@@ -1778,6 +1849,7 @@ public final class ClaimController {
             claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
             claim.put("lateEntry", late.contains((Long) claim.get("id")));
             claim.put("waived", waivedIds.contains((Long) claim.get("id")));
+            claim.put("held", heldIds.contains((Long) claim.get("id")));
             claim.put("reminded", reminded.get((Long) claim.get("id")));
             claim.put("reviewOn", reviewOn.get((Long) claim.get("id")));
             claim.put("ref", refs.get((Long) claim.get("id")));

@@ -800,7 +800,7 @@ public final class PersonController {
     /**
      * Whether a claim as it stood counted at the end of {@code date}, as {@link Rollup#COUNTS} decides
      * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN or PENDING bound by a
-     * statement, and other OPEN or PENDING ones neither dated within a hold nor of a retired person.
+     * statement, and other OPEN or PENDING ones neither held, dated within a hold nor of a retired person.
      */
     private static boolean countsAsOf(History.Claim cl, LocalDate date, boolean retired, List<History.Hold> holds) {
         String status = cl.status();
@@ -813,7 +813,7 @@ public final class PersonController {
         if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
             return false;
         }
-        return !retired && holds.stream().noneMatch(h -> h.covers(cl.date()));
+        return !retired && !cl.held() && holds.stream().noneMatch(h -> h.covers(cl.date()));
     }
 
     /**
@@ -2025,10 +2025,10 @@ public final class PersonController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, opened_by, due_by, due, "
                                 + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
-                                + "corrects, split_from, stated, stated_due, escalated, waived, proof_photos) "
+                                + "corrects, split_from, stated, stated_due, escalated, waived, proof_photos, held) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, proofs, "
                                 + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
-                                + "stated, stated_due, escalated, waived, proof_photos "
+                                + "stated, stated_due, escalated, waived, proof_photos, held "
                                 + "FROM claim WHERE id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     for (Moved m : claims) {

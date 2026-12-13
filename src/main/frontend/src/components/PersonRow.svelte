@@ -7,7 +7,7 @@
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
@@ -637,6 +637,28 @@
     }
   }
 
+  let holdingClaim = false;
+
+  async function toggleHold(c: Claim): Promise<void> {
+    if (holdingClaim) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    holdingClaim = true;
+    try {
+      await toggleClaimHold(c.id);
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim cannot be ${c.held ? 'released' : 'held'}; only an OPEN or PENDING one can.`
+          : `Could not ${c.held ? 'release' : 'hold'} the claim.`,
+      };
+    } finally {
+      holdingClaim = false;
+    }
+  }
+
   // The date typed to defer each claim to, by claim id.
   let deferDates = $state<Record<number, string>>({});
   let deferring = false;
@@ -1242,7 +1264,7 @@
   </div>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Held</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -1281,6 +1303,8 @@
           <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
           <td><span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span>
             <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive</button></td>
+          <td><span data-testid="claim-held">{c.held ? 'yes' : 'no'}</span>
+            <button type="button" data-testid="claim-hold" onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button></td>
           <td><span data-testid="claim-reminded">{c.reminded ?? ''}</span>
             <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button></td>
           <td>

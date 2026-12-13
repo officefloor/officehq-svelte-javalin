@@ -25,6 +25,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lateEntry: boolean;
   /** Whether a steward waived the claim's late charge: it bears none from then on, whatever its overdue state. */
   waived: boolean;
+  /** Whether the claim is held: while OPEN or PENDING it leaves the live totals as a held person's claims do (a figure bound by a statement stays in). */
+  held: boolean;
   /** The last sheet's today a reminder was written for the claim (yyyy-mm-dd); null when never reminded. */
   reminded: string | null;
   /** The sheet's today the claim last went to REVIEW (yyyy-mm-dd); null when it never did.  See isReviewLate (rates). */
@@ -235,6 +237,14 @@ export async function addClaimLine(id: number, label: string, qty: string, unit:
 export async function waiveClaim(id: number): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/waive`, {}, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** Holds an OPEN or PENDING claim, or releases a held one; the store refuses a claim in any other status. */
+export async function toggleClaimHold(id: number): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/hold`, {}, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }
