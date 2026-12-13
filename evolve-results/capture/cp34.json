@@ -1,0 +1,64 @@
+{
+  "checkpoint": 34,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp34_bulk-open",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Claims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5e672aca3b492727e63bede309fab8fc306a7649",
+  "reset_sha": "",
+  "preagent_sha": "bb5e8c279eb8312a82644f5fe9184f956922007a",
+  "prev_sha": "bb5e8c279eb8312a82644f5fe9184f956922007a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6485496,
+    "input_tokens": 26,
+    "output_tokens": 6129,
+    "cache_read_tokens": 471448,
+    "cache_creation_tokens": 53947,
+    "num_turns": 15,
+    "duration_ms": 132202,
+    "duration_api_ms": 67361,
+    "model": "claude-opus-5-5",
+    "session_id": "559900c4-3fe6-4b59-8ccc-d923d5e2f0c5",
+    "stop_reason": "success",
+    "result_text": "Bulk open works, and `bin/e2e` passes all 4 tests in the spec.\n\n**What you see:**\n- Each claim row has a checkbox.\n- An \"Open selected\" button opens the ticked claims together, then shows how many were opened and how many were refused.\n- After the press, the people list is re-read from the store and the ticks are cleared.\n- While a bulk open is running, the previous counts are hidden, so two presses with the same result can still be told apart.\n\n**On the server:**\n- There is a new endpoint, `POST /api/sheets/{id}/bulk-open`, registered in `Application.java`.\n- It puts the selected claims in list order (people in the order they were added, newest claim first within each person) and opens them in that order, so they are numbered that way.\n- Each claim is opened in its own transaction. One that can't be opened (already open, dated in a closed period, and so on) is counted as refused, writes nothing and adds nothing to the audit file. Each claim that opens writes the same `CLAIM_OPENED`, `ROLLUP` and `TOTALS` records as opening it from its own row.\n- To share that logic, I moved the body of the existing single-claim open/settle/void handler into a helper in `ClaimController.java` that both handlers call. The single-claim behaviour is unchanged.\n\n**Front end:**\n- `Claims.svelte` has the checkbox (`claim-select`).\n- `People.svelte` holds the selection and the button (`bulk-open`), the two counts (`bulk-opened`, `bulk-refused`) and an error message (`bulk-open-error`) for when the request itself fails.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6485496,
+        "num_turns": 15,
+        "duration_ms": 132202,
+        "duration_api_ms": 67361,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp34.agent.jsonl",
+  "agent_diff_file": "cp34.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
