@@ -103,6 +103,7 @@ public final class SettingsController {
         m.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
         Integer grace = graceDays(c, sheet);
         m.put("graceDays", grace == null ? "" : grace.toString());
+        m.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
         LocalDate entry = entryDate(c, sheet);
         m.put("entryDate", entry == null ? "" : entry.toString());
         BigDecimal pot = pot(c, sheet);
@@ -205,7 +206,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, entryDate?, pot?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, fiscalStartMonth?, entryDate?, pot?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -219,6 +220,17 @@ public final class SettingsController {
         boolean setPolicy = body.containsKey("policyDate");
         boolean setNumbering = body.containsKey("periodNumberingFrom");
         boolean setGrace = body.containsKey("graceDays");
+        boolean setFiscal = body.containsKey("fiscalStartMonth");
+        int fiscal = 1;
+        if (setFiscal) {
+            String text = text(body.get("fiscalStartMonth"));
+            if (!text.isEmpty()) {
+                if (!text.matches("\\d{1,2}") || Integer.parseInt(text) < 1 || Integer.parseInt(text) > 12) {
+                    throw new BadRequestResponse("The fiscal year start month must be a month, 1 to 12");
+                }
+                fiscal = Integer.parseInt(text);
+            }
+        }
         boolean setEntry = body.containsKey("entryDate");
         boolean setPot = body.containsKey("pot");
         boolean setParent = body.containsKey("parent");
@@ -397,6 +409,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=grace-days", "value=" + (grace == null ? "" : grace));
             }
+            if (setFiscal) {
+                // The fiscal year start month only names fiscal years; it moves no figure.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                    ps.setInt(1, fiscal);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=fiscal-start-month", "value=" + fiscal);
+            }
             if (setEntry) {
                 // The entry date only dates claims made from now on; it moves no figure now.
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
@@ -496,6 +517,16 @@ public final class SettingsController {
     static LocalDate claimDefaultDate(Connection c, String sheet) throws SQLException {
         LocalDate entry = entryDate(c, sheet);
         return entry != null ? entry : SheetController.today(c, sheet);
+    }
+
+    /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) >= 1 ? rs.getInt(1) : 1;
+            }
+        }
     }
 
     /** The sheet's grace days, or null when blank (off). */

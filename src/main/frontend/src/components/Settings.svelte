@@ -34,6 +34,8 @@
   let periodNumberingFrom = $state('');
   // Grace days: blank means off (no period is closed when the sheet's today moves).
   let graceDays = $state('');
+  // The month (1 to 12) the fiscal year starts in; not dated.
+  let fiscalStartMonth = $state('');
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
   let entryDate = $state('');
   // The pot: blank means none (not dated).
@@ -53,7 +55,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -113,6 +115,10 @@
   $effect(() => {
     const inForce = settings.graceDays;
     if (!touched.graceDays) graceDays = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.fiscalStartMonth;
+    if (!touched.fiscalStartMonth) fiscalStartMonth = inForce;
   });
   $effect(() => {
     const inForce = settings.entryDate;
@@ -328,6 +334,14 @@
       }
       values.graceDays = value;
     }
+    if (touched.fiscalStartMonth) {
+      const value = fiscalStartMonth.trim();
+      if (value && !(/^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 12)) {
+        settingsError = 'The fiscal year start month must be a month, 1 to 12.';
+        return;
+      }
+      values.fiscalStartMonth = value;
+    }
     if (touched.entryDate) {
       const value = entryDate.trim();
       if (value && !DATE.test(value)) {
@@ -365,7 +379,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, entryDate: false, pot: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -492,6 +506,11 @@
         onfocus={() => (touched.graceDays = true)} oninput={() => (touched.graceDays = true)} />
     </label>
     <span>In force: <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></span>
+    <label>Fiscal year start month
+      <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1" bind:value={fiscalStartMonth}
+        onfocus={() => (touched.fiscalStartMonth = true)} oninput={() => (touched.fiscalStartMonth = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></span>
     <label>Entry date
       <input data-testid="setting-entry-date" placeholder="off" bind:value={entryDate}
         onfocus={() => (touched.entryDate = true)} oninput={() => (touched.entryDate = true)} />
