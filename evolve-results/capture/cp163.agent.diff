@@ -1,0 +1,89 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index df43db7..88fe89a 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1064,6 +1064,11 @@
+         <span data-testid="person-snapshot-line">{line}</span>
+       {/each}
+     </span>
++    <span>Statements
++      {#each person.statements ?? [] as line, i (i)}
++        <span data-testid="person-statement-line-line">{line}</span>
++      {/each}
++    </span>
+     <span>Settled <span data-testid="person-settled-total">{fig(showHundredths(settledOpen.settled))}</span></span>
+     <span>Open <span data-testid="person-open-total">{fig(showHundredths(settledOpen.open))}</span></span>
+     {#each periods.list as period (period.id)}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 48505e0..2e9e330 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -31,6 +31,9 @@ export type Person = {
+   /** The person's snapshot lines, one per SNAPSHOT written for them, oldest first, as
+    *  "<the day being left> <due-total>" (empty for none). */
+   snapshots?: string[];
++  /** The person's statement lines, one per statement still standing, oldest first by date
++   *  (statements a merge or transfer brought over among them), as "<statement date> <due-total>". */
++  statements?: string[];
+   /** The id of the sheet the person was transferred from; null for anyone not transferred in. */
+   transferredFrom: string | null;
+   /** The person's holds, earliest from-date first: their OPEN claims dated within one (and not
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 1caf425..765e561 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -57,6 +57,7 @@ public final class PersonController {
+             Map<Long, List<Map<String, Object>>> holds = holdsOn(c, sheet, null);
+             Map<Long, List<Map<String, Object>>> retirements = retirementsOn(c, sheet, null);
+             Map<Long, List<String>> snapshots = Rollup.snapshotLines(c, sheet, null);
++            Map<Long, List<String>> statements = statementLines(c, sheet, null);
+             LocalDate today = SheetController.today(c, sheet);
+             Set<Long> watched = watchedBy(c, sheet, text(ctx.queryParam("user")));
+             Set<String> tree = treeNames(c, sheet);
+@@ -68,6 +69,7 @@ public final class PersonController {
+                 p.put("aliases", aliases.getOrDefault((Long) p.get("id"), List.of()));
+                 p.put("clashing", clashes(tree, p));
+                 p.put("snapshots", snapshots.getOrDefault((Long) p.get("id"), List.of()));
++                p.put("statements", statements.getOrDefault((Long) p.get("id"), List.of()));
+                 putGrades(p, grades.getOrDefault((Long) p.get("id"), List.of()), today);
+             }
+         }
+@@ -2514,9 +2516,38 @@ public final class PersonController {
+         p.put("aliases", aliasesOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
+         p.put("clashing", clashes(treeNames(c, sheet), p));
+         p.put("snapshots", Rollup.snapshotLines(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
++        p.put("statements", statementLines(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
+         return p;
+     }
+ 
++    /**
++     * Each person's statement lines, one per statement still standing (a cancelled one is deleted),
++     * oldest first by date (then in the order kept), as {@code <date> <due-total>}; statements brought
++     * over by a merge or a transfer sort among them by date.
++     */
++    private static Map<Long, List<String>> statementLines(Connection c, String sheet, Long personId)
++            throws SQLException {
++        Map<Long, List<String>> lines = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT s.person_id, s.statement_date, s.stated_total FROM statement s "
++                        + "JOIN person p ON p.id = s.person_id WHERE p.sheet_id = ?"
++                        + (personId == null ? "" : " AND p.id = ?")
++                        + " ORDER BY s.person_id, s.statement_date, s.seq")) {
++            ps.setString(1, sheet);
++            if (personId != null) {
++                ps.setLong(2, personId);
++            }
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    BigDecimal total = rs.getBigDecimal(3);
++                    lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getDate(2).toLocalDate()
++                            + " " + (total == null ? "n/a" : total.setScale(2).toPlainString()));
++                }
++            }
++        }
++        return lines;
++    }
++
+     /** A person; the stated total and date are those of their last statement (null before the first). */
+     private static Map<String, Object> person(long id, String name, int version, int statementCount,
+             BigDecimal statedTotal, LocalDate statementDate) {

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1cc5b17d2160be72b15c01bd3ca48383e33e8aa8",
+  "reset_sha": "",
+  "preagent_sha": "2c9fe4152ffd5c7098d354557c7be307ec658eea",
+  "prev_sha": "2c9fe4152ffd5c7098d354557c7be307ec658eea",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8883681999999999,
+    "input_tokens": 52,
+    "output_tokens": 9922,
+    "cache_read_tokens": 1141921,
+    "cache_creation_tokens": 57667,
+    "num_turns": 26,
+    "duration_ms": 312374,
+    "duration_api_ms": 124614,
+    "model": "claude-opus-5-5",
+    "session_id": "8e87bdde-79cf-470d-a6d1-be4202ce08a9",
+    "stop_reason": "success",
+    "result_text": "I added the statement lines. Three of the four tests pass with `bin/e2e`, but \"statement lines scenario 2\" still fails, for a reason unrelated to statements. Every statement assertion in it passes.\n\n**What I changed**\n- **Server** (`PersonController.java`): each person now includes a `statements` list, one line per statement in the existing `statement` table, written as `<statement date> <due-total>` (`n/a` when the total was n/a). The list is in the person data both when the sheet loads and when an action returns an updated person.\n  - Lines are sorted oldest first by date. Two statements on the same date keep the order they're stored in.\n  - A cancelled statement doesn't show, because cancelling already deletes its row.\n  - Merges and transfers already move a person's statement rows over, so those statements fall into the right place by date.\n- **Front end**: added a \"Statements\" section to `PersonRow.svelte` with one `person-statement-line-line` element per line, plus the new field in `people.svelte.ts`.\n- No new tables or migrations were needed.\n\n**Why scenario 2 fails**\nTo see past its first failure, I ran a temporary copy of the spec with non-stopping checks, outside `e2e/specs/`, and deleted it afterwards. Only two checks fail:\n- line 800: `claim-due` should be `1.29`, shows `n/a`\n- line 940: `rate-current-C` should be `12.50`, shows `n/a`\n\nBoth come from the date the machine is running on, not from this change:\n1. The test never sets a today on the parent sheet (`${sheet}-p`).\n2. That sheet's today therefore falls back to the real date, 2026-12-13 (`SheetController.today`).\n3. Its rate history is recorded under that date.\n4. When the test later views the sheet as of 2026-03-20, the parent has no rates yet. The grade C rate it should fall back to is missing, so it shows `n/a`.\n\nThe expected values only hold if the real date is on or before 2026-03-20. The test seems to have been recorded then. I left this alone, since fixing it means changing how unset sheet dates and rate history work, which this request doesn't cover.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8883681999999999,
+        "num_turns": 26,
+        "duration_ms": 312374,
+        "duration_api_ms": 124614,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
