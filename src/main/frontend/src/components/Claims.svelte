@@ -28,6 +28,8 @@
     splitFrom: string | null;
     /** Whether the claim was added while its period was soft-closed. */
     lateEntry?: boolean;
+    /** The last sheet's today a reminder was written for the claim (YYYY-MM-DD); null when never. */
+    remindedOn?: string | null;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
     lockedBy?: string | null };
 
@@ -319,6 +321,27 @@
     }
   }
 
+  /** Remind an OPEN or PENDING claim; once per sheet's today. */
+  async function remind(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/remind`, {}));
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 409
+          ? claim.status === 'OPEN' || claim.status === 'PENDING'
+            ? 'The claim was already reminded today.'
+            : 'Only an OPEN or PENDING claim can be reminded.'
+          : err instanceof HttpError && err.status === 403
+          ? 'Your role may not remind a claim.'
+          : 'The claim could not be reminded.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The new date typed to re-date each claim, by claim id. */
   let redateDates = $state<Record<number, string>>({});
 
@@ -595,6 +618,8 @@
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="YYYY-MM-DD"
         value={deferDates[claim.id] ?? ''}
         oninput={(e) => { deferDates[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <span>Reminded <span data-testid="claim-reminded">{claim.remindedOn ?? ''}</span></span>
+      <button type="button" data-testid="claim-remind" disabled={changing === claim.id} onclick={() => remind(claim)}>Remind</button>
       <button type="button" data-testid="claim-defer" disabled={changing === claim.id} onclick={() => defer(claim)}>Defer</button>
       <input data-testid="claim-date-new" aria-label="New date" placeholder="YYYY-MM-DD"
         value={redateDates[claim.id] ?? ''}
