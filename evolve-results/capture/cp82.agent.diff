@@ -1,0 +1,52 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8dc00104..88568580 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -144,6 +144,29 @@
+     );
+   }
+ 
++  /**
++   * The due in cents of a person's claims that count and match a status test (a claim with no
++   * figure adds nothing): settled claims at their frozen figures, or open (OPEN and PENDING) ones.
++   * Settled-total plus open-total is the untrimmed due-total before the cap.
++   */
++  function partTotal(person: Person, match: (c: Claim) => boolean): number {
++    return person.claims
++      .filter((c) => match(c) && countsLive(person, c))
++      .reduce((sum, c) => sum + (claimDue(person, c) ?? 0), 0);
++  }
++
++  function settledTotal(person: Person): number {
++    return partTotal(person, (c) => c.status === 'SETTLED');
++  }
++
++  function openTotal(person: Person): number {
++    return partTotal(person, isOpen);
++  }
++
++  /** The sheet's settled-total and open-total: everyone's figure added up, not trimmed. */
++  const settledTotalAll = $derived(people.reduce((sum, p) => sum + settledTotal(p), 0));
++  const openTotalAll = $derived(people.reduce((sum, p) => sum + openTotal(p), 0));
++
+   /** A person's due-total in cents: the sum of their figures, held to the sheet's cap (n/a is not capped). */
+   function dueTotal(person: Person): number | null {
+     const sum = figuresTotal(person);
+@@ -804,6 +827,8 @@
+ 
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
++  <p>Settled total <strong data-testid="rollup-settled-total">{formatCents(settledTotalAll)}</strong></p>
++  <p>Open total <strong data-testid="rollup-open-total">{formatCents(openTotalAll)}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{formatCents(overdueTotalAll)}</strong></p>
+ 
+@@ -862,6 +887,8 @@
+           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
+           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
+           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
++          <span>Settled <strong data-testid="person-settled-total">{formatCents(settledTotal(person))}</strong></span>
++          <span>Open <strong data-testid="person-open-total">{formatCents(openTotal(person))}</strong></span>
+           {#each periods as period (period.id)}
+             <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDue(person, period))}</strong></span>
+           {/each}
