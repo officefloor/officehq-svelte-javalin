@@ -6,6 +6,7 @@
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
+  import ClassicSummary from './ClassicSummary.svelte';
   import VoidReasons from './VoidReasons.svelte';
   import Pools from './Pools.svelte';
   import ClaimTemplates, { type ClaimTemplate } from './ClaimTemplates.svelte';
@@ -394,6 +395,27 @@
       change: change.get(t.period.id) ?? null,
     }));
   });
+
+  /**
+   * A person's classic due-total for a period in cents: the due shown now of their claims due by a day
+   * in it that count live by their status now; fixed while the period is closed.
+   */
+  function personPeriodClassic(p: Person, period: Period): number {
+    return personPeriodShownCents(period, p.id, () => p.claims
+      .filter((c) => c.dueBy >= period.from && c.dueBy <= period.to && countsLive(p, c))
+      .reduce((sum, c) => sum + (claimDue(p, c) ?? 0), 0));
+  }
+
+  /** Per period: its classic due-total, the sum of everyone's classic figures for it. */
+  const classicPeriods = $derived(
+    periods.map((period) => ({
+      name: period.name,
+      dueTotal: people.reduce((sum, p) => sum + personPeriodClassic(p, period), 0),
+    })),
+  );
+
+  /** The sheet's classic due-total: everyone's due-total (n/a is no figure) added up, not trimmed. */
+  const classicDueTotal = $derived(people.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0));
 
   /** Per status: how many of the sheet's claims have it. */
   const statusSummary = $derived(
@@ -1437,6 +1459,7 @@
   <Pools {sheet} {people} pot={sheetSettings?.pot ?? ''} reload={poolsReload} oncuts={(byPerson) => (personCuts = byPerson)} />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
+  <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
