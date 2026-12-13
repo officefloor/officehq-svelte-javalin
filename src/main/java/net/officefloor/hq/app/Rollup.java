@@ -124,6 +124,12 @@ public final class Rollup {
         }
     }
 
+    /** Record every person's figures, in list order, then the sheet's totals, whether or not they moved. */
+    public static void auditAll(Connection c, String sheet, String user) throws SQLException {
+        Snapshot empty = new Snapshot(Map.of(), null, null, null);
+        audit(c, sheet, user, empty);
+    }
+
     /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}. */
     public static void auditSnapshot(String sheet, String user, Snapshot snapshot) {
         for (Figures f : snapshot.people().values()) {
