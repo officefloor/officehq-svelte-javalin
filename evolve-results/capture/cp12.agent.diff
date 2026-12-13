@@ -1,0 +1,83 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 52494d72..e976f4d0 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { getJson, HttpError, postJson, putJson } from '../api/http';
+-  import { cents, dueCents, formatCents } from '../money';
+-  import Claims, { counts, type Claim } from './Claims.svelte';
++  import { cents, formatCents } from '../money';
++  import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
+   import Rates, { rateOn, type Rate } from './Rates.svelte';
+   import { session } from '../session.svelte';
+ 
+@@ -27,12 +27,18 @@
+   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
+ 
+   /**
+-   * A person's due-total in cents: their claimed times their grade's rate in force on the sheet's
+-   * today, or null when no rate is in force.
++   * A person's due-total in cents: the sum of the already-rounded due figures of the claims that
++   * count (a claim with no figure adds nothing), 0 with none. It is null (n/a) when the grade has
++   * no rate in force on the sheet's today, unless a counting settled claim keeps a fixed figure.
+    */
+   function dueTotal(person: Person): number | null {
+-    const rate = rateOn(rates, person.grade, session.today);
+-    return rate === null ? null : dueCents(claimed(person), rate);
++    const counted = person.claims.filter(counts);
++    const hasRateToday = rateOn(rates, person.grade, session.today) !== null;
++    if (!hasRateToday && !counted.some((c) => c.settledDue !== null)) return null;
++    return counted.reduce(
++      (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date)) ?? 0),
++      0,
++    );
+   }
+ 
+   function showDue(due: number | null): string {
+diff --git a/src/main/frontend/src/money.ts b/src/main/frontend/src/money.ts
+index efbf3786..83efc29a 100644
+--- a/src/main/frontend/src/money.ts
++++ b/src/main/frontend/src/money.ts
+@@ -24,9 +24,13 @@ export function validRate(text: string): boolean {
+ 
+ /**
+  * Whole cents times a percent (given as a two-decimal string, "12.50"), divided by 100, rounded
+- * half up to whole cents (a half rounds away from zero). Worked in BigInt so no float error creeps in.
++ * half to even to whole cents (1.025 becomes 1.02, 1.035 becomes 1.04). Worked in BigInt so no
++ * float error creeps in.
+  */
+ export function dueCents(amountCents: number, rate: string): number {
+   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
+-  return Number((product + 5000n) / 10000n);
++  const whole = product / 10000n;
++  const rest = product % 10000n;
++  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
++  return Number(up ? whole + 1n : whole);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 49316cc9..12d229cb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -192,7 +192,7 @@ public final class ClaimController {
+                     : null;
+             BigDecimal settledDue = rate != null
+                     ? new BigDecimal(current.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
+-                            RoundingMode.HALF_UP)
++                            RoundingMode.HALF_EVEN)
+                     : null;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET number = ?, settled_due = ? WHERE id = ? AND sheet_id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 6a77263c..37a21341 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
+  * The sheet's rates for each grade: a percent with two decimals, set through the rate form, each
+  * with an optional from-date (none: in force from the beginning of time). A claim uses the rate of
+  * its person's grade whose from-date is the latest on or before the claim's date; with none, its
+- * due is n/a. A claim's due (its amount times that rate, divided by 100, rounded half up to cents)
++ * due is n/a. A claim's due (its amount times that rate, divided by 100, rounded half to even to cents)
+  * is worked out on screen from these rates, except a settled claim's, which is fixed when it is
+  * settled (see ClaimController). Setting a rate for a grade and from-date already set replaces it.
+  */
