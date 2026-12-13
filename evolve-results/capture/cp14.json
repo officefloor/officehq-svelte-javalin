@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cfabcb446fc59aa13a42b37d4bba9e46f315549e",
+  "reset_sha": "",
+  "preagent_sha": "a7189169066c04c39b1274befc7e959f432127e4",
+  "prev_sha": "a7189169066c04c39b1274befc7e959f432127e4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6792272,
+    "input_tokens": 28,
+    "output_tokens": 7274,
+    "cache_read_tokens": 530296,
+    "cache_creation_tokens": 53447,
+    "num_turns": 15,
+    "duration_ms": 135061,
+    "duration_api_ms": 80189,
+    "model": "claude-opus-5-5",
+    "session_id": "9ccbdbe0-b866-48a1-ba42-f4715dde4016",
+    "stop_reason": "success",
+    "result_text": "I've made the change, and all 4 tests pass in `bin/e2e`.\n\n**Edit conflict**\n- **Stored data:** a new migration, `V12__person_version.sql`, gives each person a `version` that goes up every time they are saved.\n- **Server (`PersonController.update`):** an edit must now carry the version the form loaded. If someone else has saved the person since, the server answers with HTTP 412 and the person as stored now, and writes nothing to the store or the audit file. The update statement also checks the version, so two saves arriving at the same moment can't both go through.\n- **Front end (`People.svelte`):** opening the editor remembers the person's version and sends it with the save. When the save is refused, the form shows the error on `person-form-error`, the form and the person's row switch to the current values, and the form takes on the current version. Opening the editor again and saving works.\n- To let the form read those current values, an error from the server now carries the response's JSON body (`api/http.ts`).\n\n**Double submit:** the person, claim, rate and \"set today\" forms, and the claim status buttons, now ignore a second submit while the first is still waiting for an answer. Before, they only disabled the button, and a second click could get in before that took effect. A double-clicked claim now stores one record. This guard is only in the browser; the server doesn't detect duplicate requests.\n\n**Your call:** because a refused form takes on the current version, pressing Save again straight away, without reopening the editor, also goes through and overwrites the other user's change. The user has seen the current values by then, so I think that's reasonable, but if you want a refusal to require reopening the editor, it's a one-line change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6792272,
+        "num_turns": 15,
+        "duration_ms": 135061,
+        "duration_api_ms": 80189,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
