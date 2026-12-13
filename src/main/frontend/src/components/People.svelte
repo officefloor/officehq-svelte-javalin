@@ -13,7 +13,7 @@
   import Header from './Header.svelte';
   import PersonPlans, { type Plan } from './PersonPlans.svelte';
   import Settings, { settingOn, type SheetSettings } from './Settings.svelte';
-  import { session } from '../session.svelte';
+  import { session, COLUMNS, type Column } from '../session.svelte';
 
   /** A hold: its from-date and to-date (YYYY-MM-DD, both inclusive; `to` null: open ended). */
   type Hold = { id: number; from: string; to: string | null };
@@ -1034,6 +1034,16 @@
   }
 
   /** The people on screen: retired people are left out unless "show retired" is on. */
+  /** Whether this screen shows the people-list column; display only, every figure is unchanged. */
+  function shows(column: Column): boolean {
+    return !session.hiddenColumns.includes(column);
+  }
+
+  function setColumn(column: Column, on: boolean): void {
+    const rest = session.hiddenColumns.filter((c) => c !== column);
+    session.hiddenColumns = on ? rest : [...rest, column];
+  }
+
   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
   /** The shown people as the screen orders them (display only); equal keys keep list order. */
@@ -1527,6 +1537,17 @@
     {#if bulkRedateError}<p data-testid="bulk-redate-error" role="alert">{bulkRedateError}</p>{/if}
   </div>
 
+  <fieldset data-testid="columns">
+    <legend>Columns</legend>
+    {#each COLUMNS as column (column)}
+      <label>
+        <input type="checkbox" data-testid="column-{column}" checked={shows(column)}
+          onchange={(e) => setColumn(column, e.currentTarget.checked)} />
+        {column}
+      </label>
+    {/each}
+  </fieldset>
+
   <label>Sort by
     <select data-testid="sort-by" bind:value={session.sortBy}>
       <option value="added">added</option>
@@ -1553,10 +1574,10 @@
             {#each GRADES as grade (grade)}<option value={grade}>{grade}</option>{/each}
           </select>
           <button type="button" data-testid="person-inline-grade-save" disabled={inlineGrading === person.id} onclick={() => saveInlineGrade(person)}>Save grade</button>
-          <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
-          <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
+          {#if shows('terms')}<span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>{/if}
+          {#if shows('contact')}<span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>{/if}
           <span>Tags <strong data-testid="person-tags">{(person.tags ?? []).join(', ')}</strong></span>
-          <span>Aliases <strong data-testid="person-aliases">{aliasList(person)}</strong></span>
+          {#if shows('aliases')}<span>Aliases <strong data-testid="person-aliases">{aliasList(person)}</strong></span>{/if}
           <span>Clashing <strong data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</strong></span>
           <label>
             Alias
@@ -1565,8 +1586,8 @@
           <button type="button" data-testid="person-alias-add" disabled={addingAlias === person.id} onclick={() => addAlias(person)}>Add alias</button>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
-          <span>Claimed <strong data-testid="person-claimed">{figure(formatCents(claimed(person)))}</strong></span>
-          <span>Due <strong data-testid="person-due-total">{figure(showDue(dueTotal(person)))}</strong></span>
+          {#if shows('claimed')}<span>Claimed <strong data-testid="person-claimed">{figure(formatCents(claimed(person)))}</strong></span>{/if}
+          {#if shows('due-total')}<span>Due <strong data-testid="person-due-total">{figure(showDue(dueTotal(person)))}</strong></span>{/if}
           <span>Snapshots
             {#each person.snapshots ?? [] as line, i (i)}<strong data-testid="person-snapshot-line">{line}</strong>{' '}{/each}
           </span>
@@ -1579,19 +1600,19 @@
           <span>31–60 <strong data-testid="person-aged-31-60">{figure(formatCents(agedTotal(person, 31, 60)))}</strong></span>
           <span>61+ <strong data-testid="person-aged-61">{figure(formatCents(agedTotal(person, 61, null)))}</strong></span>
           <span>Cut <strong data-testid="person-cut-total">{figure(formatCents(personCuts[person.id] ?? 0))}</strong></span>
-          <span>Excess <strong data-testid="person-excess">{figure(formatCents(excess(person)))}</strong></span>
-          <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
-          <span>totalling <strong data-testid="person-overdue-total">{figure(formatCents(overdueTotal(person)))}</strong></span>
+          {#if shows('excess')}<span>Excess <strong data-testid="person-excess">{figure(formatCents(excess(person)))}</strong></span>{/if}
+          {#if shows('overdue-count')}<span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>{/if}
+          {#if shows('overdue-total')}<span>totalling <strong data-testid="person-overdue-total">{figure(formatCents(overdueTotal(person)))}</strong></span>{/if}
           <label>
             Statement as of
             <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)" bind:value={statementAsOfs[person.id]} oninput={() => delete rowErrors[person.id]} />
           </label>
           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
           <button type="button" data-testid="person-unstate" disabled={unstating === person.id} onclick={() => cancelStatement(person)}>Cancel statement</button>
-          <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>
-          <span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>
-          <span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>
-          <span>Retired <strong data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</strong></span>
+          {#if shows('statement-count')}<span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>{/if}
+          {#if shows('stated-total')}<span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>{/if}
+          {#if shows('statement-date')}<span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>{/if}
+          {#if shows('retired')}<span>Retired <strong data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</strong></span>{/if}
           <span>from <strong data-testid="person-retired-from">{person.retiredFrom ?? ''}</strong></span>
           <label>
             Retire from
@@ -1604,7 +1625,7 @@
               <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
             {/each}
           </ul>
-          <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
+          {#if shows('hold')}<span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>{/if}
           <ul>
             {#each person.holds as h (h.id)}
               <li data-testid="person-hold-line">held {h.from} to {h.to ?? 'open'}</li>
@@ -1623,8 +1644,8 @@
             onadd={(plan) => (plans = [...plans, plan])} />
           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
-          <span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>
-          <span>Backing <strong data-testid="person-backing">{figure(formatCents(backing(person)))}</strong></span>
+          {#if shows('patrons')}<span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>{/if}
+          {#if shows('backing')}<span>Backing <strong data-testid="person-backing">{figure(formatCents(backing(person)))}</strong></span>{/if}
           <label>
             Patron
             <select data-testid="person-patron-select" bind:value={patronPicks[person.id]} onchange={() => delete patronErrors[person.id]}>

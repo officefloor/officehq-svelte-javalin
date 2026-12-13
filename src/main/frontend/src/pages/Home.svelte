@@ -82,6 +82,7 @@
       session.locale = res.locale;
       localeInput = res.locale;
       localeError = '';
+      session.hiddenColumns = [];
       session.sheet = null;
       session.shown = null;
     } catch {

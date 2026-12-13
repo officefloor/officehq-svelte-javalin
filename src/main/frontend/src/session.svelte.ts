@@ -1,3 +1,10 @@
+/** The people-list columns a user may switch off on their screen. */
+export const COLUMNS = [
+  'claimed', 'due-total', 'statement-count', 'stated-total', 'statement-date', 'overdue-count',
+  'overdue-total', 'excess', 'patrons', 'backing', 'hold', 'retired', 'terms', 'contact', 'aliases',
+] as const;
+export type Column = (typeof COLUMNS)[number];
+
 /** The locales a user may choose. */
 export const LOCALES = ['en', 'de'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -10,6 +17,8 @@ export type Locale = (typeof LOCALES)[number];
 // the end of that date, with it as the sheet's today, and every change is refused.
 // `locale` is the signed-in user's saved locale: under 'de' every figure on screen is shown as
 // 1.234,56; entries are still typed with a dot.
+// `hiddenColumns` belongs to the signed-in user's screen: the people-list columns switched off
+// (no cell at all); every total and figure elsewhere is unchanged. Reset when someone signs in.
 // `shown` is the sheet whose people are on screen: the sheet's id shows once they are, so a screen
 // that shows a sheet's id shows its rows as the store holds them.
 export const session = $state<{
@@ -26,6 +35,8 @@ export const session = $state<{
   shown: string | null;
   /** The active sheet's parent sheet id ('' when none). */
   parent: string;
+  /** The people-list columns switched off on this screen. */
+  hiddenColumns: Column[];
 }>({
   user: null,
   locale: 'en',
@@ -36,4 +47,5 @@ export const session = $state<{
   asOf: null,
   shown: null,
   parent: '',
+  hiddenColumns: [],
 });
