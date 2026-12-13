@@ -909,6 +909,7 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim's status was changed meanwhile");
                 }
             }
+            History.bind(c, sheet, id, false, null);
             Claim claim = new Claim(id, toId, current.amount(), current.date(), current.note(), current.status(),
                     current.number(), current.settledDue(), current.openedBy(), false, null, current.corrects(),
                     current.dueBy());
@@ -981,10 +982,11 @@ public final class ClaimController {
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
+                    "UPDATE claim SET deferred_until = ?, deferred_on = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
                 ps.setDate(1, Date.valueOf(until));
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
+                ps.setDate(2, Date.valueOf(today));
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim's status was changed meanwhile");
                 }
@@ -1173,6 +1175,7 @@ public final class ClaimController {
                     throw new ConflictResponse("The claim's status was changed meanwhile");
                 }
             }
+            History.bind(c, sheet, id, false, null);
             Claim original = new Claim(id, current.personId(), rest.toPlainString(), current.date(), current.note(),
                     current.status(), current.number(), current.settledDue(), current.openedBy(), false, null,
                     current.corrects(), current.dueBy());
@@ -1572,6 +1575,12 @@ public final class ClaimController {
      * the date of the claim it corrects. A negative amount rounds as its size does.
      */
     static RoundingMode rounding(Connection c, String sheet, Claim claim) throws SQLException {
+        // BigDecimal rounds a negative value by its size, for half up and half to even alike
+        return SettingsController.rounding(c, sheet, roundingDate(c, sheet, claim));
+    }
+
+    /** The date a claim rounds by: its own, a correction's the date of the claim it corrects. */
+    static LocalDate roundingDate(Connection c, String sheet, Claim claim) throws SQLException {
         LocalDate date = LocalDate.parse(claim.date());
         if (claim.correction()) {
             try (PreparedStatement ps = c.prepareStatement(
@@ -1586,8 +1595,7 @@ public final class ClaimController {
                 }
             }
         }
-        // BigDecimal rounds a negative value by its size, for half up and half to even alike
-        return SettingsController.rounding(c, sheet, date);
+        return date;
     }
 
     /** A money value as the screen shows it (two decimals), or null. */

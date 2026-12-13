@@ -270,6 +270,8 @@
   /** The error shown on a person's row after a refused statement, by person id. */
   let rowErrors = $state<Record<number, string>>({});
   let stating = $state<number | null>(null);
+  /** The date typed beside each row's statement button, by person id (blank: the statement now). */
+  let statementAsOfs = $state<Record<number, string>>({});
 
   /** Take the person's statement; the stored person (with their claims rebound) replaces the row. */
   async function takeStatement(person: Person): Promise<void> {
@@ -277,11 +279,14 @@
     delete rowErrors[person.id];
     delete patronErrors[person.id];
     stating = person.id;
+    const asOf = (statementAsOfs[person.id] ?? '').trim();
+    // the date is used once: the next statement is taken now unless a date is typed again
+    delete statementAsOfs[person.id];
     try {
-      const saved = await postJson<Person>(`${base}/${person.id}/statement`, {});
+      const saved = await postJson<Person>(`${base}/${person.id}/statement`, asOf ? { asOf } : {});
       people = people.map((p) => (p.id === saved.id ? saved : p));
-    } catch {
-      rowErrors[person.id] = 'The statement could not be taken.';
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The statement could not be taken.';
     } finally {
       stating = null;
     }
@@ -787,6 +792,10 @@
           <span>Excess <strong data-testid="person-excess">{formatCents(excess(person))}</strong></span>
           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
           <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
+          <label>
+            Statement as of
+            <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)" bind:value={statementAsOfs[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
           <button type="button" data-testid="person-unstate" disabled={unstating === person.id} onclick={() => cancelStatement(person)}>Cancel statement</button>
           <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>

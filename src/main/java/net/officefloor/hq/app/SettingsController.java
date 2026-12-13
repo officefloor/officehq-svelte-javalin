@@ -387,6 +387,7 @@ public final class SettingsController {
             ps.setString(4, value);
             ps.executeUpdate();
         }
+        History.setting(c, sheet, key, from, value);
         if (given != null) {
             Audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (value == null ? "" : value),
                     "from=" + given);

@@ -88,5 +88,6 @@ public final class PersonGrades {
             ps.setDate(4, from == null ? null : Date.valueOf(from));
             ps.executeUpdate();
         }
+        History.grade(c, sheet, personId, grade, from);
     }
 }

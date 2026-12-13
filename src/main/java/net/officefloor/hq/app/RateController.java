@@ -77,6 +77,7 @@ public final class RateController {
                 ps.setDate(5, to);
                 ps.executeUpdate();
             }
+            History.rate(c, sheet, rate.grade(), new BigDecimal(rate.rate()), from, to);
             List<String> fields = new ArrayList<>(List.of("grade=" + rate.grade(), "rate=" + rate.rate()));
             if (rate.from() != null) {
                 fields.add("from=" + rate.from());

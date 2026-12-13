@@ -78,11 +78,12 @@ public final class PersonHolds {
     /** Record a hold for the person. */
     static void record(Connection c, String sheet, long personId, LocalDate from, LocalDate to) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?, ?)")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             ps.setDate(3, Date.valueOf(from));
             ps.setDate(4, to == null ? null : Date.valueOf(to));
+            ps.setDate(5, Date.valueOf(SheetController.today(c, sheet)));
             ps.executeUpdate();
         }
     }
