@@ -5,7 +5,7 @@
   import { untrack } from 'svelte';
   import { grades, isGradeRetired } from '../grades.svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, undoMerge, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, setClaimDueBy, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -237,6 +237,27 @@
             : 'Could not merge the person.';
     } finally {
       merging = false;
+    }
+  }
+
+  let undoingMerge = false;
+
+  async function mergeUndo(): Promise<void> {
+    if (undoingMerge) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    undoingMerge = true;
+    try {
+      await undoMerge(person.id);
+    } catch (e) {
+      personError = e instanceof HttpError && typeof (e.body as { title?: unknown } | null)?.title === 'string'
+        ? `${(e.body as { title: string }).title}.`
+        : e instanceof HttpError && e.status === 403
+          ? 'Only the steward who made the merge can undo it.'
+          : 'Could not undo the merge.';
+    } finally {
+      undoingMerge = false;
     }
   }
 
@@ -1463,6 +1484,7 @@
       {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
     </select>
     <button type="button" data-testid="person-merge" onclick={merge}>Merge</button>
+    <button type="button" data-testid="person-merge-undo" onclick={mergeUndo}>Undo merge</button>
     <input data-testid="person-transfer-to" placeholder="Sheet id" bind:value={transferTo} oninput={() => (personError = '')} />
     <button type="button" data-testid="person-transfer" onclick={transfer}>Transfer</button>
     <button type="button" data-testid="person-transfer-undo" onclick={transferUndo}>Undo transfer</button>

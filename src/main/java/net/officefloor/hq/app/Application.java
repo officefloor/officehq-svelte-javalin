@@ -90,6 +90,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonController::watch);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
+            config.routes.post("/api/sheets/{id}/people/{personId}/merge-undo", PersonController::mergeUndo);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonController::transfer);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", PersonController::transferUndo);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);

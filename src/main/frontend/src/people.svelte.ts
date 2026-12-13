@@ -211,6 +211,17 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
   }
 }
 
+/** Undoes the last merge into the person (by the steward who made it, on the same sheet-today): the
+ *  store puts the merged person back at the end of the list with the claims and aliases that came
+ *  from them. The sheet's people, claims and pools are re-read so every figure follows. */
+export async function undoMerge(id: number): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`${base(sheet)}/${id}/merge-undo`, {}, session.user);
+  if (session.sheet === sheet) {
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadCrews(sheet)]);
+  }
+}
+
 /** Transfers the person to the sheet `toSheet` (a steward only): the store moves them, with their
  *  grades, names and claims, to that sheet and removes them here. The sheet's people, claims and
  *  pools are re-read so every figure follows. */
