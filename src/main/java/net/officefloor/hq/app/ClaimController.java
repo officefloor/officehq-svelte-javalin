@@ -46,7 +46,7 @@ public final class ClaimController {
      * who opened it (null until it is opened), and whether it is bound to a statement ({@code stated})
      * with the figure it was bound to ({@code statedDue}; null when that figure was n/a), and the number
      * of the settled claim it corrects (null unless it is a correction: a negative amount), and its
-     * due-by (YYYY-MM-DD), fixed when it was created from the terms of its person's grade in force on
+     * due-by (YYYY-MM-DD), fixed when it was created from its person's own terms, else the terms of their grade in force on
      * its date (else the sheet's terms); it does not follow later changes to the terms or its date.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
@@ -273,12 +273,22 @@ public final class ClaimController {
         });
     }
 
+    /**
+     * The terms a new claim of the person dated on a date is due by: the person's own terms, else
+     * the terms of their grade in force on the date, else the sheet's terms in force on it.
+     */
+    private static int termsFor(Connection c, String sheet, long personId, String grade, LocalDate date)
+            throws SQLException {
+        Integer own = PersonController.termsOf(c, sheet, personId);
+        return own != null ? own : SettingsController.termsFor(c, sheet, grade, date);
+    }
+
     /** Add a validated DRAFT claim for the person, with its audit records. */
     static Claim insert(Connection c, String sheet, String user, long personId, String person, Valid v)
             throws SQLException {
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), v.date());
-        LocalDate dueBy = v.date().plusDays(SettingsController.termsFor(c, sheet, grade, v.date()));
+        LocalDate dueBy = v.date().plusDays(termsFor(c, sheet, personId, grade, v.date()));
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
@@ -926,7 +936,7 @@ public final class ClaimController {
             String number = nextNumber(c, sheet, date);
             List<PersonGrades.GradeFrom> grades = PersonGrades.of(c, sheet, current.personId());
             String grade = PersonGrades.on(grades, date);
-            LocalDate dueBy = date.plusDays(SettingsController.termsFor(c, sheet, grade, date));
+            LocalDate dueBy = date.plusDays(termsFor(c, sheet, current.personId(), grade, date));
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, opened_by,"
