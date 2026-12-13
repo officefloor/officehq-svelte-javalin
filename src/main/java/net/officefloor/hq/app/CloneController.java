@@ -126,8 +126,8 @@ public final class CloneController {
         List<Long> people = ids(c, "SELECT id FROM person WHERE sheet_id = ? ORDER BY " + PersonController.LIST_ORDER, from);
         Map<Long, Long> personIds = new LinkedHashMap<>();
         for (long id : people) {
-            personIds.put(id, insert(c, "INSERT INTO person (sheet_id, name, terms, contact, retired_from, list_pos, transferred_from, tags) "
-                    + "SELECT ?, name, terms, contact, retired_from, list_pos, transferred_from, tags FROM person WHERE id = ?", to, id));
+            personIds.put(id, insert(c, "INSERT INTO person (sheet_id, name, terms, contact, retired_from, list_pos, transferred_from, tags, transferred_on) "
+                    + "SELECT ?, name, terms, contact, retired_from, list_pos, transferred_from, tags, transferred_on FROM person WHERE id = ?", to, id));
         }
         for (Map.Entry<Long, Long> p : personIds.entrySet()) {
             long was = p.getKey();

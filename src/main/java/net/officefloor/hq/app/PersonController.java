@@ -1679,6 +1679,94 @@ public final class PersonController {
             c.setAutoCommit(false);
             Audit.hold();
             try {
+                long toId = moveToSheet(c, sheet, personId, user, to);
+                c.commit();
+                Audit.release();
+                ctx.json(Map.of("id", personId, "toSheet", to, "toId", toId));
+            } catch (RuntimeException | SQLException e) {
+                Audit.discard();
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/transfer-undo — on the sheet a transfer brought the person
+     * to, a steward undoes it on the same sheet-today they arrived: the person is transferred back to the
+     * sheet they came from by exactly the transfer's rules and lines, then PERSON_TRANSFER_UNDONE is
+     * written here. Anyone else (403), a person who did not arrive by transfer (409) or a later day (409)
+     * is refused.
+     */
+    public static void transferUndo(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Audit.hold();
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward can undo a transfer", Map.of("reason", "NOT_STEWARD"));
+                }
+                String from;
+                LocalDate arrived;
+                String name;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT transferred_from, transferred_on, name FROM person WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such person");
+                        }
+                        from = rs.getString(1);
+                        arrived = rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate();
+                        name = rs.getString(3);
+                    }
+                }
+                if (from == null || arrived == null) {
+                    throw new ConflictResponse("This person did not arrive by transfer", Map.of("reason", "NOT_TRANSFERRED"));
+                }
+                // Both sheets are locked in one order, as a transfer locks them.
+                for (String id : sheet.compareTo(from) < 0 ? List.of(sheet, from) : List.of(from, sheet)) {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                        ps.setString(1, id);
+                        ps.executeQuery().close();
+                    }
+                }
+                if (!arrived.equals(SheetController.today(c, sheet))) {
+                    throw new ConflictResponse("A transfer can only be undone on the day the person arrived",
+                            Map.of("reason", "TOO_LATE"));
+                }
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                long toId = moveToSheet(c, sheet, personId, user, from);
+                Audit.change("PERSON_TRANSFER_UNDONE", sheet, user, "name=" + name, "to=" + from);
+                Rollup.audit(c, sheet, user, before);
+                c.commit();
+                Audit.release();
+                ctx.json(Map.of("id", personId, "toSheet", from, "toId", toId));
+            } catch (RuntimeException | SQLException e) {
+                Audit.discard();
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * Moves the person to sheet {@code to} as a transfer does, inside the caller's transaction, writing
+     * the transfer's audit lines; returns the id of the person they became there.
+     */
+    private static long moveToSheet(Connection c, String sheet, long personId, String user, String to)
+            throws SQLException {
+        {
+            {
                 if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
                     throw new ForbiddenResponse("Only a steward can transfer a person", Map.of("reason", "NOT_STEWARD"));
                 }
@@ -1767,9 +1855,9 @@ public final class PersonController {
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person (sheet_id, name, terms, contact, transferred_from, tags, "
-                                + "statement_count, stated_total, statement_date, list_pos) "
+                                + "statement_count, stated_total, statement_date, list_pos, transferred_on) "
                                 + "SELECT ?, ?, ?, ?, ?, ?, statement_count, stated_total, statement_date, " + NEXT_POS
-                                + " FROM person WHERE id = ?",
+                                + ", ? FROM person WHERE id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);
                     // Arriving to be merged, they hold a name of their own there only until the merge.
@@ -1782,7 +1870,8 @@ public final class PersonController {
                     String tagText = personTags.isEmpty() ? null : String.join(",", personTags);
                     ps.setString(6, tagText);
                     ps.setString(7, to);
-                    ps.setLong(8, personId);
+                    ps.setDate(8, Date.valueOf(SheetController.today(c, to)));
+                    ps.setLong(9, personId);
                     ps.executeUpdate();
                     ClaimController.useTags(c, to, tagText);
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -1999,13 +2088,7 @@ public final class PersonController {
                     Audit.change("PERSON_MERGED", to, user, "from=" + name, "into=" + into.get("name"));
                 }
                 Rollup.audit(c, to, user, beforeThere);
-                c.commit();
-                Audit.release();
-                ctx.json(Map.of("id", personId, "toSheet", to, "toId", into == null ? newId : intoId));
-            } catch (RuntimeException | SQLException e) {
-                Audit.discard();
-                c.rollback();
-                throw e;
+                return into == null ? newId : intoId;
             }
         }
     }

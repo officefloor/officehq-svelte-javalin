@@ -84,6 +84,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonController::watch);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonController::transfer);
+            config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", PersonController::transferUndo);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
             config.routes.post("/api/sheets/{id}/paste", PasteController::paste);
             config.routes.get("/api/sheets/{id}/claims", AsOf.read(ClaimController::list));

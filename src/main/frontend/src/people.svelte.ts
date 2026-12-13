@@ -189,6 +189,18 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
   }
 }
 
+/** Undoes the transfer that brought the person to this sheet (a steward only, on the sheet-today they
+ *  arrived): the store transfers them back to the sheet they came from. The sheet's people, claims
+ *  and pools are re-read so every figure follows. */
+export async function undoTransfer(id: number): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`${base(sheet)}/${id}/transfer-undo`, {}, session.user);
+  if (session.sheet === sheet) {
+    selectedPeople.delete(id);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadCrews(sheet)]);
+  }
+}
+
 /** The claims of a person that count in the live totals: SETTLED ones, OPEN or PENDING ones bound by a
  *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold, while the
  *  person has not reached their retirement date; never a claim still deferred. */

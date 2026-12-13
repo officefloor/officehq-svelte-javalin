@@ -4,7 +4,7 @@
   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, waiveClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -260,6 +260,27 @@
           : 'Could not transfer the person.';
     } finally {
       transferring = false;
+    }
+  }
+
+  let undoingTransfer = false;
+
+  async function transferUndo(): Promise<void> {
+    if (undoingTransfer) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    undoingTransfer = true;
+    try {
+      await undoTransfer(person.id);
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can undo a transfer.'
+        : e instanceof HttpError && typeof (e.body as { title?: unknown } | null)?.title === 'string'
+          ? `${(e.body as { title: string }).title}.`
+          : 'Could not undo the transfer.';
+    } finally {
+      undoingTransfer = false;
     }
   }
 
@@ -1155,6 +1176,7 @@
     <button type="button" data-testid="person-merge" onclick={merge}>Merge</button>
     <input data-testid="person-transfer-to" placeholder="Sheet id" bind:value={transferTo} oninput={() => (personError = '')} />
     <button type="button" data-testid="person-transfer" onclick={transfer}>Transfer</button>
+    <button type="button" data-testid="person-transfer-undo" onclick={transferUndo}>Undo transfer</button>
     {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}
   </div>
 
