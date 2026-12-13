@@ -1,0 +1,64 @@
+{
+  "checkpoint": 103,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp103_claim-templates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has claim templates: a name, an amount and a note, saved from a form (TEMPLATE_SAVED\nname=<name> amount=<amount> note=<note>; a blank name or an amount the claim form would refuse is\nrefused with an error on the form; saving a name again replaces that template). Each person's row\nhas a template select and a button that adds a DRAFT claim with the template's amount and note at\nthat moment, dated like a claim with no date, by every rule of the claim form (CLAIM_ADDED as the\nform writes it). Changing or re-saving the template later does not alter claims made from it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has claim templates: a name, an amount and a note, saved from a form (TEMPLATE_SAVED\nname=<name> amount=<amount> note=<note>; a blank name or an amount the claim form would refuse is\nrefused with an error on the form; saving a name again replaces that template). Each person's row\nhas a template select and a button that adds a DRAFT claim with the template's amount and note at\nthat moment, dated like a claim with no date, by every rule of the claim form (CLAIM_ADDED as the\nform writes it). Changing or re-saving the template later does not alter claims made from it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b95e91c87be22e1e4d54c329c89deb3ffad33a15",
+  "reset_sha": "",
+  "preagent_sha": "650eb1cd133c5768b5a459842e2a6c3d40decd52",
+  "prev_sha": "650eb1cd133c5768b5a459842e2a6c3d40decd52",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9657380000000001,
+    "input_tokens": 44,
+    "output_tokens": 13168,
+    "cache_read_tokens": 1018570,
+    "cache_creation_tokens": 62311,
+    "num_turns": 23,
+    "duration_ms": 212053,
+    "duration_api_ms": 132997,
+    "model": "claude-opus-5-5",
+    "session_id": "f962b848-28d8-4b58-9971-a76bd62967a6",
+    "stop_reason": "success",
+    "result_text": "Claim templates are in, and all 4 tests in `bin/e2e` pass: the template test and the three scenario tests.\n\n**How it behaves**\n- **Saving a template:** a new \"Claim templates\" section has a form for name, amount and note, and lists the saved templates.\n  - A blank name is refused.\n  - Any amount or note the claim form would refuse is refused too. The server checks this with the claim form's own validation code, so the two can't drift apart.\n  - Saving a name that already exists replaces that template.\n  - Each save writes `TEMPLATE_SAVED name=<name> amount=<amount> note=<note>` to the audit file.\n- **Adding a claim from a template:** each person's row has a template select and an \"Add from template\" button.\n  - The server looks up the template's amount and note at the moment of the click. So if another user changed the template since your page loaded, you still get the current values.\n  - It then adds the claim through the same code path as the claim form, with no date given. The claim gets the sheet's entry date if one is set, otherwise today, and the form's other rules apply: closed periods, retired people, the rollup and the `CLAIM_ADDED` audit line.\n  - A refusal shows in the row's `claim-form-error`.\n- **Claims keep their values:** a claim copies the template's amount and note when it's made, so later changes to the template don't touch it.\n\n**What changed**\n- **Database:** a new migration, `V64__claim_template.sql`, creates the `claim_template` table, with one row per name per sheet. The \"as of a date\" view picks the table up automatically.\n- **Server:** a new `TemplateController` with three endpoints: list templates, save a template, and add a claim from a template. They're registered in `Application`. To let templates reuse the claim rules, I moved the body of `ClaimController.add` into a static `add(Connection, sheet, user, personId, body)` method. The existing claim endpoint now calls it too, with unchanged behaviour.\n- **Front end:** a new `templates.svelte.ts` holds the shared state and API calls, and a new `Templates.svelte` component is placed in `People.svelte`. In `PersonRow.svelte` I added the select and button, and pulled the claim form's error messages into a `claimRefusal` helper so both paths show the same ones.\n\nOne small mismatch: an amount of `-0.00` is refused by the template form in the browser, but the server would accept it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9657380000000001,
+        "num_turns": 23,
+        "duration_ms": 212053,
+        "duration_api_ms": 132997,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp103.agent.jsonl",
+  "agent_diff_file": "cp103.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
