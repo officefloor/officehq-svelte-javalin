@@ -287,6 +287,28 @@
     }
   }
 
+  /** A CSV value: wrapped in double quotes (any inside doubled) when it holds a comma, quote or line break. */
+  function csvValue(value: string): string {
+    return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  }
+
+  /** Download every person (retired included), in list order, as a CSV file. */
+  function exportPeople(): void {
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of people) {
+      lines.push([p.name, gradeOn(p, session.today) ?? '', p.retiredFrom ?? '', showDue(dueTotal(p))].map(csvValue).join(','));
+    }
+    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${sheet}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   /** The people on screen: retired people are left out unless "show retired" is on. */
   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -458,6 +480,8 @@
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
     Show retired
   </label>
+
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
   {#if shownPeople.length === 0}
