@@ -1755,6 +1755,32 @@ public final class PersonController {
                 ps.executeUpdate();
             }
         }
+        // Shares they held pass to the person they were merged into, except where that person owns the
+        // claim or already holds a share of it.
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM claim_share s WHERE s.sheet_id = ? AND s.person_id IN (?, ?) "
+                        + "AND EXISTS (SELECT 1 FROM claim cl WHERE cl.id = s.claim_id AND cl.person_id = ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setLong(3, intoId);
+            ps.setLong(4, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM claim_share s WHERE s.sheet_id = ? AND s.person_id = ? "
+                        + "AND EXISTS (SELECT 1 FROM claim_share o WHERE o.claim_id = s.claim_id AND o.person_id = ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim_share SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setString(2, sheet);
+            ps.setLong(3, personId);
+            ps.executeUpdate();
+        }
         // Holds, grades, watchers and patron links go with the person.
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE person_id = ?")) {
             ps.setLong(1, personId);
@@ -2202,6 +2228,8 @@ public final class PersonController {
                     ps.executeUpdate();
                 }
                 for (String sql : List.of(
+                        "DELETE FROM claim_share WHERE person_id = ?",
+                        "DELETE FROM claim_share WHERE claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                         "DELETE FROM claim WHERE person_id = ?",
                         "DELETE FROM pool_member WHERE person_id = ?",
                         "DELETE FROM crew_member WHERE person_id = ?",

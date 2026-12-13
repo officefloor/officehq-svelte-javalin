@@ -167,8 +167,13 @@
     bulkRetireDate = '';
     bulkRetired = null;
     bulkRetireError = '';
+    // The sheet shows as loaded once its people and claims are on screen (until then, the one before).
+    const load = session.loadCount;
     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
-      .catch(() => (formError = 'Could not read the people on this sheet.'));
+      .catch(() => (formError = 'Could not read the people on this sheet.'))
+      .finally(() => {
+        if (session.sheet === sheet && session.loadCount === load) session.shown = sheet;
+      });
   });
 
   // The last bulk open's counts; gone while one runs.

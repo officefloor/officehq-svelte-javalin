@@ -186,7 +186,7 @@
     {#if sheetError}<p data-testid="sheet-error" role="alert">{sheetError}</p>{/if}
   </form>
   {#if session.sheet}
-    <p>Sheet: <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+    <p>Sheet: <strong data-testid="sheet-current-id">{session.shown}</strong></p>
     <p>Today: <strong data-testid="sheet-today">{session.today}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={(e) => once('today', e, () => submitToday(e))}>
       <label>Change today <input data-testid="sheet-today-input" placeholder="yyyy-mm-dd" bind:value={todayInput} oninput={() => (sheetError = '')} /></label>

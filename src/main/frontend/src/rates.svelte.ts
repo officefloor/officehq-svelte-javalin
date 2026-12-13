@@ -1,7 +1,7 @@
 // The rates of each grade on the active sheet, and the dues they give. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
-import { gradeOn, gradeOf, people, type Grade, type Person } from './people.svelte';
+import { gradeOn, gradeOf, people, liveClaims, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
 
@@ -261,10 +261,48 @@ function personSumCents(list: Claim[], person: Person): bigint | null {
   const bound = (c: Claim) => c.stated;
   const keeps = (c: Claim) => c.due !== null || (bound(c) && c.statedDue !== null)
     || (!bound(c) && (gradeOn(person, c.date) !== today || c.date <= session.today) && figureCents(c, person) !== null);
-  if (rateOf(today) === undefined && !counting.some(keeps)) return null;
+  const held = heldParts(person);
+  if (rateOf(today) === undefined && !counting.some(keeps) && held.length === 0) return null;
   let cents = 0n;
-  for (const c of counting) cents += claimDueCents(c, person) ?? 0n;
+  for (const c of counting) cents += ownPartCents(c, person) ?? 0n;
+  for (const h of held) cents += h.cents;
   return cents;
+}
+
+/** A holder's part of a claim's due (in cents): the due times their share divided by 100, rounded half to even. */
+export function partCents(due: bigint, share: string): bigint {
+  const x = due * hundredths(share); // cents × 10000
+  const neg = x < 0n;
+  const a = neg ? -x : x;
+  let r = a / 10000n;
+  const rest = a % 10000n;
+  if (rest > 5000n || (rest === 5000n && r % 2n === 1n)) r += 1n;
+  return neg ? -r : r;
+}
+
+/** The part of a claim's due its own person keeps: its due less its holders' parts (n/a stays n/a). */
+function ownPartCents(c: Claim, person: Person): bigint | null {
+  const due = claimDueCents(c, person);
+  if (due === null) return null;
+  let cents = due;
+  for (const s of c.shares ?? []) if (people.list.some((p) => p.id === s.personId)) cents -= partCents(due, s.share);
+  return cents;
+}
+
+/** The parts a person holds of other people's claims that count (see liveClaims): each claim with
+ *  their part of its due, in cents; a claim whose due is n/a gives none. */
+function heldParts(person: Person): { claim: Claim; cents: bigint }[] {
+  const parts: { claim: Claim; cents: bigint }[] = [];
+  for (const c of claims.list) {
+    const s = (c.shares ?? []).find((x) => x.personId === person.id);
+    if (s === undefined || !counts(c)) continue;
+    const owner = people.list.find((p) => p.id === c.personId);
+    if (owner === undefined || liveClaims(owner, [c]).length === 0) continue;
+    const due = claimDueCents(c, owner);
+    if (due === null) continue;
+    parts.push({ claim: c, cents: partCents(due, s.share) });
+  }
+  return parts;
 }
 
 export function showDue(cents: bigint | null): string {
@@ -325,9 +363,11 @@ export function agedOf(list: Claim[], person: Person): { upTo30: bigint; upTo60:
  *  person's figures; a due that is n/a adds nothing. */
 export function settledOpenOf(list: Claim[], person: Person): { settled: bigint; open: bigint } {
   const totals = { settled: 0n, open: 0n };
-  for (const c of list) {
-    if (c.status === 'SETTLED') totals.settled += claimDueCents(c, person) ?? 0n;
-    else if (c.status === 'OPEN' || c.status === 'PENDING') totals.open += claimDueCents(c, person) ?? 0n;
+  // A shared claim counts its own person's part here, and each holder's part with the holder.
+  const parts = [...list.map((c) => ({ claim: c, cents: ownPartCents(c, person) ?? 0n })), ...heldParts(person)];
+  for (const { claim: c, cents } of parts) {
+    if (c.status === 'SETTLED') totals.settled += cents;
+    else if (c.status === 'OPEN' || c.status === 'PENDING') totals.open += cents;
   }
   return totals;
 }

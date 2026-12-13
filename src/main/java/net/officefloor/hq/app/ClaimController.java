@@ -568,6 +568,34 @@ public final class ClaimController {
             }
             return;
         }
+        if ("share".equals(ctx.pathParam("action"))) {
+            Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+            long withId = id(text(body.get("personId")), "No such person");
+            String shareText = text(body.get("share"));
+            if (!SHARE.matcher(shareText).matches()) {
+                throw new BadRequestResponse("The share must be a percent with up to two decimals");
+            }
+            BigDecimal share = new BigDecimal(shareText).setScale(2);
+            if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
+                throw new BadRequestResponse("The share must be more than 0.00 and at most 100.00");
+            }
+            String user = text(ctx.header("X-User"));
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    Rollup.Snapshot before = Rollup.before(c, sheet);
+                    share(c, sheet, user, claimId, withId, share);
+                    Rollup.audit(c, sheet, user, before);
+                    Map<String, Object> claim = read(c, sheet, claimId);
+                    c.commit();
+                    ctx.json(claim);
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                }
+            }
+            return;
+        }
         if ("remind".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
@@ -1619,6 +1647,99 @@ public final class ClaimController {
         return waived ? "WAIVED" : status;
     }
 
+    /** A share as typed: a percent with up to two decimals. */
+    private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+    private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+
+    /** The statuses a claim cannot be shared in. */
+    private static final Set<String> NOT_SHAREABLE = Set.of("SETTLED", "VOID", "DELETED");
+
+    /**
+     * Shares a claim with another person on the sheet at {@code share} percent, inside the caller's
+     * transaction, and writes CLAIM_SHARED naming the claim. Refuses a SETTLED, VOID or DELETED claim,
+     * the claim's own person, a person already holding a share of it, and shares totalling more than 100.00.
+     */
+    private static void share(Connection c, String sheet, String user, long claimId, long withId, BigDecimal share)
+            throws SQLException {
+        String personName;
+        long ownerId;
+        Fields f;
+        String status;
+        String number;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, cl.amount, cl.claim_date, cl.note, cl.status, cl.number, cl.corrects, cl.person_id "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personName = rs.getString(1);
+                f = new Fields(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getString(7));
+                status = rs.getString(5);
+                number = rs.getString(6);
+                ownerId = rs.getLong(8);
+            }
+        }
+        if (NOT_SHAREABLE.contains(status)) {
+            throw new ConflictResponse("A " + status + " claim cannot be shared");
+        }
+        if (withId == ownerId) {
+            throw new ConflictResponse("A claim cannot be shared with its own person");
+        }
+        String withName = personName(c, sheet, withId);
+        BigDecimal total = share;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, share FROM claim_share WHERE claim_id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getLong(1) == withId) {
+                        throw new ConflictResponse(withName + " already holds a share of the claim");
+                    }
+                    total = total.add(rs.getBigDecimal(2));
+                }
+            }
+        }
+        if (total.compareTo(HUNDRED) > 0) {
+            throw new ConflictResponse("The shares would total more than 100.00");
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setLong(3, withId);
+            ps.setBigDecimal(4, share);
+            ps.executeUpdate();
+        }
+        Audit.change("CLAIM_SHARED", sheet, user, withNumber(number,
+                List.of("person=" + personName, "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date),
+                "with=" + withName, "share=" + share.toPlainString()));
+    }
+
+    /** Each claim's shares on the sheet, in the order they were made: {personId, name, share}. */
+    static Map<Long, List<Map<String, Object>>> shares(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Map<String, Object>>> all = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s JOIN person p ON p.id = s.person_id "
+                        + "WHERE s.sheet_id = ? ORDER BY s.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("personId", rs.getLong(2));
+                    m.put("name", rs.getString(3));
+                    m.put("share", rs.getBigDecimal(4).setScale(2).toPlainString());
+                    all.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(m);
+                }
+            }
+        }
+        return all;
+    }
+
     /** The statuses a claim may be reminded in. */
     private static final Set<String> REMINDABLE = Set.of("OPEN", "PENDING");
 
@@ -1944,7 +2065,9 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<Map<String, Object>>> shares = shares(c, sheet);
         for (Map<String, Object> claim : claims) {
+            claim.put("shares", shares.getOrDefault((Long) claim.get("id"), List.of()));
             claim.put("log", logs.getOrDefault((Long) claim.get("id"), List.of()));
             claim.put("comments", comments.getOrDefault((Long) claim.get("id"), List.of()));
             claim.put("lines", lines.getOrDefault((Long) claim.get("id"), List.of()));
@@ -2144,6 +2267,14 @@ public final class ClaimController {
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("The claim was changed by someone else");
                 }
+            }
+            // Its new person cannot also hold a share of their own claim.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM claim_share WHERE claim_id = ? AND sheet_id = ? AND person_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                ps.setLong(3, toId);
+                ps.executeUpdate();
             }
             List<String> fields = new ArrayList<>(List.of("person=" + toName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date));

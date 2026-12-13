@@ -7,7 +7,7 @@
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims, loadClaims,
   } from '../claims.svelte';
   import { csvValue, downloadCsv } from '../csv';
@@ -697,6 +697,51 @@
     }
   }
 
+  // The person chosen and the share typed to share each claim, by claim id.
+  let shareWith = $state<Record<number, string>>({});
+  let sharePcts = $state<Record<number, string>>({});
+  let sharing = false;
+
+  /** The claim's holders as <name> <share>, comma and space separated. */
+  function sharesText(c: Claim): string {
+    return (c.shares ?? [])
+      .map((s) => `${people.list.find((p) => p.id === s.personId)?.name ?? s.name} ${s.share}`)
+      .join(', ');
+  }
+
+  async function share(c: Claim): Promise<void> {
+    if (sharing) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const withId = Number(shareWith[c.id] ?? '');
+    const pct = (sharePcts[c.id] ?? '').trim();
+    if (!withId) {
+      rowError = { id: c.id, message: 'Choose a person to share the claim with.' };
+      return;
+    }
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || hundredths(pct) <= 0n || hundredths(pct) > 10000n) {
+      rowError = { id: c.id, message: 'The share must be a percent above 0.00, with up to two decimals.' };
+      return;
+    }
+    sharing = true;
+    try {
+      await shareClaim(c.id, withId, pct);
+      delete sharePcts[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? (c.status === 'SETTLED' || c.status === 'VOID' || c.status === 'DELETED'
+            ? `A ${c.status} claim cannot be shared.`
+            : 'The claim cannot be shared with its own person, a person already holding a share, or beyond 100.00 in all.')
+          : 'Could not share the claim.',
+      };
+    } finally {
+      sharing = false;
+    }
+  }
+
   // The date typed to defer each claim to, by claim id.
   let deferDates = $state<Record<number, string>>({});
   let deferring = false;
@@ -1378,7 +1423,7 @@
   </div>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Held</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Shares</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Held</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -1398,6 +1443,17 @@
           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
           <td data-testid="claim-ref">{c.ref ?? ''}</td>
           <td data-testid="claim-tags">{(c.tags ?? []).join(', ')}</td>
+          <td><span data-testid="claim-shares">{sharesText(c)}</span>
+            <select data-testid="claim-share-select" aria-label="Share with"
+              value={shareWith[c.id] ?? ''}
+              onchange={(e) => { shareWith[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }}>
+              <option value="">Share with…</option>
+              {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+            </select>
+            <input data-testid="claim-share-pct" aria-label="Share percent" placeholder="Share %" inputmode="decimal"
+              value={sharePcts[c.id] ?? ''}
+              oninput={(e) => { sharePcts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button></td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
           <td><span data-testid="claim-deferred">{c.deferredUntil !== null && c.deferredUntil > session.today ? 'yes' : 'no'}</span>

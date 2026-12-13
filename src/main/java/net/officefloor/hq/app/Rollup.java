@@ -403,6 +403,7 @@ public final class Rollup {
         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
         Map<Long, BigDecimal> settled = new LinkedHashMap<>();
         Map<Long, Integer> overdueCount = new LinkedHashMap<>();
+        Map<Long, List<long[]>> shares = shares(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
                         + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects, cl.id, cl.waived, " + COUNTS + " FROM claim cl "
@@ -448,7 +449,20 @@ public final class Rollup {
                     if ("SETTLED".equals(status) && shown != null && rs.getObject(10) == null) {
                         settled.merge(person, shown, BigDecimal::add);
                     }
-                    due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
+                    // A shared claim's holders each take their part of its due; its own person keeps the rest.
+                    BigDecimal own = shown == null ? BigDecimal.ZERO : shown;
+                    if (shown != null) {
+                        for (long[] h : shares.getOrDefault(rs.getLong(11), List.of())) {
+                            if (!names.containsKey(h[0])) {
+                                continue;
+                            }
+                            BigDecimal part = part(shown, BigDecimal.valueOf(h[1], 2));
+                            own = own.subtract(part);
+                            due.merge(h[0], part, BigDecimal::add);
+                            anyFixed.merge(h[0], true, Boolean::logicalOr);
+                        }
+                    }
+                    due.merge(person, own, BigDecimal::add);
                     // So does one dated on or before today under a rate that has since ended.
                     boolean past = !rs.getDate(3).toLocalDate().isAfter(today);
                     anyFixed.merge(person, figure != null && (fixed != null || stated || otherGrade || past), Boolean::logicalOr);
@@ -476,6 +490,27 @@ public final class Rollup {
             }
         }
         return new Snapshot(people, claimedTotal, trimmedSum(dueFigures), trimmedSum(overdueFigures));
+    }
+
+    /** A holder's part of a claim's due: the due times their share divided by 100, rounded half to even. */
+    static BigDecimal part(BigDecimal due, BigDecimal share) {
+        return due.multiply(share).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN);
+    }
+
+    /** Each claim's shares on the sheet: {holder's person id, share in hundredths}. */
+    static Map<Long, List<long[]>> shares(Connection c, String sheet) throws SQLException {
+        Map<Long, List<long[]>> all = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, person_id, share FROM claim_share WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    all.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new long[] {rs.getLong(2), rs.getBigDecimal(3).movePointRight(2).longValueExact()});
+                }
+            }
+        }
+        return all;
     }
 
     /**

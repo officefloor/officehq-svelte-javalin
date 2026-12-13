@@ -6,7 +6,8 @@ import { locale, DEFAULT_LOCALE, type Locale } from './locale.svelte';
 import { columns } from './columns.svelte';
 
 // asOf: the date this screen shows the sheet as of ('' for none); it belongs to this screen only.
-export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '' });
+// shown: the sheet whose people and claims were last read in full for a load (the one before while a load is read).
+export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '', shown: '' });
 
 export async function signIn(name: string): Promise<void> {
   const res = await postJson<{ user: string; locale?: Locale; hiddenColumns?: string[] }>('/api/signin', { name });

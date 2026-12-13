@@ -40,7 +40,11 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** A DRAFT claim's lines, oldest first, each as `<label> <qty> x <unit>`; while it has any, its amount is their sum. */
   lines: string[];
   /** The number of the settle batch (bulk settle) that settled the claim; null when it was settled one at a time or not settled. */
-  batch: number | null };
+  batch: number | null;
+  /** The people the claim is shared with, in the order it was shared: each holds `share` percent (two decimals) of its due. */
+  shares: ClaimShare[] };
+/** A holder's share of a claim. */
+export type ClaimShare = { personId: number; name: string; share: string };
 /** The kinds a proof may have; one added with none chosen is a receipt. */
 export const PROOF_KINDS = ['receipt', 'photo'] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];
@@ -218,6 +222,16 @@ export async function deferClaim(id: number, until: string): Promise<Claim> {
 export async function redateClaim(id: number, date: string): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/redate`, { date }, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** Shares a claim with another person on the sheet at `share` percent; the store refuses a SETTLED,
+ *  VOID or DELETED claim, the claim's own person, a person already holding a share, and shares
+ *  totalling more than 100.00. */
+export async function shareClaim(id: number, personId: number, share: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/share`, { personId, share }, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }
