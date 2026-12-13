@@ -1,0 +1,64 @@
+{
+  "checkpoint": 51,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp51_proofs",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim has a proofs count, raised by one with a button on the claim (not on a SETTLED or VOID\nclaim, nor on one a closed period would refuse an edit of; CLAIM_PROOF_ADDED naming the claim, ending proofs=<count>). The sheet gains a proof\nthreshold (settings, dated like the floor; SETTING_CHANGED key=proof-threshold value=<amount>;\nblank means none). A claim whose due is above the threshold in force on the claim's date cannot be\nsettled or approved while its proofs count is 0: the action is refused with an error on the claim,\nbefore the clerk limit is considered (so it never goes to PENDING). Show the proofs count.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim has a proofs count, raised by one with a button on the claim (not on a SETTLED or VOID\nclaim, nor on one a closed period would refuse an edit of; CLAIM_PROOF_ADDED naming the claim, ending proofs=<count>). The sheet gains a proof\nthreshold (settings, dated like the floor; SETTING_CHANGED key=proof-threshold value=<amount>;\nblank means none). A claim whose due is above the threshold in force on the claim's date cannot be\nsettled or approved while its proofs count is 0: the action is refused with an error on the claim,\nbefore the clerk limit is considered (so it never goes to PENDING). Show the proofs count.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4aef6aa010b7799be733cad676e8fd2f732baf27",
+  "reset_sha": "",
+  "preagent_sha": "100aafb8b3474a4484c43a3e6ccd7b3690b06325",
+  "prev_sha": "100aafb8b3474a4484c43a3e6ccd7b3690b06325",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1365828000000002,
+    "input_tokens": 44,
+    "output_tokens": 12080,
+    "cache_read_tokens": 1224794,
+    "cache_creation_tokens": 81231,
+    "num_turns": 23,
+    "duration_ms": 210309,
+    "duration_api_ms": 124932,
+    "model": "claude-opus-5-5",
+    "session_id": "3ed38c73-a429-4cfa-aae2-2995e64b1c77",
+    "stop_reason": "success",
+    "result_text": "Claims now have a proofs count with a button to add one, the sheet has a proof threshold setting, and settling or approving is refused when a claim needs a proof and has none. `bin/e2e` passes all 4 tests in the spec.\n\n- **Stored data:** a new migration, `V37__claim_proofs.sql`, adds a `proofs` count to each claim, starting at 0. The threshold is stored the same way as the other dated settings.\n- **Adding a proof:** a new `claim-proof` button on each claim row raises the count by one, and the row shows the count in `claim-proofs`. It is refused on a SETTLED or VOID claim, or on one dated in a closed period. A refusal shows `claim-error` and writes nothing. When it goes through, it writes `CLAIM_PROOF_ADDED \u2026 person= amount= date= [number=] proofs=<count>`. Every claim the server sends back now includes its proofs count, so the row doesn't reset to 0 after another action.\n- **Threshold setting:** the settings panel has `setting-proof-threshold` with a from-date and a \"now\" value, saved and validated like the cap. Blank means no threshold, and saving writes `SETTING_CHANGED key=proof-threshold value=<amount>`, plus `from=` when a date is given.\n- **The rule:** a claim with no proofs can't be settled or approved when its due is above the threshold in force on the claim's date. A due of n/a never counts as above it. The check runs before the clerk limit, so the claim never goes to PENDING. The refusal shows its own message on the claim (\"add a proof first\"). Bulk settle uses the same code, so the rule applies there too.\n\n**Choice for you:** this refusal returns HTTP 422 rather than the 409 other conflicts use, only so the screen can tell it apart and show its own message. Re-settle still ignores the threshold, because the request only names settle and approve; it's a small change if you want it covered.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1365828000000002,
+        "num_turns": 23,
+        "duration_ms": 210309,
+        "duration_api_ms": 124932,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp51.agent.jsonl",
+  "agent_diff_file": "cp51.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
