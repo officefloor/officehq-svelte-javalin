@@ -46,6 +46,7 @@
   let reviewSla = $state('');
   let scoreMid = $state('');
   let scoreHigh = $state('');
+  let scoreLog = $state('');
   // The month (1 to 12) the fiscal year starts in; not dated.
   let fiscalStartMonth = $state('');
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
@@ -73,7 +74,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -163,6 +164,10 @@
   $effect(() => {
     const inForce = settings.scoreHigh;
     if (!touched.scoreHigh) scoreHigh = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.scoreLog;
+    if (!touched.scoreLog) scoreLog = inForce;
   });
   $effect(() => {
     const inForce = settings.fiscalStartMonth;
@@ -454,6 +459,14 @@
       }
       values.scoreHigh = value;
     }
+    if (touched.scoreLog) {
+      const value = scoreLog.trim();
+      if (value && value !== 'on') {
+        settingsError = 'The score log must be on or blank.';
+        return;
+      }
+      values.scoreLog = value;
+    }
     if (touched.fiscalStartMonth) {
       const value = fiscalStartMonth.trim();
       if (value && !(/^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 12)) {
@@ -523,7 +536,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -700,6 +713,11 @@
         onfocus={() => (touched.scoreHigh = true)} oninput={() => (touched.scoreHigh = true)} />
     </label>
     <span>In force: <strong data-testid="setting-score-high-current">{settings.scoreHigh}</strong></span>
+    <label>Score log
+      <input data-testid="setting-score-log" placeholder="off" bind:value={scoreLog}
+        onfocus={() => (touched.scoreLog = true)} oninput={() => (touched.scoreLog = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-score-log-current">{settings.scoreLog}</strong></span>
     <label>Fiscal year start month
       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1" bind:value={fiscalStartMonth}
         onfocus={() => (touched.fiscalStartMonth = true)} oninput={() => (touched.fiscalStartMonth = true)} />

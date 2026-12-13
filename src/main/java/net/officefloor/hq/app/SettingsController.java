@@ -122,6 +122,7 @@ public final class SettingsController {
         m.put("scoreMid", scoreMid == null ? "" : scoreMid.toString());
         Integer scoreHigh = scoreThreshold(c, sheet, "score_high");
         m.put("scoreHigh", scoreHigh == null ? "" : scoreHigh.toString());
+        m.put("scoreLog", scoreLog(c, sheet) ? "on" : "");
         m.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
         LocalDate entry = entryDate(c, sheet);
         m.put("entryDate", entry == null ? "" : entry.toString());
@@ -258,6 +259,15 @@ public final class SettingsController {
         boolean setScoreHigh = body.containsKey("scoreHigh");
         Integer scoreMid = setScoreMid ? wholeNumber(body.get("scoreMid"), "The mid score threshold") : null;
         Integer scoreHigh = setScoreHigh ? wholeNumber(body.get("scoreHigh"), "The high score threshold") : null;
+        boolean setScoreLog = body.containsKey("scoreLog");
+        boolean scoreLog = false;
+        if (setScoreLog) {
+            String text = text(body.get("scoreLog"));
+            if (!text.isEmpty() && !text.equals("on")) {
+                throw new BadRequestResponse("The score log must be on or blank");
+            }
+            scoreLog = text.equals("on");
+        }
         boolean setFiscal = body.containsKey("fiscalStartMonth");
         int fiscal = 1;
         if (setFiscal) {
@@ -533,6 +543,15 @@ public final class SettingsController {
                 saveScoreThreshold(c, sheet, "score_mid", scoreMid);
                 Audit.change("SETTING_CHANGED", sheet, by, "key=score-mid", "value=" + (scoreMid == null ? "" : scoreMid));
             }
+            if (setScoreLog) {
+                // The score log only writes SCORE lines when the sheet's today changes; it moves no figure.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                    ps.setBoolean(1, scoreLog);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=score-log", "value=" + (scoreLog ? "on" : ""));
+            }
             if (setScoreHigh) {
                 saveScoreThreshold(c, sheet, "score_high", scoreHigh);
                 Audit.change("SETTING_CHANGED", sheet, by, "key=score-high", "value=" + (scoreHigh == null ? "" : scoreHigh));
@@ -745,6 +764,16 @@ public final class SettingsController {
             }
             ps.setString(2, sheet);
             ps.executeUpdate();
+        }
+    }
+
+    /** Whether the sheet's score log is on. */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
         }
     }
 

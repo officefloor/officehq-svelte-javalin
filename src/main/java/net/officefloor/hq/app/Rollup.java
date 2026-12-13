@@ -71,8 +71,19 @@ public final class Rollup {
     private static final String STATUS_AT_END = "(SELECT l.status FROM claim_log l WHERE l.claim_id = cl.id "
             + "AND l.sheet_id = cl.sheet_id AND l.on_date <= ? ORDER BY l.id DESC LIMIT 1)";
 
-    /** One person's figures: the due-total is null when it is n/a. */
-    private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
+    /**
+     * One person's figures: the due-total is null when it is n/a. {@code settled} is the dues of their
+     * counting SETTLED claims and {@code overdueCount} the number of their counting overdue claims (for
+     * their score).
+     */
+    private record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue,
+            BigDecimal settled, int overdueCount) {
+
+        /** Their score: settled / 100, minus 5 per overdue claim, rounded half to even to a whole number. */
+        BigDecimal score() {
+            return settled.movePointLeft(2).subtract(BigDecimal.valueOf(5L * overdueCount))
+                    .setScale(0, java.math.RoundingMode.HALF_EVEN);
+        }
     }
 
     /** The figures of a sheet at one moment. */
@@ -177,6 +188,13 @@ public final class Rollup {
                 ps.executeUpdate();
                 Audit.change("SNAPSHOT", sheet, user, "name=" + f.name, "due-total=" + show(f.due));
             }
+        }
+    }
+
+    /** Writes one SCORE line per person, in list order, with their score in {@code at}. */
+    public static void scores(String sheet, String user, Snapshot at) {
+        for (Figures f : at.people.values()) {
+            Audit.change("SCORE", sheet, user, "name=" + f.name, "score=" + f.score().toPlainString());
         }
     }
 
@@ -383,6 +401,8 @@ public final class Rollup {
         Map<Long, BigDecimal> due = new LinkedHashMap<>();
         Map<Long, Boolean> anyFixed = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdue = new LinkedHashMap<>();
+        Map<Long, BigDecimal> settled = new LinkedHashMap<>();
+        Map<Long, Integer> overdueCount = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.person_id, cl.amount, cl.claim_date, cl.due, cl.stated, cl.stated_due, cl.status, "
                         + ClaimController.ROUND_DATE + ", cl.due_by, cl.corrects, cl.id, cl.waived, " + COUNTS + " FROM claim cl "
@@ -418,9 +438,14 @@ public final class Rollup {
                     }
                     // Overdue: OPEN or PENDING with its due-by plus its grade's grace before today; its due (n/a adds nothing) counts.
                     String status = rs.getString(7);
-                    if (("OPEN".equals(status) || "PENDING".equals(status))
-                            && lateFrom.isBefore(today) && shown != null) {
-                        overdue.merge(person, shown, BigDecimal::add);
+                    if (("OPEN".equals(status) || "PENDING".equals(status)) && lateFrom.isBefore(today)) {
+                        overdueCount.merge(person, 1, Integer::sum);
+                        if (shown != null) {
+                            overdue.merge(person, shown, BigDecimal::add);
+                        }
+                    }
+                    if ("SETTLED".equals(status) && shown != null) {
+                        settled.merge(person, shown, BigDecimal::add);
                     }
                     due.merge(person, shown == null ? BigDecimal.ZERO : shown, BigDecimal::add);
                     // So does one dated on or before today under a rate that has since ended.
@@ -441,7 +466,8 @@ public final class Rollup {
             BigDecimal personDue = pct(rates, gradeOn(grades, id, today), today) == null && !anyFixed.getOrDefault(id, false)
                     ? null : SettingsController.capped(due.getOrDefault(id, BigDecimal.ZERO), cap);
             BigDecimal personOverdue = overdue.getOrDefault(id, BigDecimal.ZERO);
-            people.put(id, new Figures(e.getValue(), personClaimed, personDue, personOverdue));
+            people.put(id, new Figures(e.getValue(), personClaimed, personDue, personOverdue,
+                    settled.getOrDefault(id, BigDecimal.ZERO), overdueCount.getOrDefault(id, 0)));
             overdueFigures.add(personOverdue);
             claimedTotal = claimedTotal.add(personClaimed);
             if (personDue != null) {

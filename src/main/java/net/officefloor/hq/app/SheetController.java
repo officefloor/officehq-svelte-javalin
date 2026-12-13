@@ -139,6 +139,10 @@ public final class SheetController {
             // Each person's due-total as it stood on the day being left (taken before the change), told
             // before any period closes and before the figures the change moves.
             if (changed) {
+                // While the score log is on, each person's score on the day being left, before the SNAPSHOT lines.
+                if (SettingsController.scoreLog(c, id)) {
+                    Rollup.scores(id, user, before);
+                }
                 Rollup.snapshot(c, id, user, before, leaving);
             }
             // Periods past their grace days close now, before the figures the change moves are told.
