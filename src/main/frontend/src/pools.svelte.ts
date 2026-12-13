@@ -14,6 +14,12 @@ export type PoolMember = {
   pool: string | null;
   name: string;
   share: string;
+  /** The membership's from- and to-dates (yyyy-mm-dd), null when not given. */
+  from: string | null;
+  to: string | null;
+  /** Whether the membership's dates include the sheet's today: an inactive member is left out of the
+   *  pool's total and has no cut. */
+  active: boolean;
   retired: boolean;
   /** A person with a hold in force on the sheet's today: no cut, their share spread over the others. */
   held: boolean;
@@ -25,7 +31,7 @@ export function memberKey(m: PoolMember): string {
   return m.pool !== null ? `pool-${m.pool}` : String(m.personId);
 }
 
-/** A pool: `totalShare` is its members' shares added up (retired members' as 0.00), and it is
+/** A pool: `totalShare` is its members' shares added up (retired and inactive members' as 0.00), and it is
  *  `balanced` when that total is exactly 100.00. */
 export type Pool = { name: string; totalShare: string; balanced: boolean; members: PoolMember[] };
 
@@ -56,15 +62,18 @@ export async function addPool(name: string): Promise<void> {
   if (session.sheet === sheet && !pools.list.some((x) => x.name === p.name)) pools.list.push(p);
 }
 
-/** Adds a person (`{ personId }`) or another pool (`{ memberPool }`) to a pool with a share; the store
- *  refuses a member already in it, a bad share, and a pool nested against the rules. */
+/** Adds a person (`{ personId }`) or another pool (`{ memberPool }`) to a pool with a share and optional
+ *  from- and to-dates (blank: none); the store refuses a member already in it, a bad share, a to-date
+ *  before the from-date, and a pool nested against the rules. */
 export async function addPoolMember(
   pool: string,
   member: { personId: number } | { memberPool: string },
   share: string,
+  from = '',
+  to = '',
 ): Promise<void> {
   const sheet = session.sheet;
-  await postJson<void>(`${base(sheet)}/members`, { pool, ...member, share }, session.user);
+  await postJson<void>(`${base(sheet)}/members`, { pool, ...member, share, from, to }, session.user);
   await loadPools(sheet);
 }
 

@@ -29,6 +29,9 @@ import java.util.regex.Pattern;
  * the others in proportion to their shares. The pot less the cuts added up goes to the member with a cut
  * with the largest share (the earliest added on a tie), so the cuts total the pot (all 0.00 when no member
  * has a cut). A hold changes neither the pool's total share nor whether it is balanced.
+ * A membership may carry a from-date and a to-date (either optional; a to-date before the from-date is
+ * refused). A member whose dates do not include the sheet's today is left out entirely: their share is not
+ * in the pool's total, does not count toward whether it is balanced, and they have no cut (null).
  * A member may also be another pool, with a share like a person's: a pool is a member of at most one
  * pool, never contains itself through any chain, and a chain of pools is at most three deep. A pool that
  * is a member of another has no pot of its own: its pot is its cut in the pool above.
@@ -46,7 +49,8 @@ public final class PoolController {
 
     /**
      * GET /api/sheets/{id}/pools — the sheet's pools in the order they were added, each with its
-     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, retired, held, cut}]}].
+     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, from, to, active, retired, held, cut}]}].
+     * `active` is whether the membership's dates include the sheet's today; an inactive member has no cut.
      * A member is a person (personId set, pool null) or another pool (pool its name, personId null,
      * never retired). A pool that is a member of none shares out the sheet's pot; a pool that is a
      * member of another shares out its cut there. A member's cut is null in an unbalanced pool or when
@@ -60,9 +64,11 @@ public final class PoolController {
         Map<Long, Map<String, Object>> asMember = new LinkedHashMap<>();
         BigDecimal pot;
         Set<Long> held;
+        java.time.LocalDate today;
         try (Connection c = Database.dataSource().getConnection()) {
             pot = SettingsController.pot(c, sheet);
-            held = heldOn(c, sheet, SheetController.today(c, sheet));
+            today = SheetController.today(c, sheet);
+            held = heldOn(c, sheet, today);
             try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -76,7 +82,7 @@ public final class PoolController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id FROM pool_member m "
+                    "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id, m.from_date, m.to_date FROM pool_member m "
                             + "LEFT JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -112,12 +118,19 @@ public final class PoolController {
                             m.put("name", rs.getString(3));
                             m.put("held", !retired && held.contains(rs.getLong(2)));
                         }
+                        java.sql.Date from = rs.getDate(7);
+                        java.sql.Date to = rs.getDate(8);
+                        boolean active = (from == null || !from.toLocalDate().isAfter(today))
+                                && (to == null || !to.toLocalDate().isBefore(today));
                         m.put("share", share.toPlainString());
+                        m.put("from", from == null ? null : from.toLocalDate().toString());
+                        m.put("to", to == null ? null : to.toLocalDate().toString());
+                        m.put("active", active);
                         m.put("retired", retired);
                         @SuppressWarnings("unchecked")
                         List<Map<String, Object>> members = (List<Map<String, Object>>) p.get("members");
                         members.add(m);
-                        if (!retired) {
+                        if (!retired && active) {
                             totals.put(pool, totals.get(pool).add(share));
                         }
                     }
@@ -198,13 +211,19 @@ public final class PoolController {
             cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
         }
         for (int i = 0; i < members.size(); i++) {
-            members.get(i).put("cut", cuts.get(i).setScale(2).toPlainString());
+            Map<String, Object> m = members.get(i);
+            m.put("cut", isActive(m) ? cuts.get(i).setScale(2).toPlainString() : null);
         }
     }
 
-    /** Whether the member has a cut: neither retired nor on hold on the sheet's today. */
+    /** Whether the member has a cut: their dates include the sheet's today, and neither retired nor on hold on it. */
     private static boolean hasCut(Map<String, Object> m) {
-        return !Boolean.TRUE.equals(m.get("retired")) && !Boolean.TRUE.equals(m.get("held"));
+        return isActive(m) && !Boolean.TRUE.equals(m.get("retired")) && !Boolean.TRUE.equals(m.get("held"));
+    }
+
+    /** Whether the membership's dates include the sheet's today. */
+    private static boolean isActive(Map<String, Object> m) {
+        return !Boolean.FALSE.equals(m.get("active"));
     }
 
     /** The ids of the sheet's people with a hold in force on `today` (one whose dates include it). */
@@ -261,8 +280,9 @@ public final class PoolController {
     }
 
     /**
-     * POST /api/sheets/{id}/pools/members {pool, personId | memberPool, share} — adds a person, or another
-     * pool, to a pool with a share. Refused: a member already in the pool, a share that is not more than
+     * POST /api/sheets/{id}/pools/members {pool, personId | memberPool, share, from?, to?} — adds a person, or
+     * another pool, to a pool with a share and optional from- and to-dates. Refused: a date that is not
+     * yyyy-mm-dd, a to-date before the from-date, a member already in the pool, a share that is not more than
      * 0.00 and at most 100.00 with up to two decimals, a pool that is already a member of a pool, a pool
      * that would contain itself through any chain, and a chain of pools more than three deep.
      */
@@ -290,6 +310,11 @@ public final class PoolController {
         BigDecimal share = new BigDecimal(shareText).setScale(2);
         if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
             throw new BadRequestResponse("The share must be more than 0.00 and at most 100.00");
+        }
+        java.time.LocalDate from = date(text(body.get("from")), "from");
+        java.time.LocalDate to = date(text(body.get("to")), "to");
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new BadRequestResponse("The to-date cannot be before the from-date");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -330,16 +355,25 @@ public final class PoolController {
                 checkNesting(c, sheet, pool, memberPool);
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share) VALUES (?, ?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, pool);
                 ps.setObject(3, personId);
                 ps.setObject(4, memberPool);
                 ps.setBigDecimal(5, share);
+                ps.setObject(6, from == null ? null : java.sql.Date.valueOf(from));
+                ps.setObject(7, to == null ? null : java.sql.Date.valueOf(to));
                 ps.executeUpdate();
             }
-            Audit.change("POOL_MEMBER_ADDED", sheet, user, "pool=" + poolName, "name=" + memberName,
-                    "share=" + share.toPlainString());
+            List<String> fields = new ArrayList<>(List.of("pool=" + poolName, "name=" + memberName,
+                    "share=" + share.toPlainString()));
+            if (from != null) {
+                fields.add("from=" + from);
+            }
+            if (to != null) {
+                fields.add("to=" + to);
+            }
+            Audit.change("POOL_MEMBER_ADDED", sheet, user, fields.toArray(new String[0]));
             c.commit();
         }
         ctx.status(204);
@@ -411,6 +445,18 @@ public final class PoolController {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getLong(1) : null;
             }
+        }
+    }
+
+    /** A yyyy-mm-dd date, or null when blank. */
+    private static java.time.LocalDate date(String value, String which) {
+        if (value.isEmpty()) {
+            return null;
+        }
+        try {
+            return java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestResponse("The " + which + "-date must be a date (yyyy-mm-dd)");
         }
     }
 

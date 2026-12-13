@@ -3,10 +3,14 @@
   import { people } from '../people.svelte';
   import { pools, addPoolMember, memberKey, SHARE, type Pool } from '../pools.svelte';
 
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
   let { pool }: { pool: Pool } = $props();
 
   let member = $state('');
   let share = $state('');
+  let from = $state('');
+  let to = $state('');
   let error = $state('');
   let submitting = false;
 
@@ -36,11 +40,23 @@
       error = 'The share must be more than 0.00 and at most 100.00, with up to two decimals.';
       return;
     }
+    const fromInput = from.trim();
+    const toInput = to.trim();
+    if ((fromInput && !DATE.test(fromInput)) || (toInput && !DATE.test(toInput))) {
+      error = 'A date must be yyyy-mm-dd.';
+      return;
+    }
+    if (fromInput && toInput && toInput < fromInput) {
+      error = 'The to-date cannot be before the from-date.';
+      return;
+    }
     submitting = true;
     try {
-      await addPoolMember(pool.name, memberPool !== null ? { memberPool } : { personId: personId! }, input);
+      await addPoolMember(pool.name, memberPool !== null ? { memberPool } : { personId: personId! }, input, fromInput, toInput);
       member = '';
       share = '';
+      from = '';
+      to = '';
     } catch (e) {
       const title = e instanceof HttpError ? (e.body as { title?: unknown } | null)?.title : undefined;
       error = typeof title === 'string' && title ? `${title}.` : 'Could not add the member.';
@@ -60,6 +76,8 @@
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{m.share}</span>
         <span data-testid="pool-cut">{m.cut ?? ''}</span>
+        {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
+        {#if !m.active}<span data-testid="pool-member-inactive">not in force</span>{/if}
         {#if m.retired}<span data-testid="pool-member-retired">retired</span>{/if}
       </li>
     {/each}
@@ -71,6 +89,8 @@
       {#each pools.list as p (p.name)}<option value="pool:{p.name}">pool:{p.name}</option>{/each}
     </select>
     <input data-testid="pool-member-share" aria-label="Share" inputmode="decimal" bind:value={share} />
+    <input data-testid="pool-member-from" aria-label="From" placeholder="from (yyyy-mm-dd)" bind:value={from} />
+    <input data-testid="pool-member-to" aria-label="To" placeholder="to (yyyy-mm-dd)" bind:value={to} />
     <button type="button" data-testid="pool-member-add" onclick={add}>Add member</button>
   </div>
   {#if error}<p data-testid="pool-error" role="alert">{error}</p>{/if}
