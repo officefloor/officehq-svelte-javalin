@@ -1,0 +1,486 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index e37febd..f472100 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -12,10 +12,14 @@
+   });
+ 
+   // The sheet's own figures, as its header shows them, plus its descendants'.
+-  const below = $derived(descendants.sheet === session.sheet ? descendants : { people: 0, dueCents: 0n, overdueCents: 0n });
+-  const peopleCount = $derived(people.list.length + below.people);
+-  const dueTotal = $derived(showHundredths(sheetDueCents() + below.dueCents));
+-  const overdueTotal = $derived(showHundredths(sheetOverdueCents().cents + below.overdueCents));
++  // Shown as of a date, the sheet's own part is its live figures as the store reports them.
++  const below = $derived(descendants.sheet === session.sheet ? descendants : { people: 0, dueCents: 0n, overdueCents: 0n, self: null });
++  const own = $derived(session.asOf && below.self
++    ? below.self
++    : { people: people.list.length, dueCents: sheetDueCents(), overdueCents: sheetOverdueCents().cents });
++  const peopleCount = $derived(own.people + below.people);
++  const dueTotal = $derived(showHundredths(own.dueCents + below.dueCents));
++  const overdueTotal = $derived(showHundredths(own.overdueCents + below.overdueCents));
+ </script>
+ 
+ <section data-testid="consolidated">
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index cd2aea0..4a24aa2 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -2,7 +2,7 @@
+   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
+   import { untrack } from 'svelte';
+   import {
+-    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, mergePerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
++    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+   } from '../people.svelte';
+   import {
+     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+@@ -230,6 +230,34 @@
+     }
+   }
+ 
++  // The id of the sheet to transfer this person to.
++  let transferTo = $state('');
++  let transferring = false;
++
++  async function transfer(): Promise<void> {
++    if (transferring) return;
++    personError = '';
++    patronError = '';
++    rowError = null;
++    const to = transferTo.trim();
++    if (!to) {
++      personError = 'Type the id of the sheet to transfer to.';
++      return;
++    }
++    transferring = true;
++    try {
++      await transferPerson(person.id, to);
++    } catch (e) {
++      personError = e instanceof HttpError && e.status === 403
++        ? 'Only a steward can transfer a person.'
++        : e instanceof HttpError && typeof (e.body as { title?: unknown } | null)?.title === 'string'
++          ? `${(e.body as { title: string }).title}.`
++          : 'Could not transfer the person.';
++    } finally {
++      transferring = false;
++    }
++  }
++
+   let watching = false;
+ 
+   async function watch(): Promise<void> {
+@@ -901,6 +929,8 @@
+       {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+     </select>
+     <button type="button" data-testid="person-merge" onclick={merge}>Merge</button>
++    <input data-testid="person-transfer-to" placeholder="Sheet id" bind:value={transferTo} oninput={() => (personError = '')} />
++    <button type="button" data-testid="person-transfer" onclick={transfer}>Transfer</button>
+     {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}
+   </div>
+ 
+diff --git a/src/main/frontend/src/consolidated.svelte.ts b/src/main/frontend/src/consolidated.svelte.ts
+index 8c814e2..46a8b79 100644
+--- a/src/main/frontend/src/consolidated.svelte.ts
++++ b/src/main/frontend/src/consolidated.svelte.ts
+@@ -3,7 +3,10 @@
+ import { getJson } from './api/http';
+ import { session } from './session.svelte';
+ 
+-export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n });
++export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n,
++  // The sheet's own live figures (null until read): a screen showing the sheet as of a date adds these
++  // in place of what it shows, since the consolidated figures are always live.
++  self: null as { people: number; dueCents: bigint; overdueCents: bigint } | null });
+ 
+ function cents(amount: string): bigint {
+   const negative = amount.startsWith('-');
+@@ -19,13 +22,18 @@ export async function loadDescendants(sheet: string): Promise<void> {
+     descendants.people = 0;
+     descendants.dueCents = 0n;
+     descendants.overdueCents = 0n;
++    descendants.self = null;
+   }
+   if (!sheet) return;
+-  const res = await getJson<{ people: number; dueTotal: string; overdueTotal: string }>(
++  type Figures = { people: number; dueTotal: string; overdueTotal: string };
++  const res = await getJson<Figures & { self: Figures | null }>(
+     `/api/sheets/${encodeURIComponent(sheet)}/descendants`);
+   if (session.sheet === sheet) {
+     descendants.people = res.people;
+     descendants.dueCents = cents(res.dueTotal);
+     descendants.overdueCents = cents(res.overdueTotal);
++    descendants.self = res.self
++      ? { people: res.self.people, dueCents: cents(res.self.dueTotal), overdueCents: cents(res.self.overdueTotal) }
++      : null;
+   }
+ }
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 85e6e08..0c41da4 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -123,6 +123,18 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
+   }
+ }
+ 
++/** Transfers the person to the sheet `toSheet` (a steward only): the store moves them, with their
++ *  grades, names and claims, to that sheet and removes them here. The sheet's people, claims and
++ *  pools are re-read so every figure follows. */
++export async function transferPerson(id: number, toSheet: string): Promise<void> {
++  const sheet = session.sheet;
++  await postJson<unknown>(`${base(sheet)}/${id}/transfer`, { toSheet }, session.user);
++  if (session.sheet === sheet) {
++    selectedPeople.delete(id);
++    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet)]);
++  }
++}
++
+ /** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a
+  *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold, while the
+  *  person has not reached their retirement date; never a claim still deferred. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6d0af9d..b568701 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -73,6 +73,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonController::watch);
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
++            config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonController::transfer);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/paste", PasteController::paste);
+             config.routes.get("/api/sheets/{id}/claims", AsOf.read(ClaimController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 05812c5..53bcff5 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1808,7 +1808,7 @@ public final class ClaimController {
+      * on the sheet. The updates lock their rows until the transaction ends, so claims opened at the
+      * same moment get consecutive numbers, and a rolled-back opening gives its number back.
+      */
+-    private static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
++    static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
+         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
+         if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
+             // Lock the sheet row first, so two first openings in a period do not race for its sequence.
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 44eaacc..043ef95 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1038,6 +1038,273 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/transfer {toSheet} — a steward moves the person to another
++     * sheet. They arrive there with every grade they were given (with its from-date), their terms,
++     * contact and aliases, and their claims with status, dates, note, tags, frozen figures, logs and
++     * comments; a claim that had a number takes the other sheet's next one, in the order the claims were
++     * opened (the sheet's today when each was opened, then the order they were added). Figures a
++     * statement bound are lost, the statement count starts at 0 and references are not carried. The
++     * person then leaves this sheet with everything kept for them here. Anyone else (403), a retired
++     * person (409), this sheet's own id (400), an archived other sheet (409) or a name, alias or contact
++     * already on the other sheet (409) is refused.
++     */
++    public static void transfer(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        long personId;
++        try {
++            personId = Long.parseLong(ctx.pathParam("personId"));
++        } catch (NumberFormatException e) {
++            throw new NotFoundResponse("No such person");
++        }
++        String user = text(ctx.header("X-User"));
++        String to = text(ctx.bodyAsClass(Map.class).get("toSheet"));
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Audit.hold();
++            try {
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("Only a steward can transfer a person", Map.of("reason", "NOT_STEWARD"));
++                }
++                if (to.isEmpty()) {
++                    throw new BadRequestResponse("Type the id of the sheet to transfer to");
++                }
++                if (to.length() > 200) {
++                    throw new BadRequestResponse("The sheet id is too long");
++                }
++                if (to.equals(sheet)) {
++                    throw new BadRequestResponse("A person cannot be transferred to their own sheet");
++                }
++                Map<String, Object> current = find(c, sheet, personId);
++                if (current == null) {
++                    throw new NotFoundResponse("No such person");
++                }
++                if (current.get("retiredFrom") != null) {
++                    throw new ConflictResponse("A retired person cannot be transferred", Map.of("reason", "PERSON_RETIRED"));
++                }
++                // The other sheet is started when its id was never used.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "MERGE INTO sheet (id, created_by) KEY (id) "
++                                + "SELECT ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
++                    ps.setString(1, to);
++                    ps.setString(2, user);
++                    ps.setString(3, to);
++                    ps.executeUpdate();
++                }
++                // Both sheets are locked in one order, so two transfers between them do not wait on each other.
++                for (String id : sheet.compareTo(to) < 0 ? List.of(sheet, to) : List.of(to, sheet)) {
++                    try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                        ps.setString(1, id);
++                        ps.executeQuery().close();
++                    }
++                }
++                if (SheetController.isArchived(c, to)) {
++                    throw new ConflictResponse("The other sheet is archived", Map.of("reason", "ARCHIVED"));
++                }
++                String name = (String) current.get("name");
++                String contact = (String) current.get("contact");
++                List<String> aliases = aliasesOn(c, sheet, personId).getOrDefault(personId, List.of());
++                requireUniqueName(c, to, name, null);
++                for (String alias : aliases) {
++                    requireUniqueName(c, to, alias, null);
++                }
++                requireUniqueContact(c, to, contact, null);
++
++                Rollup.Snapshot beforeHere = Rollup.before(c, sheet);
++                Rollup.Snapshot beforeThere = Rollup.before(c, to);
++
++                // The person, with their terms and contact, and every grade they were given.
++                long newId;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person (sheet_id, name, terms, contact) VALUES (?, ?, ?, ?)",
++                        Statement.RETURN_GENERATED_KEYS)) {
++                    ps.setString(1, to);
++                    ps.setString(2, name);
++                    ps.setObject(3, current.get("terms"));
++                    ps.setString(4, contact);
++                    ps.executeUpdate();
++                    try (ResultSet keys = ps.getGeneratedKeys()) {
++                        keys.next();
++                        newId = keys.getLong(1);
++                    }
++                } catch (SQLException e) {
++                    throw failure(e, "Could not transfer the person");
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_grade (sheet_id, person_id, from_date, grade) "
++                                + "SELECT ?, ?, from_date, grade FROM person_grade WHERE person_id = ? ORDER BY id")) {
++                    ps.setString(1, to);
++                    ps.setLong(2, newId);
++                    ps.setLong(3, personId);
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
++                    for (String alias : aliases) {
++                        ps.setString(1, to);
++                        ps.setLong(2, newId);
++                        ps.setString(3, alias);
++                        ps.executeUpdate();
++                    }
++                } catch (SQLException e) {
++                    throw failure(e, "Could not transfer the person");
++                }
++
++                // The claims, in the order they are listed (oldest first), so they list the same way there.
++                record Moved(long id, boolean numbered, LocalDate openedOn) {
++                }
++                List<Moved> claims = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT cl.id, cl.number IS NOT NULL, "
++                                + "(SELECT l.on_date FROM claim_log l WHERE l.claim_id = cl.id AND l.sheet_id = cl.sheet_id "
++                                + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), "
++                                + "(SELECT l.on_date FROM claim_log l WHERE l.claim_id = cl.id AND l.sheet_id = cl.sheet_id "
++                                + "ORDER BY l.id LIMIT 1), cl.claim_date "
++                                + "FROM claim cl WHERE cl.person_id = ? AND cl.sheet_id = ? ORDER BY cl.list_seq FOR UPDATE")) {
++                    ps.setLong(1, personId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            Date opened = rs.getDate(3);
++                            if (opened == null) {
++                                opened = rs.getDate(4) != null ? rs.getDate(4) : rs.getDate(5);
++                            }
++                            claims.add(new Moved(rs.getLong(1), rs.getBoolean(2), opened.toLocalDate()));
++                        }
++                    }
++                }
++                Map<Long, Long> newIds = new LinkedHashMap<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, opened_by, due_by, due, "
++                                + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
++                                + "corrects, split_from) "
++                                + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, proofs, "
++                                + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from "
++                                + "FROM claim WHERE id = ?",
++                        Statement.RETURN_GENERATED_KEYS)) {
++                    for (Moved m : claims) {
++                        ps.setString(1, to);
++                        ps.setLong(2, newId);
++                        ps.setLong(3, m.id());
++                        ps.executeUpdate();
++                        try (ResultSet keys = ps.getGeneratedKeys()) {
++                            keys.next();
++                            newIds.put(m.id(), keys.getLong(1));
++                        }
++                    }
++                }
++                // Numbers: the other sheet's next, in the order the claims were opened.
++                List<Moved> numbered = new ArrayList<>(claims.stream().filter(Moved::numbered).toList());
++                numbered.sort(java.util.Comparator.comparing(Moved::openedOn).thenComparingLong(Moved::id));
++                Map<String, String> renumbered = new java.util.HashMap<>();
++                for (Moved m : numbered) {
++                    String oldNumber;
++                    LocalDate dueBy;
++                    try (PreparedStatement ps = c.prepareStatement("SELECT number, due_by FROM claim WHERE id = ?")) {
++                        ps.setLong(1, m.id());
++                        try (ResultSet rs = ps.executeQuery()) {
++                            rs.next();
++                            oldNumber = rs.getString(1);
++                            dueBy = rs.getDate(2).toLocalDate();
++                        }
++                    }
++                    String number = ClaimController.nextNumber(c, to, dueBy);
++                    renumbered.put(oldNumber, number);
++                    try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET number = ? WHERE id = ?")) {
++                        ps.setString(1, number);
++                        ps.setLong(2, newIds.get(m.id()));
++                        ps.executeUpdate();
++                    }
++                }
++                // A correction or split names a claim by number: the new number when it came along, none otherwise.
++                for (String column : List.of("corrects", "split_from")) {
++                    for (long id : newIds.values()) {
++                        String named;
++                        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM claim WHERE id = ?")) {
++                            ps.setLong(1, id);
++                            try (ResultSet rs = ps.executeQuery()) {
++                                rs.next();
++                                named = rs.getString(1);
++                            }
++                        }
++                        if (named != null) {
++                            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET " + column + " = ? WHERE id = ?")) {
++                                ps.setString(1, renumbered.get(named));
++                                ps.setLong(2, id);
++                                ps.executeUpdate();
++                            }
++                        }
++                    }
++                }
++                // Logs, comments and tags go with the claims.
++                for (Map.Entry<Long, Long> e : newIds.entrySet()) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) "
++                                    + "SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE claim_id = ? AND sheet_id = ? ORDER BY id")) {
++                        ps.setString(1, to);
++                        ps.setLong(2, e.getValue());
++                        ps.setLong(3, e.getKey());
++                        ps.setString(4, sheet);
++                        ps.executeUpdate();
++                    }
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) "
++                                    + "SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE claim_id = ? AND sheet_id = ? ORDER BY id")) {
++                        ps.setString(1, to);
++                        ps.setLong(2, e.getValue());
++                        ps.setLong(3, e.getKey());
++                        ps.setString(4, sheet);
++                        ps.executeUpdate();
++                    }
++                    try (PreparedStatement ps = c.prepareStatement("SELECT tags FROM claim WHERE id = ?")) {
++                        ps.setLong(1, e.getValue());
++                        try (ResultSet rs = ps.executeQuery()) {
++                            rs.next();
++                            ClaimController.useTags(c, to, rs.getString(1));
++                        }
++                    }
++                }
++
++                // The person leaves this sheet entirely.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    ps.executeUpdate();
++                }
++                for (String sql : List.of(
++                        "DELETE FROM claim WHERE person_id = ?",
++                        "DELETE FROM pool_member WHERE person_id = ?",
++                        "DELETE FROM period_person_total WHERE person_id = ?",
++                        "DELETE FROM statement WHERE person_id = ?",
++                        "DELETE FROM person WHERE id = ?")) {
++                    try (PreparedStatement ps = c.prepareStatement(sql)) {
++                        ps.setLong(1, personId);
++                        ps.executeUpdate();
++                    }
++                }
++
++                Audit.change("PERSON_TRANSFERRED", sheet, user, "name=" + name, "to=" + to);
++                Rollup.audit(c, sheet, user, beforeHere);
++                Audit.change("PERSON_TRANSFERRED", to, user, "name=" + name, "from=" + sheet);
++                Rollup.audit(c, to, user, beforeThere);
++                c.commit();
++                Audit.release();
++                ctx.json(Map.of("id", personId, "toSheet", to, "toId", newId));
++            } catch (RuntimeException | SQLException e) {
++                Audit.discard();
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/watch — the signed-in user starts watching the person,
+      * or stops when they already watch them. Answers the person with {@code watched} for that user.
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index af022b9..29b9a84 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -176,13 +176,17 @@ public final class SheetController {
+     /**
+      * GET /api/sheets/{id}/descendants — the figures of the sheet's descendants (its children, the
+      * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
+-     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}.
++     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; and
++     * the sheet's own live figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}),
++     * which a screen showing the sheet as of a date adds in place of its as-of figures, since the
++     * consolidated figures are always live.
+      */
+     public static void descendants(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         int people = 0;
+         BigDecimal due = BigDecimal.ZERO;
+         BigDecimal overdue = BigDecimal.ZERO;
++        Map<String, Object> self = null;
+         try (Connection c = Database.dataSource().getConnection()) {
+             Set<String> seen = new LinkedHashSet<>();
+             seen.add(sheet);
+@@ -202,6 +206,12 @@ public final class SheetController {
+                     }
+                 }
+                 if (at.equals(sheet)) {
++                    Rollup.Totals t = Rollup.totals(c, at);
++                    Map<String, Object> own = new LinkedHashMap<>();
++                    own.put("people", t.people());
++                    own.put("dueTotal", t.dueTotal().setScale(2).toPlainString());
++                    own.put("overdueTotal", t.overdueTotal().setScale(2).toPlainString());
++                    self = own;
+                     continue;
+                 }
+                 Rollup.Totals t = Rollup.totals(c, at);
+@@ -214,6 +224,7 @@ public final class SheetController {
+         m.put("people", people);
+         m.put("dueTotal", due.setScale(2).toPlainString());
+         m.put("overdueTotal", overdue.setScale(2).toPlainString());
++        m.put("self", self);
+         ctx.json(m);
+     }
+ 
