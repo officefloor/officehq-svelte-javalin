@@ -15,6 +15,7 @@
   import Settings from './Settings.svelte';
   import Holidays from './Holidays.svelte';
   import VoidReasons from './VoidReasons.svelte';
+  import Notes from './Notes.svelte';
   import Templates from './Templates.svelte';
   import Pools from './Pools.svelte';
   import Crews from './Crews.svelte';
@@ -534,6 +535,7 @@
 <Holidays />
 
 <VoidReasons />
+<Notes />
 
 <Templates />
 

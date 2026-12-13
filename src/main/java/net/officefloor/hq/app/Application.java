@@ -127,6 +127,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/delegations", DelegationController::delegate);
             config.routes.get("/api/sheets/{id}/holidays", AsOf.read(HolidayController::list));
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+            config.routes.get("/api/sheets/{id}/notes", AsOf.read(NoteController::list));
+            config.routes.post("/api/sheets/{id}/notes", NoteController::add);
             config.routes.get("/api/sheets/{id}/void-reasons", AsOf.read(VoidReasonController::list));
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{id}/periods", AsOf.read(PeriodController::list));
