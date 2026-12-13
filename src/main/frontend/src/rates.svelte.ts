@@ -3,7 +3,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { gradeOn, gradeOf, people, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
-import { settings, floorOn, latePctOn, graceOn } from './settings.svelte';
+import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
  *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
@@ -137,9 +137,12 @@ function roundDate(c: Claim): string {
   return corrected?.date ?? c.date;
 }
 
-/** Whether a claim's live figures round half up: it rounds by a date before the sheet's policy date
- *  (the sheet's today when blank); otherwise they round half to even. */
+/** Whether a claim's live figures round half up: as the sheet's rounding mode in force on the date it
+ *  rounds by says; with none in force, when that date is before the sheet's policy date (the sheet's
+ *  today when blank); otherwise they round half to even. */
 function roundsHalfUp(c: Claim): boolean {
+  const mode = roundingOn(roundDate(c));
+  if (mode !== '') return mode === 'half-up';
   return roundDate(c) < (settings.policyDate || session.today);
 }
 

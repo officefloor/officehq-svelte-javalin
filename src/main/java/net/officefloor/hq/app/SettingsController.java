@@ -36,6 +36,7 @@ public final class SettingsController {
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern PCT = Pattern.compile("\\d{1,4}(\\.\\d{1,2})?");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
+    private static final Pattern ROUNDING = Pattern.compile("half-up|half-even");
 
     private SettingsController() {
     }
@@ -93,6 +94,8 @@ public final class SettingsController {
         }
         m.put("gradeProofThreshold", gradeProofThreshold);
         m.put("latePct", h.latePct(today).setScale(2).toPlainString());
+        String rounding = h.on("rounding", today);
+        m.put("rounding", rounding == null ? "" : rounding);
         BigDecimal threshold = h.proofThreshold(today);
         m.put("proofThreshold", threshold == null ? null : threshold.setScale(2).toPlainString());
         BigDecimal noteThreshold = h.noteThreshold(today);
@@ -122,7 +125,7 @@ public final class SettingsController {
         m.put("parent", parent == null ? "" : parent);
         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
         Map<String, Object> dated = new LinkedHashMap<>();
-        List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct"));
+        List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct", "rounding"));
         for (String grade : GRADES) {
             datedShown.add("grace-" + grade);
         }
@@ -201,6 +204,8 @@ public final class SettingsController {
             keys.add(new DatedKey("proof-threshold-" + grade, "proof-threshold-" + grade, LIMIT,
                     "The proof threshold of grade " + grade + " must be 0.00 or more, with up to two decimals", true));
         }
+        keys.add(new DatedKey("rounding", "rounding", ROUNDING,
+                "The rounding mode must be half-up or half-even", false));
         keys.add(new DatedKey("noteThreshold", "note-threshold", LIMIT,
                 "The note threshold must be 0.00 or more, with up to two decimals", true));
         return keys;
@@ -291,6 +296,7 @@ public final class SettingsController {
                     throw new BadRequestResponse(k.error());
                 }
                 value = k.money() ? new BigDecimal(text).setScale(2).toPlainString()
+                        : k.pattern() == ROUNDING ? text
                         : String.valueOf(Integer.parseInt(text));
             }
             String fromText = text(body.get(k.field() + "From"));
@@ -361,7 +367,7 @@ public final class SettingsController {
                 // no claim already made; the clerk limit moves no figure.
                 String key = save.k().key();
                 boolean moves = key.equals("floor") || key.equals("cap") || key.equals("late-pct")
-                        || key.startsWith("grace-");
+                        || key.equals("rounding") || key.startsWith("grace-");
                 Rollup.Snapshot before = moves ? Rollup.before(c, sheet) : null;
                 LocalDate from = save.from() != null ? save.from() : today;
                 try (PreparedStatement ps = c.prepareStatement(
@@ -677,6 +683,15 @@ public final class SettingsController {
         BigDecimal noteThreshold(LocalDate date) {
             String v = on("note-threshold", date);
             return v == null ? null : new BigDecimal(v);
+        }
+
+        /**
+         * The rounding mode in force on a date (a claim's live figures round by it), or null when none
+         * is: such a claim rounds as the policy date says.
+         */
+        java.math.RoundingMode rounding(LocalDate date) {
+            String v = on("rounding", date);
+            return v == null ? null : v.equals("half-up") ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN;
         }
 
         /** The cap in force on a date, or null when there is none: a person's due-total is at most this figure. */

@@ -1884,13 +1884,23 @@ public final class ClaimController {
     }
 
     /**
+     * How a claim rounds its live figures: by the sheet's rounding mode in force on the date it rounds by,
+     * or, with none in force then, as the policy date says.
+     */
+    static RoundingMode rounding(SettingsController.History settings, LocalDate policyDate, LocalDate roundDate) {
+        RoundingMode set = settings.rounding(roundDate);
+        return set != null ? set : rounding(policyDate, roundDate);
+    }
+
+    /**
      * A claim's rate figure: amount × the grade's rate on its date, rounded as the policy date says for
      * {@code roundDate}; null with no rate. It is not floored: the floor is applied last, after the late
      * charge (see {@link #dueOf}). A statement binds this figure.
      */
     static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date,
             LocalDate roundDate) throws SQLException {
-        return liveDue(pct(c, sheet, grade, date), amount, rounding(SettingsController.policyDate(c, sheet), roundDate));
+        return liveDue(pct(c, sheet, grade, date), amount,
+                rounding(SettingsController.history(c, sheet), SettingsController.policyDate(c, sheet), roundDate));
     }
 
     /** As {@link #liveDue(Connection, String, String, BigDecimal, LocalDate, LocalDate)}, from the rate and rounding. */
@@ -1942,7 +1952,7 @@ public final class ClaimController {
 
         /** How a claim rounding by {@code roundDate} rounds. */
         RoundingMode rounding(LocalDate roundDate) {
-            return ClaimController.rounding(policyDate, roundDate);
+            return ClaimController.rounding(settings, policyDate, roundDate);
         }
     }
 

@@ -32,8 +32,8 @@ const NO_GRADE_PROOF_THRESHOLD: GradeProofThreshold = { A: null, B: null, C: nul
 
 /** The values recorded of a dated setting, oldest from-date first; a null value is one cleared (the starting value). */
 export type DatedValues = { from: string; value: string | null }[];
-type Dated = { floor: DatedValues; 'late-pct': DatedValues; 'grace-A': DatedValues; 'grace-B': DatedValues; 'grace-C': DatedValues };
-const NO_DATED: Dated = { floor: [], 'late-pct': [], 'grace-A': [], 'grace-B': [], 'grace-C': [] };
+type Dated = { floor: DatedValues; 'late-pct': DatedValues; rounding: DatedValues; 'grace-A': DatedValues; 'grace-B': DatedValues; 'grace-C': DatedValues };
+const NO_DATED: Dated = { floor: [], 'late-pct': [], rounding: [], 'grace-A': [], 'grace-B': [], 'grace-C': [] };
 
 /** The actions of the permission matrix. */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
@@ -43,7 +43,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
 export type Permissions = Record<PermAction, string>;
 const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
 
-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; parent: string };
+type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; parent: string };
 
 /** Every value is the one in force on the sheet's today.
  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
@@ -52,14 +52,15 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
  *  its date a claim is due by (14 until it is set), for a grade without terms of its own in `gradeTerms`; `gradeGrace` is the grace days of each grade (null: none); `gradeProofThreshold` is the proof threshold of each grade (null: it follows `proofThreshold`); a claim's due-by is fixed when it is created; `latePct` is the two-decimal percent of its figure an
  *  overdue claim gains for every full 30 days overdue (0.00 until it is set); `policyDate` is the
  *  yyyy-mm-dd date before which a claim's live figures round half up (half to even on or after it),
- *  or '' when blank: then it is the sheet's today; `periodNumberingFrom` is the yyyy-mm-dd date from
+ *  or '' when blank: then it is the sheet's today; `rounding` is the rounding mode in force (half-up or
+ *  half-even; '' for none), which a claim with one in force on the date it rounds by rounds by instead; `periodNumberingFrom` is the yyyy-mm-dd date from
  *  which (while the sheet's today is on or after it) a claim opened is numbered within its period, or
  *  '' when off; `proofThreshold` is the two-decimal figure above which a claim's due needs a proof before
  *  it is settled or approved (the one in force on the claim's date counts), or null when there is none;
  *  `noteThreshold` likewise the figure above which a claim's due needs a note before it is opened;
  *  `entryDate` is the yyyy-mm-dd date a new claim takes when none is given (in place of the sheet's
  *  today), or '' when off. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, policyDate: '', periodNumberingFrom: '', graceDays: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, latePct: DEFAULT_LATE_PCT, rounding: '', policyDate: '', periodNumberingFrom: '', graceDays: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
 
 /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
 function inForceOn(values: DatedValues, date: string, start: string): string {
@@ -71,6 +72,15 @@ function inForceOn(values: DatedValues, date: string, start: string): string {
 /** The floor in force on a date (a claim's: on its date). */
 export function floorOn(date: string): string {
   return inForceOn(settings.dated.floor, date, DEFAULT_FLOOR);
+}
+
+/** The rounding modes a sheet may set. */
+export const ROUNDING_MODES = ['half-up', 'half-even'] as const;
+export type RoundingMode = (typeof ROUNDING_MODES)[number];
+
+/** The rounding mode in force on a date (a claim's: the date it rounds by), or '' when none is. */
+export function roundingOn(date: string): RoundingMode | '' {
+  return inForceOn(settings.dated.rounding ?? [], date, '') as RoundingMode | '';
 }
 
 /** The late percent in force on a date (a claim's: on its date). */
@@ -112,6 +122,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeGrace = { ...NO_GRADE_GRACE };
     settings.gradeProofThreshold = { ...NO_GRADE_PROOF_THRESHOLD };
     settings.latePct = DEFAULT_LATE_PCT;
+    settings.rounding = '';
     settings.policyDate = '';
     settings.periodNumberingFrom = '';
     settings.graceDays = '';
@@ -138,6 +149,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.gradeGrace = s.gradeGrace;
     settings.gradeProofThreshold = s.gradeProofThreshold;
     settings.latePct = s.latePct;
+    settings.rounding = s.rounding;
     settings.policyDate = s.policyDate;
     settings.periodNumberingFrom = s.periodNumberingFrom;
     settings.graceDays = s.graceDays;
@@ -177,7 +189,7 @@ export async function delegate(user: string, from: string, to: string): Promise<
 }
 
 /** The settings that carry a figure: each is recorded from a from-date (`<key>From`, blank: the sheet's today). */
-export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'latePct', 'proofThreshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'noteThreshold'] as const;
+export const DATED_KEYS = ['clerkLimit', 'floor', 'cap', 'terms', 'terms-A', 'terms-B', 'terms-C', 'grace-A', 'grace-B', 'grace-C', 'latePct', 'proofThreshold', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'noteThreshold', 'rounding'] as const;
 export type DatedKey = (typeof DATED_KEYS)[number];
 
 /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
@@ -200,6 +212,7 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
     settings.gradeGrace = r.gradeGrace;
     settings.gradeProofThreshold = r.gradeProofThreshold;
     settings.latePct = r.latePct;
+    settings.rounding = r.rounding;
     settings.policyDate = r.policyDate;
     settings.periodNumberingFrom = r.periodNumberingFrom;
     settings.graceDays = r.graceDays;
