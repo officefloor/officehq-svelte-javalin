@@ -14,7 +14,10 @@
     /** The figure the last statement bound this claim to (null when that was n/a). */
     statedDue: string | null;
     /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
-    corrects: string | null };
+    corrects: string | null;
+    /** The due-by (YYYY-MM-DD), fixed when the claim was created from the terms of its person's grade
+     *  in force on its date (else the sheet's terms); later changes to the terms or its date leave it. */
+    dueBy: string };
 
   /** An OPEN or PENDING claim: it goes overdue, bears the late charge, and a hold takes it out. */
   export function isOpen(claim: Claim): boolean {
@@ -26,15 +29,14 @@
     return isOpen(claim) || claim.status === 'SETTLED';
   }
 
-  /** A claim's due-by (YYYY-MM-DD): its date plus the sheet's terms in days. */
-  export function dueBy(claim: Claim, terms: number): string {
-    const [y, m, d] = claim.date.split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
+  /** A claim's due-by (YYYY-MM-DD), as fixed when it was created. */
+  export function dueBy(claim: Claim): string {
+    return claim.dueBy;
   }
 
   /** A claim is overdue when it is OPEN or PENDING and its due-by is before the sheet's today. */
-  export function overdue(claim: Claim, terms: number, today: string | null): boolean {
-    return isOpen(claim) && today !== null && dueBy(claim, terms) < today;
+  export function overdue(claim: Claim, today: string | null): boolean {
+    return isOpen(claim) && today !== null && dueBy(claim) < today;
   }
 
   /**
@@ -51,8 +53,8 @@
     return claim.corrects !== null ? due : Math.max(due, cents(floor));
   }
 
-  /** What an overdue claim's late charge follows: the terms, the sheet's today and its late percent. */
-  export type Late = { terms: number; today: string | null; latePct: string };
+  /** What an overdue claim's late charge follows: the sheet's today and its late percent. */
+  export type Late = { today: string | null; latePct: string };
 
   /**
    * How a claim's live figures round: half up when dated before the policy date (blank: the sheet's
@@ -77,8 +79,8 @@
    */
   export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
     // a correction never gains a late charge
-    if (claim.corrects !== null || !overdue(claim, late.terms, late.today) || late.today === null) return 0;
-    const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
+    if (claim.corrects !== null || !overdue(claim, late.today) || late.today === null) return 0;
+    const periods = Math.floor(daysBetween(dueBy(claim), late.today) / 30);
     return periods * dueCents(figure, late.latePct, rounding);
   }
 
@@ -104,7 +106,6 @@
     claims,
     rateFor,
     floor,
-    terms,
     latePct,
     today,
     policyDate,
@@ -122,8 +123,6 @@
     rateFor: (date: string) => string | null;
     /** The sheet's floor: no live due is below it. */
     floor: string;
-    /** The sheet's terms in days: a claim is due by its date plus these. */
-    terms: number;
     /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
     latePct: string;
     /** The sheet's today (YYYY-MM-DD). */
@@ -179,7 +178,7 @@
 
   function due(claim: Claim): string {
     const rounding = roundingOf(claim, policyDate, today, correctedDate);
-    const due = claimDueNowCents(claim, rateFor(claim.date), floor, { terms, today, latePct }, rounding);
+    const due = claimDueNowCents(claim, rateFor(claim.date), floor, { today, latePct }, rounding);
     return due === null ? 'n/a' : formatCents(due);
   }
 
@@ -346,8 +345,8 @@
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
-      <span>Due by <span data-testid="claim-due-by">{dueBy(claim, terms)}</span></span>
-      <span>Overdue <span data-testid="claim-overdue">{overdue(claim, terms, today) ? 'yes' : 'no'}</span></span>
+      <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
+      <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today) ? 'yes' : 'no'}</span></span>
       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>

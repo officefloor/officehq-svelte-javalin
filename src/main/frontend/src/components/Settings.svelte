@@ -12,7 +12,12 @@
     policyDate: string;
     /** Period numbering from (YYYY-MM-DD; '' when off). While set and the sheet's today is on or
      *  after it, a claim opened is numbered within its period (P2-1; X-1 for no period). */
-    periodNumberingFrom: string };
+    periodNumberingFrom: string;
+    /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
+    gradeTerms: Record<string, string> };
+
+  /** The grades that may have terms of their own. */
+  const GRADES = ['A', 'B', 'C'] as const;
 </script>
 
 <script lang="ts">
@@ -36,7 +41,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '' });
+    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' } });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -58,6 +63,9 @@
   let policyDateTyped = $state(false);
   let periodNumberingFrom = $state('');
   let periodNumberingFromTyped = $state(false);
+  /** Each grade's own terms as typed, and which were touched since the last load or save. */
+  let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
+  let gradeTermsTyped = $state<Record<string, boolean>>({});
   let settingsError = $state('');
   let settingsSaving = $state(false);
 
@@ -82,6 +90,8 @@
         clerkLimitTyped = false;
         floorTyped = false;
         termsTyped = false;
+        gradeTerms = { ...loaded.gradeTerms };
+        gradeTermsTyped = {};
         onsettings(loaded);
       })
       .catch(() => (loadError = 'The settings could not be loaded.'));
@@ -130,6 +140,16 @@
       settingsError = 'Terms are a whole number of days, 0 or more, or blank for 14.';
       return;
     }
+    const gradeValues: Record<string, string> = {};
+    for (const grade of GRADES) {
+      if (!gradeTermsTyped[grade]) continue;
+      const value = (gradeTerms[grade] ?? '').trim();
+      if (value !== '' && !/^\d{1,4}$/.test(value)) {
+        settingsError = `Terms for grade ${grade} are a whole number of days, 0 or more, or blank for the sheet's terms.`;
+        return;
+      }
+      gradeValues[grade] = value;
+    }
     const lateValue = latePct.trim();
     if (latePctTyped && lateValue !== '' && !validRate(lateValue)) {
       settingsError = 'A late percent is 0.00 or more with up to two decimals, or blank for 0.00.';
@@ -154,7 +174,10 @@
         latePct: latePctTyped ? lateValue : null,
         policyDate: policyDateTyped ? policyValue : null,
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
+        gradeTerms: gradeValues,
       });
+      gradeTerms = { ...settings.gradeTerms };
+      gradeTermsTyped = {};
       policyDate = settings.policyDate;
       policyDateTyped = false;
       periodNumberingFrom = settings.periodNumberingFrom;
@@ -219,6 +242,21 @@
         }}
       />
     </label>
+    {#each GRADES as grade (grade)}
+      <label>
+        Terms for grade {grade} (days)
+        <input
+          data-testid="setting-terms-{grade}"
+          placeholder="blank: the sheet's terms"
+          bind:value={gradeTerms[grade]}
+          onfocus={() => (gradeTermsTyped[grade] = true)}
+          oninput={() => {
+            settingsError = '';
+            gradeTermsTyped[grade] = true;
+          }}
+        />
+      </label>
+    {/each}
     <label>
       Late percent
       <input
@@ -264,6 +302,10 @@
   <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</strong></p>
   <p>Floor now <strong data-testid="setting-floor-current">{settings.floor}</strong></p>
   <p>Terms now <strong data-testid="setting-terms-current">{settings.terms}</strong> days</p>
+  {#each GRADES as grade (grade)}
+    <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{settings.gradeTerms[grade] ?? ''}</strong>
+      {settings.gradeTerms[grade] ? 'days' : "(the sheet's terms)"}</p>
+  {/each}
   <p>Late percent now <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>

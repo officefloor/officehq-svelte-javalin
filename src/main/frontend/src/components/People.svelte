@@ -34,8 +34,6 @@
   let periods = $state<Period[]>([]);
   /** The sheet's floor: no live due is below it (given by the settings once loaded). */
   let floor = $state('1.00');
-  /** The sheet's terms in days: a claim is due by its date plus these. */
-  let terms = $state(14);
   /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
   let latePct = $state('0.00');
   /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
@@ -60,7 +58,7 @@
   function claimDue(person: Person, c: Claim): number | null {
     const rounding = roundingOf(c, policyDate, session.today,
       (number) => person.claims.find((other) => other.number === number)?.date ?? null);
-    return claimDueNowCents(c, personRateOn(person, c.date), floor, { terms, today: session.today, latePct }, rounding);
+    return claimDueNowCents(c, personRateOn(person, c.date), floor, { today: session.today, latePct }, rounding);
   }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
@@ -109,7 +107,7 @@
 
   /** A person's overdue claims that count: OPEN, counting live, and due by before today. */
   function overdueClaims(person: Person): Claim[] {
-    return person.claims.filter((c) => countsLive(person, c) && overdue(c, terms, session.today));
+    return person.claims.filter((c) => countsLive(person, c) && overdue(c, session.today));
   }
 
   /** The due in cents of a person's overdue claims that count (a claim with no figure adds nothing). */
@@ -508,7 +506,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; terms = loaded.terms; latePct = loaded.latePct; policyDate = loaded.policyDate; }} />
+  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; latePct = loaded.latePct; policyDate = loaded.policyDate; }} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
@@ -575,7 +573,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {latePct} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} />
         </li>
       {/each}
     </ul>

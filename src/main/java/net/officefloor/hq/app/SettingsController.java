@@ -12,7 +12,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -23,6 +25,9 @@ import java.util.regex.Pattern;
  * floor (two decimals; 1.00 to start with): a claim's live due is at least the floor. And the terms
  * (whole days; 14 to start with): a claim is due by its date plus the terms. And the late percent
  * (two decimals; 0.00 to start with): an overdue claim gains it of its figure every full 30 days.
+ * And the terms per grade (whole days, or blank): a claim of a person whose grade has its own terms
+ * is due by its date plus those; a grade without them uses the sheet's terms. A claim's due-by is
+ * fixed when it is created.
  */
 public final class SettingsController {
 
@@ -34,6 +39,7 @@ public final class SettingsController {
     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     static final int DEFAULT_TERMS = 14;
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+    static final List<String> GRADES = List.of("A", "B", "C");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
 
     private SettingsController() {
@@ -44,15 +50,16 @@ public final class SettingsController {
 
     /** The settings to save; a key left null is not saved (and not recorded). */
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-            String periodNumberingFrom) {
+            String periodNumberingFrom, Map<String, String> gradeTerms) {
     }
 
     public record Role(String user, String role) {
     }
 
     /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms, the late percent. */
+    /** {@code gradeTerms}: each grade's own terms in days ("" when it uses the sheet's terms). */
     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
-            String policyDate, String periodNumberingFrom) {
+            String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms) {
     }
 
     public static void get(Context ctx) throws SQLException {
@@ -130,6 +137,25 @@ public final class SettingsController {
             }
         }
         LocalDate numberingFrom = numberingDate;
+        // each grade's own terms to save, in grade order; null: blank, the grade uses the sheet's terms
+        Map<String, Integer> gradeTerms = new LinkedHashMap<>();
+        Map<String, String> gradeForm = form == null || form.gradeTerms() == null ? Map.of() : form.gradeTerms();
+        for (String grade : GRADES) {
+            String text = gradeForm.get(grade);
+            if (text == null) {
+                continue;
+            }
+            text = text.trim();
+            if (!text.isEmpty() && !TERMS.matcher(text).matches()) {
+                throw new BadRequestResponse("Terms for grade " + grade + " are a whole number of days, 0 or more, or blank");
+            }
+            gradeTerms.put(grade, text.isEmpty() ? null : Integer.valueOf(text));
+        }
+        for (String grade : gradeForm.keySet()) {
+            if (!GRADES.contains(grade)) {
+                throw new BadRequestResponse("A grade is A, B or C");
+            }
+        }
         // a blank late percent takes its default
         BigDecimal latePct = lateText == null ? null
                 : lateText.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(lateText).setScale(2);
@@ -167,6 +193,25 @@ public final class SettingsController {
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, user, "key=terms", "value=" + terms);
+            }
+            for (Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, e.getKey());
+                    ps.executeUpdate();
+                }
+                if (e.getValue() != null) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO grade_terms (sheet_id, grade, terms) VALUES (?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.setInt(3, e.getValue());
+                        ps.executeUpdate();
+                    }
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=terms-" + e.getKey(),
+                        "value=" + (e.getValue() == null ? "" : e.getValue()));
             }
             if (latePct != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET late_pct = ? WHERE id = ?")) {
@@ -261,6 +306,27 @@ public final class SettingsController {
         }
     }
 
+    /** Each grade's own terms in days, by grade; a grade without them is not in the map. */
+    static Map<String, Integer> gradeTerms(Connection c, String sheet) throws SQLException {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, terms FROM grade_terms WHERE sheet_id = ? ORDER BY grade")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString(1), rs.getInt(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The terms in days for a claim of a person of this grade: the grade's own, else the sheet's (also for a null grade). */
+    static int termsFor(Connection c, String sheet, String grade) throws SQLException {
+        Integer own = grade == null ? null : gradeTerms(c, sheet).get(grade);
+        return own != null ? own : terms(c, sheet);
+    }
+
     /** The user's role on the sheet: clerk unless set otherwise. */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -297,10 +363,15 @@ public final class SettingsController {
         BigDecimal limit = clerkLimit(c, sheet);
         LocalDate policy = policyDateSet(c, sheet);
         LocalDate numbering = periodNumberingFrom(c, sheet);
+        Map<String, Integer> own = gradeTerms(c, sheet);
+        Map<String, String> gradeTerms = new LinkedHashMap<>();
+        for (String grade : GRADES) {
+            gradeTerms.put(grade, own.containsKey(grade) ? String.valueOf(own.get(grade)) : "");
+        }
         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
                 floor(c, sheet).toPlainString(), terms(c, sheet),
                 latePct(c, sheet).toPlainString(), policy == null ? "" : policy.toString(),
-                numbering == null ? "" : numbering.toString());
+                numbering == null ? "" : numbering.toString(), gradeTerms);
     }
 
     private static String sheetId(Context ctx) {
