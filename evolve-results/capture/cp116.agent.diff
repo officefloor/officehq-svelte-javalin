@@ -1,0 +1,126 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 44a790be..240d4419 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -979,7 +979,7 @@
+     pasteAdded = null;
+     pasting = true;
+     try {
+-      const result = await postJson<{ added: number }>(
++      const result = await postJson<{ added: number; updated: number }>(
+         `/api/sheets/${encodeURIComponent(sheet)}/paste-claims`, { text: pasteText });
+       people = await getJson<Person[]>(base);
+       pasteAdded = result.added;
+@@ -1000,19 +1000,26 @@
+   let importing = $state(false);
+   /** How many people the last import added; null while one runs or before any. */
+   let importAdded = $state<number | null>(null);
++  /** How many people on the sheet the last import updated; null while one runs or before any. */
++  let importUpdated = $state<number | null>(null);
+ 
+-  /** Import lines of name,grade,terms,contact: a person per line, all or none. */
++  /**
++   * Import lines of name,grade,terms,contact, all or none: a line naming a person on the sheet
++   * updates them, any other adds a person.
++   */
+   async function importPeople(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (importing) return;
+     importError = '';
+     importAdded = null;
++    importUpdated = null;
+     importing = true;
+     try {
+-      const result = await postJson<{ added: number }>(
++      const result = await postJson<{ added: number; updated: number }>(
+         `/api/sheets/${encodeURIComponent(sheet)}/import-people`, { text: importText });
+       people = await getJson<Person[]>(base);
+       importAdded = result.added;
++      importUpdated = result.updated;
+     } catch (err) {
+       importError =
+         err instanceof HttpError && err.status === 409
+@@ -1140,7 +1147,12 @@
+       <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+     </label>
+     <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
+-    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span></p>{/if}
++    {#if importAdded !== null}
++      <p>
++        Added <span data-testid="import-added">{importAdded}</span>, updated
++        <span data-testid="import-updated">{importUpdated}</span>
++      </p>
++    {/if}
+     {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
+   </form>
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index da77c99a..14bfa711 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -141,15 +141,18 @@ public final class PersonController {
+     public record ImportForm(String text) {
+     }
+ 
+-    /** How many people an import added. */
+-    public record ImportResult(int added) {
++    /** How many people an import added, and how many it updated. */
++    public record ImportResult(int added, int updated) {
+     }
+ 
+     /**
+      * Import lines of {@code name,grade,terms,contact} (terms and contact may be absent or blank;
+      * blank lines are skipped): every line is checked first by the person form's rules, and a name
+      * or contact repeated within the paste refuses it as one already in use would; when any line
+-     * fails nothing is added, otherwise each person is added in order as the form adds them.
++     * fails nothing is imported. Otherwise, in order, a line whose name matches a person on the
++     * sheet (by name or alias) updates them as the person form saves them — grade from the sheet's
++     * today, terms and contact set when the line gives them — and every other line adds a person
++     * as the form adds them.
+      */
+     public static void importPeople(Context ctx) throws SQLException {
+         String user = SessionController.user(ctx);
+@@ -185,15 +188,36 @@ public final class PersonController {
+         }
+         Audit.deferred(() -> Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
++            // each line in order: a name matching a person (by name or alias) updates them as the
++            // form would save them; any other line adds, as the form adds; a refusal rolls back all
++            Set<Long> matched = new java.util.HashSet<>();
++            int added = 0;
++            int updated = 0;
+             for (ValidForm form : checked) {
+-                requireUniqueName(c, sheet, form.name(), null);
+-                requireUniqueInTree(c, sheet, form.name());
+-                requireUniqueContact(c, sheet, form.contact(), null);
+-            }
+-            for (ValidForm form : checked) {
+-                insert(c, sheet, user, form);
++                Long id = idByName(c, sheet, form.name());
++                if (id == null) {
++                    requireUniqueInTree(c, sheet, form.name());
++                    insert(c, sheet, user, form);
++                    added++;
++                    continue;
++                }
++                if (!matched.add(id)) {
++                    throw nameInUse();
++                }
++                Person current = person(c, sheet, id);
++                requireUniqueInTree(c, sheet, current.name());
++                if (PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), "", current.aliases())) {
++                    throw nameInUse();
++                }
++                ValidForm edit = new ValidForm(current.name(), form.grade(), null, current.version(),
++                        form.terms() != null ? form.terms() : current.terms(),
++                        form.contact() != null ? form.contact() : current.contact());
++                if (save(c, sheet, user, current, edit) == null) {
++                    throw new ConflictResponse("Someone else saved " + current.name() + " meanwhile");
++                }
++                updated++;
+             }
+-            ctx.status(201).json(new ImportResult(checked.size()));
++            ctx.status(201).json(new ImportResult(added, updated));
+         }));
+     }
+ 
