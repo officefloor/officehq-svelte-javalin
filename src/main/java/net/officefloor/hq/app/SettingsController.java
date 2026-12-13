@@ -44,6 +44,9 @@ import java.util.regex.Pattern;
  * this sheet takes the parent's rate for it, then the parent's parent's, up to three levels up (see
  * {@link RateController#rateOn}). The parent must be a sheet that exists, not the sheet itself, and not a
  * sheet that has this sheet as an ancestor.
+ * <p>
+ * And the fiscal year start month (1 to 12; 1 unless set, not dated): a fiscal year FY&lt;yyyy&gt; runs
+ * from the first of that month in calendar year yyyy for twelve months.
  */
 public final class SettingsController {
 
@@ -59,6 +62,7 @@ public final class SettingsController {
     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     static final int DEFAULT_TERMS = 14;
+    static final int DEFAULT_FISCAL_START_MONTH = 1;
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
     static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
@@ -134,7 +138,7 @@ public final class SettingsController {
     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth) {
     }
 
     public record Role(String user, String role) {
@@ -146,7 +150,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap,
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
-            Map<String, String> gradeProofThreshold, String pot, String parent) {
+            Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -222,6 +226,14 @@ public final class SettingsController {
             throw new BadRequestResponse("A pot is an amount of 0.00 or more with up to two decimals, or blank");
         }
         BigDecimal pot = potText == null || potText.isEmpty() ? null : new BigDecimal(potText).setScale(2);
+        // the fiscal year start month: 1 to 12; blank takes its default (1)
+        String fiscalText = form == null || form.fiscalStartMonth() == null ? null : form.fiscalStartMonth().trim();
+        if (fiscalText != null && !fiscalText.isEmpty() && (!fiscalText.matches("\\d{1,2}")
+                || Integer.parseInt(fiscalText) < 1 || Integer.parseInt(fiscalText) > 12)) {
+            throw new BadRequestResponse("The fiscal year start month is a whole number from 1 to 12");
+        }
+        Integer fiscalStartMonth = fiscalText == null ? null
+                : fiscalText.isEmpty() ? DEFAULT_FISCAL_START_MONTH : Integer.valueOf(fiscalText);
         String termsText = form == null || form.terms() == null ? null : form.terms().trim();
         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
@@ -457,6 +469,14 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, user, "key=pot",
                         "value=" + (pot == null ? "" : pot.toPlainString()));
             }
+            if (fiscalStartMonth != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                    ps.setInt(1, fiscalStartMonth);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, user, "key=fiscal-start-month", "value=" + fiscalStartMonth);
+            }
             if (capText != null) {
                 record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), fromGiven, today);
             }
@@ -606,6 +626,16 @@ public final class SettingsController {
                 }
                 int v = rs.getInt(1);
                 return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** The sheet's fiscal year start month (1 to 12; 1 unless set). */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : DEFAULT_FISCAL_START_MONTH;
             }
         }
     }
@@ -812,7 +842,7 @@ public final class SettingsController {
                 grace == null ? "" : String.valueOf(grace),
                 noteThreshold == null ? "" : noteThreshold.toPlainString(),
                 entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
-                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent);
+                pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet));
     }
 
     /** Every dated setting's recorded values, by key, oldest from-date first. */

@@ -133,37 +133,85 @@ public final class PeriodController {
             if (to.isBefore(from)) {
                 throw new BadRequestResponse("The to-date is before the from-date");
             }
-            List<Period> existing = periods(c, sheet);
-            int made = 0;
-            for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
-                String name = m.toString();
-                LocalDate first = m.atDay(1);
-                LocalDate last = m.atEndOfMonth();
-                boolean clash = false;
-                for (Period p : existing) {
-                    if (p.name().equalsIgnoreCase(name)
-                            || (!first.isAfter(LocalDate.parse(p.to())) && !last.isBefore(LocalDate.parse(p.from())))) {
-                        clash = true;
-                        break;
-                    }
-                }
-                if (clash) {
-                    continue;
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, name);
-                    ps.setDate(3, Date.valueOf(first));
-                    ps.setDate(4, Date.valueOf(last));
-                    ps.executeUpdate();
-                }
-                Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
-                existing.add(new Period(0, name, first.toString(), last.toString(), false, null, new LinkedHashMap<>(), false));
-                made++;
-            }
+            int made = generateMonths(c, sheet, user, YearMonth.from(from), YearMonth.from(to));
             ctx.json(new Generated(made, periods(c, sheet)));
         });
+    }
+
+    /**
+     * Make one period per calendar month from the first month to the last, each from the first to the
+     * last day of its month and named yyyy-mm, leaving out a month whose name is already a period or
+     * whose days overlap one; returns how many were made. The caller holds the sheet's period lock.
+     */
+    private static int generateMonths(Connection c, String sheet, String user, YearMonth firstMonth, YearMonth lastMonth)
+            throws SQLException {
+        List<Period> existing = periods(c, sheet);
+        int made = 0;
+        for (YearMonth m = firstMonth; !m.isAfter(lastMonth); m = m.plusMonths(1)) {
+            String name = m.toString();
+            LocalDate first = m.atDay(1);
+            LocalDate last = m.atEndOfMonth();
+            boolean clash = false;
+            for (Period p : existing) {
+                if (p.name().equalsIgnoreCase(name)
+                        || (!first.isAfter(LocalDate.parse(p.to())) && !last.isBefore(LocalDate.parse(p.from())))) {
+                    clash = true;
+                    break;
+                }
+            }
+            if (clash) {
+                continue;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setDate(3, Date.valueOf(first));
+                ps.setDate(4, Date.valueOf(last));
+                ps.executeUpdate();
+            }
+            Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
+            existing.add(new Period(0, name, first.toString(), last.toString(), false, null, new LinkedHashMap<>(), false));
+            made++;
+        }
+        return made;
+    }
+
+    public record FiscalYearForm(String year) {
+    }
+
+    /**
+     * Generate a fiscal year's twelve monthly periods exactly as {@link #generate} does: the fiscal
+     * year FY&lt;yyyy&gt; starts on the first of the sheet's fiscal start month in calendar year yyyy. A
+     * blank year is the fiscal year the sheet's today falls in; anything but a four-digit year is
+     * refused (400).
+     */
+    public static void generateFiscalYear(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        FiscalYearForm form = ctx.bodyAsClass(FiscalYearForm.class);
+        String yearText = form == null || form.year() == null ? "" : form.year().trim();
+        if (!yearText.isEmpty() && !yearText.matches("\\d{4}")) {
+            throw new BadRequestResponse("A fiscal year is a four-digit year (YYYY)");
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
+            int startMonth = SettingsController.fiscalStartMonth(c, sheet);
+            int year = yearText.isEmpty() ? fiscalYear(SheetController.today(c, sheet), startMonth)
+                    : Integer.parseInt(yearText);
+            YearMonth first = YearMonth.of(year, startMonth);
+            int made = generateMonths(c, sheet, user, first, first.plusMonths(11));
+            ctx.json(new Generated(made, periods(c, sheet)));
+        });
+    }
+
+    /** The fiscal year (by the calendar year its first day falls in) that a date falls in. */
+    static int fiscalYear(LocalDate date, int startMonth) {
+        return date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
     }
 
     /**

@@ -21,6 +21,9 @@
     graceDays: string;
     /** The pot ("10.00"; '' when blank: none), not dated: each balanced pool's members share it. */
     pot: string;
+    /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
+     *  from the first of that month in calendar year yyyy for twelve months. */
+    fiscalStartMonth: number;
     /** The parent sheet's id ('' when none), not dated: a grade with no rate in force on a date on
      *  this sheet takes the parent's rate for it (then its parent's, up to three levels up). */
     parent: string;
@@ -107,7 +110,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -135,6 +138,8 @@
   let graceDaysTyped = $state(false);
   let pot = $state('');
   let potTyped = $state(false);
+  let fiscalStartMonth = $state('');
+  let fiscalStartMonthTyped = $state(false);
   let parent = $state('');
   let parentTyped = $state(false);
   let cap = $state('');
@@ -198,6 +203,8 @@
         graceDaysTyped = false;
         pot = loaded.pot;
         potTyped = false;
+        fiscalStartMonth = String(loaded.fiscalStartMonth);
+        fiscalStartMonthTyped = false;
         parent = loaded.parent;
         parentTyped = false;
         cap = loaded.cap;
@@ -336,6 +343,11 @@
       settingsError = 'A pot is an amount of 0.00 or more with up to two decimals, or blank for none.';
       return;
     }
+    const fiscalValue = fiscalStartMonth.trim();
+    if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
+      settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
+      return;
+    }
     const capValue = cap.trim();
     if (capTyped && capValue !== '' && !/^\d+(\.\d{1,2})?$/.test(capValue)) {
       settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
@@ -381,6 +393,7 @@
         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
         graceDays: graceDaysTyped ? graceValue : null,
         pot: potTyped ? potValue : null,
+        fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
         parent: parentTyped ? parent.trim() : null,
         gradeTerms: gradeValues,
         gradeGrace: graceValues,
@@ -416,6 +429,8 @@
       graceDaysTyped = false;
       pot = settings.pot;
       potTyped = false;
+      fiscalStartMonth = String(settings.fiscalStartMonth);
+      fiscalStartMonthTyped = false;
       parent = settings.parent;
       parentTyped = false;
       latePct = settings.latePct;
@@ -659,6 +674,19 @@
       />
     </label>
     <label>
+      Fiscal year start month
+      <input
+        data-testid="setting-fiscal-start-month"
+        placeholder="1 to 12; blank: 1"
+        bind:value={fiscalStartMonth}
+        onfocus={() => (fiscalStartMonthTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          fiscalStartMonthTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Parent sheet
       <input
         data-testid="setting-parent"
@@ -808,6 +836,7 @@
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Pot <strong data-testid="setting-pot-current">{settings.pot}</strong></p>
+  <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
   <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>

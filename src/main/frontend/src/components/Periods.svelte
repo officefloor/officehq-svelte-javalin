@@ -24,6 +24,16 @@
   }
 
   /**
+   * The fiscal year a date (YYYY-MM-DD) falls in, named FY<yyyy> by the calendar year its first day
+   * falls in: a fiscal year starts on the first of the start month (1 to 12).
+   */
+  export function fiscalYearOf(date: string, startMonth: number): string {
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    return `FY${month >= startMonth ? year : year - 1}`;
+  }
+
+  /**
    * A person's due-total for a period as shown, in cents: when the period is closed, the figure fixed
    * for them then (0 for a person added later); while it is open, their live figure.
    */
@@ -41,11 +51,14 @@
   let {
     sheet,
     periods,
+    fiscalStartMonth,
     dueTotal,
     onsaved,
   }: {
     sheet: string;
     periods: Period[];
+    /** The sheet's fiscal year start month (1 to 12). */
+    fiscalStartMonth: number;
     /** A period's due-total as shown, in cents: the sum of the people's figures for it. */
     dueTotal: (period: Period) => number;
     onsaved: (periods: Period[]) => void;
@@ -140,6 +153,36 @@
   }
 
 
+  let fyYear = $state('');
+
+  /** Generate the twelve monthly periods of a fiscal year, as the period generator does. */
+  async function generateFy(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const y = fyYear.trim();
+    if (y !== '' && !/^\d{4}$/.test(y)) {
+      genError = 'A fiscal year is a four-digit year (YYYY).';
+      return;
+    }
+    generating = true;
+    try {
+      const result = await postJson<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/periods/generate-fy`,
+        { year: y },
+      );
+      onsaved(result.periods);
+      generated = result.made;
+    } catch (err) {
+      genError =
+        err instanceof HttpError && err.status === 400
+          ? 'A fiscal year is a four-digit year (YYYY).'
+          : 'The periods could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
@@ -190,6 +233,8 @@
     <label>From <input data-testid="period-generate-from" placeholder="YYYY-MM-DD" bind:value={genFrom} oninput={() => (genError = '')} /></label>
     <label>To <input data-testid="period-generate-to" placeholder="YYYY-MM-DD" bind:value={genTo} oninput={() => (genError = '')} /></label>
     <button type="button" data-testid="period-generate" disabled={generating} onclick={generate}>Generate monthly periods</button>
+    <label>Fiscal year <input data-testid="period-generate-fy-year" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} /></label>
+    <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
     {#if generated !== null}Made <span data-testid="period-generated">{generated}</span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </div>
@@ -198,6 +243,7 @@
       <li data-testid="period-row-{p.name}">
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
+        <span data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</span>
         Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
         Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
         {#if !p.closed || p.soft}
