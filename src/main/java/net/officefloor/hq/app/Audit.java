@@ -6,6 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Set;
 
 /**
  * Audit sink: appends one record per line to a KNOWN FILE (the AUDIT_FILE environment variable,
@@ -48,7 +51,31 @@ public final class Audit {
         for (String field : fields) {
             line.append(' ').append(field);
         }
+        if (!REPORTS.contains(event)) {
+            String steward = delegatorOf(sheet, user);
+            if (steward != null) {
+                line.append(" for=").append(steward);
+            }
+        }
         record(line.toString());
+    }
+
+    /** The lines that only report figures: never marked with the steward a change was made for. */
+    private static final Set<String> REPORTS = Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    /** The steward who delegated the role to the user for the sheet's today, read in the running transaction. */
+    private static String delegatorOf(String sheet, String user) {
+        try {
+            Connection c = Database.current();
+            if (c != null) {
+                return Delegations.delegatorOf(c, sheet, user);
+            }
+            try (Connection own = Database.dataSource().getConnection()) {
+                return Delegations.delegatorOf(own, sheet, user);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Remove the audit file. */

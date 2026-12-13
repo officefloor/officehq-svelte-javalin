@@ -15,7 +15,15 @@ public final class Database {
 
     private static final HikariDataSource DATA_SOURCE = create();
 
+    /** The connection of the transaction running on this thread, if any. */
+    private static final ThreadLocal<Connection> CURRENT = new ThreadLocal<>();
+
     private Database() {
+    }
+
+    /** The connection of the transaction running on this thread, or null outside one. */
+    static Connection current() {
+        return CURRENT.get();
     }
 
     public static DataSource dataSource() {
@@ -36,6 +44,8 @@ public final class Database {
     public static void inTransaction(Work work) throws SQLException {
         try (Connection c = DATA_SOURCE.getConnection()) {
             c.setAutoCommit(false);
+            Connection outer = CURRENT.get();
+            CURRENT.set(c);
             try {
                 work.run(c);
                 c.commit();
@@ -43,6 +53,11 @@ public final class Database {
                 c.rollback();
                 throw e;
             } finally {
+                if (outer == null) {
+                    CURRENT.remove();
+                } else {
+                    CURRENT.set(outer);
+                }
                 c.setAutoCommit(true);
             }
         }

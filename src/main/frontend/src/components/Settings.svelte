@@ -65,6 +65,7 @@
   import { getJson, putJson } from '../api/http';
   import { validRate } from '../money';
   import { session } from '../session.svelte';
+  import Delegations from './Delegations.svelte';
 
   /** Whether a typed date is a real calendar date as YYYY-MM-DD. */
   function validDate(text: string): boolean {
@@ -613,4 +614,5 @@
       </li>
     {/each}
   </ul>
+  <Delegations {sheet} />
 </section>
