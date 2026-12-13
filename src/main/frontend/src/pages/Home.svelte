@@ -14,6 +14,38 @@
   type SheetView = { id: string; today: string; archived: boolean };
   let archived = $state(false);
   let archiving = $state(false);
+  let asOfInput = $state('');
+  let asOfError = $state('');
+
+  /** Re-read the loaded sheet (as of the screen's date, when one is set). */
+  async function reloadSheet(): Promise<void> {
+    if (!session.sheet) return;
+    const res = await getJson<SheetView>(`/api/sheets/${encodeURIComponent(session.sheet)}`);
+    session.today = res.today;
+    todayInput = res.today;
+    archived = res.archived;
+  }
+
+  async function setAsOf(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    asOfError = '';
+    const date = asOfInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+      asOfError = 'Type a date as YYYY-MM-DD.';
+      return;
+    }
+    await showAsOf(date);
+  }
+
+  async function showAsOf(date: string | null): Promise<void> {
+    asOfError = '';
+    session.asOf = date;
+    try {
+      await reloadSheet();
+    } catch {
+      asOfError = 'The sheet could not be shown as of that date.';
+    }
+  }
 
   async function signIn(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -65,7 +97,11 @@
       todayInput = res.today;
     } catch (e) {
       sheetError =
-        e instanceof HttpError && e.status === 423 ? 'The sheet is archived.' : 'Type a date as YYYY-MM-DD.';
+        e instanceof HttpError && e.status === 423
+          ? 'The sheet is archived.'
+          : e instanceof HttpError && e.status === 409
+            ? 'The sheet is shown as of a date.'
+            : 'Type a date as YYYY-MM-DD.';
     } finally {
       savingToday = false;
     }
@@ -110,6 +146,16 @@
         Archived <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>
         <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archiveSheet}>Archive sheet</button>
       </p>
+      <form data-testid="asof-form" onsubmit={setAsOf}>
+        <label>
+          As of
+          <input data-testid="asof-date" placeholder="YYYY-MM-DD" bind:value={asOfInput} oninput={() => (asOfError = '')} />
+        </label>
+        <button type="submit" data-testid="asof-set">Show as of</button>
+        <button type="button" data-testid="asof-clear" onclick={() => showAsOf(null)}>Show now</button>
+        Shown as of <strong data-testid="sheet-asof">{session.asOf ?? ''}</strong>
+        {#if asOfError}<p data-testid="asof-error" role="alert">{asOfError}</p>{/if}
+      </form>
       <form data-testid="sheet-today-form" onsubmit={saveToday}>
         <label>
           Change today
@@ -122,7 +168,9 @@
         </label>
         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
       </form>
-      <People sheet={session.sheet} />
+      {#key session.asOf}
+        <People sheet={session.sheet} />
+      {/key}
     </section>
   {:else}
     <p data-testid="sheet-none">No sheet loaded.</p>

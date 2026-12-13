@@ -23,6 +23,11 @@ public class Application {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
+        try {
+            AsOf.init();
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
 
         Javalin.create(config -> {
             config.staticFiles.add("/static", Location.CLASSPATH);
@@ -37,6 +42,12 @@ public class Application {
             config.routes.before("/api/sheets/*", SettingsController::refuseViewer);
             // An archived sheet may not be changed: every change to it is refused before its handler.
             config.routes.before("/api/sheets/*", SheetController::refuseArchived);
+
+            // A screen showing the sheet as of a date: its reads are served as the sheet stood then,
+            // its changes are refused; after every change the sheet is kept as it stands under its today.
+            config.routes.before("/api/sheets/*", AsOf::before);
+            config.routes.after("/api/sheets/*", AsOf::after);
+            config.routes.after("/api/sheets/*", AsOf::afterChange);
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);

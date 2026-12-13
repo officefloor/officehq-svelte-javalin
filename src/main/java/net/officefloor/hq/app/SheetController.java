@@ -153,6 +153,7 @@ public final class SheetController {
             ins.setDate(3, Date.valueOf(LocalDate.now()));
             ins.executeUpdate();
         }
+        AsOf.started(c, id);
     }
 
     private static String sheetId(Context ctx) {
