@@ -40,21 +40,30 @@ public final class PlanController {
     private PlanController() {
     }
 
-    /** GET /api/sheets/{id}/plans — every plan on the sheet, in the order added, with how many claims each made. */
+    /** How many next dates a plan shows. */
+    private static final int NEXT_DATES = 5;
+
+    /**
+     * GET /api/sheets/{id}/plans — every plan on the sheet, in the order added, with how many claims each made
+     * and its next dates: the first five plan dates after the sheet's today and on or before the end.
+     */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         List<Map<String, Object>> plans = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
                         "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, p.month_day, "
                                 + "(SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = p.id) "
                                 + "FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    plans.add(plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
-                            (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7), rs.getInt(8)));
+                    Plan p = new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4).toLocalDate(),
+                            (Integer) rs.getObject(5), rs.getDate(6).toLocalDate(), (Integer) rs.getObject(7));
+                    plans.add(plan(p, rs.getInt(8), today));
                 }
+            }
             }
         }
         ctx.json(plans);
@@ -129,7 +138,7 @@ public final class PlanController {
                 Audit.change("PLAN_ADDED", sheet, user, "name=" + name, "amount=" + amount.toPlainString(),
                         "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end);
                 c.commit();
-                ctx.json(plan(id, personId, amount, start, every, end, day, 0));
+                ctx.json(plan(new Plan(id, personId, amount, start, every, end, day), 0, SheetController.today(c, sheet)));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -151,6 +160,30 @@ public final class PlanController {
                 }
             } else {
                 for (LocalDate d = start; !d.isAfter(last); d = d.plusDays(every)) {
+                    out.add(d);
+                }
+            }
+            return out;
+        }
+
+        /** The first {@code limit} plan dates after {@code today} and on or before the end, in order. */
+        List<LocalDate> nextDates(LocalDate today, int limit) {
+            List<LocalDate> out = new ArrayList<>();
+            if (day != null) {
+                YearMonth m = YearMonth.from(start.isAfter(today) ? start : today);
+                for (; out.size() < limit && !m.atDay(1).isAfter(end); m = m.plusMonths(1)) {
+                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
+                    if (!d.isBefore(start) && d.isAfter(today) && !d.isAfter(end)) {
+                        out.add(d);
+                    }
+                }
+            } else {
+                LocalDate d = start;
+                if (!d.isAfter(today)) {
+                    long steps = java.time.temporal.ChronoUnit.DAYS.between(start, today) / every + 1;
+                    d = start.plusDays(steps * every);
+                }
+                for (; out.size() < limit && !d.isAfter(end); d = d.plusDays(every)) {
                     out.add(d);
                 }
             }
@@ -237,17 +270,17 @@ public final class PlanController {
         }
     }
 
-    private static Map<String, Object> plan(long id, long personId, BigDecimal amount, LocalDate start, Integer every,
-            LocalDate end, Integer day, int generated) {
+    private static Map<String, Object> plan(Plan p, int generated, LocalDate today) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", id);
-        m.put("personId", personId);
-        m.put("amount", amount.setScale(2).toPlainString());
-        m.put("start", start.toString());
-        m.put("every", every);
-        m.put("day", day);
-        m.put("end", end.toString());
+        m.put("id", p.id());
+        m.put("personId", p.personId());
+        m.put("amount", p.amount().setScale(2).toPlainString());
+        m.put("start", p.start().toString());
+        m.put("every", p.every());
+        m.put("day", p.day());
+        m.put("end", p.end().toString());
         m.put("generated", generated);
+        m.put("nextDates", p.nextDates(today, NEXT_DATES).stream().map(LocalDate::toString).toList());
         return m;
     }
 

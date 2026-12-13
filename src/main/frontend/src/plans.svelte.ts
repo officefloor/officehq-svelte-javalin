@@ -6,7 +6,9 @@ import { loadClaims } from './claims.svelte';
 /** A plan: a DRAFT claim of `amount` on every plan date (from `start`, every `every` days, or
  *  monthly on day `day` of the month, falling on a shorter month's last day) up to
  *  `end` and the sheet's today, made by generating; `generated` is how many it has made so far. */
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number;
+  /** The first five plan dates after the sheet's today and on or before the end, in order. */
+  nextDates: string[] };
 
 export const plans = $state({ sheet: '', list: [] as Plan[] });
 

@@ -1,6 +1,7 @@
 // The session: who is signed in and which sheet is active. Shared reactive state.
 import { postJson, setAsOfHeader } from './api/http';
 import { loadPeriods } from './periods.svelte';
+import { loadPlans } from './plans.svelte';
 
 // asOf: the date this screen shows the sheet as of ('' for none); it belongs to this screen only.
 export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '' });
@@ -27,7 +28,8 @@ export async function setToday(date: string): Promise<void> {
   if (res.id === session.sheet) {
     session.today = res.today;
     // A new today may close periods past their grace days: re-read them.
-    await loadPeriods(res.id).catch(() => {});
+    // A plan's next dates follow the sheet's today: re-read the plans.
+    await Promise.all([loadPeriods(res.id).catch(() => {}), loadPlans(res.id).catch(() => {})]);
   }
 }
 
