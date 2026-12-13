@@ -101,3 +101,19 @@ export function monthDueTotals(): { month: string; total: string }[] {
   }
   return [...totals.keys()].sort().map((month) => ({ month, total: showHundredths(totals.get(month)!) }));
 }
+
+/** Names as the store compares them: trimmed and lower-cased. */
+function nameKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** The signed-in user's own figures: the due-total and overdue-total of the person on the sheet
+ *  whose name or alias is, as names are compared, the user's name; null when there is none. */
+export function myFigures(user: string): { due: string; overdue: string } | null {
+  const key = nameKey(user);
+  if (!key) return null;
+  const p = people.list.find((q) => nameKey(q.name) === key || (q.aliases ?? []).some((a) => nameKey(a) === key));
+  if (!p) return null;
+  const live = liveClaims(p, claimsOf(p.id));
+  return { due: showDue(personDueCents(live, p)), overdue: showHundredths(overdueOf(live, p).cents) };
+}
