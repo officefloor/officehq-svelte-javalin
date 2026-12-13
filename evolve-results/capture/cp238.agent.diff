@@ -1,0 +1,470 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 5e3014da..71549160 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -5,7 +5,7 @@
+   import { untrack } from 'svelte';
+   import { grades, isGradeRetired } from '../grades.svelte';
+   import {
+-    takeStatement, cancelStatement, setPersonGrade, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
++    takeStatement, cancelStatement, setPersonGrade, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, undoMerge, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
+   } from '../people.svelte';
+   import {
+     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, setClaimDueBy, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+@@ -240,6 +240,27 @@
+     }
+   }
+ 
++  let undoingMerge = false;
++
++  async function mergeUndo(): Promise<void> {
++    if (undoingMerge) return;
++    personError = '';
++    patronError = '';
++    rowError = null;
++    undoingMerge = true;
++    try {
++      await undoMerge(person.id);
++    } catch (e) {
++      personError = e instanceof HttpError && typeof (e.body as { title?: unknown } | null)?.title === 'string'
++        ? `${(e.body as { title: string }).title}.`
++        : e instanceof HttpError && e.status === 403
++          ? 'Only the steward who made the merge can undo it.'
++          : 'Could not undo the merge.';
++    } finally {
++      undoingMerge = false;
++    }
++  }
++
+   // The id of the sheet to transfer this person to.
+   let transferTo = $state('');
+   let transferring = false;
+@@ -1463,6 +1484,7 @@
+       {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+     </select>
+     <button type="button" data-testid="person-merge" onclick={merge}>Merge</button>
++    <button type="button" data-testid="person-merge-undo" onclick={mergeUndo}>Undo merge</button>
+     <input data-testid="person-transfer-to" placeholder="Sheet id" bind:value={transferTo} oninput={() => (personError = '')} />
+     <button type="button" data-testid="person-transfer" onclick={transfer}>Transfer</button>
+     <button type="button" data-testid="person-transfer-undo" onclick={transferUndo}>Undo transfer</button>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index ac8ff439..d4232a60 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -211,6 +211,17 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
+   }
+ }
+ 
++/** Undoes the last merge into the person (by the steward who made it, on the same sheet-today): the
++ *  store puts the merged person back at the end of the list with the claims and aliases that came
++ *  from them. The sheet's people, claims and pools are re-read so every figure follows. */
++export async function undoMerge(id: number): Promise<void> {
++  const sheet = session.sheet;
++  await postJson<unknown>(`${base(sheet)}/${id}/merge-undo`, {}, session.user);
++  if (session.sheet === sheet) {
++    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet), loadCrews(sheet)]);
++  }
++}
++
+ /** Transfers the person to the sheet `toSheet` (a steward only): the store moves them, with their
+  *  grades, names and claims, to that sheet and removes them here. The sheet's people, claims and
+  *  pools are re-read so every figure follows. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 38c86f44..5a548459 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -90,6 +90,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonController::watch);
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
++            config.routes.post("/api/sheets/{id}/people/{personId}/merge-undo", PersonController::mergeUndo);
+             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonController::transfer);
+             config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", PersonController::transferUndo);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index ac5a8c8c..f07e56a8 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1673,7 +1673,9 @@ public final class PersonController {
+                 if (from.get("retiredFrom") != null || into.get("retiredFrom") != null) {
+                     throw new ConflictResponse("A retired person cannot be merged", Map.of("reason", "PERSON_RETIRED"));
+                 }
++                Map<String, Object> kept = mergeKeep(c, sheet, personId, intoId);
+                 absorb(c, sheet, personId, intoId, (String) from.get("name"));
++                mergeRecord(c, sheet, personId, intoId, user, (String) from.get("name"), kept);
+                 Audit.change("PERSON_MERGED", sheet, user, "from=" + from.get("name"), "into=" + into.get("name"));
+                 Rollup.audit(c, sheet, user, before);
+                 Map<String, Object> saved = find(c, sheet, intoId);
+@@ -1687,6 +1689,351 @@ public final class PersonController {
+         }
+     }
+ 
++    /** The tables whose rows for a person go with them when they are merged away, and come back
++     *  with them when the merge is undone (patrons stay as the merge left them). */
++    private static final List<String> MERGE_KEPT = List.of("PERSON_GRADE", "PERSON_HOLD", "PERSON_RETIREMENT",
++            "PERSON_WATCH", "PERSON_TERMS");
++
++    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
++
++    /** Before a merge: the person's own row and kept rows, the claims and aliases that will move, and
++     *  the other's aliases (so the alias the merged name becomes can be told apart). */
++    private static Map<String, Object> mergeKeep(Connection c, String sheet, long personId, long intoId)
++            throws SQLException {
++        Map<String, Object> kept = new LinkedHashMap<>();
++        Map<String, Object> rows = new LinkedHashMap<>();
++        rows.put("PERSON", rowsOf(c, "PERSON", "id = ? AND sheet_id = ?", personId, sheet));
++        for (String t : MERGE_KEPT) {
++            rows.put(t, rowsOf(c, t, "person_id = ?", personId, null));
++        }
++        kept.put("rows", rows);
++        kept.put("claims", ids(c, "SELECT id FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY list_seq", personId, sheet));
++        kept.put("aliases", ids(c, "SELECT id FROM person_alias WHERE person_id = ? AND sheet_id = ? ORDER BY id", personId, sheet));
++        kept.put("intoAliases", ids(c, "SELECT id FROM person_alias WHERE person_id = ? AND sheet_id = ? ORDER BY id", intoId, sheet));
++        return kept;
++    }
++
++    /** After a merge: keeps it, with what {@link #mergeKeep} found and the alias the name became. */
++    @SuppressWarnings("unchecked")
++    private static void mergeRecord(Connection c, String sheet, long personId, long intoId, String user,
++            String fromName, Map<String, Object> kept) throws SQLException {
++        List<Long> before = (List<Long>) kept.remove("intoAliases");
++        Long nameAlias = null;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person_alias WHERE person_id = ? AND sheet_id = ? AND alias = ?")) {
++            ps.setLong(1, intoId);
++            ps.setString(2, sheet);
++            ps.setString(3, fromName);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    long id = rs.getLong(1);
++                    if (!before.contains(id) && !((List<Long>) kept.get("aliases")).contains(id)) {
++                        nameAlias = id;
++                    }
++                }
++            }
++        }
++        kept.put("nameAlias", nameAlias);
++        String snapshot;
++        try {
++            snapshot = JSON.writeValueAsString(kept);
++        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
++            throw new IllegalStateException(e);
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_merge (sheet_id, person_id, into_id, merged_by, merged_on, snapshot) "
++                        + "VALUES (?, ?, ?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setLong(3, intoId);
++            ps.setString(4, user);
++            ps.setDate(5, Date.valueOf(SheetController.today(c, sheet)));
++            ps.setString(6, snapshot);
++            ps.executeUpdate();
++        }
++    }
++
++    private static List<Long> ids(Connection c, String sql, long id, String sheet) throws SQLException {
++        List<Long> found = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(sql)) {
++            ps.setLong(1, id);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    found.add(rs.getLong(1));
++                }
++            }
++        }
++        return found;
++    }
++
++    /** The table's stored (not generated) columns. */
++    private static List<String> storedColumns(Connection c, String table) throws SQLException {
++        List<String> columns = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT column_name FROM information_schema.columns WHERE table_schema = 'PUBLIC' "
++                        + "AND table_name = ? AND is_generated = 'NEVER' ORDER BY ordinal_position")) {
++            ps.setString(1, table);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    columns.add(rs.getString(1));
++                }
++            }
++        }
++        return columns;
++    }
++
++    /** The table's rows matching {@code where}, each as its stored columns' values in text. */
++    private static List<Map<String, String>> rowsOf(Connection c, String table, String where, long id, String sheet)
++            throws SQLException {
++        List<String> columns = storedColumns(c, table);
++        StringBuilder sql = new StringBuilder("SELECT ");
++        for (int i = 0; i < columns.size(); i++) {
++            sql.append(i == 0 ? "" : ", ").append('"').append(columns.get(i)).append('"');
++        }
++        sql.append(" FROM \"").append(table).append("\" WHERE ").append(where).append(" ORDER BY 1");
++        List<Map<String, String>> rows = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
++            ps.setLong(1, id);
++            if (sheet != null) {
++                ps.setString(2, sheet);
++            }
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Map<String, String> row = new LinkedHashMap<>();
++                    for (int i = 0; i < columns.size(); i++) {
++                        row.put(columns.get(i), rs.getString(i + 1));
++                    }
++                    rows.add(row);
++                }
++            }
++        }
++        return rows;
++    }
++
++    /** Puts the kept rows back into the table as they were. */
++    private static void restoreRows(Connection c, String table, List<Map<String, String>> rows) throws SQLException {
++        for (Map<String, String> row : rows) {
++            List<String> columns = new ArrayList<>(row.keySet());
++            StringBuilder sql = new StringBuilder("INSERT INTO \"").append(table).append("\" (");
++            for (int i = 0; i < columns.size(); i++) {
++                sql.append(i == 0 ? "" : ", ").append('"').append(columns.get(i)).append('"');
++            }
++            sql.append(") VALUES (").append("?, ".repeat(columns.size() - 1)).append("?)");
++            try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
++                for (int i = 0; i < columns.size(); i++) {
++                    String v = row.get(columns.get(i));
++                    if (v == null) {
++                        ps.setNull(i + 1, java.sql.Types.NULL);
++                    } else {
++                        ps.setString(i + 1, v);
++                    }
++                }
++                ps.executeUpdate();
++            }
++        }
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/merge-undo — the steward who made the last merge into the
++     * person undoes it on the same sheet-today it was made: the merged person is back at the end of the
++     * list (with their grades, holds, retirements, watchers and terms), with the claims that came from
++     * them (numbers and status as they are now) and their own aliases, which leave the other's; patron,
++     * pool, crew, period and statement changes stay. Writes PERSON_MERGE_UNDONE, then the rollup lines.
++     * Anyone else (403), a person with no merge to undo (409), a later day (409) or a name or contact
++     * taken since (409) is refused.
++     */
++    @SuppressWarnings("unchecked")
++    public static void mergeUndo(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        long intoId;
++        try {
++            intoId = Long.parseLong(ctx.pathParam("personId"));
++        } catch (NumberFormatException e) {
++            throw new NotFoundResponse("No such person");
++        }
++        String user = text(ctx.header("X-User"));
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Audit.hold();
++            try {
++                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    ps.executeQuery().close();
++                }
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("Only a steward can undo a merge", Map.of("reason", "NOT_STEWARD"));
++                }
++                Map<String, Object> into = find(c, sheet, intoId);
++                if (into == null) {
++                    throw new NotFoundResponse("No such person");
++                }
++                long mergeId;
++                long personId;
++                String mergedBy;
++                LocalDate mergedOn;
++                String snapshot;
++                boolean undone;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, person_id, merged_by, merged_on, snapshot, undone FROM person_merge "
++                                + "WHERE sheet_id = ? AND into_id = ? ORDER BY id DESC LIMIT 1")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, intoId);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new ConflictResponse("There is no merge into this person to undo",
++                                    Map.of("reason", "NOT_MERGED"));
++                        }
++                        mergeId = rs.getLong(1);
++                        personId = rs.getLong(2);
++                        mergedBy = rs.getString(3);
++                        mergedOn = rs.getDate(4).toLocalDate();
++                        snapshot = rs.getString(5);
++                        undone = rs.getBoolean(6);
++                    }
++                }
++                if (undone) {
++                    throw new ConflictResponse("There is no merge into this person to undo", Map.of("reason", "NOT_MERGED"));
++                }
++                if (!user.equals(mergedBy)) {
++                    throw new ForbiddenResponse("Only the steward who made the merge can undo it",
++                            Map.of("reason", "NOT_MERGER"));
++                }
++                if (!mergedOn.equals(SheetController.today(c, sheet))) {
++                    throw new ConflictResponse("A merge can only be undone on the day it was made",
++                            Map.of("reason", "TOO_LATE"));
++                }
++                Map<String, Object> kept;
++                try {
++                    kept = JSON.readValue(snapshot, Map.class);
++                } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
++                    throw new IllegalStateException(e);
++                }
++                Map<String, List<Map<String, String>>> rows = (Map<String, List<Map<String, String>>>) kept.get("rows");
++                Map<String, String> person = new LinkedHashMap<>(rows.get("PERSON").get(0));
++                String name = person.get("NAME");
++                Rollup.Snapshot before = Rollup.before(c, sheet);
++                // The alias their name became, and their own aliases, leave the other.
++                Object nameAlias = kept.get("nameAlias");
++                if (nameAlias != null) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "DELETE FROM person_alias WHERE id = ? AND person_id = ? AND sheet_id = ?")) {
++                        ps.setLong(1, ((Number) nameAlias).longValue());
++                        ps.setLong(2, intoId);
++                        ps.setString(3, sheet);
++                        ps.executeUpdate();
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) "
++                                + "UNION ALL SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, name);
++                    ps.setString(3, sheet);
++                    ps.setString(4, name);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next()) {
++                            throw new ConflictResponse("The name " + name + " is taken on the sheet now",
++                                    Map.of("reason", "NAME_TAKEN"));
++                        }
++                    }
++                }
++                String contact = person.get("CONTACT");
++                if (contact != null) {
++                    try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE sheet_id = ? AND contact = ?")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, contact);
++                        try (ResultSet rs = ps.executeQuery()) {
++                            if (rs.next()) {
++                                throw new ConflictResponse("The contact " + contact + " is taken on the sheet now",
++                                        Map.of("reason", "CONTACT_TAKEN"));
++                            }
++                        }
++                    }
++                }
++                // Back at the end of the list; their statements stay with the other.
++                long pos;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT COALESCE(MAX(list_pos), 0) + 1 FROM person WHERE sheet_id = ?")) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        rs.next();
++                        pos = rs.getLong(1);
++                    }
++                }
++                person.put("LIST_POS", Long.toString(pos));
++                if (person.containsKey("STATEMENT_COUNT")) {
++                    person.put("STATEMENT_COUNT", "0");
++                    person.put("STATED_TOTAL", null);
++                    person.put("STATEMENT_DATE", null);
++                }
++                restoreRows(c, "PERSON", List.of(person));
++                for (String t : MERGE_KEPT) {
++                    List<Map<String, String>> list = rows.get(t);
++                    if (list != null) {
++                        restoreRows(c, t, list);
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person_alias SET person_id = ? WHERE id = ? AND person_id = ? AND sheet_id = ?")) {
++                    for (Object id : (List<Object>) kept.get("aliases")) {
++                        ps.setLong(1, personId);
++                        ps.setLong(2, ((Number) id).longValue());
++                        ps.setLong(3, intoId);
++                        ps.setString(4, sheet);
++                        ps.executeUpdate();
++                    }
++                }
++                // The claims that came from them, as they are now, in the order they are listed.
++                List<Long> claims = new ArrayList<>();
++                for (Object id : (List<Object>) kept.get("claims")) {
++                    claims.add(((Number) id).longValue());
++                }
++                List<Long> back = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY list_seq FOR UPDATE")) {
++                    ps.setLong(1, intoId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            if (claims.contains(rs.getLong(1))) {
++                                back.add(rs.getLong(1));
++                            }
++                        }
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET person_id = ?, list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ? AND sheet_id = ?")) {
++                    for (long id : back) {
++                        ps.setLong(1, personId);
++                        ps.setLong(2, id);
++                        ps.setString(3, sheet);
++                        ps.executeUpdate();
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, intoId);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement("UPDATE person_merge SET undone = TRUE WHERE id = ?")) {
++                    ps.setLong(1, mergeId);
++                    ps.executeUpdate();
++                }
++                Audit.change("PERSON_MERGE_UNDONE", sheet, user, "name=" + name, "from=" + into.get("name"));
++                Rollup.audit(c, sheet, user, before);
++                c.commit();
++                Audit.release();
++                ctx.json(Map.of("id", personId, "fromId", intoId));
++            } catch (RuntimeException | SQLException e) {
++                Audit.discard();
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * Merges the person into the other on the sheet: their claims move after the other's (keeping any
+      * figure a statement bound), their statements are counted to the other, their aliases and then their name become the other's aliases, patrons, pool
+diff --git a/src/main/resources/db/migration/V124__person_merge.sql b/src/main/resources/db/migration/V124__person_merge.sql
+new file mode 100644
+index 00000000..b25813b8
+--- /dev/null
++++ b/src/main/resources/db/migration/V124__person_merge.sql
+@@ -0,0 +1,15 @@
++-- Each merge of a person into another on the sheet, so the last merge into a person can be undone
++-- by its steward on the same sheet-today it was made (merged_on). The merged person's own row and the
++-- rows that went with them are kept (snapshot, JSON), with the claims and aliases that moved to the
++-- other (claim ids, alias ids, and the alias their name became). undone marks a merge undone.
++CREATE TABLE person_merge (
++    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id      VARCHAR(200) NOT NULL,
++    person_id     BIGINT       NOT NULL,
++    into_id       BIGINT       NOT NULL,
++    merged_by     VARCHAR(200) NOT NULL,
++    merged_on     DATE         NOT NULL,
++    snapshot      CHARACTER LARGE OBJECT NOT NULL,
++    undone        BOOLEAN      DEFAULT FALSE NOT NULL
++);
++CREATE INDEX person_merge_into ON person_merge (sheet_id, into_id, id);

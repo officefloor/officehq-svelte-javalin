@@ -1,0 +1,64 @@
+{
+  "checkpoint": 238,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp238_merge-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can undo the last merge into a person on the same sheet-today it was made (a button on\nthe row; PERSON_MERGE_UNDONE name=<the person restored> from=<the person merged into>): the merged\nperson is back at the end of the list with the claims that came from them (their numbers and\nstatus as they are now) and their own aliases, which leave the other's; patron and pool changes\nstay. Any later day, anyone else, or a person with no merge to undo is refused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can undo the last merge into a person on the same sheet-today it was made (a button on\nthe row; PERSON_MERGE_UNDONE name=<the person restored> from=<the person merged into>): the merged\nperson is back at the end of the list with the claims that came from them (their numbers and\nstatus as they are now) and their own aliases, which leave the other's; patron and pool changes\nstay. Any later day, anyone else, or a person with no merge to undo is refused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3aa3f2255bcb92cff2253438aa724b51f9e45ee5",
+  "reset_sha": "",
+  "preagent_sha": "a6ca9e1bfb3d2c3687fe5a4781aaf3cd6209739a",
+  "prev_sha": "a6ca9e1bfb3d2c3687fe5a4781aaf3cd6209739a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2613948,
+    "input_tokens": 46,
+    "output_tokens": 19366,
+    "cache_read_tokens": 1274654,
+    "cache_creation_tokens": 77370,
+    "num_turns": 23,
+    "duration_ms": 323341,
+    "duration_api_ms": 200709,
+    "model": "claude-opus-5-5",
+    "session_id": "3b838d76-b38a-4b21-9119-006fcaaa03d7",
+    "stop_reason": "success",
+    "result_text": "Undo merge is in, and `bin/e2e` passes: all 4 tests, including the merge-undo test and its audit lines.\n\n**How it works**\n- **Recording a merge:** each merge now saves a record in a new table, `person_merge` (migration `V124__person_merge.sql`). The record holds who made the merge and the sheet-today it was made. It also keeps a copy of the merged person's row and of the rows deleted along with them (grades, holds, retirements, watchers, dated terms). Finally, it lists the claim ids and alias ids that moved, plus the alias their name turned into.\n- **Undoing:** there's a new endpoint, `POST /api/sheets/{id}/people/{personId}/merge-undo`, handled by `PersonController.mergeUndo`. It takes the last merge into that person and puts the merged person back under their old id, at the end of the list. Their own aliases and the alias their name became are taken off the other person and returned. The claims that came from them go back as they are now, keeping their numbers and status. Patron, pool and crew changes stay as the merge left them. The audit file gets `PERSON_MERGE_UNDONE name=\u2026 from=\u2026`, followed by the rollup lines.\n- **Refusals:** someone who isn't the steward who made the merge, a different sheet-today, or a person with no merge left to undo all get an error and change nothing. It is also refused if the person's name or contact has been taken on the sheet since the merge.\n- **Front end:** every person row has an \"Undo merge\" button (`person-merge-undo`). Refusals show in the row's existing `person-error`.\n\n**Choices the request didn't cover \u2014 say if you want any changed:**\n- **Statements:** the merge moved the merged person's statements to the other person, and the undo leaves them there. The restored person comes back with no statements.\n- **One undo only:** \"last merge\" means the latest merge into that person. Once it's undone, an earlier merge into them can't be undone.\n- **Transfers:** a merge that happens when a person is transferred to another sheet isn't recorded, so it can't be undone this way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2613948,
+        "num_turns": 23,
+        "duration_ms": 323341,
+        "duration_api_ms": 200709,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp238.agent.jsonl",
+  "agent_diff_file": "cp238.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
