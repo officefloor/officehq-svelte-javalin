@@ -1,0 +1,64 @@
+{
+  "checkpoint": 66,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp66_redate-claim",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-date an OPEN or PENDING claim (a date entry and a button on the claim;\nCLAIM_REDATED naming the claim with its new date and ending old=<old date> new=<new date>). A\ndate after the person's retirement, a claim in a closed period or a new date inside one, or anyone\nbut a steward, is refused with an error on the claim. The due-by stays as it was fixed; a figure\nbound by a statement stays bound; the claim's period follows the new date, and when per-period\nnumbering is on and the period changes, the claim receives the next number of its new period's\nsequence and its old number is never used again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-date an OPEN or PENDING claim (a date entry and a button on the claim;\nCLAIM_REDATED naming the claim with its new date and ending old=<old date> new=<new date>). A\ndate after the person's retirement, a claim in a closed period or a new date inside one, or anyone\nbut a steward, is refused with an error on the claim. The due-by stays as it was fixed; a figure\nbound by a statement stays bound; the claim's period follows the new date, and when per-period\nnumbering is on and the period changes, the claim receives the next number of its new period's\nsequence and its old number is never used again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c44bcdd7f027d3e91bb163e06863ef9a9fbc9f37",
+  "reset_sha": "",
+  "preagent_sha": "0a386015a93b3308129dcb876897a3d228ae8d28",
+  "prev_sha": "0a386015a93b3308129dcb876897a3d228ae8d28",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9628522,
+    "input_tokens": 38,
+    "output_tokens": 10024,
+    "cache_read_tokens": 971541,
+    "cache_creation_tokens": 70989,
+    "num_turns": 21,
+    "duration_ms": 221282,
+    "duration_api_ms": 102385,
+    "model": "claude-opus-5-5",
+    "session_id": "5b3f7d2e-0de5-4161-b4f5-79c88c198aad",
+    "stop_reason": "success",
+    "result_text": "Stewards can now re-date OPEN and PENDING claims, and all 4 acceptance tests pass when run with `bin/e2e`.\n\n**What it does:**\n- Each claim row has a date entry (`claim-date-new`) and a **Re-date** button (`claim-redate`).\n- It is refused, with an error on the claim (`claim-error`), when:\n  - the user is not a steward;\n  - the claim is not OPEN or PENDING;\n  - the claim's current date or its new date is in a closed period;\n  - the new date is after the person's retirement.\n  \n  A refusal writes nothing to the store or the audit file.\n- **Number:** if per-period numbering is on and the new date falls in a different period, the claim gets the next number in its new period's sequence. Its old number is not given out again. A re-date within the same period keeps its number.\n- **Unchanged:** the due-by stays as it was fixed, and a figure bound by a statement stays bound. The claim's period changes with its date, so the period totals change too.\n- **Audit:** it writes `CLAIM_REDATED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=<new> number=<number> old=<old> new=<new>`. The number written is the claim's number after the re-date. If the re-date changes any totals, the usual ROLLUP/TOTALS lines follow.\n\n**Where the changes are:**\n- **Server:** a new `ClaimController.redate` handler in `src/main/java/net/officefloor/hq/app/ClaimController.java`, registered in `Application.java` as `POST /api/sheets/{id}/claims/{claimId}/redate`. No database change was needed.\n- **Front end:** the date entry, button and error messages are in `src/main/frontend/src/components/Claims.svelte`.\n\nA user with a delegated steward role also counts as a steward here, the same as for the other steward-only actions. The tests don't cover that case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9628522,
+        "num_turns": 21,
+        "duration_ms": 221282,
+        "duration_api_ms": 102385,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp66.agent.jsonl",
+  "agent_diff_file": "cp66.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
