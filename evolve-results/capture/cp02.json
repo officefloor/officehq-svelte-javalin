@@ -1,0 +1,64 @@
+{
+  "checkpoint": 2,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp02_sheet-today",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "561874090dee3ee531fa49a0b776f41c782b6cf4",
+  "reset_sha": "",
+  "preagent_sha": "e620e13f8a57186ab1e536ab697725ec581c8db0",
+  "prev_sha": "e620e13f8a57186ab1e536ab697725ec581c8db0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2909752,
+    "input_tokens": 14,
+    "output_tokens": 4398,
+    "cache_read_tokens": 158236,
+    "cache_creation_tokens": 21414,
+    "num_turns": 7,
+    "duration_ms": 69116,
+    "duration_api_ms": 42573,
+    "model": "claude-opus-5-5",
+    "session_id": "08ce929b-b348-42e1-a9ee-93862839bacf",
+    "stop_reason": "success",
+    "result_text": "Each sheet now has its own \"today\", stored with the sheet, shown on screen and changeable there. `bin/e2e` passes.\n\n- **Stored data:** a new migration, `V2__sheet_today.sql`, adds a `today` date to each sheet. A new sheet starts at the real date, and that is the only place the app reads the real clock.\n- **Server:** loading a sheet now also returns its today, re-read from the store each time. A new endpoint, `POST /api/sheets/{id}/today`, changes it and refuses a blank date or one not written as YYYY-MM-DD, writing nothing. For any date rule or default date added later, `SheetController.today(connection, sheetId)` gives the sheet's today.\n- **Front end:** the sheet section shows today (`sheet-today`), with an input (`sheet-today-input`) and a save button (`sheet-today-save`). A refused change shows the sheet's error (`sheet-error`), which clears when you type or save again.\n\nThere's nothing else to switch over yet: the app has no other date rules or default dates. Changing today doesn't write an audit record, because the test doesn't expect one and the request gives no format for it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2909752,
+        "num_turns": 7,
+        "duration_ms": 69116,
+        "duration_api_ms": 42573,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp02.agent.jsonl",
+  "agent_diff_file": "cp02.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
