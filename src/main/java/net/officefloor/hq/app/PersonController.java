@@ -50,11 +50,13 @@ public final class PersonController {
             Map<Long, List<Map<String, Object>>> holds = holdsOn(c, sheet, null);
             LocalDate today = SheetController.today(c, sheet);
             Set<Long> watched = watchedBy(c, sheet, text(ctx.queryParam("user")));
+            Set<String> tree = treeNames(c, sheet);
             for (Map<String, Object> p : people) {
                 p.put("watched", watched.contains((Long) p.get("id")));
                 p.put("holds", holds.getOrDefault((Long) p.get("id"), List.of()));
                 p.put("patrons", patrons.getOrDefault((Long) p.get("id"), List.of()));
                 p.put("aliases", aliases.getOrDefault((Long) p.get("id"), List.of()));
+                p.put("clashing", clashes(tree, p));
                 putGrades(p, grades.getOrDefault((Long) p.get("id"), List.of()), today);
             }
         }
@@ -202,6 +204,12 @@ public final class PersonController {
                 return;
             }
             requireUniqueName(c, sheet, f.name, personId);
+            // A person who clashes with the tree is saved only once the save leaves them clashing nowhere.
+            @SuppressWarnings("unchecked")
+            List<String> ownAliases = (List<String>) current.get("aliases");
+            for (String alias : ownAliases) {
+                requireNotInTree(c, sheet, alias, personId);
+            }
             requireUniqueContact(c, sheet, f.contact, personId);
             int updated;
             try {
@@ -1104,9 +1112,10 @@ public final class PersonController {
                 String name = (String) current.get("name");
                 String contact = (String) current.get("contact");
                 List<String> aliases = aliasesOn(c, sheet, personId).getOrDefault(personId, List.of());
-                requireUniqueName(c, to, name, null);
+                // The person leaves this sheet: their own names here do not count against the other's tree.
+                requireUniqueName(c, to, name, personId);
                 for (String alias : aliases) {
-                    requireUniqueName(c, to, alias, null);
+                    requireUniqueName(c, to, alias, personId);
                 }
                 requireUniqueContact(c, to, contact, null);
 
@@ -1490,6 +1499,92 @@ public final class PersonController {
             }
         }
         requireNoAlias(c, sheet, name);
+        requireNotInTree(c, sheet, name, exceptId);
+    }
+
+    /** Refuses a name or alias used, as names are compared, as a name or alias on any other sheet of the sheet's tree. */
+    private static void requireNotInTree(Connection c, String sheet, String name, Long exceptId) throws SQLException {
+        if (treeNames(c, sheet, exceptId == null ? -1 : exceptId).contains(name.trim().toLowerCase(java.util.Locale.ROOT))) {
+            throw new ConflictResponse("That name is already in use on a sheet of this sheet's tree");
+        }
+    }
+
+    /** Whether the person's name or one of their aliases is used on another sheet of the tree. */
+    @SuppressWarnings("unchecked")
+    private static boolean clashes(Set<String> treeNames, Map<String, Object> p) {
+        if (treeNames.isEmpty()) {
+            return false;
+        }
+        if (treeNames.contains(String.valueOf(p.get("name")).toLowerCase(java.util.Locale.ROOT))) {
+            return true;
+        }
+        for (String alias : (List<String>) p.get("aliases")) {
+            if (treeNames.contains(alias.toLowerCase(java.util.Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The names and aliases (lower-cased) used on the other sheets of the sheet's tree: its ancestors
+     * and its descendants, among the sheets that exist. The tree is read from the store itself, so an
+     * as-of screen (whose copy holds only this sheet) sees it too.
+     */
+    static Set<String> treeNames(Connection c, String sheet) throws SQLException {
+        return treeNames(c, sheet, -1);
+    }
+
+    /** As {@link #treeNames(Connection, String)}, leaving out the names of the one person (-1: none). */
+    private static Set<String> treeNames(Connection c, String sheet, long exceptId) throws SQLException {
+        if (Database.dataSource() == Database.store()) {
+            return treeNamesIn(c, sheet, exceptId);
+        }
+        try (Connection live = Database.store().getConnection()) {
+            return treeNamesIn(live, sheet, exceptId);
+        }
+    }
+
+    private static Set<String> treeNamesIn(Connection c, String sheet, long exceptId) throws SQLException {
+        Set<String> tree = new java.util.LinkedHashSet<>();
+        Set<String> seen = new java.util.HashSet<>(List.of(sheet));
+        for (String at = RateController.parentOf(c, sheet); at != null && seen.add(at); at = RateController.parentOf(c, at)) {
+            tree.add(at);
+        }
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
+        Set<String> visited = new java.util.HashSet<>(List.of(sheet));
+        while (!todo.isEmpty()) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+                ps.setString(1, todo.poll());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String child = rs.getString(1);
+                        if (visited.add(child)) {
+                            tree.add(child);
+                            todo.add(child);
+                        }
+                    }
+                }
+            }
+        }
+        tree.remove(sheet);
+        Set<String> names = new java.util.HashSet<>();
+        for (String other : tree) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name_key FROM person WHERE sheet_id = ? AND id <> ?"
+                            + " UNION SELECT alias_key FROM person_alias WHERE sheet_id = ? AND person_id <> ?")) {
+                ps.setString(1, other);
+                ps.setLong(2, exceptId);
+                ps.setString(3, other);
+                ps.setLong(4, exceptId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        names.add(rs.getString(1));
+                    }
+                }
+            }
+        }
+        return names;
     }
 
     /** Refuses a name or alias equal, as names are compared, to an alias any person on the sheet has. */
@@ -1778,6 +1873,7 @@ public final class PersonController {
         putGrades(p, gradesOf(c, (Long) p.get("id")), SheetController.today(c, sheet));
         p.put("holds", holdsOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
         p.put("aliases", aliasesOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
+        p.put("clashing", clashes(treeNames(c, sheet), p));
         return p;
     }
 
@@ -1799,6 +1895,7 @@ public final class PersonController {
         p.put("holds", List.of());
         p.put("patrons", List.of());
         p.put("aliases", List.of());
+        p.put("clashing", false);
         return p;
     }
 

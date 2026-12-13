@@ -33,6 +33,10 @@ export type Person = {
   /** The other names the person goes by, sorted as names are compared (ignoring case). Like names,
    *  unique on the sheet; the quick-add bar and the paste box find the person by them too. */
   aliases: string[];
+  /** Whether the person's name or an alias is already used on another sheet of the sheet's tree
+   *  (its ancestors and descendants): then every edit through the person form is refused until it
+   *  renames them to a name that clashes nowhere. */
+  clashing: boolean;
   /** Whether the signed-in user watches the person. */
   watched: boolean;
 };

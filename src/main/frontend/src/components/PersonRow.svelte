@@ -870,6 +870,7 @@
       onchange={(e) => (e.currentTarget.checked ? selectedPeople.add(person.id) : selectedPeople.delete(person.id))} />
     <span data-testid="person-name">{person.name}</span>
     <span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>
+    <span>Clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span></span>
     <label>Alias <input data-testid="person-alias-input" bind:value={aliasText}
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-alias-add" onclick={nameAlias}>Add alias</button>
