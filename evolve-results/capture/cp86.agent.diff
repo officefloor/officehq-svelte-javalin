@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index ea41585f..380b23eb 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -463,6 +463,63 @@
+ 
+   const sheetBase = $derived(`/api/sheets/${encodeURIComponent(sheet)}`);
+ 
++  /** The amount typed in each claim's row, by claim id. */
++  let inlineAmounts = $state<Record<number, string>>({});
++
++  /**
++   * Save a new amount for a DRAFT claim from its row: the claim form's edit, keeping the claim's date,
++   * note and correction, so it is refused for the same reasons; a refusal shows on the claim.
++   */
++  async function saveInline(claim: Claim): Promise<void> {
++    if (changing === claim.id) return;
++    delete rowErrors[claim.id];
++    const typed = (inlineAmounts[claim.id] ?? '').trim();
++    if (!validClaimAmount(typed)) {
++      rowErrors[claim.id] = 'An amount is a number with up to two decimals (negative for a correction).';
++      return;
++    }
++    const corrects = claim.corrects === null ? '' : String(claim.corrects).trim();
++    const negative = typed.startsWith('-') && cents(typed) < 0;
++    if (negative && corrects === '') {
++      rowErrors[claim.id] = 'A negative amount is a correction: edit the claim to give the settled claim it corrects.';
++      return;
++    }
++    if (!negative && corrects !== '') {
++      rowErrors[claim.id] = 'Only a claim with a negative amount corrects another.';
++      return;
++    }
++    if (claim.status !== 'DRAFT') {
++      rowErrors[claim.id] = `A ${claim.status} claim cannot be edited; void it and add a new one.`;
++      return;
++    }
++    changing = claim.id;
++    try {
++      const saved = await putJson<Claim>(`${sheetBase}/claims/${claim.id}`, {
++        amount: typed, date: claim.date, note: claim.note, corrects,
++      });
++      delete inlineAmounts[claim.id];
++      if (editingId === claim.id) resetForm();
++      onsaved(saved);
++    } catch (err) {
++      rowErrors[claim.id] =
++        err instanceof HttpError && err.status === 403
++          ? 'Your role may not edit a claim.'
++          : err instanceof HttpError && err.status === 423 && err.body !== null
++          ? 'Another user is editing this claim: it is locked until they save or cancel.'
++          : err instanceof HttpError && err.status === 423
++          ? 'A claim due in a closed period cannot be changed.'
++          : err instanceof HttpError && err.status === 409
++          ? 'Only a DRAFT claim can be edited; void it and add a new one.'
++          : err instanceof HttpError && err.status === 422
++          ? 'The person is retired: a claim dated after their retirement date is refused.'
++          : err instanceof HttpError && err.status === 400
++          ? 'Check the amount.'
++          : 'The claim could not be saved.';
++    } finally {
++      changing = null;
++    }
++  }
++
+   function resetForm(): void {
+     editingId = null;
+     amount = '';
+@@ -656,6 +713,10 @@
+         {#each others as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
+       </select>
+       <button type="button" data-testid="claim-reassign" disabled={changing === claim.id} onclick={() => reassign(claim)}>Move</button>
++      <input data-testid="claim-inline-amount" aria-label="New amount" placeholder="amount"
++        value={inlineAmounts[claim.id] ?? ''}
++        oninput={(e) => { inlineAmounts[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
++      <button type="button" data-testid="claim-inline-save" disabled={changing === claim.id} onclick={() => saveInline(claim)}>Save amount</button>
+       <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
+       {#if editingId === claim.id}
+         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>

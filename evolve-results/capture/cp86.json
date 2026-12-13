@@ -1,0 +1,64 @@
+{
+  "checkpoint": 86,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp86_inline-amount",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "92184ebfd4e5c7adae7661d263174d13c08b38e6",
+  "reset_sha": "",
+  "preagent_sha": "e0ee679b5132e4382ef6ef2c2d2e00eadc955969",
+  "prev_sha": "e0ee679b5132e4382ef6ef2c2d2e00eadc955969",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.35568659999999996,
+    "input_tokens": 20,
+    "output_tokens": 3984,
+    "cache_read_tokens": 257433,
+    "cache_creation_tokens": 28055,
+    "num_turns": 10,
+    "duration_ms": 163692,
+    "duration_api_ms": 46502,
+    "model": "claude-opus-5-5",
+    "session_id": "42640010-c47d-496e-a73b-4234092b88ea",
+    "stop_reason": "success",
+    "result_text": "You can now change a DRAFT claim's amount from its row: there's an amount entry (`claim-inline-amount`) and a \"Save amount\" button (`claim-inline-save`) beside Edit. `bin/e2e` passes all 4 acceptance tests.\n\nThe change is front-end only, in `src/main/frontend/src/components/Claims.svelte`. Saving sends the new amount to the same update endpoint the claim form uses when editing, along with the claim's current date, note and correction. That means the server applies all the same rules as the form:\n- only a DRAFT claim can be edited;\n- a claim locked by another user's open editor is refused;\n- a claim due in a closed period is refused;\n- a viewer is refused;\n- a successful save writes `CLAIM_EDITED` exactly as the form does.\n\nThe screen also checks the amount before sending, using the form's checks: up to two decimals, and a negative amount only on a claim that already names the settled claim it corrects. A refusal shows on the claim's error (`claim-error`) and saves nothing. The error clears when you type in the amount entry again.\n\nIf you save inline while your own editor is open on that claim, the editor closes. That's because the edit endpoint releases the lock, the same as saving from the form.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.35568659999999996,
+        "num_turns": 10,
+        "duration_ms": 163692,
+        "duration_api_ms": 46502,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp86.agent.jsonl",
+  "agent_diff_file": "cp86.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
