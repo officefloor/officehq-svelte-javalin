@@ -623,7 +623,7 @@ public final class PersonController {
         ClaimController.Claim then = new ClaimController.Claim(claim.id(), claim.personId(), claim.amount(),
                 claim.date(), claim.note(), status.status(), claim.number(), settledDue, claim.openedBy(),
                 binding.stated(), binding.statedDue(), claim.corrects(), claim.dueBy(), claim.log(),
-                claim.deferredUntil(), deferred, claim.proofs(), claim.splitFrom());
+                claim.deferredUntil(), deferred, claim.proofs(), claim.splitFrom()).withSeq(claim.seq());
         if (!then.countsLive(holds, retired)) {
             return new Stated(false, null, null);
         }
@@ -642,7 +642,7 @@ public final class PersonController {
         }
         LocalDate date = LocalDate.parse(claim.date());
         String grade = PersonGrades.on(grades, date);
-        BigDecimal rate = grade == null ? null : History.rateOn(c, sheet, grade, date, day);
+        BigDecimal rate = grade == null ? null : History.rateFor(c, sheet, grade, date, day, ClaimController.seqOf(c, claim));
         if (rate == null) {
             return null;
         }

@@ -5,16 +5,33 @@
    * (null: no end). `version` is how many versions it has had (setting it again keeps the old value as
    * an older version); the rate shown and in force is the newest.
    */
-  export type Rate = { grade: string; rate: string; from: string | null; to: string | null; version?: number | null };
+  export type Rate = { grade: string; rate: string; from: string | null; to: string | null; version?: number | null;
+    /** Set on a forward-only rate (saved with a from-date on or after the sheet's today): it applies only to claims with a greater seq. */
+    seq?: number | null;
+    /** The versions a forward-only rate replaced that may still apply to claims added before it, newest first. */
+    older?: Rate[];
+  };
+
+  /** The version of a rate that applies to a claim with a seq (none given: the rate in force), or null. */
+  function versionFor(r: Rate, claimSeq: number | null | undefined): Rate | null {
+    if (claimSeq === null || claimSeq === undefined) return r;
+    for (const v of [r, ...(r.older ?? [])]) {
+      if (v.seq === null || v.seq === undefined || claimSeq > v.seq) return v;
+    }
+    return null;
+  }
 
   /**
    * The grade's rate in force on a date: the one with the latest from-date on or before it, or null;
-   * null too when that rate's to-date is before the date.
+   * null too when that rate's to-date is before the date. Given a claim's seq, the rate as it applies
+   * to that claim: a forward-only rate saved after the claim was added is passed over.
    */
-  export function rateOn(rates: Rate[], grade: string, date: string | null): string | null {
+  export function rateOn(rates: Rate[], grade: string, date: string | null, claimSeq?: number | null): string | null {
     let best: Rate | null = null;
-    for (const r of rates) {
-      if (r.grade !== grade) continue;
+    for (const found of rates) {
+      if (found.grade !== grade) continue;
+      const r = versionFor(found, claimSeq);
+      if (r === null) continue;
       if (r.from !== null && (date === null || r.from > date)) continue;
       if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
     }
@@ -26,11 +43,12 @@
    * The grade's rate in force on a date on a sheet: the sheet's own, else (with none of its own in
    * force) the first of its ancestors' (`inherited`, the parent's rates first) that has one; or null.
    */
-  export function rateInherited(rates: Rate[], inherited: Rate[][], grade: string, date: string | null): string | null {
-    const own = rateOn(rates, grade, date);
+  export function rateInherited(rates: Rate[], inherited: Rate[][], grade: string, date: string | null,
+    claimSeq?: number | null): string | null {
+    const own = rateOn(rates, grade, date, claimSeq);
     if (own !== null) return own;
     for (const ancestor of inherited) {
-      const found = rateOn(ancestor, grade, date);
+      const found = rateOn(ancestor, grade, date, claimSeq);
       if (found !== null) return found;
     }
     return null;

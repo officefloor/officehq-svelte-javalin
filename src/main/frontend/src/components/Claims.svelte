@@ -3,6 +3,8 @@
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'REVIEW' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+    /** Its place in the order of changes: a forward-only rate applies to it only when saved before it. */
+    seq?: number | null;
     /** Given when the claim is opened; null for a draft or a voided claim. */
     number: string | null;
     /** The due fixed when the claim was settled; null otherwise (and when settled with no rate). */
@@ -208,7 +210,7 @@
     personId: number;
     claims: Claim[];
     /** The person's grade rate in force on a date, or null when none applies (due shows n/a). */
-    rateFor: (date: string) => string | null;
+    rateFor: (date: string, seq?: number | null) => string | null;
     /** The floor in force on a date: no live due of a claim of that date is below it. */
     floorOn: (date: string) => string;
     /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
@@ -383,7 +385,7 @@
 
   function due(claim: Claim): string {
     const rounding = roundingOf(claim, policyDate, today, correctedDate, roundingOn);
-    const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePctOn, grace: graceFor(claim) }, rounding);
+    const due = claimDueNowCents(claim, rateFor(claim.date, claim.seq), floorOn(claim.date), { today, latePctOn, grace: graceFor(claim) }, rounding);
     return due === null ? 'n/a' : formatCents(due);
   }
 

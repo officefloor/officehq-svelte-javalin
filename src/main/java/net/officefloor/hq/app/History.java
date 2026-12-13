@@ -29,7 +29,7 @@ final class History {
     // ---- recording ----------------------------------------------------------------------------
 
     /** A rate set for a grade and from-date (null: from the start), replacing the one standing for them. */
-    static void rate(Connection c, String sheet, String grade, BigDecimal rate, Date from, Date to)
+    static void rate(Connection c, String sheet, String grade, BigDecimal rate, Date from, Date to, Long savedSeq)
             throws SQLException {
         Date today = Date.valueOf(SheetController.today(c, sheet));
         try (PreparedStatement ps = c.prepareStatement(
@@ -42,13 +42,15 @@ final class History {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO rate_history (sheet_id, grade, rate, from_date, to_date, made_on) VALUES (?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO rate_history (sheet_id, grade, rate, from_date, to_date, made_on, saved_seq)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
             ps.setBigDecimal(3, rate);
             ps.setDate(4, from);
             ps.setDate(5, to);
             ps.setDate(6, today);
+            ps.setObject(7, savedSeq);
             ps.executeUpdate();
         }
     }
@@ -143,21 +145,30 @@ final class History {
     /** The rate for a grade in force on a date, as the rates stood at the end of a day; null: none. */
     static BigDecimal rateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf)
             throws SQLException {
-        BigDecimal own = ownRateOn(c, sheet, grade, date, asOf);
+        return rateFor(c, sheet, grade, date, asOf, null);
+    }
+
+    /**
+     * {@link #rateOn} as it applies to a claim with a seq (null: the rate in force): a forward-only rate
+     * saved after the claim was added is passed over (see {@link RateController#rateFor}).
+     */
+    static BigDecimal rateFor(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf, Long claimSeq)
+            throws SQLException {
+        BigDecimal own = ownRateOn(c, "rate_history", sheet, grade, date, asOf, claimSeq);
         if (own != null) {
             return own;
         }
-        return inheritedRateOn(c, sheet, grade, date, asOf);
+        return inheritedRateOn(c, sheet, grade, date, asOf, claimSeq);
     }
 
     /**
      * The rate for a grade in force on a date taken from the sheet's ancestors (the parent's, else its
      * parent's, up to three levels up), as their rates stood at the end of a day; null: none.
      */
-    static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf)
-            throws SQLException {
+    static BigDecimal inheritedRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf,
+            Long claimSeq) throws SQLException {
         for (String ancestor : SheetController.ancestors(c, sheet)) {
-            BigDecimal inherited = ownRateOn(c, "PUBLIC.rate_history", ancestor, grade, date, asOf);
+            BigDecimal inherited = ownRateOn(c, "PUBLIC.rate_history", ancestor, grade, date, asOf, claimSeq);
             if (inherited != null) {
                 return inherited;
             }
@@ -169,31 +180,80 @@ final class History {
     static List<RateController.Rate> ratesStood(Connection c, String sheet, LocalDate asOf) throws SQLException {
         List<RateController.Rate> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, rate, from_date, to_date FROM PUBLIC.rate_history WHERE sheet_id = ?" + STOOD
-                        + " ORDER BY grade, from_date NULLS FIRST")) {
+                "SELECT grade, rate, from_date, to_date, saved_seq, id FROM PUBLIC.rate_history WHERE sheet_id = ?"
+                        + STOOD + " ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(asOf));
             ps.setDate(3, Date.valueOf(asOf));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
+                    Long seq = rs.getObject(5) == null ? null : rs.getLong(5);
                     out.add(new RateController.Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
-                            from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString()));
+                            from == null ? null : from.toLocalDate().toString(), text(rs.getDate(4)), null, seq,
+                            seq == null ? List.of() : olderStood(c, sheet, rs.getString(1), from, rs.getLong(6), asOf)));
                 }
             }
         }
         return out;
     }
 
-    private static BigDecimal ownRateOn(Connection c, String sheet, String grade, LocalDate date, LocalDate asOf)
-            throws SQLException {
-        return ownRateOn(c, "rate_history", sheet, grade, date, asOf);
+    /** The versions a forward-only rate replaced, made on or before a day: newest first, through the first that applies to all. */
+    private static List<RateController.Rate> olderStood(Connection c, String sheet, String grade, Date from, long id,
+            LocalDate asOf) throws SQLException {
+        List<RateController.Rate> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT rate, to_date, saved_seq FROM PUBLIC.rate_history WHERE sheet_id = ? AND grade = ?"
+                        + " AND from_date IS NOT DISTINCT FROM ? AND id < ? AND made_on <= ? ORDER BY id DESC")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setDate(3, from);
+            ps.setLong(4, id);
+            ps.setDate(5, Date.valueOf(asOf));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Long seq = rs.getObject(3) == null ? null : rs.getLong(3);
+                    out.add(new RateController.Rate(grade, rs.getBigDecimal(1).setScale(2).toPlainString(),
+                            from == null ? null : from.toLocalDate().toString(), text(rs.getDate(2)), null, seq,
+                            List.of()));
+                    if (seq == null) {
+                        break;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static String text(Date date) {
+        return date == null ? null : date.toLocalDate().toString();
     }
 
     private static BigDecimal ownRateOn(Connection c, String table, String sheet, String grade, LocalDate date,
-            LocalDate asOf) throws SQLException {
+            LocalDate asOf, Long claimSeq) throws SQLException {
+        if (claimSeq != null) {
+            // every version made by then, latest from-date first and newest first within it: the first that applies wins
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT rate, to_date, saved_seq FROM " + table + " WHERE sheet_id = ? AND grade = ?"
+                            + " AND (from_date IS NULL OR from_date <= ?) AND made_on <= ?"
+                            + " ORDER BY from_date DESC NULLS LAST, id DESC")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.setDate(3, Date.valueOf(date));
+                ps.setDate(4, Date.valueOf(asOf));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Long savedSeq = rs.getObject(3) == null ? null : rs.getLong(3);
+                        if (!RateController.appliesTo(savedSeq, claimSeq)) {
+                            continue;
+                        }
+                        Date to = rs.getDate(2);
+                        return to != null && to.toLocalDate().isBefore(date) ? null : rs.getBigDecimal(1);
+                    }
+                    return null;
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT rate, to_date FROM " + table + " WHERE sheet_id = ? AND grade = ?"
                         + " AND (from_date IS NULL OR from_date <= ?)" + STOOD
