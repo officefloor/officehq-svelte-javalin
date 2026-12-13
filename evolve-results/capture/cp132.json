@@ -1,0 +1,74 @@
+{
+  "checkpoint": 132,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp132_tree-numbering",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    112,
+    123,
+    128,
+    130
+  ],
+  "replaced_tests": [
+    "cp112_uniqueness-across-tree.spec.ts::uniqueness across tree scenario 1",
+    "cp123_bulk-retire.spec.ts::bulk retire scenario 1",
+    "cp128_transfer-merges.spec.ts::transfer merges scenario 2",
+    "cp130_period-comparison.spec.ts::period comparison scenario 2"
+  ],
+  "request": {
+    "spec": "The sheets of a tree now share one sheet-wide number sequence: a claim opened on any sheet of the\ntree receives the next number after the last number given anywhere in the tree (numbers given before\nthis stay as they are). Per-period numbering stays per sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheets of a tree now share one sheet-wide number sequence: a claim opened on any sheet of the\ntree receives the next number after the last number given anywhere in the tree (numbers given before\nthis stay as they are). Per-period numbering stays per sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "033d724eb2d80ee0bc72a6d1ad5666d703d57842",
+  "reset_sha": "",
+  "preagent_sha": "8ed9d90bc575975b15c0970cf71b3079e0256b13",
+  "prev_sha": "8ed9d90bc575975b15c0970cf71b3079e0256b13",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.42246680000000003,
+    "input_tokens": 24,
+    "output_tokens": 4380,
+    "cache_read_tokens": 393254,
+    "cache_creation_tokens": 32015,
+    "num_turns": 12,
+    "duration_ms": 253942,
+    "duration_api_ms": 51058,
+    "model": "claude-opus-5-5",
+    "session_id": "3ca9c419-fe2d-4ccb-aa8b-af546bf77857",
+    "stop_reason": "success",
+    "result_text": "All the sheets in a tree now share one claim-number sequence. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- When a claim is opened outside per-period numbering, it gets the highest number used on any sheet in the tree, plus one (`ClaimController.nextNumber`). That number is then saved as the opening sheet's last number.\n- Numbers already given stay as they are. Per-period numbers like `P1-1` are still counted per sheet.\n- I added `SheetController.treeSheets`, which finds the top sheet of the chain (the sheet with no parent above it) and returns it, everything below it, and the starting sheet.\n- To stop two sheets in the same tree from getting the same number when claims are opened at the same moment, it locks each sheet's counter in sorted order until the open finishes. A cancelled open still gives its number back, so there are no gaps.\n- No database migration was needed: the existing per-sheet \"last number\" column is enough, since the shared sequence is just the highest of those across the tree.\n\n**Decision for you:** I read \"a tree\" as everything under the top sheet, so sibling sheets (two children of the same parent) share a sequence too. The app's existing alias check (`PersonAliases.treeOf`) uses a narrower tree: a sheet's ancestors and its own descendants, without siblings. The tests only use a straight parent\u2013child chain, where both readings give the same numbers. If siblings should keep separate sequences, `treeSheets` is the one place to change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.42246680000000003,
+        "num_turns": 12,
+        "duration_ms": 253942,
+        "duration_api_ms": 51058,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp132.agent.jsonl",
+  "agent_diff_file": "cp132.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
