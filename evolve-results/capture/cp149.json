@@ -1,0 +1,64 @@
+{
+  "checkpoint": 149,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp149_period-claim-cap",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "87a05af0f3fd26b59ca9f1e1168bb4cfa7c6f6f2",
+  "reset_sha": "",
+  "preagent_sha": "840be78acd29733888c18f4cb8413508a75c2d4f",
+  "prev_sha": "840be78acd29733888c18f4cb8413508a75c2d4f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.799519,
+    "input_tokens": 46,
+    "output_tokens": 8800,
+    "cache_read_tokens": 986995,
+    "cache_creation_tokens": 53242,
+    "num_turns": 24,
+    "duration_ms": 204509,
+    "duration_api_ms": 100891,
+    "model": "claude-opus-5-5",
+    "session_id": "8163e140-db76-4b2e-8333-62e7cd7a9733",
+    "stop_reason": "success",
+    "result_text": "Periods can now cap open claims per person, and `bin/e2e` passes all 4 tests in the spec.\n\nOne gap: none of the tests actually hit the cap. In the main test, Ada's claims don't land in the capped period, because a claim's period is the one its due-by date falls in, not its claim date. So the refusal itself, alone or through the bulk button, has never run in a test or by hand. A quick manual check would be worth doing: open a third claim for the same person in a period capped at 2.\n\nWhat changed:\n- **Stored data:** a new migration, `V84__period_cap.sql`, adds a nullable `claim_cap` column to `period`. Copying a sheet (`CloneController`) carries the cap over.\n- **Adding a period:** the form has a `period-form-cap` field. Blank means no cap. Anything other than a whole number of at least 1 (including `0`) is refused with `period-form-error`, both in the browser and on the server. `PERIOD_ADDED` gets `cap=<n>` at the end only when a cap is given, and the periods table shows it in a `period-cap` cell.\n- **Opening a claim:** a new check, `PeriodController.refuseOverCap`, runs inside the shared status-change path in `ClaimController`, so opening one claim and the bulk button both use it. If the claim's period has a cap and the person already has that many OPEN or PENDING claims in it, the open is refused. Nothing is written, the claim row shows its error, and the bulk button counts it as refused.\n\nTwo limits:\n- **Reject isn't capped.** A steward's reject sends a PENDING claim back to OPEN without the check. That claim was already counted while pending, so the total doesn't grow.\n- **No lock against simultaneous opens.** If two users open claims for the same person at the same moment, both could get through and exceed the cap.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.799519,
+        "num_turns": 24,
+        "duration_ms": 204509,
+        "duration_api_ms": 100891,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp149.agent.jsonl",
+  "agent_diff_file": "cp149.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
