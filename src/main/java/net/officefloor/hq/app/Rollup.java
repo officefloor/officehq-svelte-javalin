@@ -35,7 +35,7 @@ public final class Rollup {
 
     /**
      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
-     * SETTLED ones, OPEN ones bound by a statement (whatever their date), and other OPEN or PENDING
+     * SETTLED ones, OPEN or PENDING ones bound by a statement (whatever their date), and other OPEN or PENDING
      * ones not dated within one of their person's holds and whose person has not reached their retirement
      * date ({@link #RETIRED_SQL}); never a claim still deferred ({@link #DEFERRED_SQL}).
      */
@@ -50,7 +50,7 @@ public final class Rollup {
             + "AND rp.retired_from <= COALESCE((SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id), CURRENT_DATE))";
 
     static {
-        COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND cl.stated) "
+        COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND cl.stated) "
                 + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT " + RETIRED_SQL + " AND NOT EXISTS (SELECT 1 FROM person_hold h "
                 + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
                 + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
@@ -310,8 +310,7 @@ public final class Rollup {
                     long person = rs.getLong(1);
                     BigDecimal amount = rs.getBigDecimal(2);
                     BigDecimal fixed = rs.getBigDecimal(4);
-                    // A PENDING claim is not bound by a statement: it keeps its live figure.
-                    boolean stated = rs.getBoolean(5) && !"PENDING".equals(rs.getString(7));
+                    boolean stated = rs.getBoolean(5);
                     String grade = gradeOn(grades, person, rs.getDate(3).toLocalDate());
                     LocalDate roundDate = rs.getDate(8).toLocalDate();
                     BigDecimal figure = fixed != null ? fixed
@@ -379,7 +378,7 @@ public final class Rollup {
     /**
      * A period's due-total as the screen shows it: the figures (as shown now) of the claims due by from
      * {@code from} to {@code to}, both inclusive, that count by the status they had at the end of
-     * {@code to} as their status log records it (SETTLED, OPEN bound by a statement, and OPEN or
+     * {@code to} as their status log records it (SETTLED, OPEN or PENDING bound by a statement, and OPEN or
      * PENDING not within a hold; never one still deferred, nor one added after {@code to}), added
      * up; a figure that is n/a adds nothing.
      */
@@ -448,7 +447,7 @@ public final class Rollup {
                     // A hold (or a retirement date reached) leaves out only a claim still OPEN or PENDING; one voided or settled since is not held.
                     String now = rs.getString(7);
                     boolean held = rs.getBoolean(11) && ("OPEN".equals(now) || "PENDING".equals(now));
-                    boolean counts = "SETTLED".equals(then) || ("OPEN".equals(then) && rs.getBoolean(5))
+                    boolean counts = "SETTLED".equals(then) || (("OPEN".equals(then) || "PENDING".equals(then)) && rs.getBoolean(5))
                             || (("OPEN".equals(then) || "PENDING".equals(then)) && !held);
                     if (!counts) {
                         continue;
@@ -456,7 +455,7 @@ public final class Rollup {
                     BigDecimal fixed = rs.getBigDecimal(4);
                     String grade = gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate());
                     BigDecimal figure = fixed != null ? fixed
-                            : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
+                            : rs.getBoolean(5) ? rs.getBigDecimal(6)
                             : liveDue(rates, grade,
                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()),
                                     rs.getLong(12));

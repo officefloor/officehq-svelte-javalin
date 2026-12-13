@@ -175,8 +175,7 @@ function roundsHalfUp(c: Claim): boolean {
  *  It is not floored: the floor is applied last, after the late charge (see claimDueCents). */
 function figureCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
   if (c.due !== null) return hundredths(c.due);
-  // A PENDING claim is not bound by a statement: it shows its live figure.
-  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : hundredths(c.statedDue);
+  if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
   const grade = gradeOn(person, c.date);
   const pct = override !== undefined && grade === override.grade ? override.pct : rateOn(grade, c.date, c.id);
   return dueCents(c.amount, pct, roundsHalfUp(c));
@@ -258,7 +257,7 @@ function personSumCents(list: Claim[], person: Person): bigint | null {
   const counting = list.filter(counts);
   const today = gradeOf(person);
   // A figure is kept by a settled or stated claim, or by one dated under another grade than today's.
-  const bound = (c: Claim) => c.stated && c.status !== 'PENDING';
+  const bound = (c: Claim) => c.stated;
   const keeps = (c: Claim) => c.due !== null || (bound(c) && c.statedDue !== null)
     || (!bound(c) && (gradeOn(person, c.date) !== today || c.date <= session.today) && figureCents(c, person) !== null);
   if (rateOf(today) === undefined && !counting.some(keeps)) return null;

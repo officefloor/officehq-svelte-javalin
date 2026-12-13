@@ -189,11 +189,11 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
   }
 }
 
-/** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a
+/** The claims of a person that count in the live totals: SETTLED ones, OPEN or PENDING ones bound by a
  *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold, while the
  *  person has not reached their retirement date; never a claim still deferred. */
 export function liveClaims(person: Person, list: Claim[]): Claim[] {
-  return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || (c.status === 'OPEN' && c.stated)
+  return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || ((c.status === 'OPEN' || c.status === 'PENDING') && c.stated)
     || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date) && !retiredNow(person))));
 }
 

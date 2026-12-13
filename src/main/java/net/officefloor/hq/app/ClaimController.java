@@ -874,14 +874,13 @@ public final class ClaimController {
                 ? nextNumber(c, sheet, dueBy) : number;
         // A voided claim keeps its number (it is never reused).
         String newNumber = auditNumber;
-        // Settling fixes the due at the figure it has now (the one a statement bound it to, if any;
-        // a PENDING claim is bound by none, so approving fixes its live figure); none when that
-        // figure is n/a.
+        // Settling fixes the due at the figure it has now (the one a statement bound it to, if any,
+        // a PENDING claim's included); none when that figure is n/a.
         boolean settling = "SETTLED".equals(to);
         if (settling) {
             // The late charge is frozen in with it.
             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
-            boolean bound = stated && !"PENDING".equals(status);
+            boolean bound = stated;
             Late late = Late.of(c, sheet);
             due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount, status,
                     f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
@@ -1507,7 +1506,7 @@ public final class ClaimController {
 
     /**
      * A claim's due as the screen shows it: the due fixed when it was settled, otherwise the figure its
-     * person's last statement bound it to (not for a PENDING claim), otherwise its live figure; with
+     * person's last statement bound it to, otherwise its live figure; with
      * its late charge on top. Null when it is n/a.
      */
     private static BigDecimal shownDue(Connection c, String sheet, long claimId) throws SQLException {
@@ -1528,7 +1527,7 @@ public final class ClaimController {
                     return fixed;
                 }
                 String grade = PersonController.gradeOn(c, rs.getLong(1), date);
-                BigDecimal figure = rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
+                BigDecimal figure = rs.getBoolean(5) ? rs.getBigDecimal(6)
                         : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate, claimId);
                 Late late = Late.of(c, sheet);
                 // A deferred claim is not overdue: it gains no late charge (it is still floored).

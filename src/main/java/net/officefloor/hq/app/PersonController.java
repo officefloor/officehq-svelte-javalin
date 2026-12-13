@@ -701,8 +701,7 @@ public final class PersonController {
                         continue;
                     }
                     BigDecimal due = rs.getBigDecimal(5);
-                    // A PENDING claim is not bound by a statement: it is bound at its live figure.
-                    boolean stated = rs.getBoolean(6) && !"PENDING".equals(status);
+                    boolean stated = rs.getBoolean(6);
                     String grade = gradeOn(grades, rs.getDate(3).toLocalDate());
                     BigDecimal figure = due != null ? due
                             : stated ? rs.getBigDecimal(7)
@@ -769,7 +768,7 @@ public final class PersonController {
                         continue;
                     }
                     BigDecimal due = cl.due();
-                    boolean stated = cl.stated() && !"PENDING".equals(cl.status());
+                    boolean stated = cl.stated();
                     String grade = gradeOn(then.grades(), cl.date());
                     BigDecimal figure = due != null ? due
                             : stated ? cl.statedDue()
@@ -797,7 +796,7 @@ public final class PersonController {
 
     /**
      * Whether a claim as it stood counted at the end of {@code date}, as {@link Rollup#COUNTS} decides
-     * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN bound by a
+     * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN or PENDING bound by a
      * statement, and other OPEN or PENDING ones neither dated within a hold nor of a retired person.
      */
     private static boolean countsAsOf(History.Claim cl, LocalDate date, boolean retired, List<History.Hold> holds) {
@@ -805,7 +804,7 @@ public final class PersonController {
         if ("OPEN".equals(status) && cl.deferredUntil() != null && cl.deferredUntil().isAfter(date)) {
             return false;
         }
-        if ("SETTLED".equals(status) || ("OPEN".equals(status) && cl.stated())) {
+        if ("SETTLED".equals(status) || (("OPEN".equals(status) || "PENDING".equals(status)) && cl.stated())) {
             return true;
         }
         if (!"OPEN".equals(status) && !"PENDING".equals(status)) {

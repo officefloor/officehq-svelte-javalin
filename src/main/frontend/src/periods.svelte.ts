@@ -116,12 +116,12 @@ export function statusAsOf(c: Claim, day: string): ClaimStatus | undefined {
 }
 
 /** Whether a claim counts in a period's figures: by the status it had at the end of the period's
- *  last day, under the live rules (SETTLED; OPEN bound by a statement; OPEN or PENDING not dated
+ *  last day, under the live rules (SETTLED; OPEN or PENDING bound by a statement; OPEN or PENDING not dated
  *  within a hold, nor of a person past their retirement date, while still OPEN or PENDING), never while it is deferred. */
 function countsInPeriod(c: Claim, person: Person, period: Period): boolean {
   if (isDeferred(c)) return false;
   const status = statusAsOf(c, period.to);
-  return status === 'SETTLED' || (status === 'OPEN' && c.stated)
+  return status === 'SETTLED' || ((status === 'OPEN' || status === 'PENDING') && c.stated)
     || ((status === 'OPEN' || status === 'PENDING')
       && !((c.status === 'OPEN' || c.status === 'PENDING') && (heldOn(person, c.date) || retiredNow(person))));
 }
