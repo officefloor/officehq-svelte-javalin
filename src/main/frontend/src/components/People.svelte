@@ -813,6 +813,23 @@
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheet)}/people`);
 
+  /** The figures of the sheet's descendants added up (people count, due-total and overdue-total in cents). */
+  let descendants = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+
+  // the descendants' figures, re-read whenever the sheet is loaded
+  $effect(() => {
+    const url = `/api/sheets/${encodeURIComponent(sheet)}/descendants`;
+    void session.user;
+    descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 };
+    getJson<{ peopleCount: number; dueTotal: string; overdueTotal: string }>(url)
+      .then((loaded) => {
+        if (url === `/api/sheets/${encodeURIComponent(sheet)}/descendants`) {
+          descendants = { peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal) };
+        }
+      })
+      .catch(() => (descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 }));
+  });
+
   // the ancestors' rates, re-read whenever the sheet or its parent changes
   $effect(() => {
     const url = `/api/sheets/${encodeURIComponent(sheet)}/rates/inherited`;
@@ -991,6 +1008,11 @@
 
 <section data-testid="people">
   <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} />
+  <p data-testid="consolidated">
+    With descendant sheets: people <strong data-testid="consolidated-people-count">{people.length + descendants.peopleCount}</strong>,
+    due <strong data-testid="consolidated-due-total">{formatCents(dueTotalAll + descendants.dueTotal)}</strong>,
+    overdue <strong data-testid="consolidated-overdue-total">{formatCents(overdueTotalAll + descendants.overdueTotal)}</strong>
+  </p>
   <h3>People</h3>
   <form data-testid="person-form" onsubmit={submit}>
     <label>

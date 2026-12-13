@@ -235,6 +235,11 @@ final class AsOf {
         drop();
     }
 
+    /** Serve the rest of this read from the live tables (a read that spans other sheets). */
+    static void live() {
+        drop();
+    }
+
     private static void drop() {
         VIEW.remove();
         DATE.remove();

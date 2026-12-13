@@ -44,6 +44,53 @@ public final class SheetController {
     }
 
     /**
+     * The figures of the sheet's descendants (its children, the sheets naming it as their parent, their
+     * children, and so on), added up: how many people they have, and their due-totals and
+     * overdue-totals, each as that sheet shows it. The screen adds the sheet's own figures to these.
+     * Descendants are read as they stand now, also while the sheet is shown as of a date.
+     */
+    public static void descendants(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String id = sheetId(ctx);
+        AsOf.live();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ensure(c, id, user);
+            int people = 0;
+            java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
+            java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+            for (String sheet : descendantsOf(c, id)) {
+                Rollup.Snapshot s = Rollup.snapshot(c, sheet);
+                people += s.people().size();
+                due = due.add(s.dueTotal());
+                overdue = overdue.add(s.overdueTotal());
+            }
+            ctx.json(Map.of("peopleCount", people, "dueTotal", due.setScale(2).toPlainString(),
+                    "overdueTotal", overdue.setScale(2).toPlainString()));
+        }
+    }
+
+    /** The sheet's descendants, nearest first; the sheet itself is never one of them. */
+    static List<String> descendantsOf(Connection c, String id) throws SQLException {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>(Set.of(id));
+        for (int i = -1; i < out.size(); i++) {
+            String at = i < 0 ? id : out.get(i);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM PUBLIC.sheet WHERE parent_id = ? ORDER BY id")) {
+                ps.setString(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (seen.add(rs.getString(1))) {
+                            out.add(rs.getString(1));
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
      * Archive the sheet; only a steward may (403). An archived sheet stays visible and every
      * change to it is refused, archiving it again included (see {@link #refuseArchived}).
      */
