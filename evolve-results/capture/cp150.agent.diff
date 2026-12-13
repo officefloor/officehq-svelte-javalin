@@ -1,0 +1,135 @@
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+new file mode 100644
+index 00000000..8c50534b
+--- /dev/null
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -0,0 +1,47 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  let { sheet }: { sheet: string } = $props();
++
++  let text = $state('');
++  let lines = $state<string[]>([]);
++  let count = $state('');
++  let error = $state('');
++  let searching = $state(false);
++
++  /** List every person of the sheet's tree whose name or an alias contains the typed text. */
++  async function search(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (searching) return;
++    error = '';
++    count = '';
++    lines = [];
++    searching = true;
++    try {
++      const res = await getJson<{ lines: string[] }>(
++        `/api/sheets/${encodeURIComponent(sheet)}/search?q=${encodeURIComponent(text)}`,
++      );
++      lines = res.lines;
++      count = String(res.lines.length);
++    } catch {
++      error = 'The search could not be run.';
++    } finally {
++      searching = false;
++    }
++  }
++</script>
++
++<section data-testid="tree-search">
++  <h3>Search the tree</h3>
++  <form onsubmit={search}>
++    <label>Name or alias <input data-testid="search-name" bind:value={text} oninput={() => (error = '')} /></label>
++    <button type="submit" data-testid="search" disabled={searching}>Search</button>
++    Found <strong data-testid="search-count">{count}</strong>
++    {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
++  </form>
++  <ul>
++    {#each lines as line, i (i)}
++      <li data-testid="search-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 2bdc8583..b9c542e8 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -3,6 +3,7 @@
+   import { getJson, postJson, HttpError } from '../api/http';
+   import People from '../components/People.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import TreeSearch from '../components/TreeSearch.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -231,6 +232,9 @@
+       {#key session.sheet}
+         <AuditViewer sheet={session.sheet} />
+       {/key}
++      {#key session.sheet}
++        <TreeSearch sheet={session.sheet} />
++      {/key}
+     </section>
+   {:else}
+     <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f9356962..53a2a8f5 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -56,6 +56,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/clone", SheetClone::cloneSheet);
+             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
++            config.routes.get("/api/sheets/{id}/search", SheetController::search);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.put("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 6134c30c..e3b753df 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -74,6 +74,43 @@ public final class SheetController {
+         }
+     }
+ 
++    /**
++     * Every person, over the sheet and every other sheet of its tree, whose name or an alias contains
++     * the typed text {@code q} (case ignored; blank: everyone), one line per person as
++     * {@code <sheet id> <name> <due-total>}: the sheet's own people first in list order, then the other
++     * sheets' people by sheet id (each sheet's in its list order). Read as the sheets stand now.
++     */
++    public static void search(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String id = sheetId(ctx);
++        String q = ctx.queryParam("q");
++        String text = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
++        AsOf.live();
++        try (Connection c = Database.dataSource().getConnection()) {
++            ensure(c, id, user);
++            List<String> others = new ArrayList<>(treeSheets(c, id));
++            others.remove(id);
++            java.util.Collections.sort(others);
++            List<String> sheets = new ArrayList<>(List.of(id));
++            sheets.addAll(others);
++            List<String> lines = new ArrayList<>();
++            for (String sheet : sheets) {
++                Map<Long, List<String>> aliases = PersonAliases.bySheet(c, sheet);
++                for (Map.Entry<Long, Rollup.Figures> e : Rollup.snapshot(c, sheet).people().entrySet()) {
++                    Rollup.Figures f = e.getValue();
++                    boolean match = f.name().toLowerCase(java.util.Locale.ROOT).contains(text)
++                            || aliases.getOrDefault(e.getKey(), List.of()).stream()
++                                    .anyMatch(a -> a.toLowerCase(java.util.Locale.ROOT).contains(text));
++                    if (match) {
++                        lines.add(sheet + " " + f.name() + " "
++                                + (f.dueTotal() == null ? "n/a" : f.dueTotal().setScale(2).toPlainString()));
++                    }
++                }
++            }
++            ctx.json(Map.of("lines", lines));
++        }
++    }
++
+     /** The sheet's descendants, nearest first; the sheet itself is never one of them. */
+     static List<String> descendantsOf(Connection c, String id) throws SQLException {
+         List<String> out = new ArrayList<>();
