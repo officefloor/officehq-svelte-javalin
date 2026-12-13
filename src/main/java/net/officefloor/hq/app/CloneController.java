@@ -104,8 +104,8 @@ public final class CloneController {
                 + "last_settle_batch, id FROM sheet WHERE id = ?", to, user, from);
         update(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
-        update(c, "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
-                + "SELECT ?, version, setting_key, from_date FROM policy_version WHERE sheet_id = ?", to, from);
+        update(c, "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting) "
+                + "SELECT ?, version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ?", to, from);
         update(c, "INSERT INTO sheet_permission (sheet_id, action, roles) "
                 + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?", to, from);
         update(c, "INSERT INTO sheet_role (sheet_id, user_name, role) "

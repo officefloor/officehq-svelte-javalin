@@ -1,11 +1,11 @@
 <script lang="ts">
   import { grades } from '../grades.svelte';
   import { fig } from '../locale.svelte';
-  import { settings, policyVersion, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, ROUNDING_MODES, type RoundingMode, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
+  import { settings, policyVersion, policyVersionOn, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, ROUNDING_MODES, type RoundingMode, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
   import { GRADES, type Grade } from '../people.svelte';
-  import { PROOF_KINDS } from '../claims.svelte';
+  import { PROOF_KINDS, claims } from '../claims.svelte';
 
   let roleUser = $state('');
   let roleValue = $state('');
@@ -575,11 +575,33 @@
       pending.settings = false;
     }
   }
+
+  /** Whether the policy versions are shown. */
+  let showPolicy = $state(false);
+
+  /** For each policy version, how many of the sheet's claims (a deleted one counting nowhere) it is the policy version of. */
+  const policyClaims = $derived.by(() => {
+    const counts: Record<number, number> = {};
+    for (const c of claims.list) {
+      if (c.status === 'DELETED') continue;
+      const v = policyVersionOn(c.date);
+      counts[v] = (counts[v] ?? 0) + 1;
+    }
+    return counts;
+  });
 </script>
 
 <section data-testid="settings">
   <h2>Settings</h2>
   <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
+  <button type="button" data-testid="policy-show" onclick={() => (showPolicy = true)}>Show policy versions</button>
+  {#if showPolicy}
+    <ul data-testid="policy-lines">
+      {#each settings.policyVersions as v (v.version)}
+        <li data-testid="policy-line">{v.version} {v.from || 'start'} {v.key}={v.value} {policyClaims[v.version] ?? 0}</li>
+      {/each}
+    </ul>
+  {/if}
   <form data-testid="settings-form" onsubmit={submitSettings} oninput={() => (settingsError = '')}>
     <label>Clerk limit
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="no limit" bind:value={limit}

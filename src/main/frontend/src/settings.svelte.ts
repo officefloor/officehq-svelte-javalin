@@ -42,8 +42,9 @@ const NO_DATED: Dated = { floor: [], 'late-pct': [], rounding: [], cap: [], 'cle
 
 /** A version of the sheet's policy (the rounding mode, the floor, the cap, the terms, the late percent and
  *  the clerk limit, versioned together): every change to one of them is a new version, numbered from 1 in
- *  the order made. `from` is the from-date the change was recorded from ('' for none: it counts always). */
-export type PolicyVersion = { version: number; key: string; from: string };
+ *  the order made. `from` is the from-date the change was recorded from ('' for none: it counts always);
+ *  `value` is the value the change set ('' for a cleared setting without a default). */
+export type PolicyVersion = { version: number; key: string; from: string; value: string };
 
 /** The actions of the permission matrix. */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
