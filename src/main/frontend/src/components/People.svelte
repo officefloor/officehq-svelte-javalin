@@ -979,7 +979,7 @@
     pasteAdded = null;
     pasting = true;
     try {
-      const result = await postJson<{ added: number }>(
+      const result = await postJson<{ added: number; updated: number }>(
         `/api/sheets/${encodeURIComponent(sheet)}/paste-claims`, { text: pasteText });
       people = await getJson<Person[]>(base);
       pasteAdded = result.added;
@@ -1000,19 +1000,26 @@
   let importing = $state(false);
   /** How many people the last import added; null while one runs or before any. */
   let importAdded = $state<number | null>(null);
+  /** How many people on the sheet the last import updated; null while one runs or before any. */
+  let importUpdated = $state<number | null>(null);
 
-  /** Import lines of name,grade,terms,contact: a person per line, all or none. */
+  /**
+   * Import lines of name,grade,terms,contact, all or none: a line naming a person on the sheet
+   * updates them, any other adds a person.
+   */
   async function importPeople(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (importing) return;
     importError = '';
     importAdded = null;
+    importUpdated = null;
     importing = true;
     try {
-      const result = await postJson<{ added: number }>(
+      const result = await postJson<{ added: number; updated: number }>(
         `/api/sheets/${encodeURIComponent(sheet)}/import-people`, { text: importText });
       people = await getJson<Person[]>(base);
       importAdded = result.added;
+      importUpdated = result.updated;
     } catch (err) {
       importError =
         err instanceof HttpError && err.status === 409
@@ -1140,7 +1147,12 @@
       <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
     </label>
     <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
-    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span></p>{/if}
+    {#if importAdded !== null}
+      <p>
+        Added <span data-testid="import-added">{importAdded}</span>, updated
+        <span data-testid="import-updated">{importUpdated}</span>
+      </p>
+    {/if}
     {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 

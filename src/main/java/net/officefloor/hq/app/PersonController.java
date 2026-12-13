@@ -141,15 +141,18 @@ public final class PersonController {
     public record ImportForm(String text) {
     }
 
-    /** How many people an import added. */
-    public record ImportResult(int added) {
+    /** How many people an import added, and how many it updated. */
+    public record ImportResult(int added, int updated) {
     }
 
     /**
      * Import lines of {@code name,grade,terms,contact} (terms and contact may be absent or blank;
      * blank lines are skipped): every line is checked first by the person form's rules, and a name
      * or contact repeated within the paste refuses it as one already in use would; when any line
-     * fails nothing is added, otherwise each person is added in order as the form adds them.
+     * fails nothing is imported. Otherwise, in order, a line whose name matches a person on the
+     * sheet (by name or alias) updates them as the person form saves them — grade from the sheet's
+     * today, terms and contact set when the line gives them — and every other line adds a person
+     * as the form adds them.
      */
     public static void importPeople(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -185,15 +188,36 @@ public final class PersonController {
         }
         Audit.deferred(() -> Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            // each line in order: a name matching a person (by name or alias) updates them as the
+            // form would save them; any other line adds, as the form adds; a refusal rolls back all
+            Set<Long> matched = new java.util.HashSet<>();
+            int added = 0;
+            int updated = 0;
             for (ValidForm form : checked) {
-                requireUniqueName(c, sheet, form.name(), null);
-                requireUniqueInTree(c, sheet, form.name());
-                requireUniqueContact(c, sheet, form.contact(), null);
+                Long id = idByName(c, sheet, form.name());
+                if (id == null) {
+                    requireUniqueInTree(c, sheet, form.name());
+                    insert(c, sheet, user, form);
+                    added++;
+                    continue;
+                }
+                if (!matched.add(id)) {
+                    throw nameInUse();
+                }
+                Person current = person(c, sheet, id);
+                requireUniqueInTree(c, sheet, current.name());
+                if (PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), "", current.aliases())) {
+                    throw nameInUse();
+                }
+                ValidForm edit = new ValidForm(current.name(), form.grade(), null, current.version(),
+                        form.terms() != null ? form.terms() : current.terms(),
+                        form.contact() != null ? form.contact() : current.contact());
+                if (save(c, sheet, user, current, edit) == null) {
+                    throw new ConflictResponse("Someone else saved " + current.name() + " meanwhile");
+                }
+                updated++;
             }
-            for (ValidForm form : checked) {
-                insert(c, sheet, user, form);
-            }
-            ctx.status(201).json(new ImportResult(checked.size()));
+            ctx.status(201).json(new ImportResult(added, updated));
         }));
     }
 
