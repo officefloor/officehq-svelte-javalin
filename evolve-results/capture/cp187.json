@@ -1,0 +1,64 @@
+{
+  "checkpoint": 187,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp187_cut-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "For every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nFor every period whose to-date is on or before the sheet's today, each pool member's line shows\nthe member's cut as it stood at the end of that period (the pool, its members, the pot and the\nholds as they were then, with that day as the sheet's today), empty when there was none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9e79ab55fd5e44cb8bb892b00aec5d1fe10ffa95",
+  "reset_sha": "",
+  "preagent_sha": "8d78e9f4937af7efb35c3977a268d65fa932503a",
+  "prev_sha": "8d78e9f4937af7efb35c3977a268d65fa932503a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7350963999999999,
+    "input_tokens": 38,
+    "output_tokens": 8075,
+    "cache_read_tokens": 779982,
+    "cache_creation_tokens": 52181,
+    "num_turns": 20,
+    "duration_ms": 221497,
+    "duration_api_ms": 99978,
+    "model": "claude-opus-5-5",
+    "session_id": "b36d98e6-1cc2-4476-82c5-d8fa6c8675e8",
+    "stop_reason": "success",
+    "result_text": "Each pool member's line now shows their cut as it stood at the end of every period that ended on or before the sheet's today. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Server** (`PoolController.java`): the code that works out pools and cuts is now a separate method, `pools(Connection, sheet)`. For each period whose to-date is on or before today, `list` rebuilds the sheet as it stood on that to-date, with that day as its today, using the app's existing as-of history (`AsOf.read`). It then runs the same cut calculation on that rebuilt sheet. So the pool, its members, the pot and the holds are all as they were then, and nothing is calculated a second, separate way.\n- **The result**: each member gets a new `cutHistory` list of `{period, cut}`, ordered by the periods' from-dates. The cut is null if the member had no cut then, for example because the pool didn't exist yet or wasn't balanced.\n- **Front end** (`pools.svelte.ts`, `PoolRow.svelte`): each member line shows one `pool-cut-<period name>` cell per entry, left empty when the cut is null.\n\n**Things to know**\n- **Speed:** every request for the pools list now rebuilds the sheet once for each ended period. That's fine at the test's scale, but on a sheet with many ended periods the list will load more slowly. If that becomes a problem, the fix is to cache each period's result.\n- **Until the next reload:** a pool you've just added shows no period cells until the pools list is reloaded. The add response doesn't include the history.\n- No schema or audit changes were needed. The history the as-of view already keeps was enough.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7350963999999999,
+        "num_turns": 20,
+        "duration_ms": 221497,
+        "duration_api_ms": 99978,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp187.agent.jsonl",
+  "agent_diff_file": "cp187.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

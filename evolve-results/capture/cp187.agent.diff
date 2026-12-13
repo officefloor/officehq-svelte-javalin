@@ -1,0 +1,123 @@
+diff --git a/src/main/frontend/src/components/PoolRow.svelte b/src/main/frontend/src/components/PoolRow.svelte
+index 570298e..a306847 100644
+--- a/src/main/frontend/src/components/PoolRow.svelte
++++ b/src/main/frontend/src/components/PoolRow.svelte
+@@ -78,6 +78,7 @@
+         <span data-testid="pool-member-name">{m.name}</span>
+         <span data-testid="pool-share">{fig(m.share)}</span>
+         <span data-testid="pool-cut">{fig(m.cut ?? '')}</span>
++        {#each m.cutHistory ?? [] as h (h.period)}<span data-testid="pool-cut-{h.period}" title={h.period}>{fig(h.cut ?? '')}</span>{/each}
+         {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
+         {#if !m.active}<span data-testid="pool-member-inactive">not in force</span>{/if}
+         {#if m.retired}<span data-testid="pool-member-retired">retired</span>{/if}
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index ab544d7..9ecc99c 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -25,6 +25,9 @@ export type PoolMember = {
+   /** A person with a hold in force on the sheet's today: no cut, their share spread over the others. */
+   held: boolean;
+   cut: string | null;
++  /** For every period whose to-date is on or before the sheet's today (by from-date): the member's
++   *  cut as it stood at the end of that period, null when there was none. */
++  cutHistory?: { period: string; cut: string | null }[];
+ };
+ 
+ /** A pool member's key, as it shows in its `data-testid`: the person's id, or `pool-<name>`. */
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index e30358f..d63feb8 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -55,7 +55,9 @@ public final class PoolController {
+ 
+     /**
+      * GET /api/sheets/{id}/pools — the sheet's pools in the order they were added, each with its
+-     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, from, to, active, retired, held, cut}]}].
++     * members in the order they were added: [{name, totalShare, balanced, members: [{personId, pool, name, share, from, to, active, retired, held, cut, cutHistory}]}].
++     * `cutHistory` is, for every period whose to-date is on or before the sheet's today (by from-date),
++     * {period, cut}: the member's cut as it stood at the end of that period, null when there was none.
+      * `active` is whether the membership's dates include the sheet's today; an inactive member has no cut.
+      * A member is a person (personId set, pool null) or another pool (pool its name, personId null,
+      * never retired). `crew` is whether the pool is a crew's (see the class). A pool that is a member of none shares out the sheet's pot; a pool that is a
+@@ -64,6 +66,63 @@ public final class PoolController {
+      */
+     public static void list(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
++        List<Map<String, Object>> list;
++        List<String[]> ended = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            list = pools(c, sheet);
++            java.time.LocalDate today = SheetController.today(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
++                ps.setString(1, sheet);
++                ps.setDate(2, java.sql.Date.valueOf(today));
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        ended.add(new String[] {rs.getString(1), rs.getDate(2).toLocalDate().toString()});
++                    }
++                }
++            }
++        }
++        // Each member's cut as it stood at the end of every period ended by the sheet's today: the
++        // sheet rebuilt as of the period's to-date (that day its today), worked out exactly as now.
++        Map<String, Map<String, String>> byMember = new HashMap<>();
++        for (String[] period : ended) {
++            List<Map<String, Object>> then = AsOf.read(sheet, java.time.LocalDate.parse(period[1]), ac -> pools(ac, sheet));
++            Map<String, String> cuts = new HashMap<>();
++            for (Map<String, Object> pool : then) {
++                @SuppressWarnings("unchecked")
++                List<Map<String, Object>> members = (List<Map<String, Object>>) pool.get("members");
++                for (Map<String, Object> m : members) {
++                    if (m.get("cut") != null) {
++                        cuts.put(memberKey(pool, m), (String) m.get("cut"));
++                    }
++                }
++            }
++            byMember.put(period[0], cuts);
++        }
++        for (Map<String, Object> pool : list) {
++            @SuppressWarnings("unchecked")
++            List<Map<String, Object>> members = (List<Map<String, Object>>) pool.get("members");
++            for (Map<String, Object> m : members) {
++                List<Map<String, Object>> history = new ArrayList<>();
++                for (String[] period : ended) {
++                    Map<String, Object> h = new LinkedHashMap<>();
++                    h.put("period", period[0]);
++                    h.put("cut", byMember.get(period[0]).get(memberKey(pool, m)));
++                    history.add(h);
++                }
++                m.put("cutHistory", history);
++            }
++        }
++        ctx.json(list);
++    }
++
++    /** A member's key within the sheet: its pool's name and the person's id or the member pool's name. */
++    private static String memberKey(Map<String, Object> pool, Map<String, Object> m) {
++        return pool.get("name") + "\n" + (m.get("pool") != null ? "pool:" + m.get("pool") : String.valueOf(m.get("personId")));
++    }
++
++    /** The sheet's pools with their members and cuts, worked out from what `c` holds (see {@link #list}). */
++    static List<Map<String, Object>> pools(Connection c, String sheet) throws SQLException {
+         Map<Long, Map<String, Object>> pools = new LinkedHashMap<>();
+         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+         // A member pool's id to its member entry in the pool above.
+@@ -71,7 +130,7 @@ public final class PoolController {
+         BigDecimal pot;
+         Set<Long> held;
+         java.time.LocalDate today;
+-        try (Connection c = Database.dataSource().getConnection()) {
++        {
+             pot = SettingsController.pot(c, sheet);
+             today = SheetController.today(c, sheet);
+             held = heldOn(c, sheet, today);
+@@ -157,7 +216,7 @@ public final class PoolController {
+                 shareOut(id, pot, pools, asMember, 0);
+             }
+         }
+-        ctx.json(new ArrayList<>(pools.values()));
++        return new ArrayList<>(pools.values());
+     }
+ 
+     /**
