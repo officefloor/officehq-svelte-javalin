@@ -2,6 +2,7 @@
 // computed once here so every place that repeats one shows the same value.
 import { people, liveClaims } from './people.svelte';
 import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
+import { crews, crewDueCents } from './crews.svelte';
 import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
@@ -120,10 +121,27 @@ export function nameKey(name: string): string {
 /** The signed-in user's own figures: the due-total and overdue-total of the person on the sheet
  *  whose name or alias is, as names are compared, the user's name; null when there is none. */
 export function myFigures(user: string): { due: string; overdue: string } | null {
-  const key = nameKey(user);
-  if (!key) return null;
-  const p = people.list.find((q) => nameKey(q.name) === key || (q.aliases ?? []).some((a) => nameKey(a) === key));
+  const p = myPerson(user);
   if (!p) return null;
   const live = liveClaims(p, claimsOf(p.id));
   return { due: showDue(personDueCents(live, p)), overdue: showHundredths(overdueOf(live, p).cents) };
+}
+
+/** The person on the sheet whose name or alias is, as names are compared, the user's name. */
+function myPerson(user: string) {
+  const key = nameKey(user);
+  if (!key) return undefined;
+  return people.list.find((q) => nameKey(q.name) === key || (q.aliases ?? []).some((a) => nameKey(a) === key));
+}
+
+/** The signed-in user's crew total: the due-totals of the crews led by the person who has the
+ *  user's name (see myFigures), added up; null when there is no such person or they lead no crew. */
+export function myCrewDueTotal(user: string): string | null {
+  const p = myPerson(user);
+  if (!p) return null;
+  const led = crews.list.filter((c) => c.leadId === p.id);
+  if (led.length === 0) return null;
+  let cents = 0n;
+  for (const c of led) cents += crewDueCents(c);
+  return showHundredths(cents);
 }

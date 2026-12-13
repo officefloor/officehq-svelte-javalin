@@ -44,11 +44,16 @@ export async function addCrewMember(crew: string, personId: number): Promise<voi
 /** A crew's due-total: its lead's and its members' due-totals added up; a person whose due-total is
  *  n/a is skipped. */
 export function crewDueTotal(crew: Crew): string {
+  return showHundredths(crewDueCents(crew));
+}
+
+/** A crew's due-total (see crewDueTotal) in cents. */
+export function crewDueCents(crew: Crew): bigint {
   let cents = 0n;
   for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
     const p = people.list.find((x) => x.id === id);
     if (!p) continue;
     cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
   }
-  return showHundredths(cents);
+  return cents;
 }

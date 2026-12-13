@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { people } from '../people.svelte';
-  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures } from '../totals.svelte';
+  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures, myCrewDueTotal } from '../totals.svelte';
   import { session } from '../session.svelte';
 
   // Counters repeating the sheet's figures: people (retired ones included), claims per status
@@ -11,6 +11,8 @@
   const overdueTotal = $derived(sheetOverdue().total);
   // The signed-in user's own figures, when a person on the sheet has their name (or alias).
   const mine = $derived(myFigures(session.user));
+  // The due-totals of the crews that person leads, added up; nothing when they lead none.
+  const myCrew = $derived(myCrewDueTotal(session.user));
 </script>
 
 <header data-testid="header" class="counters">
@@ -22,6 +24,7 @@
   <span>Overdue total <strong data-testid="header-overdue-total">{fig(overdueTotal)}</strong></span>
   <span>My due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong></span>
   <span>My overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
+  <span>My crews due <strong data-testid="my-crew-due-total">{fig(myCrew ?? '')}</strong></span>
 </header>
 
 <style>
