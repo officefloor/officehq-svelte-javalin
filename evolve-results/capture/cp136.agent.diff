@@ -1,0 +1,166 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 840d585..35a8a91 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1266,11 +1266,12 @@ public final class PersonController {
+     /**
+      * POST /api/sheets/{id}/people/{personId}/merge {intoId} — a steward merges the person into another.
+      * The person's claims move to the other (numbers and dates kept), listed after the other's in the
+-     * order they were added, each losing any figure a statement bound; their name and aliases become
++     * order they were added, each keeping any figure a statement bound; their name and aliases become
+      * aliases of the other; their patrons are added to the other's (not the other, no repeats); anyone
+      * naming them as patron names the other instead (no repeats); their pool memberships move to the
+-     * other (shares added where the other is already a member). Their statements, holds, watchers and
+-     * contact are dropped and the person is removed. Anyone else (403), the same person (400), or either
++     * other (shares added where the other is already a member). The other's statement count becomes their
++     * own plus the person's, and their last statement stays theirs (or, having none, becomes the person's).
++     * Their holds, watchers and contact are dropped and the person is removed. Anyone else (403), the same person (400), or either
+      * of them retired (409) is refused.
+      */
+     public static void merge(Context ctx) throws SQLException {
+@@ -1324,13 +1325,13 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * Merges the person into the other on the sheet: their claims move after the other's (unbound from
+-     * any statement), their aliases and then their name become the other's aliases, patrons, pool
++     * Merges the person into the other on the sheet: their claims move after the other's (keeping any
++     * figure a statement bound), their statements are counted to the other, their aliases and then their name become the other's aliases, patrons, pool
+      * memberships and closed-period figures go to the other, and the person is removed.
+      */
+     private static void absorb(Connection c, String sheet, long personId, long intoId, String fromName)
+             throws SQLException {
+-        // Claims: moved in the order they were added, after the other's, unbound from any statement.
++        // Claims: moved in the order they were added, after the other's, keeping any figure a statement bound.
+         List<Long> moved = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY list_seq FOR UPDATE")) {
+@@ -1343,7 +1344,7 @@ public final class PersonController {
+             }
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
++                "UPDATE claim SET person_id = ?, "
+                         + "list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ? AND sheet_id = ?")) {
+             for (long id : moved) {
+                 ps.setLong(1, intoId);
+@@ -1434,7 +1435,54 @@ public final class PersonController {
+             ps.setLong(2, personId);
+             ps.executeUpdate();
+         }
+-        // Statements are dropped; holds, grades, watchers and patron links go with the person.
++        // Statements: the other's count becomes their own plus the merged person's; their last statement
++        // stays theirs (or, having none, becomes the merged person's). The merged person's statements
++        // are kept in their history before the other's own, so the last one is still the other's.
++        int fromCount;
++        BigDecimal fromTotal;
++        Date fromDate;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT statement_count, stated_total, statement_date FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                fromCount = rs.getInt(1);
++                fromTotal = rs.getBigDecimal(2);
++                fromDate = rs.getDate(3);
++            }
++        }
++        if (fromCount > 0) {
++            for (String sql : List.of("UPDATE statement SET seq = -(seq + ?) WHERE person_id = ?",
++                    "UPDATE statement SET seq = -seq WHERE person_id = ? AND seq < 0")) {
++                try (PreparedStatement ps = c.prepareStatement(sql)) {
++                    if (sql.contains("+")) {
++                        ps.setInt(1, fromCount);
++                        ps.setLong(2, intoId);
++                    } else {
++                        ps.setLong(1, intoId);
++                    }
++                    ps.executeUpdate();
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement("UPDATE statement SET person_id = ? WHERE person_id = ?")) {
++                ps.setLong(1, intoId);
++                ps.setLong(2, personId);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET stated_total = CASE WHEN statement_count = 0 THEN ? ELSE stated_total END, "
++                            + "statement_date = CASE WHEN statement_count = 0 THEN ? ELSE statement_date END, "
++                            + "statement_count = statement_count + ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setBigDecimal(1, fromTotal);
++                ps.setDate(2, fromDate);
++                ps.setInt(3, fromCount);
++                ps.setLong(4, intoId);
++                ps.setString(5, sheet);
++                ps.executeUpdate();
++            }
++        }
++        // Holds, grades, watchers and patron links go with the person.
+         try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE person_id = ?")) {
+             ps.setLong(1, personId);
+             ps.executeUpdate();
+@@ -1477,12 +1525,12 @@ public final class PersonController {
+      * contact and aliases, and their claims with status, dates, note, tags, frozen figures, logs and
+      * comments; a claim that had a number takes the other sheet's next one, in the order the claims were
+      * opened (the sheet's today when each was opened, then the order they were added). Figures a
+-     * statement bound are lost, the statement count starts at 0 and references are not carried. The
++     * statement bound are kept, as are their statements (count, last one and history); references are not carried. The
+      * person then leaves this sheet with everything kept for them here. Anyone else (403), a retired
+      * person (409), this sheet's own id (400), an archived other sheet (409) or a contact already on the
+      * other sheet (409) is refused. When a person there has the same name or alias (as names are compared)
+      * the arriving person is merged into them as a merge does (claims after theirs, aliases joined, bound
+-     * figures lost); names matching more than one person there (409) or a retired one (409) are refused.
++     * figures kept, statement counts added); names matching more than one person there (409) or a retired one (409) are refused.
+      */
+     public static void transfer(Context ctx) throws SQLException {
+         String sheet = sheet(ctx);
+@@ -1585,8 +1633,10 @@ public final class PersonController {
+                 // The person, with their terms and contact, and every grade they were given.
+                 long newId;
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO person (sheet_id, name, terms, contact, transferred_from, tags, list_pos) "
+-                                + "VALUES (?, ?, ?, ?, ?, ?, " + NEXT_POS + ")",
++                        "INSERT INTO person (sheet_id, name, terms, contact, transferred_from, tags, "
++                                + "statement_count, stated_total, statement_date, list_pos) "
++                                + "SELECT ?, ?, ?, ?, ?, ?, statement_count, stated_total, statement_date, " + NEXT_POS
++                                + " FROM person WHERE id = ?",
+                         Statement.RETURN_GENERATED_KEYS)) {
+                     ps.setString(1, to);
+                     // Arriving to be merged, they hold a name of their own there only until the merge.
+@@ -1599,6 +1649,7 @@ public final class PersonController {
+                     String tagText = personTags.isEmpty() ? null : String.join(",", personTags);
+                     ps.setString(6, tagText);
+                     ps.setString(7, to);
++                    ps.setLong(8, personId);
+                     ps.executeUpdate();
+                     ClaimController.useTags(c, to, tagText);
+                     try (ResultSet keys = ps.getGeneratedKeys()) {
+@@ -1616,6 +1667,14 @@ public final class PersonController {
+                     ps.setLong(3, personId);
+                     ps.executeUpdate();
+                 }
++                // Their statements come along: the count, the last one and the history kept of them.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO statement (person_id, seq, stated_total, statement_date) "
++                                + "SELECT ?, seq, stated_total, statement_date FROM statement WHERE person_id = ? ORDER BY seq")) {
++                    ps.setLong(1, newId);
++                    ps.setLong(2, personId);
++                    ps.executeUpdate();
++                }
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                     for (String alias : into == null ? aliases : List.<String>of()) {
+@@ -1655,9 +1714,10 @@ public final class PersonController {
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, opened_by, due_by, due, "
+                                 + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
+-                                + "corrects, split_from) "
++                                + "corrects, split_from, stated, stated_due) "
+                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, proofs, "
+-                                + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from "
++                                + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
++                                + "stated, stated_due "
+                                 + "FROM claim WHERE id = ?",
+                         Statement.RETURN_GENERATED_KEYS)) {
+                     for (Moved m : claims) {
