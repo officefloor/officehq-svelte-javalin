@@ -279,6 +279,25 @@
     }
   }
 
+  /** The ids of the people the signed-in user watches. */
+  let watchedIds = $state<number[]>([]);
+  let watching = $state<number | null>(null);
+
+  /** Start or stop watching the person as the signed-in user. */
+  async function toggleWatch(person: Person): Promise<void> {
+    if (watching === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    watching = person.id;
+    try {
+      watchedIds = await postJson<number[]>(`${base}/${person.id}/watch`, { watched: !watchedIds.includes(person.id) });
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The person could not be watched.';
+    } finally {
+      watching = null;
+    }
+  }
+
   let holding = $state<number | null>(null);
 
   /** The hold form's dates, per person id (blank from: the sheet's today; blank to: open ended). */
@@ -460,9 +479,12 @@
     const ratesUrl = `/api/sheets/${encodeURIComponent(sheet)}/rates`;
     const periodsUrl = `/api/sheets/${encodeURIComponent(sheet)}/periods`;
     loadError = '';
-    Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl)])
-      .then(([list, loaded, loadedPeriods]) => {
+    const watchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/watches`;
+    void session.user;
+    Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl)])
+      .then(([list, loaded, loadedPeriods, watched]) => {
         if (url !== base) return;
+        watchedIds = watched;
         rates = loaded;
         periods = loadedPeriods;
         people = list;
@@ -717,6 +739,8 @@
             <input data-testid="person-hold-to" placeholder="YYYY-MM-DD (blank: open)" bind:value={holdTos[person.id]} oninput={() => delete rowErrors[person.id]} />
           </label>
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => addHold(person)}>Hold</button>
+          <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
+          <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
           <span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>
           <span>Backing <strong data-testid="person-backing">{formatCents(backing(person))}</strong></span>
           <label>

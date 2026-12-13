@@ -57,6 +57,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+            config.routes.get("/api/sheets/{id}/watches", PersonWatches::list);
+            config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonWatches::set);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/paste-claims", ClaimController::paste);
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);

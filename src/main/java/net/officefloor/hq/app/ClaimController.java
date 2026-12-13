@@ -595,6 +595,9 @@ public final class ClaimController {
                     current.corrects(), current.dueBy());
             // a voided claim keeps its number, and its record carries it
             audit(event, sheet, user, person, claim, reason);
+            if (to.equals("SETTLED")) {
+                PersonWatches.notify(c, sheet, user, current.personId(), person, number);
+            }
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, claim, due(c, sheet, grades, claim));
             return claim.withLog(logOf(c, sheet, id))
@@ -670,6 +673,7 @@ public final class ClaimController {
             fields.add("old=" + (current.settledDue() == null ? "n/a" : current.settledDue()));
             fields.add("new=" + (claim.settledDue() == null ? "n/a" : claim.settledDue()));
             Audit.change("CLAIM_RESETTLED", sheet, user, fields.toArray(String[]::new));
+            PersonWatches.notify(c, sheet, user, current.personId(), person, claim.number());
             Rollup.audit(c, sheet, user, before);
             log(c, sheet, user, claim, settledDue);
             ctx.json(claim.withLog(logOf(c, sheet, id))
