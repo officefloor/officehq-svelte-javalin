@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, mergePerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -227,6 +227,34 @@
             : 'Could not merge the person.';
     } finally {
       merging = false;
+    }
+  }
+
+  // The id of the sheet to transfer this person to.
+  let transferTo = $state('');
+  let transferring = false;
+
+  async function transfer(): Promise<void> {
+    if (transferring) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    const to = transferTo.trim();
+    if (!to) {
+      personError = 'Type the id of the sheet to transfer to.';
+      return;
+    }
+    transferring = true;
+    try {
+      await transferPerson(person.id, to);
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can transfer a person.'
+        : e instanceof HttpError && typeof (e.body as { title?: unknown } | null)?.title === 'string'
+          ? `${(e.body as { title: string }).title}.`
+          : 'Could not transfer the person.';
+    } finally {
+      transferring = false;
     }
   }
 
@@ -901,6 +929,8 @@
       {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
     </select>
     <button type="button" data-testid="person-merge" onclick={merge}>Merge</button>
+    <input data-testid="person-transfer-to" placeholder="Sheet id" bind:value={transferTo} oninput={() => (personError = '')} />
+    <button type="button" data-testid="person-transfer" onclick={transfer}>Transfer</button>
     {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}
   </div>
 

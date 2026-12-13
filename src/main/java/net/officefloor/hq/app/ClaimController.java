@@ -1808,7 +1808,7 @@ public final class ClaimController {
      * on the sheet. The updates lock their rows until the transaction ends, so claims opened at the
      * same moment get consecutive numbers, and a rolled-back opening gives its number back.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
         if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
             // Lock the sheet row first, so two first openings in a period do not race for its sequence.

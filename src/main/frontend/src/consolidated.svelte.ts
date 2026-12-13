@@ -3,7 +3,10 @@
 import { getJson } from './api/http';
 import { session } from './session.svelte';
 
-export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n });
+export const descendants = $state({ sheet: '', people: 0, dueCents: 0n, overdueCents: 0n,
+  // The sheet's own live figures (null until read): a screen showing the sheet as of a date adds these
+  // in place of what it shows, since the consolidated figures are always live.
+  self: null as { people: number; dueCents: bigint; overdueCents: bigint } | null });
 
 function cents(amount: string): bigint {
   const negative = amount.startsWith('-');
@@ -19,13 +22,18 @@ export async function loadDescendants(sheet: string): Promise<void> {
     descendants.people = 0;
     descendants.dueCents = 0n;
     descendants.overdueCents = 0n;
+    descendants.self = null;
   }
   if (!sheet) return;
-  const res = await getJson<{ people: number; dueTotal: string; overdueTotal: string }>(
+  type Figures = { people: number; dueTotal: string; overdueTotal: string };
+  const res = await getJson<Figures & { self: Figures | null }>(
     `/api/sheets/${encodeURIComponent(sheet)}/descendants`);
   if (session.sheet === sheet) {
     descendants.people = res.people;
     descendants.dueCents = cents(res.dueTotal);
     descendants.overdueCents = cents(res.overdueTotal);
+    descendants.self = res.self
+      ? { people: res.self.people, dueCents: cents(res.self.dueTotal), overdueCents: cents(res.self.overdueTotal) }
+      : null;
   }
 }

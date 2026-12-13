@@ -12,10 +12,14 @@
   });
 
   // The sheet's own figures, as its header shows them, plus its descendants'.
-  const below = $derived(descendants.sheet === session.sheet ? descendants : { people: 0, dueCents: 0n, overdueCents: 0n });
-  const peopleCount = $derived(people.list.length + below.people);
-  const dueTotal = $derived(showHundredths(sheetDueCents() + below.dueCents));
-  const overdueTotal = $derived(showHundredths(sheetOverdueCents().cents + below.overdueCents));
+  // Shown as of a date, the sheet's own part is its live figures as the store reports them.
+  const below = $derived(descendants.sheet === session.sheet ? descendants : { people: 0, dueCents: 0n, overdueCents: 0n, self: null });
+  const own = $derived(session.asOf && below.self
+    ? below.self
+    : { people: people.list.length, dueCents: sheetDueCents(), overdueCents: sheetOverdueCents().cents });
+  const peopleCount = $derived(own.people + below.people);
+  const dueTotal = $derived(showHundredths(own.dueCents + below.dueCents));
+  const overdueTotal = $derived(showHundredths(own.overdueCents + below.overdueCents));
 </script>
 
 <section data-testid="consolidated">

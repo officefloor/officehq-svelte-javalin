@@ -176,13 +176,17 @@ public final class SheetController {
     /**
      * GET /api/sheets/{id}/descendants — the figures of the sheet's descendants (its children, the
      * sheets naming it as their parent, their children, and so on; the sheet itself left out), each
-     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}.
+     * as that sheet shows them, added up: {@code people}, {@code dueTotal} and {@code overdueTotal}; and
+     * the sheet's own live figures ({@code self}: {@code people}, {@code dueTotal}, {@code overdueTotal}),
+     * which a screen showing the sheet as of a date adds in place of its as-of figures, since the
+     * consolidated figures are always live.
      */
     public static void descendants(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         int people = 0;
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
+        Map<String, Object> self = null;
         try (Connection c = Database.dataSource().getConnection()) {
             Set<String> seen = new LinkedHashSet<>();
             seen.add(sheet);
@@ -202,6 +206,12 @@ public final class SheetController {
                     }
                 }
                 if (at.equals(sheet)) {
+                    Rollup.Totals t = Rollup.totals(c, at);
+                    Map<String, Object> own = new LinkedHashMap<>();
+                    own.put("people", t.people());
+                    own.put("dueTotal", t.dueTotal().setScale(2).toPlainString());
+                    own.put("overdueTotal", t.overdueTotal().setScale(2).toPlainString());
+                    self = own;
                     continue;
                 }
                 Rollup.Totals t = Rollup.totals(c, at);
@@ -214,6 +224,7 @@ public final class SheetController {
         m.put("people", people);
         m.put("dueTotal", due.setScale(2).toPlainString());
         m.put("overdueTotal", overdue.setScale(2).toPlainString());
+        m.put("self", self);
         ctx.json(m);
     }
 

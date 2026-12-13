@@ -123,6 +123,18 @@ export async function mergePerson(id: number, intoId: number): Promise<void> {
   }
 }
 
+/** Transfers the person to the sheet `toSheet` (a steward only): the store moves them, with their
+ *  grades, names and claims, to that sheet and removes them here. The sheet's people, claims and
+ *  pools are re-read so every figure follows. */
+export async function transferPerson(id: number, toSheet: string): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`${base(sheet)}/${id}/transfer`, { toSheet }, session.user);
+  if (session.sheet === sheet) {
+    selectedPeople.delete(id);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet)]);
+  }
+}
+
 /** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a
  *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold, while the
  *  person has not reached their retirement date; never a claim still deferred. */
