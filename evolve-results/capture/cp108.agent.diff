@@ -1,0 +1,115 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 81605352..bc88be5b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { getJson, HttpError, postJson, putJson } from '../api/http';
+-  import { cents, formatCents } from '../money';
++  import { cents, dueCents, formatCents } from '../money';
+   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
+   import Rates, { rateOn, type Rate } from './Rates.svelte';
+   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
+@@ -561,31 +561,49 @@
+       .join(', ');
+   }
+ 
+-  /** A person's patrons' names, sorted, comma and space separated. */
++  /**
++   * A person's patrons with their shares in hundredths of a percent, in the order they were named:
++   * 100.00 split equally, each share rounded half to even to two decimals, the remainder (100.00
++   * minus the shares added up) going to the first-named patron.
++   */
++  function patronShares(person: Person): { patron: Person; share: number }[] {
++    const patrons = person.patrons
++      .map((id) => people.find((p) => p.id === id))
++      .filter((p): p is Person => p !== undefined);
++    const n = patrons.length;
++    if (n === 0) return [];
++    const whole = Math.floor(10000 / n);
++    const rest = 10000 % n;
++    const each = 2 * rest > n || (2 * rest === n && whole % 2 === 1) ? whole + 1 : whole;
++    const first = 10000 - each * (n - 1);
++    return patrons.map((patron, i) => ({ patron, share: i === 0 ? first : each }));
++  }
++
++  /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+   function patronNames(person: Person): string {
+-    return person.patrons
+-      .map((id) => people.find((p) => p.id === id)?.name)
+-      .filter((n): n is string => n !== undefined)
+-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
++    return patronShares(person)
++      .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
++      .map(({ patron, share }) => `${patron.name} ${formatCents(share)}`)
+       .join(', ');
+   }
+ 
+   /**
+-   * A person's backing in cents: the sum of their patrons' settled figures over their SETTLED claims
+-   * dated within the 90 days up to and including the sheet's today (each at its frozen figure); 0 with none.
++   * A person's backing in cents: the sum over their patrons of the patron's figure (their settled
++   * figures over their SETTLED claims dated within the 90 days up to and including the sheet's
++   * today, each at its frozen figure) times the patron's share divided by 100, rounded half to
++   * even; 0 with none.
+    */
+   function backing(person: Person): number {
+     const today = session.today;
+     if (!today) return 0;
+     const since = addDays(today, -89);
+-    return person.patrons.reduce((sum, id) => {
+-      const patron = people.find((p) => p.id === id);
+-      if (!patron) return sum;
+-      return patron.claims.reduce(
++    return patronShares(person).reduce((sum, { patron, share }) => {
++      const figure = patron.claims.reduce(
+         (s, c) => s + (c.status === 'SETTLED' && c.settledDue !== null && c.date >= since && c.date <= today
+           ? cents(c.settledDue) : 0),
+-        sum,
++        0,
+       );
++      return sum + dueCents(figure, formatCents(share), 'half-even');
+     }, 0);
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index e7d42e0a..d2e9b543 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -755,7 +755,7 @@ public final class PersonController {
+     private static Map<Long, List<Long>> patronsBySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Long>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY patron_id")) {
++                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY named_seq, patron_id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonMerge.java b/src/main/java/net/officefloor/hq/app/PersonMerge.java
+index 97fe1f6b..95645337 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonMerge.java
++++ b/src/main/java/net/officefloor/hq/app/PersonMerge.java
+@@ -119,13 +119,13 @@ public final class PersonMerge {
+         execute(c, "INSERT INTO person_patron (sheet_id, person_id, patron_id)"
+                 + " SELECT sheet_id, ?, patron_id FROM person_patron p WHERE sheet_id = ? AND person_id = ?"
+                 + " AND patron_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron q"
+-                + " WHERE q.person_id = ? AND q.patron_id = p.patron_id)", intoId, sheet, id, intoId, intoId);
++                + " WHERE q.person_id = ? AND q.patron_id = p.patron_id) ORDER BY p.named_seq", intoId, sheet, id, intoId, intoId);
+         execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND person_id = ?", sheet, id);
+         // anyone naming the merged person names the other instead: not the other themselves, none twice
+         execute(c, "INSERT INTO person_patron (sheet_id, person_id, patron_id)"
+                 + " SELECT sheet_id, person_id, ? FROM person_patron p WHERE sheet_id = ? AND patron_id = ?"
+                 + " AND person_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron q"
+-                + " WHERE q.person_id = p.person_id AND q.patron_id = ?)", intoId, sheet, id, intoId, intoId);
++                + " WHERE q.person_id = p.person_id AND q.patron_id = ?) ORDER BY p.named_seq", intoId, sheet, id, intoId, intoId);
+         execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheet, id);
+     }
+ 
+diff --git a/src/main/resources/db/migration/V66__patron_named_order.sql b/src/main/resources/db/migration/V66__patron_named_order.sql
+new file mode 100644
+index 00000000..0ec7431c
+--- /dev/null
++++ b/src/main/resources/db/migration/V66__patron_named_order.sql
+@@ -0,0 +1,2 @@
++-- The order a person's patrons were named in (their shares are split in that order).
++ALTER TABLE person_patron ADD COLUMN named_seq BIGINT GENERATED BY DEFAULT AS IDENTITY;
