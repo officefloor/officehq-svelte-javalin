@@ -225,6 +225,18 @@
       .reduce((s, c) => s + (claimDue(p, c) ?? 0), 0), 0);
   }
 
+  /** Every calendar month (YYYY-MM) any claim on the sheet is dated in, earliest first. */
+  const sheetMonths = $derived(
+    [...new Set(people.flatMap((p) => p.claims.map((c) => c.date.slice(0, 7))))].sort(),
+  );
+
+  /** A month's due-total in cents: the due of the claims that count dated in it (not capped nor trimmed). */
+  function monthDueTotal(month: string): number {
+    return people.reduce((sum, p) => sum + p.claims
+      .filter((c) => c.date.slice(0, 7) === month && countsLive(p, c))
+      .reduce((s, c) => s + (claimDue(p, c) ?? 0), 0), 0);
+  }
+
   /** The sheet's due-total: everyone's due-total (n/a is no figure), trimmed. */
   const dueTotalAll = $derived(
     trimmedTotal(people.map(dueTotal).filter((d): d is number => d !== null)),
@@ -920,6 +932,14 @@
     <ul data-testid="tag-totals">
       {#each sheetTags as tag (tag)}
         <li>Tag {tag}: due <strong data-testid="tag-{tag}-due-total">{formatCents(tagDueTotal(tag))}</strong></li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if sheetMonths.length > 0}
+    <ul data-testid="month-totals">
+      {#each sheetMonths as month (month)}
+        <li>Month {month}: due <strong data-testid="month-{month}-due-total">{formatCents(monthDueTotal(month))}</strong></li>
       {/each}
     </ul>
   {/if}
