@@ -45,6 +45,57 @@ public final class AuditController {
         ctx.json(out);
     }
 
+    /**
+     * GET /api/sheets/{id}/claims/{claimId}/timeline: the sheet's audit lines about one claim, newest
+     * first, as the file holds them. A numbered claim's are those carrying number=<its number>; a
+     * claim with no number's are those (carrying no number) naming its person, amount and date together.
+     */
+    public static void timeline(Context ctx) {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId;
+        try {
+            claimId = Long.parseLong(ctx.pathParam("claimId"));
+        } catch (NumberFormatException e) {
+            throw new io.javalin.http.NotFoundResponse("No such claim");
+        }
+        String number;
+        String person;
+        String amount;
+        String date;
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT c.number, c.amount, c.claim_date, p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                             + "WHERE c.sheet_id = ? AND c.id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("No such claim");
+                }
+                number = rs.getString(1);
+                amount = rs.getBigDecimal(2).setScale(2).toPlainString();
+                date = rs.getDate(3).toLocalDate().toString();
+                person = rs.getString(4).trim().toLowerCase(Locale.ROOT);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+        List<String> out = new ArrayList<>();
+        for (String line : linesOf(Audit.lines(), sheet, "")) {
+            java.util.Optional<String> lineNumber = field(line, "number");
+            if (number != null) {
+                if (lineNumber.isPresent() && lineNumber.get().trim().equals(number)) {
+                    out.add(line);
+                }
+            } else if (lineNumber.isEmpty() && about(line, person)
+                    && amount.equals(field(line, "amount").map(String::trim).orElse(null))
+                    && date.equals(field(line, "date").map(String::trim).orElse(null))) {
+                out.add(line);
+            }
+        }
+        ctx.json(out);
+    }
+
     /** The sheet's lines, newest first, only those about the person when one is wanted. */
     private static List<String> linesOf(List<String> all, String sheet, String want) {
         List<String> out = new ArrayList<>();

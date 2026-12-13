@@ -1,7 +1,7 @@
 <script lang="ts">
   import { shows } from '../columns.svelte';
   import { fig } from '../locale.svelte';
-  import { HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
+  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
@@ -508,6 +508,24 @@
       };
     } finally {
       commenting = false;
+    }
+  }
+
+  // Each claim's timeline as last shown (absent: not shown); each press re-reads it, only the latest answer kept.
+  let timelines = $state<Record<number, string[]>>({});
+  let timelineError = $state<{ id: number; message: string } | null>(null);
+  let timelineRequest = 0;
+
+  async function showTimeline(c: Claim): Promise<void> {
+    const mine = ++timelineRequest;
+    timelineError = null;
+    delete timelines[c.id];
+    try {
+      const got = await getJson<string[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/timeline`);
+      if (mine === timelineRequest) timelines[c.id] = got;
+    } catch {
+      if (mine === timelineRequest) timelineError = { id: c.id, message: 'Could not read the claim timeline.' };
     }
   }
 
@@ -1130,7 +1148,7 @@
   </div>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -1160,6 +1178,13 @@
           <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
           <td><span data-testid="claim-reminded">{c.reminded ?? ''}</span>
             <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button></td>
+          <td>
+            <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
+            {#if timelineError?.id === c.id}<p data-testid="claim-timeline-error" role="alert">{timelineError.message}</p>{/if}
+            <ol class="claim-timeline">
+              {#each timelines[c.id] ?? [] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
+            </ol>
+          </td>
           <td>
             <ol class="claim-log">
               {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
