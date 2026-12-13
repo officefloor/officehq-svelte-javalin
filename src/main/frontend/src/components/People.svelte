@@ -154,8 +154,12 @@
     return person.claims.some((c) => isOpen(c) && countsLive(person, c) && c.date >= since && c.date <= today);
   }
 
+  /** A person's claimed in cents: the amounts of the claims that count, leaving out corrections. */
   function claimed(person: Person): number {
-    return person.claims.reduce((sum, c) => sum + (countsLive(person, c) ? cents(c.amount) : 0), 0);
+    return person.claims.reduce(
+      (sum, c) => sum + (countsLive(person, c) && c.corrects === null ? cents(c.amount) : 0),
+      0,
+    );
   }
 
   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));

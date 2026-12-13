@@ -62,7 +62,10 @@ public final class Rollup {
                         if (!claim.countsLive(holds, retired)) {
                             continue;
                         }
-                        claimed = claimed.add(new BigDecimal(claim.amount()));
+                        // a correction (one naming the claim it corrects) adds nothing to claimed; its due still counts
+                        if (claim.corrects() == null) {
+                            claimed = claimed.add(new BigDecimal(claim.amount()));
+                        }
                         BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
                         if (figure != null) {
                             due = due.add(figure);
