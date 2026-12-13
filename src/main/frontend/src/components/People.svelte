@@ -15,6 +15,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import Templates from './Templates.svelte';
   import Pools from './Pools.svelte';
+  import { sheetCutTotal } from '../pools.svelte';
   import AuditViewer from './AuditViewer.svelte';
   import Summary from './Summary.svelte';
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals } from '../totals.svelte';
@@ -436,6 +437,7 @@
   <p>Due total: <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
   <p>Settled total: <strong data-testid="rollup-settled-total">{settledOpen.settled}</strong></p>
   <p>Open total: <strong data-testid="rollup-open-total">{settledOpen.open}</strong></p>
+  <p>Cut total: <strong data-testid="rollup-cut-total">{sheetCutTotal()}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
     totalling <strong data-testid="rollup-overdue-total">{overdue.total}</strong></p>
   {#if tagTotals.length > 0}

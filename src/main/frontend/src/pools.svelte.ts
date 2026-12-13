@@ -1,6 +1,8 @@
 // The pools of the active sheet, in the order they were added. Shared reactive state.
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
+import { people } from './people.svelte';
+import { hundredths, showHundredths } from './rates.svelte';
 
 /** A pool member: a person of the sheet (`personId`) or another pool (`pool`, its name), and their
  *  share percent (two decimals). A retired member (a person with a retirement date set, whatever the
@@ -62,4 +64,23 @@ export async function addPoolMember(
   const sheet = session.sheet;
   await postJson<void>(`${base(sheet)}/members`, { pool, ...member, share }, session.user);
   await loadPools(sheet);
+}
+
+/** A person's cut total in hundredths: their cuts across every pool they are a member of, added up;
+ *  a pool that shows no cut for them adds nothing. */
+export function personCutCents(personId: number): bigint {
+  let cents = 0n;
+  for (const p of pools.list) {
+    for (const m of p.members) {
+      if (m.personId === personId && m.cut !== null) cents += hundredths(m.cut);
+    }
+  }
+  return cents;
+}
+
+/** The sheet's cut total: everyone's cut total (see personCutCents) added up. */
+export function sheetCutTotal(): string {
+  let cents = 0n;
+  for (const p of people.list) cents += personCutCents(p.id);
+  return showHundredths(cents);
 }

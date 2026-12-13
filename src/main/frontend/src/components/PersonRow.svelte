@@ -9,6 +9,7 @@
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
+  import { personCutCents } from '../pools.svelte';
   import { settings, isViewer } from '../settings.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
@@ -913,6 +914,7 @@
       <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{showHundredths(personPeriodDueCents(period, person))}</span></span>
     {/each}
     <span>Excess <span data-testid="person-excess">{excess}</span></span>
+    <span>Cut total <span data-testid="person-cut-total">{showHundredths(personCutCents(person.id))}</span></span>
     <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
       totalling <span data-testid="person-overdue-total">{showHundredths(overdue.cents)}</span></span>
     <span>Aged 0–30 <span data-testid="person-aged-0-30">{showHundredths(aged.upTo30)}</span>,
