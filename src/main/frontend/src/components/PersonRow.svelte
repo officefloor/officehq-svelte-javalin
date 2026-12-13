@@ -4,7 +4,7 @@
   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason, settleOnReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
+    takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -424,6 +424,25 @@
       personError = 'Could not flag the person: only a steward can.';
     } finally {
       flagging = false;
+    }
+  }
+
+  let approverInput = $state('');
+  let savingApprover = false;
+
+  async function saveApprover(): Promise<void> {
+    if (savingApprover) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    savingApprover = true;
+    try {
+      await setApprover(person.id, approverInput.trim());
+      approverInput = '';
+    } catch {
+      personError = 'Could not set the approver.';
+    } finally {
+      savingApprover = false;
     }
   }
 
@@ -1305,6 +1324,10 @@
     <label>until <input data-testid="person-flag-until" placeholder="today" bind:value={flagUntil}
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-flag" onclick={flag}>Flag</button>
+    <span class="approver">Approver <span data-testid="person-approver">{person.approver ?? ''}</span></span>
+    <label>Approver <input data-testid="person-approver-input" placeholder="user name" bind:value={approverInput}
+      oninput={() => (personError = '')} /></label>
+    <button type="button" data-testid="person-approver-save" onclick={saveApprover}>Set approver</button>
     <button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button>
     <label>Statement as of <input data-testid="person-statement-asof" placeholder="yyyy-mm-dd" bind:value={statementAsOf}
       oninput={() => (personError = '')} /></label>

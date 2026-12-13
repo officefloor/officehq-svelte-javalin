@@ -32,6 +32,9 @@ export type Person = {
   /** The reason of the person's flag while it is in force on the sheet's today (null otherwise):
    *  while it is, only a steward may open the person's claims. */
   flag: string | null;
+  /** The person's approver: a user name who may approve or reject the person's PENDING claims as a
+   *  steward may (the opener and the last editor still may not); null for none. */
+  approver: string | null;
   /** The person's snapshot lines, one per SNAPSHOT written for them, oldest first, as
    *  "<the day being left> <due-total>" (empty for none). */
   snapshots?: string[];
@@ -129,6 +132,14 @@ export async function setPersonGrade(id: number, grade: Grade): Promise<Person> 
 export async function flagPerson(id: number, reason: string, until: string): Promise<Person> {
   const sheet = session.sheet;
   const p = await postJson<Person>(`${base(sheet)}/${id}/flag`, { reason, until }, session.user);
+  replace(sheet, p);
+  return p;
+}
+
+/** Sets the person's approver (blank: none); the store refuses a viewer. */
+export async function setApprover(id: number, user: string): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/approver`, { user }, session.user);
   replace(sheet, p);
   return p;
 }

@@ -919,9 +919,10 @@ public final class ClaimController {
         if (!judgedElsewhere && "SETTLED".equals(t.to()) && user.equals(editedBy)) {
             throw new ForbiddenResponse("The user who last edited a claim cannot settle it");
         }
-        // Only a steward approves or rejects a PENDING claim.
+        // Only a steward, or the person's approver, approves or rejects a PENDING claim.
         boolean deciding = "approve".equals(action) || "reject".equals(action);
-        if (deciding && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+        if (deciding && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))
+                && !PersonController.isApprover(c, sheet, user, personId)) {
             throw new ForbiddenResponse("Only a steward can approve or reject a claim",
                     Map.of("reason", "NOT_STEWARD"));
         }

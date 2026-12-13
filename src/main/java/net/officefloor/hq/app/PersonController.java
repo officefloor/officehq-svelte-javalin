@@ -1193,6 +1193,59 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/approver {user} — sets the person's approver (blank: none),
+     * who may approve or reject the person's PENDING claims as a steward may. A viewer is refused (403).
+     */
+    public static void approver(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String approver = text(body.get("user"));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                SettingsController.refuseViewer(c, sheet, user);
+                Map<String, Object> current = find(c, sheet, personId);
+                if (current == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET approver = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, approver.isEmpty() ? null : approver);
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Map<String, Object> saved = find(c, sheet, personId);
+                Audit.change("APPROVER_SET", sheet, user, "name=" + current.get("name"), "user=" + approver);
+                c.commit();
+                ctx.json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** Whether the user is the person's approver. */
+    static boolean isApprover(Connection c, String sheet, String user, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT approver FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && user != null && !user.isEmpty() && user.equals(rs.getString(1));
+            }
+        }
+    }
+
     /** Refuses (403) opening a claim of a person flagged on the sheet's today, unless the user is a steward. */
     static void refuseIfFlagged(Connection c, String sheet, String user, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -2645,7 +2698,7 @@ public final class PersonController {
 
     private static final String COLUMNS =
             "id, name, version, statement_count, stated_total, statement_date, retired_from, " + TERMS_TODAY
-                    + ", contact, transferred_from, tags, " + FLAG_TODAY;
+                    + ", contact, transferred_from, tags, " + FLAG_TODAY + ", approver";
 
 
     /** A person read from a row of {@link #COLUMNS}; their grades are put in by the caller. */
@@ -2661,6 +2714,7 @@ public final class PersonController {
         String tags = rs.getString(11);
         p.put("tags", tags == null ? List.of() : List.of(tags.split(",")));
         p.put("flag", rs.getString(12));
+        p.put("approver", rs.getString(13));
         return p;
     }
 
@@ -2869,6 +2923,7 @@ public final class PersonController {
         p.put("transferredFrom", null);
         p.put("tags", List.of());
         p.put("flag", null);
+        p.put("approver", null);
         p.put("holds", List.of());
         p.put("retirements", List.of());
         p.put("patrons", List.of());
