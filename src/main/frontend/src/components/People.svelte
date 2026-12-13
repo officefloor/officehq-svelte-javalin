@@ -721,7 +721,9 @@
       pasteAdded = result.added;
     } catch (err) {
       pasteError =
-        err instanceof HttpError && err.status === 400
+        err instanceof HttpError && err.status === 409
+          ? 'A reference (" #<reference>" at the end of a note) is already used on the sheet or repeated in the paste; nothing was added.'
+          : err instanceof HttpError && err.status === 400
           ? 'Every line must be name,amount,date,note for a person on the sheet, by the claim form\'s rules; nothing was added.'
           : 'The claims could not be added.';
     } finally {
@@ -820,7 +822,7 @@
 
   <form data-testid="paste-form" onsubmit={pasteClaims}>
     <label>
-      Paste claims (name,amount,date,note per line)
+      Paste claims (name,amount,date,note per line; end a note with " #ref" for a reference)
       <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
     </label>
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>

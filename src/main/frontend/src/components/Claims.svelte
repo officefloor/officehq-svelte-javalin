@@ -30,6 +30,8 @@
     lateEntry?: boolean;
     /** The last sheet's today a reminder was written for the claim (YYYY-MM-DD); null when never. */
     remindedOn?: string | null;
+    /** The claim's external reference (trimmed); null when it has none. Unique on the sheet, ignoring case. */
+    ref?: string | null;
     /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
     lockedBy?: string | null };
 
@@ -255,6 +257,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -495,7 +498,7 @@
     changing = claim.id;
     try {
       const saved = await putJson<Claim>(`${sheetBase}/claims/${claim.id}`, {
-        amount: typed, date: claim.date, note: claim.note, corrects,
+        amount: typed, date: claim.date, note: claim.note, corrects, ref: claim.ref ?? '',
       });
       delete inlineAmounts[claim.id];
       if (editingId === claim.id) resetForm();
@@ -508,6 +511,8 @@
           ? 'Another user is editing this claim: it is locked until they save or cancel.'
           : err instanceof HttpError && err.status === 423
           ? 'A claim due in a closed period cannot be changed.'
+          : err instanceof HttpError && err.status === 409 && refUsed(err)
+          ? 'The claim\'s reference is already used on the sheet.'
           : err instanceof HttpError && err.status === 409
           ? 'Only a DRAFT claim can be edited; void it and add a new one.'
           : err instanceof HttpError && err.status === 422
@@ -526,6 +531,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
   }
 
   function fillEditor(claim: Claim): void {
@@ -534,6 +540,7 @@
     date = claim.date;
     note = claim.note;
     corrects = claim.corrects === null ? '' : claim.corrects;
+    ref = claim.ref ?? '';
   }
 
   // the editor this user left open (their lock on a draft) opens again when the sheet is loaded
@@ -589,6 +596,11 @@
     error = '';
   }
 
+  /** Whether a refusal is for a reference already used on the sheet. */
+  function refUsed(err: HttpError): boolean {
+    return (err.body as { error?: string } | null)?.error === 'ref';
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     // a second submit before the first has answered is dropped, so it stores one claim, not two
@@ -610,7 +622,7 @@
     }
     saving = true;
     try {
-      const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim() };
+      const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim() };
       const saved =
         editingId === null
           ? await postJson<Claim>(`${sheetBase}/people/${personId}/claims`, body)
@@ -620,6 +632,10 @@
     } catch (err) {
       if (editingId !== null && err instanceof HttpError && err.status === 423 && err.body !== null) {
         rowErrors[editingId] = 'Another user is editing this claim: it is locked until they save or cancel.';
+        return;
+      }
+      if (err instanceof HttpError && err.status === 409 && refUsed(err)) {
+        error = 'That reference is already used on the sheet (case does not matter); nothing was saved.';
         return;
       }
       if (editingId !== null && err instanceof HttpError && err.status === 409) {
@@ -654,6 +670,7 @@
     Corrects #
     <input data-testid="claim-form-corrects" placeholder="for a negative amount" bind:value={corrects} oninput={() => (error = '')} />
   </label>
+  <label>Reference <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (error = '')} /></label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -670,6 +687,7 @@
       <span data-testid="claim-date">{claim.date}</span>
       <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
+      <span>Ref <span data-testid="claim-ref">{claim.ref ?? ''}</span></span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
