@@ -2835,7 +2835,7 @@ public final class PersonController {
                 "SELECT s.person_id, s.statement_date, s.stated_total FROM statement s "
                         + "JOIN person p ON p.id = s.person_id WHERE p.sheet_id = ?"
                         + (personId == null ? "" : " AND p.id = ?")
-                        + " ORDER BY s.person_id, s.statement_date, s.seq")) {
+                        + " ORDER BY s.person_id, s.seq")) {
             ps.setString(1, sheet);
             if (personId != null) {
                 ps.setLong(2, personId);

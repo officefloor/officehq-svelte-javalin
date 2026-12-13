@@ -3,7 +3,7 @@
 import { people, liveClaims } from './people.svelte';
 import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
 import { crews, crewDueCents } from './crews.svelte';
-import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, isReviewLate } from './rates.svelte';
+import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
 
 /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
@@ -96,6 +96,20 @@ export function sheetSettledOpen(): { settled: string; open: string } {
     open += t.open;
   }
   return { settled: showHundredths(settled), open: showHundredths(open) };
+}
+
+/** Everyone's age buckets (see agedOf) added up, each simply added up (not trimmed). */
+export function sheetAged(): { upTo30: string; upTo60: string; over60: string } {
+  let upTo30 = 0n;
+  let upTo60 = 0n;
+  let over60 = 0n;
+  for (const p of people.list) {
+    const a = agedOf(liveClaims(p, claimsOf(p.id)), p);
+    upTo30 += a.upTo30;
+    upTo60 += a.upTo60;
+    over60 += a.over60;
+  }
+  return { upTo30: showHundredths(upTo30), upTo60: showHundredths(upTo60), over60: showHundredths(over60) };
 }
 
 /** Per tag ever used on the sheet, sorted: the dues of the claims that count (see liveClaims)

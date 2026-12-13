@@ -24,7 +24,7 @@
   import { loadPlans, generatePlans } from '../plans.svelte';
   import AuditViewer from './AuditViewer.svelte';
   import Summary from './Summary.svelte';
-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
+  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
   import { loadHolidays } from '../holidays.svelte';
 
@@ -63,6 +63,7 @@
   const dueTotal = $derived(sheetDueTotal());
   const overdue = $derived(sheetOverdue());
   const settledOpen = $derived(sheetSettledOpen());
+  const aged = $derived(sheetAged());
   const tagTotals = $derived(tagDueTotals());
   const monthTotals = $derived(monthDueTotals());
 
@@ -644,6 +645,9 @@
   <p>Settled total: <strong data-testid="rollup-settled-total">{fig(settledOpen.settled)}</strong></p>
   <p>Open total: <strong data-testid="rollup-open-total">{fig(settledOpen.open)}</strong></p>
   <p>Cut total: <strong data-testid="rollup-cut-total">{fig(sheetCutTotal())}</strong></p>
+  <p>Aged 0–30 <strong data-testid="rollup-aged-0-30">{fig(aged.upTo30)}</strong>,
+    31–60 <strong data-testid="rollup-aged-31-60">{fig(aged.upTo60)}</strong>,
+    61+ <strong data-testid="rollup-aged-61">{fig(aged.over60)}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
     totalling <strong data-testid="rollup-overdue-total">{fig(overdue.total)}</strong></p>
   {#if tagTotals.length > 0}
