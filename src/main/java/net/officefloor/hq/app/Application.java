@@ -118,6 +118,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/review-assign", ClaimController::assignReview);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
             config.routes.get("/api/sheets/{id}/plans", AsOf.read(PlanController::list));
             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);

@@ -7,7 +7,7 @@
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims, loadClaims,
   } from '../claims.svelte';
   import { csvValue, downloadCsv } from '../csv';
@@ -777,6 +777,37 @@
   }
 
   // The new date typed for each claim, by claim id.
+  let reviewUsers = $state<Record<number, string>>({});
+  let assigning = false;
+
+  async function assign(c: Claim): Promise<void> {
+    if (assigning) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const user = (reviewUsers[c.id] ?? '').trim();
+    if (user === '') {
+      rowError = { id: c.id, message: 'Type the user to assign the review to.' };
+      return;
+    }
+    assigning = true;
+    try {
+      await assignReview(c.id, user);
+      delete reviewUsers[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isNotSteward(e)
+          ? 'Only a steward can assign a review.'
+          : e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim cannot be assigned for review; only a REVIEW one can.`
+          : 'Could not assign the review.',
+      };
+    } finally {
+      assigning = false;
+    }
+  }
+
   let redateDates = $state<Record<number, string>>({});
   let redating = false;
 
@@ -1423,7 +1454,7 @@
   </div>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Shares</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Held</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Reviewer</th><th>Review late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Shares</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Held</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -1438,6 +1469,7 @@
           <td data-testid="claim-due-by">{dueBy(c)}</td>
           <td data-testid="claim-overdue">{isOverdue(c, person) ? 'yes' : 'no'}</td>
           <td data-testid="claim-status">{c.status}</td>
+          <td data-testid="claim-review-assigned">{c.reviewAssignee ?? ''}</td>
           <td data-testid="claim-review-late">{isReviewLate(c) ? 'yes' : 'no'}</td>
           <td data-testid="claim-batch">{c.batch ?? ''}</td>
           <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
@@ -1535,6 +1567,10 @@
               value={deferDates[c.id] ?? ''}
               oninput={(e) => { deferDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+            <input data-testid="claim-review-user" aria-label="Assign review to" placeholder="Assign review to"
+              value={reviewUsers[c.id] ?? ''}
+              oninput={(e) => { reviewUsers[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-review-assign" onclick={() => assign(c)}>Assign review</button>
             <input data-testid="claim-date-new" aria-label="New date" placeholder="New date yyyy-mm-dd"
               value={redateDates[c.id] ?? ''}
               oninput={(e) => { redateDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />

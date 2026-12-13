@@ -35,6 +35,11 @@ export function stewardDashboard(): { pending: number; review: number; overdue: 
   };
 }
 
+/** How many REVIEW claims on the sheet are assigned to `user`. */
+export function myReviewsCount(user: string): number {
+  return claims.list.filter((c) => c.status === 'REVIEW' && c.reviewAssignee === user).length;
+}
+
 /** How many claims on the sheet are late for review (see isReviewLate). */
 export function reviewLateCount(): number {
   return claims.list.filter(isReviewLate).length;

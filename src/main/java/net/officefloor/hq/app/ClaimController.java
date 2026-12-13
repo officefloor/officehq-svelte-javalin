@@ -399,6 +399,63 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/review-assign {user} — a steward (by role or delegation)
+     * assigns a REVIEW claim to a user. Refused for a blank user, a claim in any other status, and
+     * anyone but a steward. Writes REVIEW_ASSIGNED naming the claim and ending with the user.
+     */
+    public static void assignReview(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long claimId = id(ctx.pathParam("claimId"), "No such claim");
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+        String assignee = text(body.get("user"));
+        if (assignee.isEmpty() || assignee.length() > 200) {
+            throw new BadRequestResponse("A user name is required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ForbiddenResponse("Only a steward can assign a review", Map.of("reason", "NOT_STEWARD"));
+            }
+            String personName;
+            BigDecimal amount;
+            LocalDate date;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.status, p.name, cl.amount, cl.claim_date FROM claim cl JOIN person p ON p.id = cl.person_id "
+                            + "WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    String status = rs.getString(1);
+                    if (!"REVIEW".equals(status)) {
+                        throw new ConflictResponse("A " + status + " claim cannot be assigned for review",
+                                Map.of("reason", "STATUS"));
+                    }
+                    personName = rs.getString(2);
+                    amount = rs.getBigDecimal(3);
+                    date = rs.getDate(4).toLocalDate();
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET review_assignee = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'")) {
+                ps.setString(1, assignee);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim was changed by someone else");
+                }
+            }
+            Audit.change("REVIEW_ASSIGNED", sheet, user, "person=" + personName,
+                    "amount=" + amount.setScale(2).toPlainString(), "date=" + date, "user=" + assignee);
+            c.commit();
+            ctx.json(read(c, sheet, claimId));
+        }
+    }
+
     /** POST /api/sheets/{id}/claims/{claimId}/unlock — the user cancels the claim's editor, releasing their lock. */
     public static void unlock(Context ctx) throws SQLException {
         String sheet = sheet(ctx);
@@ -2026,8 +2083,9 @@ public final class ClaimController {
         Map<Long, String> reminded = new java.util.HashMap<>();
         Map<Long, String> refs = new java.util.HashMap<>();
         Map<Long, String> tagsOf = new java.util.HashMap<>();
+        Map<Long, String> assignees = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, waived, proof_photos, held FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, waived, proof_photos, held, review_assignee FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -2062,6 +2120,9 @@ public final class ClaimController {
                     if (rs.getString(9) != null) {
                         tagsOf.put(rs.getLong(1), rs.getString(9));
                     }
+                    if (rs.getString(13) != null) {
+                        assignees.put(rs.getLong(1), rs.getString(13));
+                    }
                 }
             }
         }
@@ -2084,6 +2145,7 @@ public final class ClaimController {
             claim.put("reminded", reminded.get((Long) claim.get("id")));
             claim.put("reviewOn", reviewOn.get((Long) claim.get("id")));
             claim.put("ref", refs.get((Long) claim.get("id")));
+            claim.put("reviewAssignee", assignees.get((Long) claim.get("id")));
             String t = tagsOf.get((Long) claim.get("id"));
             claim.put("tags", t == null ? List.of() : List.of(t.split(",")));
         }

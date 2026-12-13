@@ -31,6 +31,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   reminded: string | null;
   /** The sheet's today the claim last went to REVIEW (yyyy-mm-dd); null when it never did.  See isReviewLate (rates). */
   reviewOn: string | null;
+  /** The user a steward assigned the claim's review to; null when never assigned (kept once the review is done). */
+  reviewAssignee: string | null;
   /** The claim's external reference (null for none); unique on the sheet without regard to case. */
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted (empty for none). */
@@ -222,6 +224,15 @@ export async function deferClaim(id: number, until: string): Promise<Claim> {
 export async function redateClaim(id: number, date: string): Promise<Claim> {
   const sheet = session.sheet;
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/redate`, { date }, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
+/** A steward assigns a REVIEW claim's review to `user`. The store refuses a blank user, a claim in any
+ *  other status, and anyone but a steward (by role or delegation). */
+export async function assignReview(id: number, user: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/review-assign`, { user }, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }
