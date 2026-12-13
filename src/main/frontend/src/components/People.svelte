@@ -2,7 +2,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
+    people, view, SORT_KEYS, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
   import { loadRates, personDueCents, claimDueCents, showDue } from '../rates.svelte';
@@ -19,12 +19,36 @@
   import { loadPlans, generatePlans } from '../plans.svelte';
   import AuditViewer from './AuditViewer.svelte';
   import Summary from './Summary.svelte';
-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals } from '../totals.svelte';
+  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
 
   // Retired people have no row unless "show retired" is on; once their retirement date is reached
   // only their settled claims and those bound by a statement count in the totals.
   const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => p.retiredFrom === null));
+
+  // The rows as this screen sorts them; only the screen's order changes, never the list order.
+  // Array.prototype.sort is stable, so equal keys keep list order.
+  const sorted = $derived.by(() => {
+    const key = view.sortBy;
+    if (key === 'added') return shown;
+    if (key === 'name') {
+      return [...shown].sort((a, b) => {
+        const x = nameKey(a.name), y = nameKey(b.name);
+        return x < y ? -1 : x > y ? 1 : 0;
+      });
+    }
+    if (key === 'grade') {
+      // A person with no grade in force goes last.
+      const g = (p: Person) => gradeOf(p) ?? '~';
+      return [...shown].sort((a, b) => (g(a) < g(b) ? -1 : g(a) > g(b) ? 1 : 0));
+    }
+    const due = new Map(shown.map((p) => [p.id, personDueCents(liveClaims(p, claimsOf(p.id)), p)]));
+    return [...shown].sort((a, b) => {
+      const x = due.get(a.id) ?? null, y = due.get(b.id) ?? null;
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+  });
 
   // OPEN claims dated within a hold (unless bound by a statement) count in no total.
   const claimedTotal = $derived(sumAmounts(people.list.flatMap((p) => liveClaims(p, claimsOf(p.id)))));
@@ -601,8 +625,14 @@
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
+  <label>Sort by
+    <select data-testid="sort-by" bind:value={view.sortBy}>
+      {#each SORT_KEYS as k (k)}<option value={k}>{k}</option>{/each}
+    </select>
+  </label>
+
   <ul data-testid="people-list">
-    {#each shown as p (p.id)}
+    {#each sorted as p (p.id)}
       <PersonRow person={p} claims={claimsOf(p.id)} onEdit={openEditor} />
     {/each}
   </ul>

@@ -84,7 +84,11 @@ export function gradeOf(person: Person): Grade | undefined {
 }
 
 /** The screen's "show retired" toggle: off when the screen opens, left as it is by loading a sheet. */
-export const view = $state({ showRetired: false });
+export const view = $state({ showRetired: false, sortBy: 'added' as SortKey });
+
+/** The keys the people list can be sorted by on the screen: added is list order. */
+export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+export const SORT_KEYS: SortKey[] = ['added', 'name', 'grade', 'due-total'];
 
 /** Retires the person from `date` (blank: the sheet's today). */
 export async function retirePerson(id: number, date: string): Promise<Person> {

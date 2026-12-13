@@ -105,7 +105,7 @@ export function monthDueTotals(): { month: string; total: string }[] {
 }
 
 /** Names as the store compares them: trimmed and lower-cased. */
-function nameKey(name: string): string {
+export function nameKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
