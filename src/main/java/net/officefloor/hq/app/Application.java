@@ -80,6 +80,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", TemplateController::addClaim);
             config.routes.get("/api/sheets/{id}/templates", AsOf.read(TemplateController::list));
             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
+            config.routes.get("/api/sheets/{id}/pools", AsOf.read(PoolController::list));
+            config.routes.post("/api/sheets/{id}/pools", PoolController::add);
+            config.routes.post("/api/sheets/{id}/pools/members", PoolController::addMember);
             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
             config.routes.get("/api/sheets/{id}/claims/settle-batch", AsOf.read(ClaimController::lastSettleBatch));
