@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { HttpError } from '../api/http';
-  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, rolloverYear, undoRollover, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, type Period } from '../periods.svelte';
+  import { periods, addPeriod, generatePeriods, importOpenings, generateFiscalYear, rolloverYear, undoRollover, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, setPeriodLocked, periodDueCents, periodClaimCount, type Period } from '../periods.svelte';
   import { showDue } from '../rates.svelte';
   import { fiscalYearOf } from '../settings.svelte';
 
@@ -315,7 +315,7 @@
   </form>
 
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Claim cap</th><th>Locked</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th>Fiscal year</th><th>Claim cap</th><th>Locked</th><th>Claims</th><th></th></tr></thead>
     <tbody>
       {#each periods.list as p (p.id)}
         <tr data-testid="period-row-{p.name}">
@@ -327,6 +327,7 @@
           <td data-testid="period-fy">{fiscalYearOf(p.from)}</td>
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
+          <td data-testid="period-claims-count">{periodClaimCount(p)}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>

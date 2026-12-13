@@ -204,6 +204,17 @@ export function periodDueCents(period: Period): bigint {
   return cents;
 }
 
+/** How many claims belong to a period (their due-by falls in it), VOID and DELETED ones left out. */
+export function periodClaimCount(period: Period): number {
+  let n = 0;
+  for (const person of people.list) {
+    for (const c of claimsOf(person.id)) {
+      if (period.from <= c.dueBy && c.dueBy <= period.to && c.status !== 'VOID' && c.status !== 'DELETED') n++;
+    }
+  }
+  return n;
+}
+
 /** A period's classic due-total: the dues (as shown now) of every claim due by a day in it whose
  *  status now is OPEN, SETTLED or PENDING and that counts in the live totals now (see liveClaims: not
  *  held, retired or deferred), added up; a due that is n/a adds nothing. A closed period shows the
