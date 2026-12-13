@@ -1,0 +1,16 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 1456e8d..054bb63 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -77,8 +77,9 @@
+   // A CSV value: wrapped in double quotes (with any quote inside doubled) when it holds a comma,
+   // a quote or a line break.
+   // Downloads every person, retired ones included, in list order, with the figures their rows show.
+-  // Both exports re-read the sheet first (as of the screen's as-of date when it has one), so a file
+-  // never carries figures from before the screen last changed what it shows.
++  // Both exports re-read the sheet first (as of the screen's as-of date when it has one, or with its
++  // preview date while one is set — the file then carries the preview figures, worked out on
++  // figureDay()), so a file never carries figures from before the screen last changed what it shows.
+   let exportError = $state('');
+   async function rereadForExport(): Promise<boolean> {
+     exportError = '';
