@@ -69,6 +69,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+            config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", PersonController::watch);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
             config.routes.post("/api/sheets/{id}/paste", PasteController::paste);

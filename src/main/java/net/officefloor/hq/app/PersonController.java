@@ -45,6 +45,7 @@ public final class PersonController {
                 }
             }
             Map<Long, List<Long>> patrons = patronsOn(c, sheet);
+            Map<Long, List<String>> aliases = aliasesOn(c, sheet, null);
             Map<Long, List<Dated>> grades = gradesOn(c, sheet);
             Map<Long, List<Map<String, Object>>> holds = holdsOn(c, sheet, null);
             LocalDate today = SheetController.today(c, sheet);
@@ -53,6 +54,7 @@ public final class PersonController {
                 p.put("watched", watched.contains((Long) p.get("id")));
                 p.put("holds", holds.getOrDefault((Long) p.get("id"), List.of()));
                 p.put("patrons", patrons.getOrDefault((Long) p.get("id"), List.of()));
+                p.put("aliases", aliases.getOrDefault((Long) p.get("id"), List.of()));
                 putGrades(p, grades.getOrDefault((Long) p.get("id"), List.of()), today);
             }
         }
@@ -136,7 +138,17 @@ public final class PersonController {
             ps.setString(1, sheet);
             ps.setString(2, name.trim());
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? withGrades(c, sheet, withPatrons(c, sheet, person(rs))) : null;
+                if (rs.next()) {
+                    return withGrades(c, sheet, withPatrons(c, sheet, person(rs)));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? find(c, sheet, rs.getLong(1)) : null;
             }
         }
     }
@@ -1024,6 +1036,93 @@ public final class PersonController {
                 }
             }
         }
+        requireNoAlias(c, sheet, name);
+    }
+
+    /** Refuses a name or alias equal, as names are compared, to an alias any person on the sheet has. */
+    private static void requireNoAlias(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse(NAME_IN_USE);
+                }
+            }
+        }
+    }
+
+    /** The aliases of each person on the sheet (or of the one person), sorted as names are compared. */
+    private static Map<Long, List<String>> aliasesOn(Connection c, String sheet, Long personId) throws SQLException {
+        Map<Long, List<String>> aliases = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, alias FROM person_alias WHERE sheet_id = ?"
+                        + (personId == null ? "" : " AND person_id = ?") + " ORDER BY alias_key, alias")) {
+            ps.setString(1, sheet);
+            if (personId != null) {
+                ps.setLong(2, personId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    aliases.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return aliases;
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/aliases {alias} — gives the person another name they go
+     * by. Refuses a blank alias (400) and one equal, as names are compared, to any name or alias on the
+     * sheet (409).
+     */
+    public static void addAlias(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        String alias = text(ctx.bodyAsClass(Map.class).get("alias"));
+        if (alias.isEmpty()) {
+            throw new BadRequestResponse("An alias is required");
+        }
+        if (alias.length() > 200) {
+            throw new BadRequestResponse("The alias is too long");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Map<String, Object> current = find(c, sheet, personId);
+                if (current == null) {
+                    throw new NotFoundResponse("No such person");
+                }
+                requireUniqueName(c, sheet, alias, null);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setString(3, alias);
+                    ps.executeUpdate();
+                } catch (SQLException e) {
+                    if ("23505".equals(e.getSQLState())) {
+                        throw new ConflictResponse(NAME_IN_USE);
+                    }
+                    throw e;
+                }
+                Map<String, Object> saved = find(c, sheet, personId);
+                Audit.change("PERSON_ALIAS_ADDED", sheet, user, "name=" + current.get("name"), "alias=" + alias);
+                c.commit();
+                saved.put("watched", watchedBy(c, sheet, user).contains(personId));
+                ctx.json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
     }
 
     private static final String CONTACT_IN_USE = "That contact is already in use on this sheet";
@@ -1225,6 +1324,7 @@ public final class PersonController {
             throws SQLException {
         putGrades(p, gradesOf(c, (Long) p.get("id")), SheetController.today(c, sheet));
         p.put("holds", holdsOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
+        p.put("aliases", aliasesOn(c, sheet, (Long) p.get("id")).getOrDefault((Long) p.get("id"), List.of()));
         return p;
     }
 
@@ -1245,6 +1345,7 @@ public final class PersonController {
         p.put("contact", null);
         p.put("holds", List.of());
         p.put("patrons", List.of());
+        p.put("aliases", List.of());
         return p;
     }
 

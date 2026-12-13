@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -72,6 +72,34 @@
         : 'Could not add the patron.';
     } finally {
       naming = false;
+    }
+  }
+
+  // The person's aliases, as the store keeps them sorted.
+  const aliasNames = $derived((person.aliases ?? []).join(', '));
+  let aliasText = $state('');
+  let aliasing = false;
+
+  async function nameAlias(): Promise<void> {
+    if (aliasing) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    const alias = aliasText.trim();
+    if (!alias) {
+      personError = 'Type an alias.';
+      return;
+    }
+    aliasing = true;
+    try {
+      await addAlias(person.id, alias);
+      aliasText = '';
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 409
+        ? 'That alias is already in use as a name or alias on this sheet.'
+        : 'Could not add the alias.';
+    } finally {
+      aliasing = false;
     }
   }
 
@@ -726,6 +754,10 @@
       checked={selectedPeople.has(person.id)}
       onchange={(e) => (e.currentTarget.checked ? selectedPeople.add(person.id) : selectedPeople.delete(person.id))} />
     <span data-testid="person-name">{person.name}</span>
+    <span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>
+    <label>Alias <input data-testid="person-alias-input" bind:value={aliasText}
+      oninput={() => (personError = '')} /></label>
+    <button type="button" data-testid="person-alias-add" onclick={nameAlias}>Add alias</button>
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
     <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
@@ -813,7 +845,7 @@
           <td data-testid="claim-tags">{(c.tags ?? []).join(', ')}</td>
           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
-          <td><span data-testid="claim-deferred">{isDeferred(c) ? 'yes' : 'no'}</span>
+          <td><span data-testid="claim-deferred">{c.deferredUntil !== null && c.deferredUntil > session.today ? 'yes' : 'no'}</span>
             <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></td>
           <td><span data-testid="claim-proofs">{c.proofs}</span>
             <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button></td>

@@ -29,6 +29,9 @@ export type Person = {
   holds: Hold[];
   /** The ids of the other people on the sheet this person has named as their patrons. */
   patrons: number[];
+  /** The other names the person goes by, sorted as names are compared (ignoring case). Like names,
+   *  unique on the sheet; the quick-add bar and the paste box find the person by them too. */
+  aliases: string[];
   /** Whether the signed-in user watches the person. */
   watched: boolean;
 };
@@ -87,6 +90,14 @@ export async function holdPerson(id: number, from: string, to: string): Promise<
 export async function toggleWatch(id: number): Promise<Person> {
   const sheet = session.sheet;
   const p = await postJson<Person>(`${base(sheet)}/${id}/watch`, {}, session.user);
+  replace(sheet, p);
+  return p;
+}
+
+/** Gives the person the alias `alias`; a blank one, or one in use as a name or alias, is refused. */
+export async function addAlias(id: number, alias: string): Promise<Person> {
+  const sheet = session.sheet;
+  const p = await postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias }, session.user);
   replace(sheet, p);
   return p;
 }
@@ -213,7 +224,7 @@ export async function cancelStatement(id: number): Promise<Person> {
 }
 
 /** The quick-add bar: a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the
- *  person named `name` (ignoring case and surrounding spaces); the store adds the person first, with
+ *  person named `name` or going by it as an alias (ignoring case and surrounding spaces); the store adds the person first, with
  *  grade A, when the name is not on the sheet. One change: a refusal writes nothing. */
 export async function quickAdd(name: string, amount: string): Promise<Claim> {
   const sheet = session.sheet;
