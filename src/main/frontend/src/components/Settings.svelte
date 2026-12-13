@@ -24,6 +24,9 @@
     /** The alert threshold ("2.50"; '' when blank: off), not dated: a person whose due-total
      *  crosses above it in a change is recorded with an ALERT line. */
     alertThreshold: string;
+    /** The escalation gap (whole days; '' when blank: off), not dated: reminding a claim whose
+     *  previous reminder was at least this many days before the sheet's today escalates it. */
+    escalateAfter: string;
     /** The fiscal year start month (1 to 12; 1 unless set), not dated: a fiscal year FY<yyyy> runs
      *  from the first of that month in calendar year yyyy for twelve months. */
     fiscalStartMonth: number;
@@ -119,7 +122,7 @@
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
-    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
+    periodNumberingFrom: '', entryDate: '', graceDays: '', pot: '', alertThreshold: '', escalateAfter: '', fiscalStartMonth: 1, parent: '', gradeTerms: { A: '', B: '', C: '' }, gradeGrace: { A: '', B: '', C: '' }, gradeProofThreshold: { A: '', B: '', C: '' }, cap: '', proofThreshold: '', noteThreshold: '', reviewThreshold: '', rounding: '', history: {}, permissions: {} });
   let loadError = $state('');
 
   let roleUser = $state('');
@@ -149,6 +152,8 @@
   let potTyped = $state(false);
   let alertThreshold = $state('');
   let alertThresholdTyped = $state(false);
+  let escalateAfter = $state('');
+  let escalateAfterTyped = $state(false);
   let fiscalStartMonth = $state('');
   let fiscalStartMonthTyped = $state(false);
   let parent = $state('');
@@ -222,6 +227,8 @@
         potTyped = false;
         alertThreshold = loaded.alertThreshold;
         alertThresholdTyped = false;
+        escalateAfter = loaded.escalateAfter;
+        escalateAfterTyped = false;
         fiscalStartMonth = String(loaded.fiscalStartMonth);
         fiscalStartMonthTyped = false;
         parent = loaded.parent;
@@ -371,6 +378,11 @@
       settingsError = 'An alert threshold is an amount of 0.00 or more with up to two decimals, or blank for off.';
       return;
     }
+    const escalateValue = escalateAfter.trim();
+    if (escalateAfterTyped && escalateValue !== '' && !/^\d{1,4}$/.test(escalateValue)) {
+      settingsError = 'An escalation gap is a whole number of days, 0 or more, or blank for off.';
+      return;
+    }
     const fiscalValue = fiscalStartMonth.trim();
     if (fiscalStartMonthTyped && fiscalValue !== '' && !(/^\d{1,2}$/.test(fiscalValue) && +fiscalValue >= 1 && +fiscalValue <= 12)) {
       settingsError = 'The fiscal year start month is a whole number from 1 to 12, or blank for 1.';
@@ -434,6 +446,7 @@
         graceDays: graceDaysTyped ? graceValue : null,
         pot: potTyped ? potValue : null,
         alertThreshold: alertThresholdTyped ? alertValue : null,
+        escalateAfter: escalateAfterTyped ? escalateValue : null,
         fiscalStartMonth: fiscalStartMonthTyped ? fiscalValue : null,
         parent: parentTyped ? parent.trim() : null,
         gradeTerms: gradeValues,
@@ -478,6 +491,8 @@
       potTyped = false;
       alertThreshold = settings.alertThreshold;
       alertThresholdTyped = false;
+      escalateAfter = settings.escalateAfter;
+      escalateAfterTyped = false;
       fiscalStartMonth = String(settings.fiscalStartMonth);
       fiscalStartMonthTyped = false;
       parent = settings.parent;
@@ -736,6 +751,19 @@
       />
     </label>
     <label>
+      Escalate after (days)
+      <input
+        data-testid="setting-escalate-after"
+        placeholder="blank: off"
+        bind:value={escalateAfter}
+        onfocus={() => (escalateAfterTyped = true)}
+        oninput={() => {
+          settingsError = '';
+          escalateAfterTyped = true;
+        }}
+      />
+    </label>
+    <label>
       Fiscal year start month
       <input
         data-testid="setting-fiscal-start-month"
@@ -949,6 +977,7 @@
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
   <p>Pot <strong data-testid="setting-pot-current">{figure(settings.pot)}</strong></p>
   <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold)}</strong></p>
+  <p>Escalate after <strong data-testid="setting-escalate-after-current">{settings.escalateAfter}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
   <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>

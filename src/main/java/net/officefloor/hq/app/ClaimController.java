@@ -1696,7 +1696,9 @@ public final class ClaimController {
     /**
      * Remind an OPEN or PENDING claim: written as REMIND, and the claim's reminded date becomes the
      * sheet's today. Refused (409) for a claim in any other status, or one already reminded on the
-     * sheet's today.
+     * sheet's today. When the sheet has an escalation gap and the claim's previous reminder was at
+     * least that many days before the sheet's today, the claim escalates: ESCALATE is written after
+     * the REMIND line, once per claim ever.
      */
     public static void remind(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -1708,9 +1710,10 @@ public final class ClaimController {
             Claim current;
             String person;
             LocalDate reminded;
+            boolean escalated;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
-                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.reminded_on"
+                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by, cl.reminded_on, cl.escalated"
                             + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                             + " WHERE cl.id = ? AND cl.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, id);
@@ -1726,6 +1729,7 @@ public final class ClaimController {
                             rs.getDate(13).toLocalDate().toString());
                     person = rs.getString(6);
                     reminded = rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate();
+                    escalated = rs.getBoolean(15);
                 }
             }
             if (!current.open()) {
@@ -1746,6 +1750,16 @@ public final class ClaimController {
                 }
             }
             audit("REMIND", sheet, user, person, current);
+            Integer gap = SettingsController.escalateAfter(c, sheet);
+            if (gap != null && !escalated && reminded != null && !reminded.plusDays(gap).isAfter(today)) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, id);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                audit("ESCALATE", sheet, user, person, current);
+            }
             ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(deferredUntil(c, sheet, id), today)
                     .withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id))
                     .withLateEntry(lateEntryOf(c, sheet, id)).withReminded(today).withRef(refOf(c, sheet, id)).withTags(tagsOf(c, sheet, id)).withVoidReason(voidReasonOf(c, sheet, id)).withSeq(storedSeq(c, id)));
