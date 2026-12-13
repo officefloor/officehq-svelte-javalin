@@ -1895,10 +1895,10 @@ public final class ClaimController {
     /**
      * The next number for a claim opened now and dated on a date. While the sheet's period numbering
      * is on (set, and the sheet's today on or after it) it is the next of the claim's period
-     * sequence, <period name>-<n> (X-<n> for a claim in no period); otherwise the sheet's next
-     * sheet-wide number. A counter's row stays locked until the transaction ends, so claims opened
-     * at the same moment are numbered one after the other; a rolled-back open gives its number
-     * back, so there are no gaps.
+     * sequence, <period name>-<n> (X-<n> for a claim in no period); otherwise the next number of the
+     * sheet-wide sequence the sheets of its tree share (see {@link SheetController#treeSheets}). A
+     * counter's row stays locked until the transaction ends, so claims opened at the same moment are
+     * numbered one after the other; a rolled-back open gives its number back, so there are no gaps.
      */
     static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
@@ -1926,18 +1926,30 @@ public final class ClaimController {
                 }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
-            ps.setString(1, sheet);
-            ps.executeUpdate();
-        }
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return String.valueOf(rs.getInt(1));
+        // the sheets of a tree share one sheet-wide sequence: the next after the last given anywhere in it
+        List<String> tree = new ArrayList<>(SheetController.treeSheets(c, sheet));
+        java.util.Collections.sort(tree);
+        int last = 0;
+        for (String s : tree) {
+            // lock each counter in a fixed order, so trees numbering at the same moment never deadlock
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, s);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getInt(1));
+                    }
+                }
             }
         }
+        int next = last + 1;
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
+            ps.setInt(1, next);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        return String.valueOf(next);
     }
 
     /**

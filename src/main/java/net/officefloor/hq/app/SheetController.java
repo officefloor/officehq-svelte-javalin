@@ -293,4 +293,22 @@ public final class SheetController {
         }
         return false;
     }
+
+    /**
+     * Every sheet of the sheet's tree, the sheet itself included: the tree's root (the sheet's topmost
+     * ancestor) and all of the root's descendants.
+     */
+    static List<String> treeSheets(Connection c, String id) throws SQLException {
+        String root = id;
+        Set<String> seen = new HashSet<>(Set.of(id));
+        for (String at = parent(c, id); at != null && seen.add(at); at = parent(c, at)) {
+            root = at;
+        }
+        List<String> out = new ArrayList<>(List.of(root));
+        out.addAll(descendantsOf(c, root));
+        if (!out.contains(id)) {
+            out.add(id);
+        }
+        return out;
+    }
 }
