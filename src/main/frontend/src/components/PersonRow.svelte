@@ -7,7 +7,7 @@
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
@@ -801,6 +801,48 @@
     }
   }
 
+  // The amount typed to part-settle each claim, by claim id.
+  let settlePartAmounts = $state<Record<number, string>>({});
+  let settlingPart = false;
+
+  async function settlePart(c: Claim): Promise<void> {
+    if (settlingPart) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const part = (settlePartAmounts[c.id] ?? '').trim();
+    if (!AMOUNT.test(part) || !/[1-9]/.test(part)) {
+      rowError = { id: c.id, message: 'Type an amount above 0.00, with up to two decimals, to settle.' };
+      return;
+    }
+    settlingPart = true;
+    try {
+      await settlePartClaim(c.id, part);
+      delete settlePartAmounts[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isPeriodClosed(e)
+          ? 'The claim is due inside a closed period.'
+          : isNeedsProof(e)
+          ? 'The claim is due above the proof threshold; add a proof before part of it is settled.'
+          : neededProofKind(e) !== null
+          ? `The claim is due above the proof threshold; add a ${neededProofKind(e)} proof before part of it is settled.`
+          : isNotAllowed(e)
+          ? 'Your role may not open and settle a claim, so it may not part-settle one.'
+          : e instanceof HttpError && e.status === 409
+          ? isDeferred(c) ? 'A deferred claim cannot be part-settled.' : `A ${c.status} claim cannot be part-settled; only an OPEN one can.`
+          : e instanceof HttpError && e.status === 400
+          ? 'The amount to settle must be above 0.00 and below the claim\'s amount.'
+          : e instanceof HttpError && e.status === 403
+          ? 'The user who opened or last edited a claim cannot settle part of it.'
+          : 'Could not part-settle the claim.',
+      };
+    } finally {
+      settlingPart = false;
+    }
+  }
+
   // The line being typed on each claim, by claim id.
   let lineLabels = $state<Record<number, string>>({});
   let lineQtys = $state<Record<number, string>>({});
@@ -1370,6 +1412,10 @@
               inputmode="decimal" value={splitAmounts[c.id] ?? ''}
               oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
+            <input data-testid="claim-settle-part-amount" aria-label="Amount to settle" placeholder="Settle part"
+              inputmode="decimal" value={settlePartAmounts[c.id] ?? ''}
+              oninput={(e) => { settlePartAmounts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-settle-part" onclick={() => settlePart(c)}>Settle part</button>
             <select data-testid="claim-reassign-to" aria-label="Move to"
               value={moveTo[c.id] ?? ''}
               onchange={(e) => { moveTo[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }}>

@@ -182,6 +182,18 @@ export async function splitClaim(id: number, amount: string): Promise<Claim> {
   return res.split;
 }
 
+/** Part-settles an OPEN claim: splits `amount` off it exactly as splitClaim does and settles the new
+ *  claim at once (it may go to PENDING by the clerk limit). The four-eyes and proof rules are judged on
+ *  the original claim; any refusal refuses the whole action. */
+export async function settlePartClaim(id: number, amount: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const res = await postJson<{ original: Claim; split: Claim }>(`${base(sheet)}/claims/${id}/settle-part`, { amount }, session.user);
+  if (session.sheet === sheet) {
+    claims.list = [res.split, ...claims.list.filter((x) => x.id !== res.split.id).map((x) => (x.id === res.original.id ? res.original : x))];
+  }
+  return res.split;
+}
+
 /** Whether a claim is deferred: OPEN and deferred to a date after the sheet's today. Until the sheet's
  *  today reaches that date it counts in no total, is not overdue, cannot be settled and is left unbound
  *  by a statement; from that day on it is an OPEN claim like any other. */

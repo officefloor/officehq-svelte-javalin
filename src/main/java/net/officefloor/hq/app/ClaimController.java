@@ -769,6 +769,16 @@ public final class ClaimController {
      */
     private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
             String action, Transition t, String reason) throws SQLException {
+        return changeStatus(c, sheet, user, claimId, action, t, reason, false);
+    }
+
+    /**
+     * As {@link #changeStatus(Connection, String, String, long, String, Transition, String)}; with
+     * {@code judgedElsewhere} the four-eyes rules and the proof rule are left out (a part-settle judges
+     * them on the original claim).
+     */
+    private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
+            String action, Transition t, String reason, boolean judgedElsewhere) throws SQLException {
         SheetController.refuseArchived(c, sheet);
         Rollup.Snapshot before = Rollup.before(c, sheet);
         long personId;
@@ -855,11 +865,11 @@ public final class ClaimController {
             throw new ConflictResponse("A deferred claim cannot be settled", Map.of("reason", "DEFERRED"));
         }
         // Four eyes: the user who opened a claim cannot settle or approve it.
-        if ("SETTLED".equals(t.to()) && user.equals(openedBy)) {
+        if (!judgedElsewhere && "SETTLED".equals(t.to()) && user.equals(openedBy)) {
             throw new ForbiddenResponse("The user who opened a claim cannot settle it");
         }
         // ... and neither can the user who last edited it.
-        if ("SETTLED".equals(t.to()) && user.equals(editedBy)) {
+        if (!judgedElsewhere && "SETTLED".equals(t.to()) && user.equals(editedBy)) {
             throw new ForbiddenResponse("The user who last edited a claim cannot settle it");
         }
         // Only a steward approves or rejects a PENDING claim.
@@ -920,20 +930,8 @@ public final class ClaimController {
                     lateStatus(status, waived(c, sheet, claimId)), f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
-            BigDecimal threshold = SettingsController.history(c, sheet).proofThresholdOf(grade, f.date);
-            if (due != null && threshold != null && due.compareTo(threshold) > 0) {
-                if (proofs(c, sheet, claimId) == 0) {
-                    throw new ConflictResponse("The claim needs a proof before it can be settled",
-                            Map.of("reason", "NEEDS_PROOF"));
-                }
-                // While the sheet's proof kinds are set, it needs a proof of each listed kind.
-                Map<String, Integer> byKind = proofsByKind(c, sheet, claimId);
-                for (String kind : SettingsController.proofKinds(c, sheet)) {
-                    if (byKind.getOrDefault(kind, 0) == 0) {
-                        throw new ConflictResponse("The claim needs a " + kind + " proof before it can be settled",
-                                Map.of("reason", "NEEDS_PROOF_KIND", "kind", kind));
-                    }
-                }
+            if (!judgedElsewhere) {
+                refuseWithoutProof(c, sheet, claimId, grade, f.date, due);
             }
             // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within
             // any); one above it goes to PENDING for a steward to approve.
@@ -2072,6 +2070,133 @@ public final class ClaimController {
         BigDecimal part = new BigDecimal(amountText).setScale(2);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            long newId = split(c, sheet, user, claimId, part);
+            c.commit();
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("original", read(c, sheet, claimId));
+            result.put("split", read(c, sheet, newId));
+            ctx.json(result);
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/settle-part {amount} — part-settles an OPEN claim: the
+     * amount is split off exactly as a split does, and the new claim is settled at once by the user
+     * exactly as a settle does (going to PENDING when the clerk limit says so). The four-eyes rules and
+     * the proof rule are judged on the original claim, before the split. A split or a settle that would
+     * be refused refuses the whole action, writing nothing. Answers both claims ({@code original},
+     * {@code split}).
+     */
+    public static void settlePart(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long claimId = id(ctx.pathParam("claimId"), "No such claim");
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+        String amountText = text(body.get("amount"));
+        if (!AMOUNT.matcher(amountText).matches()) {
+            throw new BadRequestResponse("The amount to settle must have up to two decimals");
+        }
+        BigDecimal part = new BigDecimal(amountText).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Audit.hold();
+            try {
+                SheetController.refuseArchived(c, sheet);
+                refuseSettleJudgedOn(c, sheet, user, claimId);
+                long newId = split(c, sheet, user, claimId, part);
+                changeStatus(c, sheet, user, newId, "settle", TRANSITIONS.get("settle"), "", true);
+                c.commit();
+                Audit.release();
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("original", read(c, sheet, claimId));
+                result.put("split", read(c, sheet, newId));
+                ctx.json(result);
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                Audit.discard();
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * Refuses a part-settle of {@code claimId} by {@code user} by the rules judged on the original
+     * claim: the four-eyes rules (its opener and its last editor cannot settle it) and the proof rule
+     * (its due as it would be settled now, above the proof threshold, needs its proofs).
+     */
+    private static void refuseSettleJudgedOn(Connection c, String sheet, String user, long claimId)
+            throws SQLException {
+        long personId;
+        Fields f;
+        String status;
+        String openedBy;
+        String editedBy;
+        boolean stated;
+        BigDecimal statedDue;
+        LocalDate dueBy;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, amount, claim_date, note, corrects, status, opened_by, edited_by, stated, "
+                        + "stated_due, due_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personId = rs.getLong(1);
+                f = new Fields(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getString(5));
+                status = rs.getString(6);
+                openedBy = rs.getString(7);
+                editedBy = rs.getString(8);
+                stated = rs.getBoolean(9);
+                statedDue = rs.getBigDecimal(10);
+                dueBy = rs.getDate(11).toLocalDate();
+            }
+        }
+        if (user.equals(openedBy)) {
+            throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+        }
+        if (user.equals(editedBy)) {
+            throw new ForbiddenResponse("The user who last edited a claim cannot settle it");
+        }
+        String grade = PersonController.gradeOn(c, personId, f.date);
+        LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
+        Late late = Late.of(c, sheet);
+        BigDecimal due = stated ? statedDue : dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId),
+                f.amount, lateStatus(status, waived(c, sheet, claimId)), f.date, late.lateFrom(grade, f.date, dueBy),
+                roundDate, late);
+        refuseWithoutProof(c, sheet, claimId, grade, f.date, due);
+    }
+
+    /**
+     * Refuses settling a claim whose due is above the proof threshold in force on its date while it
+     * lacks a proof (or, while the sheet's proof kinds are set, a proof of each listed kind).
+     */
+    private static void refuseWithoutProof(Connection c, String sheet, long claimId, String grade, LocalDate date,
+            BigDecimal due) throws SQLException {
+        BigDecimal threshold = SettingsController.history(c, sheet).proofThresholdOf(grade, date);
+        if (due != null && threshold != null && due.compareTo(threshold) > 0) {
+            if (proofs(c, sheet, claimId) == 0) {
+                throw new ConflictResponse("The claim needs a proof before it can be settled",
+                        Map.of("reason", "NEEDS_PROOF"));
+            }
+            Map<String, Integer> byKind = proofsByKind(c, sheet, claimId);
+            for (String kind : SettingsController.proofKinds(c, sheet)) {
+                if (byKind.getOrDefault(kind, 0) == 0) {
+                    throw new ConflictResponse("The claim needs a " + kind + " proof before it can be settled",
+                            Map.of("reason", "NEEDS_PROOF_KIND", "kind", kind));
+                }
+            }
+        }
+    }
+
+    /**
+     * Splits {@code part} off an OPEN claim inside the caller's transaction (see {@link #split(Context)}),
+     * writing its audit lines and the rollup; answers the new claim's id.
+     */
+    private static long split(Connection c, String sheet, String user, long claimId, BigDecimal part)
+            throws SQLException {
+        {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             long personId;
             String personName;
@@ -2163,11 +2288,7 @@ public final class ClaimController {
             audit("CLAIM_OPENED", sheet, user, personName, new Fields(part, f.date, f.note, f.corrects), newNumber);
             log(c, sheet, newId, "OPEN", user);
             Rollup.audit(c, sheet, user, before);
-            c.commit();
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("original", read(c, sheet, claimId));
-            result.put("split", read(c, sheet, newId));
-            ctx.json(result);
+            return newId;
         }
     }
 
