@@ -14,7 +14,9 @@
     /** The date the person is retired from; set means retired, whatever the date. */
     retiredFrom: string | null;
     /** On hold: their OPEN claims count in no live total; their SETTLED claims still count. */
-    held: boolean };
+    held: boolean;
+    /** The ids of the person's patrons: other people on the sheet. */
+    patrons: number[] };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -123,6 +125,7 @@
   async function takeStatement(person: Person): Promise<void> {
     if (stating === person.id) return;
     delete rowErrors[person.id];
+    delete patronErrors[person.id];
     stating = person.id;
     try {
       const saved = await postJson<Person>(`${base}/${person.id}/statement`, {});
@@ -142,6 +145,7 @@
   async function retire(person: Person): Promise<void> {
     if (retiring === person.id) return;
     delete rowErrors[person.id];
+    delete patronErrors[person.id];
     retiring = person.id;
     try {
       const saved = await postJson<Person>(`${base}/${person.id}/retire`, {
@@ -165,6 +169,7 @@
   async function toggleHold(person: Person): Promise<void> {
     if (holding === person.id) return;
     delete rowErrors[person.id];
+    delete patronErrors[person.id];
     holding = person.id;
     try {
       const saved = await postJson<Person>(`${base}/${person.id}/hold`, {});
@@ -173,6 +178,64 @@
       rowErrors[person.id] = person.held ? 'The person could not be released.' : 'The person could not be held.';
     } finally {
       holding = null;
+    }
+  }
+
+  /** A person's patrons' names, sorted, comma and space separated. */
+  function patronNames(person: Person): string {
+    return person.patrons
+      .map((id) => people.find((p) => p.id === id)?.name)
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join(', ');
+  }
+
+  /** A person's backing in cents: their patrons' due-totals added up, skipping n/a; 0 with none. */
+  function backing(person: Person): number {
+    return person.patrons.reduce((sum, id) => {
+      const patron = people.find((p) => p.id === id);
+      return sum + (patron ? (dueTotal(patron) ?? 0) : 0);
+    }, 0);
+  }
+
+  /** The patron picked on each row, by person id; and the error after a refused add, by person id. */
+  let patronPicks = $state<Record<number, string>>({});
+  let patronErrors = $state<Record<number, string>>({});
+  let addingPatron = $state<number | null>(null);
+
+  /** Name the picked person as the person's patron; the stored person replaces the row. */
+  async function addPatron(person: Person): Promise<void> {
+    if (addingPatron === person.id) return;
+    delete patronErrors[person.id];
+    delete rowErrors[person.id];
+    const pick = patronPicks[person.id] ?? '';
+    if (pick === '') {
+      patronErrors[person.id] = 'Choose a patron.';
+      return;
+    }
+    const patronId = Number(pick);
+    if (patronId === person.id) {
+      patronErrors[person.id] = 'A person cannot be their own patron.';
+      return;
+    }
+    if (person.patrons.includes(patronId)) {
+      patronErrors[person.id] = 'That person is already a patron.';
+      return;
+    }
+    addingPatron = person.id;
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/patrons`, { patronId });
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete patronPicks[person.id];
+    } catch (err) {
+      patronErrors[person.id] =
+        err instanceof HttpError && err.status === 409
+          ? 'That person is already a patron.'
+          : err instanceof HttpError && err.status === 422
+            ? 'A person cannot be their own patron.'
+            : 'The patron could not be added.';
+    } finally {
+      addingPatron = null;
     }
   }
 
@@ -346,7 +409,7 @@
         <li data-testid="person-row-{person.id}">
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
           <span data-testid="person-grade">{person.grade}</span>
-          <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; openEditor(person); }}>Edit</button>
+          <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
@@ -364,6 +427,19 @@
           <button type="button" data-testid="person-retire" disabled={retiring === person.id} onclick={() => retire(person)}>Retire</button>
           <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
+          <span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>
+          <span>Backing <strong data-testid="person-backing">{formatCents(backing(person))}</strong></span>
+          <label>
+            Patron
+            <select data-testid="person-patron-select" bind:value={patronPicks[person.id]} onchange={() => delete patronErrors[person.id]}>
+              <option value="">Choose…</option>
+              {#each people as other (other.id)}
+                <option value={String(other.id)}>{other.name}</option>
+              {/each}
+            </select>
+          </label>
+          <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
+          {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} {floor} {terms} {latePct} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>

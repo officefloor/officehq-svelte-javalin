@@ -17,7 +17,9 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** The people on a sheet: listed in the order they were added, added and edited through a form. */
@@ -34,10 +36,12 @@ public final class PersonController {
 
     /**
      * A person as the screen shows them: with their claims, how many statements were taken, and the
-     * last statement's due-total (null: n/a, or none taken) and date (null: none taken).
+     * last statement's due-total (null: n/a, or none taken) and date (null: none taken), and the ids
+     * of their patrons (other people on the sheet).
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
-            int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held) {
+            int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+            List<Long> patrons) {
 
         /** A person with a retirement date set counts as retired, whatever the date. */
         public boolean retired() {
@@ -86,7 +90,7 @@ public final class PersonController {
             }
             Audit.change("PERSON_ADDED", sheet, user, "name=" + form.name(), "grade=" + form.grade());
             Rollup.audit(c, sheet, user, before);
-            return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, false);
+            return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, false, List.of());
         }
     }
 
@@ -172,7 +176,7 @@ public final class PersonController {
                 ctx.json(new Person(id, form.name(), form.grade(), current.version() + 1,
                         ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
                         current.statementCount(), current.statedTotal(), current.statementDate(), current.retiredFrom(),
-                        current.held()));
+                        current.held(), current.patrons()));
             }
         });
     }
@@ -306,6 +310,65 @@ public final class PersonController {
         });
     }
 
+    /** The patron form: the id of the person on the sheet named as a patron. */
+    public record PatronForm(Long patronId) {
+    }
+
+    /**
+     * Name another person on the sheet as the person's patron: refused (422) for the person
+     * themselves, (409) for someone already their patron, (404) for someone not on the sheet.
+     */
+    public static void addPatron(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("personId", Long.class).get();
+        PatronForm form = ctx.bodyAsClass(PatronForm.class);
+        if (form == null || form.patronId() == null) {
+            throw new BadRequestResponse("A patron is required");
+        }
+        long patronId = form.patronId();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            Person current = person(c, sheet, id);
+            Person patron = person(c, sheet, patronId);
+            if (current == null || patron == null) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            if (id == patronId) {
+                throw new HttpResponseException(422, "A person cannot be their own patron");
+            }
+            if (current.patrons().contains(patronId)) {
+                throw new ConflictResponse("That person is already a patron");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, id);
+                ps.setLong(3, patronId);
+                ps.executeUpdate();
+            } catch (SQLIntegrityConstraintViolationException e) {
+                throw new ConflictResponse("That person is already a patron");
+            }
+            Audit.change("PATRON_ADDED", sheet, user, "name=" + current.name(), "patron=" + patron.name());
+            ctx.json(person(c, sheet, id));
+        });
+    }
+
+    /** Every person's patron ids on the sheet, by person id, in the order they were named. */
+    private static Map<Long, List<Long>> patronsBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Long>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY patron_id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+                }
+            }
+        }
+        return out;
+    }
+
     /** Refuse (422) a claim dated after the person's retirement date. */
     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -345,7 +408,8 @@ public final class PersonController {
                 }
                 return new Person(id, rs.getString(1), rs.getString(2), rs.getLong(3),
                         ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
-                        rs.getInt(4), money(rs.getBigDecimal(5)), date(rs.getDate(6)), date(rs.getDate(7)), rs.getBoolean(8));
+                        rs.getInt(4), money(rs.getBigDecimal(5)), date(rs.getDate(6)), date(rs.getDate(7)), rs.getBoolean(8),
+                        patronsBySheet(c, sheet).getOrDefault(id, List.of()));
             }
         }
     }
@@ -394,6 +458,7 @@ public final class PersonController {
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         var claims = ClaimController.bySheet(c, sheet);
+        var patrons = patronsBySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held"
                         + " FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -402,7 +467,8 @@ public final class PersonController {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4), claims.getOrDefault(id, List.of()),
-                            rs.getInt(5), money(rs.getBigDecimal(6)), date(rs.getDate(7)), date(rs.getDate(8)), rs.getBoolean(9)));
+                            rs.getInt(5), money(rs.getBigDecimal(6)), date(rs.getDate(7)), date(rs.getDate(8)), rs.getBoolean(9),
+                            patrons.getOrDefault(id, List.of())));
                 }
             }
         }
