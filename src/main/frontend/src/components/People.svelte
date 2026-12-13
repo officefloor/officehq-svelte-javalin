@@ -523,6 +523,33 @@
     }
   }
 
+  /** The sheet id typed on each row to transfer the person to, by person id. */
+  let transferTo = $state<Record<number, string>>({});
+  let transferring = $state<number | null>(null);
+
+  /** Transfer the person to the typed sheet; the sheet's people are read again. */
+  async function transferPerson(person: Person): Promise<void> {
+    if (transferring === person.id) return;
+    delete rowErrors[person.id];
+    delete patronErrors[person.id];
+    const to = (transferTo[person.id] ?? '').trim();
+    if (to === '') {
+      rowErrors[person.id] = 'Enter the id of the sheet to transfer to.';
+      return;
+    }
+    transferring = person.id;
+    try {
+      await postJson(`${base}/${person.id}/transfer`, { to });
+      delete transferTo[person.id];
+      people = await getJson<Person[]>(base);
+      poolsReload++;
+    } catch (e) {
+      rowErrors[person.id] = e instanceof HttpError && e.message ? e.message : 'The person could not be transferred.';
+    } finally {
+      transferring = null;
+    }
+  }
+
   /** The alias typed on each row, by person id. */
   let aliasInputs = $state<Record<number, string>>({});
   let addingAlias = $state<number | null>(null);
@@ -815,20 +842,30 @@
 
   /** The figures of the sheet's descendants added up (people count, due-total and overdue-total in cents). */
   let descendants = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+  /** The sheet's own figures as they stand now (in cents): consolidated with while an as-of date is shown. */
+  let own = $state({ peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
 
   // the descendants' figures, re-read whenever the sheet is loaded
   $effect(() => {
     const url = `/api/sheets/${encodeURIComponent(sheet)}/descendants`;
     void session.user;
+    void session.asOf;
     descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 };
-    getJson<{ peopleCount: number; dueTotal: string; overdueTotal: string }>(url)
+    own = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 };
+    getJson<{ peopleCount: number; dueTotal: string; overdueTotal: string; ownPeopleCount: number; ownDueTotal: string; ownOverdueTotal: string }>(url)
       .then((loaded) => {
         if (url === `/api/sheets/${encodeURIComponent(sheet)}/descendants`) {
           descendants = { peopleCount: loaded.peopleCount, dueTotal: cents(loaded.dueTotal), overdueTotal: cents(loaded.overdueTotal) };
+          own = { peopleCount: loaded.ownPeopleCount, dueTotal: cents(loaded.ownDueTotal), overdueTotal: cents(loaded.ownOverdueTotal) };
         }
       })
       .catch(() => (descendants = { peopleCount: 0, dueTotal: 0, overdueTotal: 0 }));
   });
+
+  /** The consolidated figures: the sheet's own (as they stand now while an as-of date is shown) and its descendants'. */
+  const consolidated = $derived(session.asOf
+    ? { peopleCount: own.peopleCount + descendants.peopleCount, dueTotal: own.dueTotal + descendants.dueTotal, overdueTotal: own.overdueTotal + descendants.overdueTotal }
+    : { peopleCount: people.length + descendants.peopleCount, dueTotal: dueTotalAll + descendants.dueTotal, overdueTotal: overdueTotalAll + descendants.overdueTotal });
 
   // the ancestors' rates, re-read whenever the sheet or its parent changes
   $effect(() => {
@@ -1009,9 +1046,9 @@
 <section data-testid="people">
   <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} />
   <p data-testid="consolidated">
-    With descendant sheets: people <strong data-testid="consolidated-people-count">{people.length + descendants.peopleCount}</strong>,
-    due <strong data-testid="consolidated-due-total">{formatCents(dueTotalAll + descendants.dueTotal)}</strong>,
-    overdue <strong data-testid="consolidated-overdue-total">{formatCents(overdueTotalAll + descendants.overdueTotal)}</strong>
+    With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
+    due <strong data-testid="consolidated-due-total">{formatCents(consolidated.dueTotal)}</strong>,
+    overdue <strong data-testid="consolidated-overdue-total">{formatCents(consolidated.overdueTotal)}</strong>
   </p>
   <h3>People</h3>
   <form data-testid="person-form" onsubmit={submit}>
@@ -1234,6 +1271,11 @@
             </select>
           </label>
           <button type="button" data-testid="person-merge" disabled={merging === person.id} onclick={() => mergePerson(person)}>Merge</button>
+          <label>
+            Transfer to sheet
+            <input type="text" data-testid="person-transfer-to" bind:value={transferTo[person.id]} oninput={() => delete rowErrors[person.id]} />
+          </label>
+          <button type="button" data-testid="person-transfer" disabled={transferring === person.id} onclick={() => transferPerson(person)}>Transfer</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {templates} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} />

@@ -157,6 +157,11 @@ final class AsOf {
         });
     }
 
+    /** Keep another sheet a change touched as it stands now under its today, in the running connection. */
+    static void keep(Connection c, String sheet) throws SQLException {
+        copy(c, sheet, SheetController.today(c, sheet));
+    }
+
     private static final Object COPYING = new Object();
 
     private static void copy(Connection c, String sheet, LocalDate day) throws SQLException {

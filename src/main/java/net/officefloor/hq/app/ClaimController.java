@@ -312,7 +312,7 @@ public final class ClaimController {
     }
 
     /** Tags as read from a claim's column. */
-    private static List<String> readTags(String stored) {
+    static List<String> readTags(String stored) {
         return stored == null || stored.isEmpty() ? List.of() : List.of(stored.split(","));
     }
 
@@ -339,7 +339,7 @@ public final class ClaimController {
     }
 
     /** Record tags as used on the sheet: the sheet keeps a due-total for every tag ever used on it. */
-    private static void useTags(Connection c, String sheet, List<String> tags) throws SQLException {
+    static void useTags(Connection c, String sheet, List<String> tags) throws SQLException {
         for (String tag : tags) {
             try (PreparedStatement ps = c.prepareStatement(
                     "MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)")) {
@@ -1880,7 +1880,7 @@ public final class ClaimController {
      * at the same moment are numbered one after the other; a rolled-back open gives its number
      * back, so there are no gaps.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
         if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
             String prefix = PeriodController.periodName(c, sheet, dueBy);

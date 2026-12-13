@@ -98,6 +98,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonAliases::add);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonMerge::merge);
+            config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonTransfer::transfer);
             config.routes.post("/api/sheets/{id}/paste-claims", ClaimController::paste);
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);

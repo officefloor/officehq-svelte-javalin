@@ -47,7 +47,8 @@ public final class SheetController {
      * The figures of the sheet's descendants (its children, the sheets naming it as their parent, their
      * children, and so on), added up: how many people they have, and their due-totals and
      * overdue-totals, each as that sheet shows it. The screen adds the sheet's own figures to these.
-     * Descendants are read as they stand now, also while the sheet is shown as of a date.
+     * Descendants are read as they stand now, also while the sheet is shown as of a date; so are the
+     * sheet's own figures, also answered here, which the screen adds instead while it shows an as-of date.
      */
     public static void descendants(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -64,8 +65,12 @@ public final class SheetController {
                 due = due.add(s.dueTotal());
                 overdue = overdue.add(s.overdueTotal());
             }
+            // the sheet's own figures as they stand now: the screen uses them while it shows an as-of date
+            Rollup.Snapshot own = Rollup.snapshot(c, id);
             ctx.json(Map.of("peopleCount", people, "dueTotal", due.setScale(2).toPlainString(),
-                    "overdueTotal", overdue.setScale(2).toPlainString()));
+                    "overdueTotal", overdue.setScale(2).toPlainString(),
+                    "ownPeopleCount", own.people().size(), "ownDueTotal", own.dueTotal().toPlainString(),
+                    "ownOverdueTotal", own.overdueTotal().toPlainString()));
         }
     }
 
