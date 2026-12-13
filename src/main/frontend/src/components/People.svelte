@@ -367,6 +367,24 @@
     return personPeriodShownCents(period, p.id, () => personPeriodLive(p, period));
   }
 
+  /**
+   * A person's carried figure for a period in cents: the due shown now of their claims that count which
+   * belong to a period ending before this one starts and were still OPEN or PENDING at the end of this
+   * period's last day, by the status log.
+   */
+  function personPeriodCarried(p: Person, period: Period): number {
+    let sum = 0;
+    for (const c of p.claims) {
+      const from = periodOf(periods, c.dueBy);
+      if (from === null || from.to >= period.from) continue;
+      const status = statusAsOf(c, period.to);
+      if (status !== 'OPEN' && status !== 'PENDING') continue;
+      if (!countsAtEnd(p, c, period)) continue;
+      sum += claimDue(p, c) ?? 0;
+    }
+    return sum;
+  }
+
   /** A period's due-total in cents: the sum of everyone's figures for it. */
   function periodDueTotal(period: Period): number {
     return people.reduce((sum, p) => sum + personPeriodDue(p, period), 0);
@@ -1595,6 +1613,7 @@
           <span>Open <strong data-testid="person-open-total">{figure(formatCents(openTotal(person)))}</strong></span>
           {#each periods as period (period.id)}
             <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{figure(formatCents(personPeriodDue(person, period)))}</strong></span>
+            <span>{period.name} carried <strong data-testid="person-period-{period.name}-carried">{figure(formatCents(personPeriodCarried(person, period)))}</strong></span>
           {/each}
           <span>Aged 0–30 <strong data-testid="person-aged-0-30">{figure(formatCents(agedTotal(person, 0, 30)))}</strong></span>
           <span>31–60 <strong data-testid="person-aged-31-60">{figure(formatCents(agedTotal(person, 31, 60)))}</strong></span>
