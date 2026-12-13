@@ -1,7 +1,8 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { cents, dueCents, formatCents } from '../money';
   import Claims, { type Claim } from './Claims.svelte';
+  import Rates, { type Rate } from './Rates.svelte';
 
   type Person = { id: number; name: string; grade: string; claims: Claim[] };
 
@@ -10,6 +11,7 @@
   const GRADES = ['A', 'B', 'C'];
 
   let people = $state<Person[]>([]);
+  let rates = $state<Rate[]>([]);
   let loadError = $state('');
   let editingId = $state<number | null>(null);
   let formName = $state('');
@@ -22,6 +24,22 @@
   }
 
   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
+
+  /** Each grade's rate; a grade with none is absent, and its due shows n/a. */
+  const rateOf = $derived(new Map(rates.map((r) => [r.grade, r.rate])));
+
+  /** A person's due-total in cents: their claimed times their grade's rate, or null with no rate. */
+  function dueTotal(person: Person): number | null {
+    const rate = rateOf.get(person.grade);
+    return rate === undefined ? null : dueCents(claimed(person), rate);
+  }
+
+  function showDue(due: number | null): string {
+    return due === null ? 'n/a' : formatCents(due);
+  }
+
+  /** The sheet's due-total: everyone's due-total added up, skipping those that are n/a. */
+  const dueTotalAll = $derived(people.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0));
 
   /** Put a saved claim in its person's list: replaced in place, or a new one first (newest first). */
   function claimSaved(claim: Claim): void {
@@ -36,10 +54,13 @@
 
   $effect(() => {
     const url = base;
+    const ratesUrl = `/api/sheets/${encodeURIComponent(sheet)}/rates`;
     loadError = '';
-    getJson<Person[]>(url)
-      .then((list) => {
-        if (url === base) people = list;
+    Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl)])
+      .then(([list, loaded]) => {
+        if (url !== base) return;
+        rates = loaded;
+        people = list;
       })
       .catch(() => (loadError = 'The people could not be loaded.'));
   });
@@ -110,7 +131,10 @@
     {#if formError}<p data-testid="person-form-error" role="alert">{formError}</p>{/if}
   </form>
 
+  <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
+
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
 
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
   {#if people.length === 0}
@@ -123,7 +147,8 @@
           <span data-testid="person-grade">{person.grade}</span>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
-          <Claims {sheet} personId={person.id} claims={person.claims} onsaved={claimSaved} />
+          <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
+          <Claims {sheet} personId={person.id} claims={person.claims} rate={rateOf.get(person.grade) ?? null} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

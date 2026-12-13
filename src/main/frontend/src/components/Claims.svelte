@@ -4,14 +4,26 @@
 
 <script lang="ts">
   import { HttpError, postJson, putJson } from '../api/http';
-  import { validAmount } from '../money';
+  import { cents, dueCents, formatCents, validAmount } from '../money';
 
   let {
     sheet,
     personId,
     claims,
+    rate,
     onsaved,
-  }: { sheet: string; personId: number; claims: Claim[]; onsaved: (claim: Claim) => void } = $props();
+  }: {
+    sheet: string;
+    personId: number;
+    claims: Claim[];
+    /** The rate for the person's grade, or null when the grade has none (due shows n/a). */
+    rate: string | null;
+    onsaved: (claim: Claim) => void;
+  } = $props();
+
+  function due(claim: Claim): string {
+    return rate === null ? 'n/a' : formatCents(dueCents(cents(claim.amount), rate));
+  }
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -88,6 +100,7 @@
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
+      <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
