@@ -1,7 +1,7 @@
 <script lang="ts">
   import { grades } from '../grades.svelte';
   import { fig } from '../locale.svelte';
-  import { settings, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, ROUNDING_MODES, type RoundingMode, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
+  import { settings, policyVersion, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, ROUNDING_MODES, type RoundingMode, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
   import { GRADES, type Grade } from '../people.svelte';
@@ -579,6 +579,7 @@
 
 <section data-testid="settings">
   <h2>Settings</h2>
+  <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
   <form data-testid="settings-form" onsubmit={submitSettings} oninput={() => (settingsError = '')}>
     <label>Clerk limit
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="no limit" bind:value={limit}

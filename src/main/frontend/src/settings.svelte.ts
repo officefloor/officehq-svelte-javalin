@@ -37,8 +37,13 @@ const NO_GRADE_CLERK_LIMIT: GradeClerkLimit = { A: null, B: null, C: null };
 
 /** The values recorded of a dated setting, oldest from-date first; a null value is one cleared (the starting value). */
 export type DatedValues = { from: string; value: string | null }[];
-type Dated = { floor: DatedValues; 'late-pct': DatedValues; rounding: DatedValues; 'grace-A': DatedValues; 'grace-B': DatedValues; 'grace-C': DatedValues };
-const NO_DATED: Dated = { floor: [], 'late-pct': [], rounding: [], 'grace-A': [], 'grace-B': [], 'grace-C': [] };
+type Dated = { floor: DatedValues; 'late-pct': DatedValues; rounding: DatedValues; cap: DatedValues; 'clerk-limit': DatedValues; 'grace-A': DatedValues; 'grace-B': DatedValues; 'grace-C': DatedValues };
+const NO_DATED: Dated = { floor: [], 'late-pct': [], rounding: [], cap: [], 'clerk-limit': [], 'grace-A': [], 'grace-B': [], 'grace-C': [] };
+
+/** A version of the sheet's policy (the rounding mode, the floor, the cap, the terms, the late percent and
+ *  the clerk limit, versioned together): every change to one of them is a new version, numbered from 1 in
+ *  the order made. `from` is the from-date the change was recorded from ('' for none: it counts always). */
+export type PolicyVersion = { version: number; key: string; from: string };
 
 /** The actions of the permission matrix. */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
@@ -48,7 +53,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
 export type Permissions = Record<PermAction, string>;
 const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' };
 
-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; reviewThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; gradeClerkLimit: GradeClerkLimit; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; escalateAfter: string; reviewSla: string; pendingSla: string; maxOpen: string; scoreMid: string; scoreHigh: string; scoreLog: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; proofKinds: string; defaultGrade: string; parent: string };
+type Saved = { permissions: Permissions; dated: Dated; policyVersions: PolicyVersion[];  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; reviewThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; gradeClerkLimit: GradeClerkLimit; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; escalateAfter: string; reviewSla: string; pendingSla: string; maxOpen: string; scoreMid: string; scoreHigh: string; scoreLog: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; proofKinds: string; defaultGrade: string; parent: string };
 
 /** Every value is the one in force on the sheet's today.
  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
@@ -66,7 +71,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
  *  `reviewThreshold` likewise the figure above which a claim's due goes to REVIEW when opened;
  *  `entryDate` is the yyyy-mm-dd date a new claim takes when none is given (in place of the sheet's
  *  today), or '' when off. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, reviewThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, gradeClerkLimit: { ...NO_GRADE_CLERK_LIMIT } as GradeClerkLimit, latePct: DEFAULT_LATE_PCT, rounding: '', policyDate: '', periodNumberingFrom: '', graceDays: '', escalateAfter: '', reviewSla: '', pendingSla: '', maxOpen: '', scoreMid: '', scoreHigh: '', scoreLog: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, reviewThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, gradeClerkLimit: { ...NO_GRADE_CLERK_LIMIT } as GradeClerkLimit, latePct: DEFAULT_LATE_PCT, rounding: '', policyDate: '', periodNumberingFrom: '', graceDays: '', escalateAfter: '', reviewSla: '', pendingSla: '', maxOpen: '', scoreMid: '', scoreHigh: '', scoreLog: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', parent: '', dated: { ...NO_DATED } as Dated, policyVersions: [] as PolicyVersion[], permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
 
 /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
 function inForceOn(values: DatedValues, date: string, start: string): string {
@@ -78,6 +83,23 @@ function inForceOn(values: DatedValues, date: string, start: string): string {
 /** The floor in force on a date (a claim's: on its date). */
 export function floorOn(date: string): string {
   return inForceOn(settings.dated.floor, date, DEFAULT_FLOOR);
+}
+
+/** The cap in force on a date (a person's: on the date of their latest claim that counts), or null when none is. */
+export function capOn(date: string): string | null {
+  const v = inForceOn(settings.dated.cap ?? [], date, '');
+  return v === '' ? null : v;
+}
+
+/** The sheet's current policy version: how many policy versions have been made. */
+export function policyVersion(): number {
+  return settings.policyVersions.length;
+}
+
+/** The policy version in force on a date (a claim's: on its date): the number of versions whose
+ *  from-date is on or before it, a version with no from-date counting always. */
+export function policyVersionOn(date: string): number {
+  return settings.policyVersions.filter((v) => v.from === '' || v.from <= date).length;
 }
 
 /** The rounding modes a sheet may set. */
@@ -149,6 +171,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.defaultGrade = '';
     settings.parent = '';
     settings.dated = { ...NO_DATED };
+    settings.policyVersions = [];
     settings.permissions = { ...NO_PERMISSIONS };
     settings.roles = [];
     settings.delegations = [];
@@ -187,6 +210,7 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.defaultGrade = s.defaultGrade ?? '';
     settings.parent = s.parent;
     settings.dated = s.dated;
+    settings.policyVersions = s.policyVersions ?? [];
     settings.permissions = s.permissions;
     settings.roles = s.roles;
     settings.delegations = s.delegations;
@@ -277,6 +301,7 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
     settings.defaultGrade = r.defaultGrade ?? '';
     settings.parent = r.parent;
     settings.dated = r.dated;
+    settings.policyVersions = r.policyVersions ?? [];
     settings.permissions = r.permissions;
     // The pot moves the pools' cuts, which the store works out.
     if (values.pot !== undefined) await loadPools(sheet);

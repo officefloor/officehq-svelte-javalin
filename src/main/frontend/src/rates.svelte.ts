@@ -3,7 +3,7 @@ import { getJson, postJson } from './api/http';
 import { session, figureDay } from './session.svelte';
 import { gradeOn, gradeOf, people, liveClaims, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
-import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
+import { settings, floorOn, latePctOn, graceOn, roundingOn, capOn } from './settings.svelte';
 import { personCutCents } from './pools.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
@@ -253,7 +253,7 @@ export function claimDueCents(c: Claim, person: Person, override?: RateOverride)
  *  then it is the sum of the figures there are. */
 export function personDueCents(list: Claim[], person: Person): bigint | null {
   const sum = personSumCents(list, person);
-  const cap = capCents(person);
+  const cap = capCents(list, person);
   return sum === null || cap === null || sum <= cap ? sum : cap;
 }
 
@@ -261,15 +261,18 @@ export function personDueCents(list: Claim[], person: Person): bigint | null {
  *  no cap, or the due-total is n/a). */
 export function personExcessCents(list: Claim[], person: Person): bigint {
   const sum = personSumCents(list, person);
-  const cap = capCents(person);
+  const cap = capCents(list, person);
   return sum === null || cap === null || sum <= cap ? 0n : sum - cap;
 }
 
-/** The cap a person's due-total is held to, in cents: the sheet's cap less their cut total, not below 0;
- *  null when the sheet has no cap. */
-function capCents(person: Person): bigint | null {
-  if (settings.cap === null) return null;
-  const left = hundredths(settings.cap) - personCutCents(person.id);
+/** The cap a person's due-total is held to, in cents: the sheet's cap in force on the date of their latest
+ *  claim that counts (the sheet's today when none does) less their cut total, not below 0; null when no cap is in force then. */
+function capCents(list: Claim[], person: Person): bigint | null {
+  let latest = '';
+  for (const c of list) if (counts(c) && c.date > latest) latest = c.date;
+  const cap = capOn(latest || figureDay());
+  if (cap === null) return null;
+  const left = hundredths(cap) - personCutCents(person.id);
   return left < 0n ? 0n : left;
 }
 

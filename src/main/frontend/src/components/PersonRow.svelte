@@ -15,7 +15,7 @@
   import { session, figureDay } from '../session.svelte';
   import PersonPlans from './PersonPlans.svelte';
   import { personCutCents } from '../pools.svelte';
-  import { settings, isViewer } from '../settings.svelte';
+  import { settings, isViewer, policyVersionOn } from '../settings.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
@@ -1567,7 +1567,7 @@
   </div>
 
   <table data-testid="claims-list">
-    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Reviewer</th><th>Review late</th><th>Pending late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Shares</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Held</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
+    <thead><tr><th></th><th>No.</th><th>Amount</th><th>Date</th><th>Policy</th><th>Note</th><th>Due</th><th>Due by</th><th>Overdue</th><th>Status</th><th>Reviewer</th><th>Review late</th><th>Pending late</th><th>Batch</th><th>Corrects</th><th>Reference</th><th>Tags</th><th>Shares</th><th>Opened by</th><th>Stated</th><th>Deferred</th><th>Proofs</th><th>Split from</th><th>Period</th><th>Late entry</th><th>Waived</th><th>Held</th><th>Reminded</th><th>Timeline</th><th>Log</th><th>Comments</th><th>Lines</th><th></th></tr></thead>
     <tbody>
       {#each claims as c (c.id)}
         <tr data-testid="claim-row-{c.id}" class:editing={editingId === c.id}>
@@ -1577,6 +1577,7 @@
           <td data-testid="claim-number">{c.number ?? ''}</td>
           <td data-testid="claim-amount">{fig(c.amount)}</td>
           <td data-testid="claim-date">{c.date}</td>
+          <td data-testid="claim-policy">{policyVersionOn(c.date)}</td>
           <td data-testid="claim-note">{c.note}</td>
           <td data-testid="claim-due">{fig(showDue(claimDueCents(c, person)))}</td>
           <td data-testid="claim-due-by">{dueBy(c)}</td>

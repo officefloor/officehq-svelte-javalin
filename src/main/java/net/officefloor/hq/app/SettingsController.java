@@ -149,7 +149,7 @@ public final class SettingsController {
         m.put("parent", parent == null ? "" : parent);
         // The values recorded of the settings a claim takes on its date, by from-date, oldest first.
         Map<String, Object> dated = new LinkedHashMap<>();
-        List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct", "rounding"));
+        List<String> datedShown = new ArrayList<>(List.of("floor", "late-pct", "rounding", "cap", "clerk-limit"));
         for (String grade : GRADES) {
             datedShown.add("grace-" + grade);
         }
@@ -164,6 +164,7 @@ public final class SettingsController {
             dated.put(key, values);
         }
         m.put("dated", dated);
+        m.put("policyVersions", policyVersions(c, sheet));
         m.put("permissions", permissions(c, sheet));
         return m;
     }
@@ -493,6 +494,9 @@ public final class SettingsController {
                     ps.setString(4, save.value());
                     ps.executeUpdate();
                 }
+                if (POLICY_KEYS.contains(key)) {
+                    addPolicyVersion(c, sheet, key, from);
+                }
                 String shown = save.value() != null ? save.value()
                         : key.equals("floor") ? DEFAULT_FLOOR.toPlainString()
                         : key.equals("late-pct") ? DEFAULT_LATE_PCT.toPlainString()
@@ -705,6 +709,42 @@ public final class SettingsController {
             c.commit();
             ctx.json(m);
         }
+    }
+
+    /** The policy settings, versioned together: every change to one of them is a new policy version. */
+    static final Set<String> POLICY_KEYS = Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
+
+    /** Records a change to a policy setting as the sheet's next policy version, from its from-date. */
+    private static void addPolicyVersion(Connection c, String sheet, String key, LocalDate from) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
+                        + "SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, key);
+            ps.setDate(3, from == null ? null : java.sql.Date.valueOf(from));
+            ps.setString(4, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The sheet's policy versions in the order made: {version, key, from} (from blank: counts always). */
+    static List<Map<String, Object>> policyVersions(Connection c, String sheet) throws SQLException {
+        List<Map<String, Object>> all = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT version, setting_key, from_date FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> v = new LinkedHashMap<>();
+                    v.put("version", rs.getInt(1));
+                    v.put("key", rs.getString(2));
+                    java.sql.Date d = rs.getDate(3);
+                    v.put("from", d == null ? "" : d.toLocalDate().toString());
+                    all.add(v);
+                }
+            }
+        }
+        return all;
     }
 
     private static final DateTimeFormatter ISO_DATE =
@@ -1173,6 +1213,14 @@ public final class SettingsController {
     static BigDecimal clerkLimitOf(Connection c, String sheet, long personId) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         return history(c, sheet).clerkLimitOf(PersonController.gradeOn(c, personId, today), today);
+    }
+
+    /**
+     * The clerk limit in force for a person's claim on its own date: their grade's (on that date)
+     * when one is set, else the sheet's; null when there is none.
+     */
+    static BigDecimal clerkLimitOf(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return history(c, sheet).clerkLimitOf(PersonController.gradeOn(c, personId, date), date);
     }
 
     /** The clerk limit in force on the sheet's today, or null when there is none. */

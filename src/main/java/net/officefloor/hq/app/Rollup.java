@@ -391,7 +391,7 @@ public final class Rollup {
         LocalDate today = SheetController.today(c, sheet);
         List<Rate> rates = rates(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
-        BigDecimal cap = late.settings().cap(today);
+        Map<Long, LocalDate> latest = new HashMap<>();
         Map<Long, BigDecimal> cuts = PoolController.cutTotals(c, sheet);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
@@ -446,6 +446,8 @@ public final class Rollup {
                     if (!rs.getBoolean(13)) {
                         continue;
                     }
+                    // The person's cap is the one in force on the date of their latest claim that counts.
+                    latest.merge(person, rs.getDate(3).toLocalDate(), (a, b) -> a.isAfter(b) ? a : b);
                     // Overdue: OPEN or PENDING with its due-by plus its grade's grace before today; its due (n/a adds nothing) counts.
                     String status = rs.getString(7);
                     if (("OPEN".equals(status) || "PENDING".equals(status)) && lateFrom.isBefore(today)) {
@@ -496,7 +498,8 @@ public final class Rollup {
             // keeps a figure (settled, stated, dated under another grade, or dated on or before today).
             BigDecimal personDue = pct(rates, gradeOn(grades, id, today), today) == null && !anyFixed.getOrDefault(id, false)
                     ? null : SettingsController.capped(due.getOrDefault(id, BigDecimal.ZERO),
-                            SettingsController.capLess(cap, cuts.getOrDefault(id, BigDecimal.ZERO)));
+                            SettingsController.capLess(late.settings().cap(latest.getOrDefault(id, today)),
+                                    cuts.getOrDefault(id, BigDecimal.ZERO)));
             BigDecimal personOverdue = overdue.getOrDefault(id, BigDecimal.ZERO);
             people.put(id, new Figures(e.getValue(), personClaimed, personDue, personOverdue,
                     settled.getOrDefault(id, BigDecimal.ZERO), overdueCount.getOrDefault(id, 0),

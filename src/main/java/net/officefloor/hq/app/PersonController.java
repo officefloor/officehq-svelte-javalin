@@ -707,6 +707,8 @@ public final class PersonController {
         boolean anyFixed = false;
         int counted = 0;
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        // The cap is the one in force on the date of the person's latest claim that counts.
+        LocalDate latest = null;
         Map<Long, BigDecimal> bound = new LinkedHashMap<>();
         List<Long> unbound = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -737,6 +739,9 @@ public final class PersonController {
                     boolean past = !rs.getDate(3).toLocalDate().isAfter(today);
                     anyFixed |= figure != null && (due != null || stated || otherGrade || past);
                     counted++;
+                    if (latest == null || rs.getDate(3).toLocalDate().isAfter(latest)) {
+                        latest = rs.getDate(3).toLocalDate();
+                    }
                     // The statement binds the due as shown, late charge and floor included (a figure
                     // already bound stays as it is).
                     BigDecimal shown = due != null ? due
@@ -814,7 +819,7 @@ public final class PersonController {
         if (ClaimController.pct(c, sheet, gradeOn(grades, today), today) == null && !anyFixed) {
             total = null;
         }
-        return new Stated(SettingsController.capped(total, SettingsController.cap(c, sheet)), counted, bound, unbound);
+        return new Stated(SettingsController.capped(total, late.settings().cap(latest != null ? latest : today)), counted, bound, unbound);
     }
 
     /**
@@ -834,6 +839,7 @@ public final class PersonController {
         LocalDate policy = settings.policyDateSet() != null ? settings.policyDateSet() : date;
         ClaimController.Late late = new ClaimController.Late(date, settings.dated(), policy);
         boolean retired = then.retiredFrom() != null && !then.retiredFrom().isAfter(date);
+        LocalDate latest = null;
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean anyFixed = false;
         int counted = 0;
@@ -862,6 +868,9 @@ public final class PersonController {
                     boolean past = !cl.date().isAfter(date);
                     anyFixed |= figure != null && (due != null || stated || otherGrade || past);
                     counted++;
+                    if (latest == null || cl.date().isAfter(latest)) {
+                        latest = cl.date();
+                    }
                     BigDecimal shown = due != null ? due
                             : stated ? figure
                             : ClaimController.dueOf(figure, cl.amount(), ClaimController.lateStatus(cl.status(), cl.waived()), cl.date(),
@@ -876,7 +885,7 @@ public final class PersonController {
         if (Rollup.pct(rates, gradeOn(then.grades(), date), date) == null && !anyFixed) {
             total = null;
         }
-        return new Stated(SettingsController.capped(total, settings.dated().cap(date)), counted, bound, unbound);
+        return new Stated(SettingsController.capped(total, settings.dated().cap(latest != null ? latest : date)), counted, bound, unbound);
     }
 
     /**
