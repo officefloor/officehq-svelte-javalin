@@ -1,0 +1,213 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index aae4eb5..62f3e5e 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -6,7 +6,7 @@ import { loadVoidReasons } from './voidReasons.svelte';
+ import { hundredths, showHundredths } from './rates.svelte';
+ 
+ /** A claim; `number` is given when it is opened (sheet-wide `1`, `2`, ..., or, while period numbering is on, `<period name>-<n>` / `X-<n>`; none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim); `dueBy` is its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade in force on its date; `log` is its status log, one line per status it has had, oldest first (`<STATUS> by <user> on <date> due=<due>`). */
+-/** A PENDING claim is one a clerk settled above the clerk limit, waiting for a steward to approve it (SETTLED) or reject it (back to OPEN); it counts like an OPEN one, at its live figure. */
++/** A PENDING claim is one a clerk settled above the clerk limit, waiting for a steward to approve it (SETTLED) or reject it (back to OPEN); it counts like an OPEN one, at its live figure unless a statement binds it. */
+ /** A DELETED claim is a DRAFT that was deleted; it counts nowhere and can be restored to a DRAFT on the sheet's today it was deleted. */
+ /** A REVIEW claim is one opened with its due above the review threshold in force on its date: it has no number yet, counts in no total, and waits for a steward to review it (OPEN). */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 7fb4c54..ab3e4ca 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -189,11 +189,11 @@ export async function transferPerson(id: number, toSheet: string): Promise<void>
+   }
+ }
+ 
+-/** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a
++/** The claims of a person that count in the live totals: SETTLED ones, OPEN or PENDING ones bound by a
+  *  statement (whatever their date), and other OPEN or PENDING ones not dated within a hold, while the
+  *  person has not reached their retirement date; never a claim still deferred. */
+ export function liveClaims(person: Person, list: Claim[]): Claim[] {
+-  return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || (c.status === 'OPEN' && c.stated)
++  return list.filter((c) => !isDeferred(c) && (c.status === 'SETTLED' || ((c.status === 'OPEN' || c.status === 'PENDING') && c.stated)
+     || ((c.status === 'OPEN' || c.status === 'PENDING') && !heldOn(person, c.date) && !retiredNow(person))));
+ }
+ 
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 079928d..574c2ef 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -116,12 +116,12 @@ export function statusAsOf(c: Claim, day: string): ClaimStatus | undefined {
+ }
+ 
+ /** Whether a claim counts in a period's figures: by the status it had at the end of the period's
+- *  last day, under the live rules (SETTLED; OPEN bound by a statement; OPEN or PENDING not dated
++ *  last day, under the live rules (SETTLED; OPEN or PENDING bound by a statement; OPEN or PENDING not dated
+  *  within a hold, nor of a person past their retirement date, while still OPEN or PENDING), never while it is deferred. */
+ function countsInPeriod(c: Claim, person: Person, period: Period): boolean {
+   if (isDeferred(c)) return false;
+   const status = statusAsOf(c, period.to);
+-  return status === 'SETTLED' || (status === 'OPEN' && c.stated)
++  return status === 'SETTLED' || ((status === 'OPEN' || status === 'PENDING') && c.stated)
+     || ((status === 'OPEN' || status === 'PENDING')
+       && !((c.status === 'OPEN' || c.status === 'PENDING') && (heldOn(person, c.date) || retiredNow(person))));
+ }
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 5a92d3b..1791fda 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -175,8 +175,7 @@ function roundsHalfUp(c: Claim): boolean {
+  *  It is not floored: the floor is applied last, after the late charge (see claimDueCents). */
+ function figureCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
+   if (c.due !== null) return hundredths(c.due);
+-  // A PENDING claim is not bound by a statement: it shows its live figure.
+-  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : hundredths(c.statedDue);
++  if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
+   const grade = gradeOn(person, c.date);
+   const pct = override !== undefined && grade === override.grade ? override.pct : rateOn(grade, c.date, c.id);
+   return dueCents(c.amount, pct, roundsHalfUp(c));
+@@ -258,7 +257,7 @@ function personSumCents(list: Claim[], person: Person): bigint | null {
+   const counting = list.filter(counts);
+   const today = gradeOf(person);
+   // A figure is kept by a settled or stated claim, or by one dated under another grade than today's.
+-  const bound = (c: Claim) => c.stated && c.status !== 'PENDING';
++  const bound = (c: Claim) => c.stated;
+   const keeps = (c: Claim) => c.due !== null || (bound(c) && c.statedDue !== null)
+     || (!bound(c) && (gradeOn(person, c.date) !== today || c.date <= session.today) && figureCents(c, person) !== null);
+   if (rateOf(today) === undefined && !counting.some(keeps)) return null;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4eb6301..293a850 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -874,14 +874,13 @@ public final class ClaimController {
+                 ? nextNumber(c, sheet, dueBy) : number;
+         // A voided claim keeps its number (it is never reused).
+         String newNumber = auditNumber;
+-        // Settling fixes the due at the figure it has now (the one a statement bound it to, if any;
+-        // a PENDING claim is bound by none, so approving fixes its live figure); none when that
+-        // figure is n/a.
++        // Settling fixes the due at the figure it has now (the one a statement bound it to, if any,
++        // a PENDING claim's included); none when that figure is n/a.
+         boolean settling = "SETTLED".equals(to);
+         if (settling) {
+             // The late charge is frozen in with it.
+             LocalDate roundDate = roundDate(c, sheet, personId, f.date, f.corrects);
+-            boolean bound = stated && !"PENDING".equals(status);
++            boolean bound = stated;
+             Late late = Late.of(c, sheet);
+             due = dueOf(bound ? statedDue : liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount, status,
+                     f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
+@@ -1507,7 +1506,7 @@ public final class ClaimController {
+ 
+     /**
+      * A claim's due as the screen shows it: the due fixed when it was settled, otherwise the figure its
+-     * person's last statement bound it to (not for a PENDING claim), otherwise its live figure; with
++     * person's last statement bound it to, otherwise its live figure; with
+      * its late charge on top. Null when it is n/a.
+      */
+     private static BigDecimal shownDue(Connection c, String sheet, long claimId) throws SQLException {
+@@ -1528,7 +1527,7 @@ public final class ClaimController {
+                     return fixed;
+                 }
+                 String grade = PersonController.gradeOn(c, rs.getLong(1), date);
+-                BigDecimal figure = rs.getBoolean(5) && !"PENDING".equals(status) ? rs.getBigDecimal(6)
++                BigDecimal figure = rs.getBoolean(5) ? rs.getBigDecimal(6)
+                         : liveDue(c, sheet, grade, rs.getBigDecimal(2), date, roundDate, claimId);
+                 Late late = Late.of(c, sheet);
+                 // A deferred claim is not overdue: it gains no late charge (it is still floored).
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 6cf0d3e..9c6b48e 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -701,8 +701,7 @@ public final class PersonController {
+                         continue;
+                     }
+                     BigDecimal due = rs.getBigDecimal(5);
+-                    // A PENDING claim is not bound by a statement: it is bound at its live figure.
+-                    boolean stated = rs.getBoolean(6) && !"PENDING".equals(status);
++                    boolean stated = rs.getBoolean(6);
+                     String grade = gradeOn(grades, rs.getDate(3).toLocalDate());
+                     BigDecimal figure = due != null ? due
+                             : stated ? rs.getBigDecimal(7)
+@@ -769,7 +768,7 @@ public final class PersonController {
+                         continue;
+                     }
+                     BigDecimal due = cl.due();
+-                    boolean stated = cl.stated() && !"PENDING".equals(cl.status());
++                    boolean stated = cl.stated();
+                     String grade = gradeOn(then.grades(), cl.date());
+                     BigDecimal figure = due != null ? due
+                             : stated ? cl.statedDue()
+@@ -797,7 +796,7 @@ public final class PersonController {
+ 
+     /**
+      * Whether a claim as it stood counted at the end of {@code date}, as {@link Rollup#COUNTS} decides
+-     * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN bound by a
++     * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN or PENDING bound by a
+      * statement, and other OPEN or PENDING ones neither dated within a hold nor of a retired person.
+      */
+     private static boolean countsAsOf(History.Claim cl, LocalDate date, boolean retired, List<History.Hold> holds) {
+@@ -805,7 +804,7 @@ public final class PersonController {
+         if ("OPEN".equals(status) && cl.deferredUntil() != null && cl.deferredUntil().isAfter(date)) {
+             return false;
+         }
+-        if ("SETTLED".equals(status) || ("OPEN".equals(status) && cl.stated())) {
++        if ("SETTLED".equals(status) || (("OPEN".equals(status) || "PENDING".equals(status)) && cl.stated())) {
+             return true;
+         }
+         if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7b5f5b6..025f9c5 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -35,7 +35,7 @@ public final class Rollup {
+ 
+     /**
+      * The claims that count in a live total, over claim {@code cl} joined to its person {@code p}:
+-     * SETTLED ones, OPEN ones bound by a statement (whatever their date), and other OPEN or PENDING
++     * SETTLED ones, OPEN or PENDING ones bound by a statement (whatever their date), and other OPEN or PENDING
+      * ones not dated within one of their person's holds and whose person has not reached their retirement
+      * date ({@link #RETIRED_SQL}); never a claim still deferred ({@link #DEFERRED_SQL}).
+      */
+@@ -50,7 +50,7 @@ public final class Rollup {
+             + "AND rp.retired_from <= COALESCE((SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id), CURRENT_DATE))";
+ 
+     static {
+-        COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status = 'OPEN' AND cl.stated) "
++        COUNTS = "(NOT " + DEFERRED_SQL + " AND (cl.status = 'SETTLED' OR (cl.status IN ('OPEN', 'PENDING') AND cl.stated) "
+                 + "OR (cl.status IN ('OPEN', 'PENDING') AND NOT " + RETIRED_SQL + " AND NOT EXISTS (SELECT 1 FROM person_hold h "
+                 + "WHERE h.person_id = cl.person_id AND h.from_date <= cl.claim_date "
+                 + "AND (h.to_date IS NULL OR h.to_date >= cl.claim_date)))))";
+@@ -310,8 +310,7 @@ public final class Rollup {
+                     long person = rs.getLong(1);
+                     BigDecimal amount = rs.getBigDecimal(2);
+                     BigDecimal fixed = rs.getBigDecimal(4);
+-                    // A PENDING claim is not bound by a statement: it keeps its live figure.
+-                    boolean stated = rs.getBoolean(5) && !"PENDING".equals(rs.getString(7));
++                    boolean stated = rs.getBoolean(5);
+                     String grade = gradeOn(grades, person, rs.getDate(3).toLocalDate());
+                     LocalDate roundDate = rs.getDate(8).toLocalDate();
+                     BigDecimal figure = fixed != null ? fixed
+@@ -379,7 +378,7 @@ public final class Rollup {
+     /**
+      * A period's due-total as the screen shows it: the figures (as shown now) of the claims due by from
+      * {@code from} to {@code to}, both inclusive, that count by the status they had at the end of
+-     * {@code to} as their status log records it (SETTLED, OPEN bound by a statement, and OPEN or
++     * {@code to} as their status log records it (SETTLED, OPEN or PENDING bound by a statement, and OPEN or
+      * PENDING not within a hold; never one still deferred, nor one added after {@code to}), added
+      * up; a figure that is n/a adds nothing.
+      */
+@@ -448,7 +447,7 @@ public final class Rollup {
+                     // A hold (or a retirement date reached) leaves out only a claim still OPEN or PENDING; one voided or settled since is not held.
+                     String now = rs.getString(7);
+                     boolean held = rs.getBoolean(11) && ("OPEN".equals(now) || "PENDING".equals(now));
+-                    boolean counts = "SETTLED".equals(then) || ("OPEN".equals(then) && rs.getBoolean(5))
++                    boolean counts = "SETTLED".equals(then) || (("OPEN".equals(then) || "PENDING".equals(then)) && rs.getBoolean(5))
+                             || (("OPEN".equals(then) || "PENDING".equals(then)) && !held);
+                     if (!counts) {
+                         continue;
+@@ -456,7 +455,7 @@ public final class Rollup {
+                     BigDecimal fixed = rs.getBigDecimal(4);
+                     String grade = gradeOn(grades, rs.getLong(1), rs.getDate(3).toLocalDate());
+                     BigDecimal figure = fixed != null ? fixed
+-                            : rs.getBoolean(5) && !"PENDING".equals(rs.getString(7)) ? rs.getBigDecimal(6)
++                            : rs.getBoolean(5) ? rs.getBigDecimal(6)
+                             : liveDue(rates, grade,
+                                     rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), late.rounding(rs.getDate(8).toLocalDate()),
+                                     rs.getLong(12));

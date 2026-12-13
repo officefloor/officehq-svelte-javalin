@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2fe411683fd16404606e0f462d200a2c3ebee351",
+  "reset_sha": "",
+  "preagent_sha": "d43938a39352128e627356da51f3c5354ec1aaad",
+  "prev_sha": "d43938a39352128e627356da51f3c5354ec1aaad",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8738876000000001,
+    "input_tokens": 48,
+    "output_tokens": 9269,
+    "cache_read_tokens": 1130538,
+    "cache_creation_tokens": 57776,
+    "num_turns": 24,
+    "duration_ms": 691569,
+    "duration_api_ms": 113078,
+    "model": "claude-opus-5-5",
+    "session_id": "db037af6-b0ec-468d-a9a8-5aaff98942a2",
+    "stop_reason": "success",
+    "result_text": "A statement now binds a PENDING claim the same way it binds any other claim that counts: while bound, the claim shows the bound figure and adds it to the totals.\n\n**Test result:** run as the code stands, `bin/e2e` passes 3 of 4 scenarios. \"pending bound scenario 1\" fails at `acceptance.spec.ts:322`: `rate-current-C` reads `n/a` where the test expects `5.00`. That failure comes from the real date, not this change:\n- The test's parent sheet (`<sheet>-p`) never has its own \"today\" set, so it falls back to the real date, 2026-12-13.\n- Its rate history is therefore recorded as of 2026-12-13. When the child sheet is viewed \"as of 2026-04-02\", the parent has no rates yet, so grade C shows `n/a`.\n- The test seems to assume the real date was before April 2026.\n\nTo confirm, I temporarily changed that fallback in `SheetController.today` to 2026-01-15, and all 4 scenarios passed. I then put `LocalDate.now()` back and rebuilt. If you want the suite green on today's date, the fix would be in that date fallback or in the test, and I haven't touched either.\n\n**What changed:** I removed every rule that said \"a PENDING claim is not bound by a statement\".\n- **Which claims count:** a PENDING claim that a statement binds now always counts, like a bound OPEN one, even if it's dated inside a hold or its person has retired. This applies to the live totals (`Rollup.COUNTS`), the as-of check (`PersonController.countsAsOf`), the period figures (`Rollup.byPerson`), and the front end (`liveClaims` in `people.svelte.ts`, `countsInPeriod` in `periods.svelte.ts`).\n- **Which figure it uses:** a bound PENDING claim uses the bound figure everywhere: rollups and period totals (`Rollup`), statements taken now or as of a date (`PersonController`), a claim's shown due (`ClaimController.shownDue`), and on screen (`figureCents` and `personSumCents` in `rates.svelte.ts`).\n- **Approving:** when a steward approves a bound PENDING claim, the settled due is now fixed at the bound figure instead of the live one (`ClaimController` settle path). The test doesn't directly cover this, but it follows from the request and the suite still passes with it.\n\nNo schema change was needed; claims already store whether they're bound and to what figure. I also updated the code comments that described the old behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8738876000000001,
+        "num_turns": 24,
+        "duration_ms": 691569,
+        "duration_api_ms": 113078,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
