@@ -35,33 +35,36 @@ public final class Rollup {
     public static Snapshot snapshot(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueAll = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    String grade = rs.getString(3);
-                    boolean held = rs.getBoolean(4);
+                    List<PersonGrades.GradeFrom> grades = gradesBySheet.getOrDefault(id, List.of());
+                    String grade = PersonGrades.on(grades, today);
+                    boolean held = rs.getBoolean(3);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
-                    boolean fixed = false;
+                    boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         if (!claim.countsLive(held)) {
                             continue;
                         }
                         claimed = claimed.add(new BigDecimal(claim.amount()));
-                        BigDecimal figure = ClaimController.due(c, sheet, grade, claim);
+                        BigDecimal figure = ClaimController.due(c, sheet, grades, claim);
                         if (figure != null) {
                             due = due.add(figure);
                         }
-                        fixed |= claim.settledDue() != null || (claim.stated() && claim.statedDue() != null);
+                        // a counting claim with a figure (fixed, or at the grade in force on its date) keeps the total
+                        figured |= figure != null;
                     }
-                    boolean rateToday = RateController.rateOn(c, sheet, grade, today) != null;
-                    BigDecimal dueTotal = rateToday || fixed ? due.setScale(2) : null;
+                    boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
+                    BigDecimal dueTotal = rateToday || figured ? due.setScale(2) : null;
                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal));
                     claimedTotal = claimedTotal.add(claimed);
                     if (dueTotal != null) {

@@ -7,8 +7,13 @@
   import Settings from './Settings.svelte';
   import { session } from '../session.svelte';
 
+  /** A grade a person holds from its from-date (YYYY-MM-DD; null: from the beginning of time). */
+  type GradeFrom = { grade: string; from: string | null };
+
   /** `version` goes up with every save; an editor saves against the version it loaded. */
-  type Person = { id: number; name: string; grade: string; version: number; claims: Claim[];
+  type Person = { id: number; name: string; grade: string | null; version: number; claims: Claim[];
+    /** Every grade recorded for the person, earliest first. */
+    grades: GradeFrom[];
     /** How many statements were taken; the last one's due-total (null: n/a or none) and date. */
     statementCount: number; statedTotal: string | null; statementDate: string | null;
     /** The date the person is retired from; set means retired, whatever the date. */
@@ -32,9 +37,24 @@
   /** The sheet's late percent: an overdue claim gains it of its figure every full 30 days. */
   let latePct = $state('0.00');
 
+  /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
+  function gradeOn(person: Person, date: string | null): string | null {
+    let found: string | null = null;
+    for (const g of person.grades) {
+      if (g.from === null || (date !== null && g.from <= date)) found = g.grade;
+    }
+    return found;
+  }
+
+  /** The rate for the person's grade in force on a date, at that grade's rate in force on it. */
+  function personRateOn(person: Person, date: string | null): string | null {
+    const grade = gradeOn(person, date);
+    return grade === null ? null : rateOn(rates, grade, date);
+  }
+
   /** A claim's due now in cents, late charge included (null: n/a). */
   function claimDue(person: Person, c: Claim): number | null {
-    return claimDueNowCents(c, rateOn(rates, person.grade, c.date), floor, { terms, today: session.today, latePct });
+    return claimDueNowCents(c, personRateOn(person, c.date), floor, { terms, today: session.today, latePct });
   }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
@@ -42,6 +62,8 @@
   let editingVersion = 0;
   let formName = $state('');
   let formGrade = $state('A');
+  /** The date the form's grade is recorded from (blank: the sheet's today). */
+  let formGradeFrom = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -59,14 +81,13 @@
   /**
    * A person's due-total in cents: the sum of the already-rounded due figures of the claims that
    * count (a claim with no figure adds nothing), 0 with none. It is null (n/a) when the grade has
-   * no rate in force on the sheet's today, unless a counting settled or stated claim keeps a fixed
-   * figure.
+   * no rate in force on the sheet's today, unless a counting claim has a figure (a settled or stated
+   * one's fixed figure, or one at the grade in force on its date).
    */
   function dueTotal(person: Person): number | null {
     const counted = person.claims.filter((c) => countsLive(person, c));
-    const hasRateToday = rateOn(rates, person.grade, session.today) !== null;
-    const fixed = (c: Claim) => c.settledDue !== null || (c.stated && c.statedDue !== null);
-    if (!hasRateToday && !counted.some(fixed)) return null;
+    const hasRateToday = personRateOn(person, session.today) !== null;
+    if (!hasRateToday && !counted.some((c) => claimDue(person, c) !== null)) return null;
     return counted.reduce(
       (sum, c) => sum + (claimDue(person, c) ?? 0),
       0,
@@ -268,12 +289,14 @@
     editingId = null;
     formName = '';
     formGrade = 'A';
+    formGradeFrom = '';
   }
 
   function openEditor(person: Person): void {
     editingId = person.id;
     formName = person.name;
-    formGrade = person.grade;
+    formGrade = gradeOn(person, session.today) ?? 'A';
+    formGradeFrom = '';
     editingVersion = person.version;
     formError = '';
   }
@@ -323,7 +346,7 @@
     }
     saving = true;
     try {
-      const body = { name: formName.trim(), grade: formGrade };
+      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim() };
       if (editingId === null) {
         const added = await postJson<Person>(base, body);
         people.push(added);
@@ -339,7 +362,8 @@
         people = people.map((p) => (p.id === current.id ? current : p));
         if (editingId === current.id) {
           formName = current.name;
-          formGrade = current.grade;
+          formGrade = gradeOn(current, session.today) ?? 'A';
+          formGradeFrom = '';
           editingVersion = current.version;
         }
         formError = 'Someone else saved this person since you opened it; these are the current values.';
@@ -348,7 +372,9 @@
       formError =
         err instanceof HttpError && err.status === 409
           ? 'That name is already in use on this sheet.'
-          : 'The person could not be saved.';
+          : err instanceof HttpError && err.status === 400
+            ? 'Type the grade’s from-date as YYYY-MM-DD.'
+            : 'The person could not be saved.';
     } finally {
       saving = false;
     }
@@ -369,6 +395,10 @@
           <option value={g}>{g}</option>
         {/each}
       </select>
+    </label>
+    <label>
+      Grade from
+      <input data-testid="person-form-grade-from" placeholder="YYYY-MM-DD" bind:value={formGradeFrom} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save person'}
@@ -408,7 +438,7 @@
       {#each shownPeople as person (person.id)}
         <li data-testid="person-row-{person.id}">
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
-          <span data-testid="person-grade">{person.grade}</span>
+          <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
@@ -441,7 +471,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} {floor} {terms} {latePct} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floor} {terms} {latePct} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

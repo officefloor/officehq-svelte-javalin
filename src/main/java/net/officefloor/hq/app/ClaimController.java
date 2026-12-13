@@ -192,10 +192,10 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             Claim current;
             String person;
-            String grade;
+            List<PersonGrades.GradeFrom> grades;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
-                            + " cl.settled_due, p.grade, cl.opened_by, cl.stated, cl.stated_due"
+                            + " cl.settled_due, p.id, cl.opened_by, cl.stated, cl.stated_due"
                             + " FROM claim cl JOIN person p ON p.id = cl.person_id"
                             + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, id);
@@ -209,7 +209,7 @@ public final class ClaimController {
                             rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)), rs.getString(10),
                             rs.getBoolean(11), money(rs.getBigDecimal(12)));
                     person = rs.getString(6);
-                    grade = rs.getString(9);
+                    grades = PersonGrades.of(c, sheet, rs.getLong(9));
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
@@ -223,7 +223,7 @@ public final class ClaimController {
             // a clerk settles only a claim whose due is at or below the clerk limit (n/a is within any)
             if (action == Action.SETTLE && !SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
                 BigDecimal limit = SettingsController.clerkLimit(c, sheet);
-                BigDecimal due = due(c, sheet, grade, current);
+                BigDecimal due = due(c, sheet, grades, current);
                 if (limit != null && due != null && due.compareTo(limit) > 0) {
                     throw new ForbiddenResponse("A clerk can settle a claim only when its due is at or below the clerk limit");
                 }
@@ -245,7 +245,7 @@ public final class ClaimController {
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
             // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
             // rate applies
-            BigDecimal settledDue = action == Action.SETTLE ? due(c, sheet, grade, current) : null;
+            BigDecimal settledDue = action == Action.SETTLE ? due(c, sheet, grades, current) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET number = ?, settled_due = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setObject(1, number);
@@ -337,17 +337,20 @@ public final class ClaimController {
 
     /**
      * The due figure a claim has now (as the screen shows it): the figure fixed when it was settled,
-     * else the figure its statement bound it to, else its amount at its grade's rate in force on its
-     * date, raised to the sheet's floor. Null when that is n/a.
+     * else the figure its statement bound it to, else its amount at the rate of the grade in force on its
+     * date, at that grade's rate in force on it, raised to the sheet's floor. Null when that is n/a.
      */
-    static BigDecimal figure(Connection c, String sheet, String grade, Claim claim) throws SQLException {
+    static BigDecimal figure(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
+            throws SQLException {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
         if (claim.stated()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        BigDecimal rate = RateController.rateOn(c, sheet, grade, LocalDate.parse(claim.date()));
+        LocalDate date = LocalDate.parse(claim.date());
+        String grade = PersonGrades.on(grades, date);
+        BigDecimal rate = grade == null ? null : RateController.rateOn(c, sheet, grade, date);
         if (rate == null) {
             return null;
         }
@@ -360,8 +363,9 @@ public final class ClaimController {
      * The due a claim shows now: its {@link #figure} plus its late charge (a settled claim's frozen
      * due already holds it). Null when the figure is n/a.
      */
-    static BigDecimal due(Connection c, String sheet, String grade, Claim claim) throws SQLException {
-        BigDecimal figure = figure(c, sheet, grade, claim);
+    static BigDecimal due(Connection c, String sheet, List<PersonGrades.GradeFrom> grades, Claim claim)
+            throws SQLException {
+        BigDecimal figure = figure(c, sheet, grades, claim);
         if (figure == null || claim.settledDue() != null) {
             return figure;
         }

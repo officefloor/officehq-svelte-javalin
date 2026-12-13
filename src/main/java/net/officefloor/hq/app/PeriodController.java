@@ -153,17 +153,18 @@ public final class PeriodController {
     /** A period's due-total as the screen shows it: the due figures of the counting claims dated in it. */
     private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
-        try (PreparedStatement ps = c.prepareStatement("SELECT id, grade, held FROM person WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, held FROM person WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
                         LocalDate date = LocalDate.parse(claim.date());
-                        if (!claim.countsLive(rs.getBoolean(3)) || date.isBefore(from) || date.isAfter(to)) {
+                        if (!claim.countsLive(rs.getBoolean(2)) || date.isBefore(from) || date.isAfter(to)) {
                             continue;
                         }
-                        BigDecimal figure = ClaimController.due(c, sheet, rs.getString(2), claim);
+                        BigDecimal figure = ClaimController.due(c, sheet, grades.getOrDefault(rs.getLong(1), List.of()), claim);
                         if (figure != null) {
                             total = total.add(figure);
                         }
