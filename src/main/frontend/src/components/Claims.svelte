@@ -1,5 +1,11 @@
 <script lang="ts" module>
-  export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+  export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+
+  /** Only open and settled claims count toward claimed, due-total and every total. */
+  export function counts(claim: Claim): boolean {
+    return claim.status === 'OPEN' || claim.status === 'SETTLED';
+  }
 </script>
 
 <script lang="ts">
@@ -32,6 +38,25 @@
   let error = $state('');
   let saving = $state(false);
 
+  /** The error shown on a claim's row after a refused status change, by claim id. */
+  let rowErrors = $state<Record<number, string>>({});
+  let changing = $state<number | null>(null);
+
+  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void'): Promise<void> {
+    delete rowErrors[claim.id];
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/${action}`, {}));
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 409
+          ? `A ${claim.status} claim cannot be changed that way.`
+          : 'The claim could not be changed.';
+    } finally {
+      changing = null;
+    }
+  }
+
   const sheetBase = $derived(`/api/sheets/${encodeURIComponent(sheet)}`);
 
   function resetForm(): void {
@@ -47,6 +72,7 @@
     date = claim.date;
     note = claim.note;
     error = '';
+    delete rowErrors[claim.id];
   }
 
   function cancel(): void {
@@ -100,11 +126,16 @@
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
+      <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
+      <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
+      <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-void" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'void')}>Void</button>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
       {/if}
+      {#if rowErrors[claim.id]}<p data-testid="claim-error" role="alert">{rowErrors[claim.id]}</p>{/if}
     </li>
   {/each}
 </ul>

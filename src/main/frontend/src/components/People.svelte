@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, dueCents, formatCents } from '../money';
-  import Claims, { type Claim } from './Claims.svelte';
+  import Claims, { counts, type Claim } from './Claims.svelte';
   import Rates, { type Rate } from './Rates.svelte';
 
   type Person = { id: number; name: string; grade: string; claims: Claim[] };
@@ -20,7 +20,7 @@
   let saving = $state(false);
 
   function claimed(person: Person): number {
-    return person.claims.reduce((sum, c) => sum + cents(c.amount), 0);
+    return person.claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
   }
 
   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
