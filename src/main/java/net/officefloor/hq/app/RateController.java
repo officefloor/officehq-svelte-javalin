@@ -101,6 +101,98 @@ public final class RateController {
     }
 
     /**
+     * POST /api/sheets/{id}/rates/withdraw {grade, from} — a steward withdraws the newest version of a
+     * grade and from-date (blank: from the beginning of time): the version before it, when there is one,
+     * applies again; with none the rate is gone. Writes RATE_WITHDRAWN and the ROLLUP and TOTALS lines it
+     * moved. Refused (403) for anyone but a steward, (400) when that grade and from-date have no rate.
+     */
+    public static void withdraw(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = text(ctx.header("X-User"));
+        if (sheet.isEmpty() || user.isEmpty()) {
+            throw new BadRequestResponse("A sheet id and a signed-in user are required");
+        }
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String grade = text(body.get("grade"));
+        String fromText = text(body.get("from"));
+        LocalDate fromDate = null;
+        if (!fromText.isEmpty()) {
+            try {
+                fromDate = LocalDate.parse(fromText, ISO_DATE);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The from-date must be a date, yyyy-mm-dd");
+            }
+        }
+        Date from = fromDate == null ? null : Date.valueOf(fromDate);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                lockSheet(c, sheet);
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new io.javalin.http.ForbiddenResponse("Only a steward can withdraw a rate",
+                            Map.of("reason", "NOT_STEWARD"));
+                }
+                Long id = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setDate(3, from);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            id = rs.getLong(1);
+                        }
+                    }
+                }
+                if (id == null) {
+                    throw new BadRequestResponse("That grade and from-date have no rate");
+                }
+                Rollup.Snapshot before = Rollup.before(c, sheet);
+                Long previous = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM rate_version WHERE rate_id = ? ORDER BY version DESC LIMIT 1")) {
+                    ps.setLong(1, id);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            previous = rs.getLong(1);
+                        }
+                    }
+                }
+                if (previous != null) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE rate r SET (pct, to_date, after_claim, version) = "
+                                    + "(SELECT v.pct, v.to_date, v.after_claim, v.version FROM rate_version v WHERE v.id = ?) "
+                                    + "WHERE r.id = ?")) {
+                        ps.setLong(1, previous);
+                        ps.setLong(2, id);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM rate_version WHERE id = ?")) {
+                        ps.setLong(1, previous);
+                        ps.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM rate WHERE id = ?")) {
+                        ps.setLong(1, id);
+                        ps.executeUpdate();
+                    }
+                }
+                List<String> fields = new ArrayList<>(List.of("grade=" + grade));
+                if (fromDate != null) {
+                    fields.add("from=" + fromDate);
+                }
+                Audit.change("RATE_WITHDRAWN", sheet, user, fields.toArray(String[]::new));
+                Rollup.audit(c, sheet, user, before);
+                c.commit();
+            } catch (RuntimeException | SQLException ex) {
+                c.rollback();
+                throw ex;
+            }
+        }
+        ctx.json(Map.of("withdrawn", true));
+    }
+
+    /**
      * POST /api/sheets/{id}/rates/import {text} — lines of {@code grade,rate,from,to} (the dates may be
      * absent or blank; blank lines are skipped). Every line is checked by the rate form's rules before
      * anything is written, so one bad line refuses the whole import; then each is set in order exactly

@@ -70,6 +70,14 @@ export async function setRate(grade: Grade, pct: string, from: string, to: strin
   return r;
 }
 
+/** Withdraws the newest version of `grade` from `from` (null: from the beginning of time): the
+ *  version before it applies again, or with none the rate is gone; then re-reads the sheet's rates. */
+export async function withdrawRate(grade: Grade, from: string | null): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<unknown>(`${base(sheet)}/withdraw`, { grade, from: from ?? '' }, session.user);
+  await loadRates(sheet);
+}
+
 /** Sets every line of `text` (grade,rate,from,to; the dates may be absent or blank) in order, as
  *  the rate form would, or none when any line breaks its rules; then re-reads the sheet's rates.
  *  Answers how many were set. */

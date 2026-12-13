@@ -4,7 +4,7 @@
   import { session, figureDay } from '../session.svelte';
   import { type Grade } from '../people.svelte';
   import { HttpError } from '../api/http';
-  import { rateOf, rateOn, ratesOf, setRate, importRates, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
+  import { rateOf, rateOn, ratesOf, setRate, importRates, withdrawRate, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
 
   /** The months (yyyy-mm) of the sheet's today's calendar year. */
   const months = $derived.by(() => {
@@ -74,6 +74,22 @@
       importError = message ? `No rate was set: ${message}.` : 'No rate was set.';
     } finally {
       importing = false;
+    }
+  }
+
+  let withdrawing = false;
+
+  async function withdraw(r: { grade: Grade; from: string | null }): Promise<void> {
+    if (withdrawing) return;
+    formError = '';
+    withdrawing = true;
+    try {
+      await withdrawRate(r.grade, r.from);
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      formError = message ? `Could not withdraw the rate: ${message}.` : 'Could not withdraw the rate.';
+    } finally {
+      withdrawing = false;
     }
   }
 
@@ -154,7 +170,7 @@
   </form>
 
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th><th></th></tr></thead>
     <tbody>
       {#each grades.list as g (g)}
         {#each ratesOf(g) as r (r.from ?? 'start')}
@@ -164,6 +180,7 @@
             <td data-testid="rate-to">{r.to ?? ''}</td>
             <td data-testid="rate-pct">{fig(r.pct)}</td>
             <td data-testid="rate-version">{r.version ?? 1}</td>
+            <td><button type="button" data-testid="rate-withdraw" onclick={() => withdraw(r)}>Withdraw</button></td>
           </tr>
         {/each}
       {/each}

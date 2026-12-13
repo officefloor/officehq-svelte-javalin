@@ -139,6 +139,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+            config.routes.post("/api/sheets/{id}/rates/withdraw", RateController::withdraw);
             config.routes.get("/api/sheets/{id}/settings", AsOf.read(SettingsController::get));
             config.routes.post("/api/sheets/{id}/settings", SettingsController::save);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
