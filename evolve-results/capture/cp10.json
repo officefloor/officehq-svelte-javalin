@@ -1,0 +1,64 @@
+{
+  "checkpoint": 10,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp10_settle-freezes-due",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Settling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSettling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "588ac4d42f85dca638f316363139b5bfe9e5ea77",
+  "reset_sha": "",
+  "preagent_sha": "6c674aa8ba75c8606e8cf697384a7efe64e32e5a",
+  "prev_sha": "6c674aa8ba75c8606e8cf697384a7efe64e32e5a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6567102,
+    "input_tokens": 24,
+    "output_tokens": 8038,
+    "cache_read_tokens": 431591,
+    "cache_creation_tokens": 51192,
+    "num_turns": 12,
+    "duration_ms": 191160,
+    "duration_api_ms": 81639,
+    "model": "claude-opus-5-5",
+    "session_id": "42ec6b65-498c-4c20-aa70-3479ae02edfd",
+    "stop_reason": "success",
+    "result_text": "Settling a claim now fixes its due at the figure it had at that moment, and later rate changes don't change it. Open claims still follow the current rate. `bin/e2e` passes all 4 tests.\n\n- **Stored data:** a new migration `V9__claim_settled_due.sql` adds a `claim.settled_due` column that is empty unless the claim is settled.\n- **Server (`ClaimController`):** when a claim is settled, it multiplies the amount by the person's current grade rate, divides by 100, rounds half up to cents and stores the result. Claims now carry this `settledDue` value to the screen. The `CLAIM_SETTLED` audit line ends with `due=<due>`.\n- **Front end (`Claims.svelte`):** the `claim-due` field shows the frozen figure when there is one. Otherwise it works the due out from the current rate as before.\n\n**Decisions to check:**\n- **Totals stay live.** The person due total and the sheet due total are still everything claimed times the current rate, with no frozen figures in them. I first made them add up the frozen figures, but the test expects live totals: one person has a 20.00 claim settled at 10% (frozen at 2.00) and an open 3.00 claim. After the rate goes to 20%, the test wants 4.60 (23.00 \u00d7 20%), not 2.60. So a settled claim's own due and its person's total can disagree after a rate change.\n- **Settled with no rate.** If the person's grade has no rate when the claim is settled, nothing is frozen: the audit line says `due=n/a`, and the due follows the rate again once the grade gets one. The test expects exactly this.\n- **Editing a settled claim's amount** keeps the frozen figure. The request doesn't cover this case and the test doesn't check it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6567102,
+        "num_turns": 12,
+        "duration_ms": 191160,
+        "duration_api_ms": 81639,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp10.agent.jsonl",
+  "agent_diff_file": "cp10.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
