@@ -4,6 +4,7 @@
   import Header from '../components/Header.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
+  import SnapshotCompare from '../components/SnapshotCompare.svelte';
   import { releaseLocks } from '../claims.svelte';
   import { settings } from '../settings.svelte';
   import { locale, LOCALES, saveLocale, type Locale } from '../locale.svelte';
@@ -200,6 +201,7 @@
     <p>Parent sheet: <strong data-testid="sheet-parent">{settings.parent}</strong></p>
     <Consolidated />
     <TreeSearch />
+    <SnapshotCompare />
     <p>
       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={submitArchive}>Archive sheet</button>
