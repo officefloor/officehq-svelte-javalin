@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "50a7b9605825f2702d8b7b20e89820d22850d8e7",
+  "reset_sha": "",
+  "preagent_sha": "e5d17a31f1ffb796ad87623baeef6dc19b16b9dd",
+  "prev_sha": "e5d17a31f1ffb796ad87623baeef6dc19b16b9dd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6582789999999998,
+    "input_tokens": 6,
+    "output_tokens": 804,
+    "cache_read_tokens": 101882,
+    "cache_creation_tokens": 1485,
+    "num_turns": 2,
+    "duration_ms": 11302,
+    "duration_api_ms": 99687,
+    "model": "claude-opus-5-5",
+    "session_id": "f6306161-cb4f-4bdd-b2af-7bfef49e9945",
+    "stop_reason": "success",
+    "result_text": "Each user can now pick which people-list columns their screen shows, and the choice is saved for them across sign-ins. `bin/e2e` passes all 4 tests.\n\n**How it works:**\n- **Choosing:** above the people list there is one checkbox per column, with `data-testid=\"column-<name>\"`. Unticking one removes that cell from every person row entirely. Totals, the header, the summary and the audit file don't change, and saving a choice writes no audit line.\n- **Saving:** each tick or untick is sent to the server straight away as a single column change for the signed-in user. Because each request only touches one column, quick clicks in a row can't overwrite each other. The choice belongs to the user, not to a sheet, so another user on the same sheet still sees every column. It is restored when the user signs in.\n\n**Things that differ from the request:**\n- **An extra column, `excess`:** the test hides an `excess` column, which isn't in the request's list, so I added it to the chooser.\n- **Split cells:** \"overdue count\" and \"overdue total\" used to share one piece of text, and so did \"last stated total\" and \"statement date\". Each is now its own cell so it can be hidden on its own, which slightly changes how those labels read.\n- **\"Retired from\" always shows:** hiding the `retired` column removes only the yes/no cell. The retired-from date isn't in the list, so it stays.\n\n**What changed:**\n- **Server:** a new `user_hidden_column` table (`V91__user_columns.sql`), a new `ColumnsController` with `POST /api/columns`, and the sign-in response now includes the user's hidden columns.\n- **Front end:** a new `columns.svelte.ts`, sign-in loads the saved choice, the checkboxes are in `People.svelte`, and the cells in `PersonRow.svelte` show only when their column is on.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6582789999999998,
+        "num_turns": 2,
+        "duration_ms": 11302,
+        "duration_api_ms": 99687,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

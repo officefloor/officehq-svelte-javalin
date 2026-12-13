@@ -1,0 +1,277 @@
+diff --git a/src/main/frontend/src/columns.svelte.ts b/src/main/frontend/src/columns.svelte.ts
+new file mode 100644
+index 0000000..61bdcf2
+--- /dev/null
++++ b/src/main/frontend/src/columns.svelte.ts
+@@ -0,0 +1,26 @@
++// The columns of the people list the signed-in user's screen shows. Shared reactive state.
++// Switching a column off removes its cell from every row; no figure, total or audit line changes.
++import { postJson } from './api/http';
++import { session } from './session.svelte';
++
++export const COLUMNS = [
++  'claimed', 'due-total', 'statement-count', 'stated-total', 'statement-date', 'overdue-count',
++  'overdue-total', 'patrons', 'backing', 'hold', 'retired', 'terms', 'contact', 'aliases', 'excess',
++] as const;
++export type Column = (typeof COLUMNS)[number];
++
++export const columns = $state({ hidden: [] as string[] });
++
++/** Whether the user's screen shows this column. */
++export function shows(column: Column): boolean {
++  return !columns.hidden.includes(column);
++}
++
++/** Switches one column on or off for the signed-in user; the screen follows at once and the choice
++ *  is saved for them. */
++export async function setColumnShown(column: Column, shown: boolean): Promise<void> {
++  const user = session.user;
++  columns.hidden = shown ? columns.hidden.filter((c) => c !== column)
++      : columns.hidden.includes(column) ? columns.hidden : [...columns.hidden, column];
++  await postJson('/api/columns', { column, shown }, user);
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ec9e1b3..53fffd2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { COLUMNS, shows, setColumnShown } from '../columns.svelte';
+   import { fig } from '../locale.svelte';
+   import { HttpError, isPersonRetired } from '../api/http';
+   import { session } from '../session.svelte';
+@@ -515,6 +516,13 @@
+ 
+ <section data-testid="people">
+   <h2>People</h2>
++  <fieldset class="columns">
++    <legend>Columns shown</legend>
++    {#each COLUMNS as col (col)}
++      <label><input type="checkbox" data-testid="column-{col}" checked={shows(col)}
++        onchange={(e) => setColumnShown(col, e.currentTarget.checked).catch(() => {})} /> {col}</label>
++    {/each}
++  </fieldset>
+   <form data-testid="person-form" onsubmit={submit} oninput={() => (formError = '')}>
+     <label>Name <input data-testid="person-form-name" bind:value={name} /></label>
+     <label>Grade
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 3d72590..7940af7 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { shows } from '../columns.svelte';
+   import { fig } from '../locale.svelte';
+   import { HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
+   import { untrack } from 'svelte';
+@@ -1023,7 +1024,7 @@
+     <span data-testid="person-name">{person.name}</span>
+     <button type="button" data-testid="person-move-up" aria-label="Move up" onclick={() => move('up')}>↑</button>
+     <button type="button" data-testid="person-move-down" aria-label="Move down" onclick={() => move('down')}>↓</button>
+-    <span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>
++    {#if shows('aliases')}<span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>{/if}
+     <span>Clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span></span>
+     <label>Alias <input data-testid="person-alias-input" bind:value={aliasText}
+       oninput={() => (personError = '')} /></label>
+@@ -1034,12 +1035,12 @@
+       {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+     </select>
+     <button type="button" data-testid="person-inline-grade-save" onclick={saveInlineGrade}>Save grade</button>
+-    <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
+-    <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
++    {#if shows('terms')}<span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>{/if}
++    {#if shows('contact')}<span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>{/if}
+     <span>Tags <span data-testid="person-tags">{(person.tags ?? []).join(', ')}</span></span>
+     <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
+-    <span>Claimed <span data-testid="person-claimed">{fig(claimed)}</span></span>
+-    <span>Due <span data-testid="person-due-total">{fig(dueTotal)}</span></span>
++    {#if shows('claimed')}<span>Claimed <span data-testid="person-claimed">{fig(claimed)}</span></span>{/if}
++    {#if shows('due-total')}<span>Due <span data-testid="person-due-total">{fig(dueTotal)}</span></span>{/if}
+     <span>Snapshots
+       {#each person.snapshots ?? [] as line, i (i)}
+         <span data-testid="person-snapshot-line">{line}</span>
+@@ -1050,18 +1051,18 @@
+     {#each periods.list as period (period.id)}
+       <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(showHundredths(personPeriodDueCents(period, person)))}</span></span>
+     {/each}
+-    <span>Excess <span data-testid="person-excess">{fig(excess)}</span></span>
++    {#if shows('excess')}<span>Excess <span data-testid="person-excess">{fig(excess)}</span></span>{/if}
+     <span>Cut total <span data-testid="person-cut-total">{fig(showHundredths(personCutCents(person.id)))}</span></span>
+-    <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
+-      totalling <span data-testid="person-overdue-total">{fig(showHundredths(overdue.cents))}</span></span>
++    {#if shows('overdue-count')}<span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span></span>{/if}
++    {#if shows('overdue-total')}<span>Overdue totalling <span data-testid="person-overdue-total">{fig(showHundredths(overdue.cents))}</span></span>{/if}
+     <span>Aged 0–30 <span data-testid="person-aged-0-30">{fig(showHundredths(aged.upTo30))}</span>,
+       31–60 <span data-testid="person-aged-31-60">{fig(showHundredths(aged.upTo60))}</span>,
+       61+ <span data-testid="person-aged-61">{fig(showHundredths(aged.over60))}</span></span>
+-    <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
+-    <span>Last stated <span data-testid="person-stated-total">{fig(person.statementCount === 0 ? '' : (person.statedTotal ?? NA))}</span>
+-      on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
+-    <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
+-      from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
++    {#if shows('statement-count')}<span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>{/if}
++    {#if shows('stated-total')}<span>Last stated <span data-testid="person-stated-total">{fig(person.statementCount === 0 ? '' : (person.statedTotal ?? NA))}</span></span>{/if}
++    {#if shows('statement-date')}<span>Stated on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>{/if}
++    {#if shows('retired')}<span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span></span>{/if}
++    <span>Retired from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
+     <ul class="retirements">
+       {#each person.retirements ?? [] as r, i (i)}
+         <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+@@ -1070,7 +1071,7 @@
+     <span>Active <span data-testid="person-active">{isActive(person, claims) ? 'yes' : 'no'}</span></span>
+     <span>Watched <span data-testid="person-watched">{person.watched ? 'yes' : 'no'}</span></span>
+     <button type="button" data-testid="person-watch" onclick={watch}>{person.watched ? 'Unwatch' : 'Watch'}</button>
+-    <span>Held <span data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</span></span>
++    {#if shows('hold')}<span>Held <span data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</span></span>{/if}
+     <ul class="holds">
+       {#each person.holds as h, i (i)}
+         <li data-testid="person-hold-line">from {h.from}{h.to === null ? ' on' : ` to ${h.to}`}</li>
+@@ -1090,8 +1091,8 @@
+       oninput={() => (personError = '')} /></label>
+     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
+     <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
+-    <span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>
+-    <span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>
++    {#if shows('patrons')}<span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>{/if}
++    {#if shows('backing')}<span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>{/if}
+     <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
+       <option value="">Choose a patron…</option>
+       {#each candidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 1e29d72..cb5f571 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -3,14 +3,16 @@ import { postJson, setAsOfHeader } from './api/http';
+ import { loadPeriods } from './periods.svelte';
+ import { loadPlans } from './plans.svelte';
+ import { locale, DEFAULT_LOCALE, type Locale } from './locale.svelte';
++import { columns } from './columns.svelte';
+ 
+ // asOf: the date this screen shows the sheet as of ('' for none); it belongs to this screen only.
+ export const session = $state({ user: '', sheet: '', today: '', archived: false, loadCount: 0, asOf: '' });
+ 
+ export async function signIn(name: string): Promise<void> {
+-  const res = await postJson<{ user: string; locale?: Locale }>('/api/signin', { name });
++  const res = await postJson<{ user: string; locale?: Locale; hiddenColumns?: string[] }>('/api/signin', { name });
+   session.user = res.user;
+   locale.current = res.locale ?? DEFAULT_LOCALE;
++  columns.hidden = res.hiddenColumns ?? [];
+   session.sheet = '';
+   session.today = '';
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f8fe85c..9ca9341 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -59,6 +59,7 @@ public class Application {
+             // REST endpoints.
+             config.routes.post("/api/signin", SheetController::signIn);
+             config.routes.post("/api/locale", LocaleController::save);
++            config.routes.post("/api/columns", ColumnsController::save);
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+diff --git a/src/main/java/net/officefloor/hq/app/ColumnsController.java b/src/main/java/net/officefloor/hq/app/ColumnsController.java
+new file mode 100644
+index 0000000..f5835a7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ColumnsController.java
+@@ -0,0 +1,72 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++/** The columns of the people list a user's screen shows: every one unless switched off, kept per
++ *  user name. Choosing them changes no figure and has no audit line. */
++public final class ColumnsController {
++
++    static final Set<String> COLUMNS = Set.of("claimed", "due-total", "statement-count", "stated-total",
++            "statement-date", "overdue-count", "overdue-total", "patrons", "backing", "hold", "retired",
++            "terms", "contact", "aliases", "excess");
++
++    private ColumnsController() {
++    }
++
++    /** POST /api/columns {column, shown} — switches one column of the signed-in user's (X-User) screen
++     *  on or off; answers the columns now switched off. */
++    public static void save(Context ctx) throws SQLException {
++        String user = text(ctx.header("X-User"));
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        String column = text(body.get("column"));
++        Object shown = body.get("shown");
++        if (user.isEmpty()) {
++            throw new BadRequestResponse("A signed-in user is required");
++        }
++        if (!COLUMNS.contains(column)) {
++            throw new BadRequestResponse("The column must be one of " + COLUMNS);
++        }
++        if (!(shown instanceof Boolean)) {
++            throw new BadRequestResponse("shown must be true or false");
++        }
++        String sql = (Boolean) shown
++                ? "DELETE FROM user_hidden_column WHERE user_name = ? AND column_key = ?"
++                : "MERGE INTO user_hidden_column (user_name, column_key) KEY (user_name, column_key) VALUES (?, ?)";
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(sql)) {
++            ps.setString(1, user);
++            ps.setString(2, column);
++            ps.executeUpdate();
++        }
++        ctx.json(Map.of("user", user, "hidden", of(user)));
++    }
++
++    /** The columns a user name has switched off, in name order. */
++    static List<String> of(String user) throws SQLException {
++        List<String> hidden = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT column_key FROM user_hidden_column WHERE user_name = ? ORDER BY column_key")) {
++            ps.setString(1, user);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    hidden.add(rs.getString(1));
++                }
++            }
++        }
++        return hidden;
++    }
++
++    private static String text(Object value) {
++        return value == null ? "" : value.toString().trim();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index f4a1dac..c378acd 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -33,7 +33,7 @@ public final class SheetController {
+         if (name.isEmpty()) {
+             throw new BadRequestResponse("A name is required");
+         }
+-        ctx.json(Map.of("user", name, "locale", LocaleController.of(name)));
++        ctx.json(Map.of("user", name, "locale", LocaleController.of(name), "hiddenColumns", ColumnsController.of(name)));
+     }
+ 
+     /** POST /api/sheets/{id}/load — loads a sheet, starting an empty one if never used. */
+diff --git a/src/main/resources/db/migration/V91__user_columns.sql b/src/main/resources/db/migration/V91__user_columns.sql
+new file mode 100644
+index 0000000..04f3ff3
+--- /dev/null
++++ b/src/main/resources/db/migration/V91__user_columns.sql
+@@ -0,0 +1,7 @@
++-- The columns of the people list each user name has switched off; kept per user, across sheets.
++-- A column not listed is shown.
++CREATE TABLE user_hidden_column (
++    user_name VARCHAR(200) NOT NULL,
++    column_key VARCHAR(40) NOT NULL,
++    PRIMARY KEY (user_name, column_key)
++);
