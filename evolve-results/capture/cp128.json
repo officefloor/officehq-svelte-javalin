@@ -1,0 +1,68 @@
+{
+  "checkpoint": 128,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp128_transfer-merges",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    111
+  ],
+  "replaced_tests": [
+    "cp111_transfer-person.spec.ts::transfer person"
+  ],
+  "request": {
+    "spec": "A transfer to a sheet that already has a person with the same name or alias (as names are\ncompared) now merges the arriving person into them instead of being refused, exactly as a merge\ndoes (claims after theirs, aliases joined, bound figures lost); the other sheet writes\nPERSON_TRANSFERRED name=<name> from=<sheet id> then PERSON_MERGED from=<name> into=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA transfer to a sheet that already has a person with the same name or alias (as names are\ncompared) now merges the arriving person into them instead of being refused, exactly as a merge\ndoes (claims after theirs, aliases joined, bound figures lost); the other sheet writes\nPERSON_TRANSFERRED name=<name> from=<sheet id> then PERSON_MERGED from=<name> into=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a3e81d11e06923764c52c3c63e4910e0c7737543",
+  "reset_sha": "",
+  "preagent_sha": "da58c5061380979997ba58e6ddb0e1dfa9bd876c",
+  "prev_sha": "da58c5061380979997ba58e6ddb0e1dfa9bd876c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.551923,
+    "input_tokens": 24,
+    "output_tokens": 7444,
+    "cache_read_tokens": 424535,
+    "cache_creation_tokens": 39755,
+    "num_turns": 12,
+    "duration_ms": 174693,
+    "duration_api_ms": 83606,
+    "model": "claude-opus-5-5",
+    "session_id": "70d3a14d-710f-458e-b132-af095f06efbd",
+    "stop_reason": "success",
+    "result_text": "A transfer to a sheet that already has someone with the same name or alias now merges the arriving person into that person instead of being refused. All 4 Playwright tests in `bin/e2e` pass. After that run I only edited a doc comment, so I didn't run the tests again.\n\n**What a merging transfer does**, in `PersonTransfer.java`:\n- The arriving person's claims get the other sheet's next numbers, as before. They are listed after the existing person's claims in the order they were added, and lose any figures a statement bound.\n- The arriving person's name and aliases are added to the existing person's aliases. Their grades and contact are dropped, and they leave the original sheet entirely.\n- The other sheet's audit file gets `PERSON_TRANSFERRED name=\u2026 from=<sheet>`, then `PERSON_MERGED from=\u2026 into=\u2026`, then its rollup lines. The original sheet's records are unchanged.\n\n**Choices to check:**\n- **Alias uniqueness:** the test expects the merged person's aliases to read \"Ad, Addie, addie\". Two aliases that differ only in case break the database rule that aliases must be unique ignoring case. So the new migration `V74__alias_join.sql` drops that rule and puts a plain index in its place. Adding an alias by hand still refuses a name or alias already on the sheet, but that check is now done by the server only, not also by the database.\n- **Contact:** when the transfer merges, it skips the \"contact already in use\" refusal, because a merge drops the arriving person's contact anyway. A transfer that doesn't merge still refuses a clashing contact.\n- **Retired person:** if the person they would merge into is retired, the transfer is refused, just as a merge refuses a retired person.\n- **More than one match:** if the arriving name matches one person and an alias matches a different one, they merge into the first match, checking the name before the aliases. I didn't handle this case specially.\n\nThe front end didn't need any changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.551923,
+        "num_turns": 12,
+        "duration_ms": 174693,
+        "duration_api_ms": 83606,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp128.agent.jsonl",
+  "agent_diff_file": "cp128.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
