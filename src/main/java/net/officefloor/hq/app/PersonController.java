@@ -50,20 +50,21 @@ public final class PersonController {
      * of their patrons (other people on the sheet). {@code grade} is the grade in force on the sheet's
      * today (null: none yet); {@code grades} every grade recorded, earliest first; {@code terms} the
      * person's own terms in days (null: none); {@code contact} their contact (null: none);
-     * {@code aliases} their aliases, sorted as names are compared.
+     * {@code aliases} their aliases, sorted as names are compared; {@code clashing} whether their name
+     * or an alias is used as a name or alias on another sheet of the sheet's tree.
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
-            String contact, List<String> aliases) {
+            String contact, List<String> aliases, boolean clashing) {
 
         /** The person with their holds: held when they have any. */
         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
-                Integer terms, String contact, List<String> aliases) {
+                Integer terms, String contact, List<String> aliases, boolean clashing) {
             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
-                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases);
+                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing);
         }
 
         /** A person with a retirement date set counts as retired, whatever the date. */
@@ -103,6 +104,7 @@ public final class PersonController {
     /** Add a validated person to the sheet, with its audit records; refused (409) when the name is in use. */
     static Person insert(Connection c, String sheet, String user, ValidForm form) throws SQLException {
         requireUniqueName(c, sheet, form.name(), null);
+        requireUniqueInTree(c, sheet, form.name());
         requireUniqueContact(c, sheet, form.contact(), null);
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
@@ -131,7 +133,7 @@ public final class PersonController {
             Audit.change("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
-                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of());
+                    List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false);
         }
     }
 
@@ -209,6 +211,11 @@ public final class PersonController {
                 // Saved by someone else since the editor loaded it: refuse, and send what is stored now.
                 ctx.status(HttpStatus.PRECONDITION_FAILED).json(current);
                 return;
+            }
+            // the name must not clash across the tree, nor may any alias the person keeps
+            requireUniqueInTree(c, sheet, form.name());
+            if (PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), "", current.aliases())) {
+                throw nameInUse();
             }
             Person saved = save(c, sheet, user, current, form);
             if (saved == null) {
@@ -836,11 +843,13 @@ public final class PersonController {
                     return null;
                 }
                 List<PersonGrades.GradeFrom> grades = PersonGrades.of(c, sheet, id);
+                List<String> aliases = PersonAliases.of(c, sheet, id);
                 return new Person(id, rs.getString(1), PersonGrades.on(grades, SheetController.today(c, sheet)),
                         rs.getLong(2), ClaimController.bySheet(c, sheet).getOrDefault(id, List.of()),
                         rs.getInt(3), money(rs.getBigDecimal(4)), date(rs.getDate(5)), date(rs.getDate(6)), PersonHolds.of(c, sheet, id),
                         patronsBySheet(c, sheet).getOrDefault(id, List.of()), grades,
-                        rs.getObject(7, Integer.class), rs.getString(8), PersonAliases.of(c, sheet, id));
+                        rs.getObject(7, Integer.class), rs.getString(8), aliases,
+                        PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases));
             }
         }
     }
@@ -887,6 +896,13 @@ public final class PersonController {
         }
     }
 
+    /** Refuse (409) a name used as a name or alias on another sheet of the sheet's tree. */
+    private static void requireUniqueInTree(Connection c, String sheet, String name) throws SQLException {
+        if (PersonAliases.inUseInTree(c, sheet, name)) {
+            throw nameInUse();
+        }
+    }
+
     /** Refuse (409) a contact already given to another person on the sheet; a null contact is none. */
     private static void requireUniqueContact(Connection c, String sheet, String contact, Long exceptId)
             throws SQLException {
@@ -926,6 +942,7 @@ public final class PersonController {
         var grades = PersonGrades.bySheet(c, sheet);
         var holds = PersonHolds.bySheet(c, sheet);
         var aliases = PersonAliases.bySheet(c, sheet);
+        var treeKeys = PersonAliases.treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact"
@@ -939,7 +956,8 @@ public final class PersonController {
                             claims.getOrDefault(id, List.of()), rs.getInt(4), money(rs.getBigDecimal(5)),
                             date(rs.getDate(6)), date(rs.getDate(7)), holds.getOrDefault(id, List.of()),
                             patrons.getOrDefault(id, List.of()), mine, rs.getObject(8, Integer.class),
-                            rs.getString(9), aliases.getOrDefault(id, List.of())));
+                            rs.getString(9), aliases.getOrDefault(id, List.of()),
+                            PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of()))));
                 }
             }
         }

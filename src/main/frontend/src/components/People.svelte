@@ -37,7 +37,9 @@
     /** The person's contact, trimmed and lower-cased (null: none). */
     contact: string | null;
     /** The person's aliases, sorted as names are compared. */
-    aliases: string[] };
+    aliases: string[];
+    /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
+    clashing: boolean };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -1196,6 +1198,7 @@
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
           <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
           <span>Aliases <strong data-testid="person-aliases">{aliasList(person)}</strong></span>
+          <span>Clashing <strong data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</strong></span>
           <label>
             Alias
             <input data-testid="person-alias-input" bind:value={aliasInputs[person.id]} oninput={() => delete rowErrors[person.id]} />

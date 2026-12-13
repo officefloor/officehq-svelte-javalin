@@ -47,7 +47,7 @@ public final class PersonAliases {
             if (current == null) {
                 throw new NotFoundResponse("No such person on this sheet");
             }
-            if (nameOrAliasInUse(c, sheet, alias, null)) {
+            if (nameOrAliasInUse(c, sheet, alias, null) || inUseInTree(c, sheet, alias)) {
                 throw inUse();
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -86,6 +86,70 @@ public final class PersonAliases {
                 return rs.next();
             }
         }
+    }
+
+    /**
+     * The other sheets of the sheet's tree, among the sheets that exist: its ancestors (its parent,
+     * the parent's parent, and so on), its descendants and their descendants. The sheet itself is
+     * never one of them.
+     */
+    static List<String> treeOf(Connection c, String sheet) throws SQLException {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        String at = SheetController.parent(c, sheet);
+        while (at != null && !at.equals(sheet) && out.add(at)) {
+            at = SheetController.parent(c, at);
+        }
+        out.addAll(SheetController.descendantsOf(c, sheet));
+        out.remove(sheet);
+        List<String> existing = new ArrayList<>();
+        for (String s : out) {
+            if (SheetController.exists(c, s)) {
+                existing.add(s);
+            }
+        }
+        return existing;
+    }
+
+    /** Every name and alias used on the other sheets of the sheet's tree, as names are compared. */
+    static java.util.Set<String> treeKeys(Connection c, String sheet) throws SQLException {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String other : treeOf(c, sheet)) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name_key FROM person WHERE sheet_id = ?"
+                            + " UNION ALL SELECT alias_key FROM person_alias WHERE sheet_id = ?")) {
+                ps.setString(1, other);
+                ps.setString(2, other);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(rs.getString(1));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The text as names are compared: trimmed, case-folded (as the stored keys are). */
+    static String key(String text) {
+        return text.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Whether the text is used as a name or alias on another sheet of the sheet's tree. */
+    static boolean inUseInTree(Connection c, String sheet, String text) throws SQLException {
+        return treeKeys(c, sheet).contains(key(text));
+    }
+
+    /** Whether a person with this name and these aliases clashes with a name or alias of the sheet's tree. */
+    static boolean clashing(java.util.Set<String> treeKeys, String name, List<String> aliases) {
+        if (treeKeys.contains(key(name))) {
+            return true;
+        }
+        for (String a : aliases) {
+            if (treeKeys.contains(key(a))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The id of the person on the sheet with this alias (compared as names are), or null. */
