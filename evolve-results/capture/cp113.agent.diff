@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 62a74849..44a790be 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -995,6 +995,36 @@
+     }
+   }
+ 
++  let importText = $state('');
++  let importError = $state('');
++  let importing = $state(false);
++  /** How many people the last import added; null while one runs or before any. */
++  let importAdded = $state<number | null>(null);
++
++  /** Import lines of name,grade,terms,contact: a person per line, all or none. */
++  async function importPeople(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (importing) return;
++    importError = '';
++    importAdded = null;
++    importing = true;
++    try {
++      const result = await postJson<{ added: number }>(
++        `/api/sheets/${encodeURIComponent(sheet)}/import-people`, { text: importText });
++      people = await getJson<Person[]>(base);
++      importAdded = result.added;
++    } catch (err) {
++      importError =
++        err instanceof HttpError && err.status === 409
++          ? 'A name or contact is already in use on the sheet or repeated in the paste; nothing was imported.'
++          : err instanceof HttpError && err.status === 400
++          ? 'Every line must be name,grade,terms,contact by the person form\'s rules; nothing was imported.'
++          : 'The people could not be imported.';
++    } finally {
++      importing = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     // a second submit before the first has answered is dropped, so it stores nothing twice
+@@ -1104,6 +1134,16 @@
+     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
+   </form>
+ 
++  <form data-testid="import-form" onsubmit={importPeople}>
++    <label>
++      Import people (name,grade,terms,contact per line; terms and contact may be left out)
++      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
++    </label>
++    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
++    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span></p>{/if}
++    {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
++  </form>
++
+   <Rates {sheet} grades={GRADES} {rates} inherited={inheritedRates} onsaved={(saved) => (rates = saved)} />
+   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
+   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e8ee6313..1a157070 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -86,6 +86,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/settle-batches", ClaimController::settleBatches);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", PersonController::quickAdd);
++            config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
+             config.routes.put("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", ClaimTemplates::addClaim);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 5abe72cd..da77c99a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -137,6 +137,66 @@ public final class PersonController {
+         }
+     }
+ 
++    /** The import box's input: lines of {@code name,grade,terms,contact}. */
++    public record ImportForm(String text) {
++    }
++
++    /** How many people an import added. */
++    public record ImportResult(int added) {
++    }
++
++    /**
++     * Import lines of {@code name,grade,terms,contact} (terms and contact may be absent or blank;
++     * blank lines are skipped): every line is checked first by the person form's rules, and a name
++     * or contact repeated within the paste refuses it as one already in use would; when any line
++     * fails nothing is added, otherwise each person is added in order as the form adds them.
++     */
++    public static void importPeople(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        ImportForm body = ctx.bodyAsClass(ImportForm.class);
++        String text = body == null || body.text() == null ? "" : body.text();
++        List<ValidForm> checked = new ArrayList<>();
++        int lineNo = 0;
++        for (String line : text.split("\\r?\\n")) {
++            lineNo++;
++            if (line.isBlank()) {
++                continue;
++            }
++            String[] f = line.split(",", -1);
++            if (f.length < 2 || f.length > 4) {
++                throw new BadRequestResponse("Line " + lineNo + ": type name,grade,terms,contact");
++            }
++            checked.add(validate(new PersonForm(f[0], f[1], null, null,
++                    f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null)));
++        }
++        if (checked.isEmpty()) {
++            throw new BadRequestResponse("Paste at least one line of name,grade,terms,contact");
++        }
++        Set<String> names = new java.util.HashSet<>();
++        Set<String> contacts = new java.util.HashSet<>();
++        for (ValidForm form : checked) {
++            if (!names.add(PersonAliases.key(form.name()))) {
++                throw nameInUse();
++            }
++            if (form.contact() != null && !contacts.add(form.contact())) {
++                throw new ConflictResponse("That contact is already in use on this sheet");
++            }
++        }
++        Audit.deferred(() -> Database.inTransaction(c -> {
++            SheetController.ensure(c, sheet, user);
++            for (ValidForm form : checked) {
++                requireUniqueName(c, sheet, form.name(), null);
++                requireUniqueInTree(c, sheet, form.name());
++                requireUniqueContact(c, sheet, form.contact(), null);
++            }
++            for (ValidForm form : checked) {
++                insert(c, sheet, user, form);
++            }
++            ctx.status(201).json(new ImportResult(checked.size()));
++        }));
++    }
++
+     /** The quick-add bar's input: a person's name and a claim amount. */
+     public record QuickAddForm(String name, String amount) {
+     }
