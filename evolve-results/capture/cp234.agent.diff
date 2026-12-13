@@ -1,0 +1,121 @@
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index 9bf87db5..cd318eb6 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+   import { getJson } from '../api/http';
++  import { csvValue, downloadCsv } from '../csv';
+ 
+   // Searches people by name or alias over the sheet's whole tree (its topmost ancestor and every
+   // sheet below it). The result is cleared while a search runs and when another sheet is loaded.
+@@ -17,6 +18,20 @@
+     error = '';
+   });
+ 
++  // Downloads the people of the whole tree as a CSV file: this sheet's first, then the others by id.
++  let exportError = $state('');
++  async function exportTree(): Promise<void> {
++    exportError = '';
++    const sheet = session.sheet;
++    try {
++      const res = await getJson<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(sheet)}/tree-export`);
++      const lines = ['sheet,name,grade,due-total', ...res.rows.map((r) => r.map(csvValue).join(','))];
++      downloadCsv(lines, `${sheet}-tree.csv`);
++    } catch {
++      exportError = 'Could not export the tree.';
++    }
++  }
++
+   async function search(): Promise<void> {
+     if (running) return;
+     running = true;
+@@ -42,6 +57,8 @@
+ <section data-testid="tree-search">
+   <label>Search the tree <input data-testid="search-name" bind:value={text} oninput={() => (error = '')} /></label>
+   <button type="button" data-testid="search" onclick={search}>Search</button>
++  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree (CSV)</button>
++  {#if exportError}<p data-testid="export-tree-error" role="alert">{exportError}</p>{/if}
+   Found: <strong data-testid="search-count">{count}</strong>
+   {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
+   <ul>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 44193ec7..8e0b97cd 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -68,6 +68,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
+             config.routes.get("/api/sheets/{id}/compare/{other}", SheetController::compare);
+             config.routes.get("/api/sheets/{id}/tree-search", SearchController::treeSearch);
++            config.routes.get("/api/sheets/{id}/tree-export", SearchController::treeExport);
+             config.routes.get("/api/sheets/{id}/snapshot-compare", SnapshotController::compare);
+             config.routes.get("/api/sheets/{id}/people", AsOf.read(PersonController::list));
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c51a9105..f0a30ff3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1677,6 +1677,7 @@ public final class ClaimController {
+      */
+     private static Map<String, Object> waive(Connection c, String sheet, String user, long claimId)
+             throws SQLException {
++        Rollup.Snapshot before = Rollup.before(c, sheet);
+         String personName;
+         Fields f;
+         String status;
+@@ -1718,6 +1719,7 @@ public final class ClaimController {
+             }
+         }
+         audit("CLAIM_WAIVED", sheet, user, personName, f, number);
++        Rollup.audit(c, sheet, user, before);
+         return read(c, sheet, claimId);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 1d1f46f2..b1ba4b73 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -43,6 +43,42 @@ public final class SearchController {
+         ctx.json(Map.of("lines", lines));
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/tree-export — every person of the sheet's tree as CSV fields
++     * [sheet, name, grade, due-total] (the grade in force on that sheet's today, empty for none; the
++     * due-total "n/a" when it is n/a): this sheet's people first in list order, then the other
++     * sheets' by sheet id.
++     */
++    public static void treeExport(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        List<List<String>> rows = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            List<String> order = new ArrayList<>();
++            order.add(sheet);
++            for (String s : ClaimController.treeOf(c, sheet)) {
++                if (!s.equals(sheet)) {
++                    order.add(s);
++                }
++            }
++            for (String s : order) {
++                rows.addAll(AsOf.previewing(ctx, c, s, x -> exported(x, s)));
++            }
++        }
++        ctx.json(Map.of("rows", rows));
++    }
++
++    private static List<List<String>> exported(Connection c, String s) throws SQLException {
++        List<List<String>> rows = new ArrayList<>();
++        java.time.LocalDate today = SheetController.today(c, s);
++        Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, s);
++        for (Rollup.PersonDue p : Rollup.personDues(c, s)) {
++            String grade = PersonController.gradeOn(grades.getOrDefault(p.id(), List.of()), today);
++            rows.add(List.of(s, p.name(), grade == null ? "" : grade,
++                    p.due() == null ? "n/a" : p.due().setScale(2).toPlainString()));
++        }
++        return rows;
++    }
++
+     /** The lines of the people of {@code s} whose name or an alias contains the needle. */
+     private static List<String> found(Connection c, String s, String needle) throws SQLException {
+         List<String> lines = new ArrayList<>();
