@@ -6,7 +6,9 @@
   import { session } from '../session.svelte';
 
   /** `version` goes up with every save; an editor saves against the version it loaded. */
-  type Person = { id: number; name: string; grade: string; version: number; claims: Claim[] };
+  type Person = { id: number; name: string; grade: string; version: number; claims: Claim[];
+    /** How many statements were taken; the last one's due-total (null: n/a or none) and date. */
+    statementCount: number; statedTotal: string | null; statementDate: string | null };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -32,12 +34,14 @@
   /**
    * A person's due-total in cents: the sum of the already-rounded due figures of the claims that
    * count (a claim with no figure adds nothing), 0 with none. It is null (n/a) when the grade has
-   * no rate in force on the sheet's today, unless a counting settled claim keeps a fixed figure.
+   * no rate in force on the sheet's today, unless a counting settled or stated claim keeps a fixed
+   * figure.
    */
   function dueTotal(person: Person): number | null {
     const counted = person.claims.filter(counts);
     const hasRateToday = rateOn(rates, person.grade, session.today) !== null;
-    if (!hasRateToday && !counted.some((c) => c.settledDue !== null)) return null;
+    const fixed = (c: Claim) => c.settledDue !== null || (c.stated && c.statedDue !== null);
+    if (!hasRateToday && !counted.some(fixed)) return null;
     return counted.reduce(
       (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date)) ?? 0),
       0,
@@ -58,6 +62,30 @@
     const at = person.claims.findIndex((c) => c.id === claim.id);
     if (at >= 0) person.claims[at] = claim;
     else person.claims.unshift(claim);
+  }
+
+  /** The error shown on a person's row after a refused statement, by person id. */
+  let rowErrors = $state<Record<number, string>>({});
+  let stating = $state<number | null>(null);
+
+  /** Take the person's statement; the stored person (with their claims rebound) replaces the row. */
+  async function takeStatement(person: Person): Promise<void> {
+    if (stating === person.id) return;
+    delete rowErrors[person.id];
+    stating = person.id;
+    try {
+      const saved = await postJson<Person>(`${base}/${person.id}/statement`, {});
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+    } catch {
+      rowErrors[person.id] = 'The statement could not be taken.';
+    } finally {
+      stating = null;
+    }
+  }
+
+  function statedTotal(person: Person): string {
+    if (person.statementCount === 0) return '';
+    return person.statedTotal ?? 'n/a';
   }
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheet)}/people`);
@@ -170,9 +198,14 @@
         <li data-testid="person-row-{person.id}">
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
           <span data-testid="person-grade">{person.grade}</span>
-          <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+          <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
+          <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
+          <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>
+          <span>Last stated <strong data-testid="person-stated-total">{statedTotal(person)}</strong></span>
+          <span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>
+          {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
           <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} onsaved={claimSaved} />
         </li>
       {/each}

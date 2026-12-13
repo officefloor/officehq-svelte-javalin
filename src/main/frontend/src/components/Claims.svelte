@@ -8,7 +8,11 @@
     /** The due fixed when the claim was settled; null otherwise (and when settled with no rate). */
     settledDue: string | null;
     /** The user who opened the claim; null until it is opened. They may not settle it. */
-    openedBy: string | null };
+    openedBy: string | null;
+    /** Whether the person's last statement bound this claim; then it shows and totals `statedDue`. */
+    stated: boolean;
+    /** The figure the last statement bound this claim to (null when that was n/a). */
+    statedDue: string | null };
 
   /** Only open and settled claims count toward claimed, due-total and every total. */
   export function counts(claim: Claim): boolean {
@@ -16,11 +20,12 @@
   }
 
   /**
-   * A claim's due in cents: the figure fixed at settling, else its amount at the rate in force on
-   * its date (null with none).
+   * A claim's due in cents: the figure fixed at settling, else the figure its statement bound it
+   * to, else its amount at the rate in force on its date (null with none).
    */
   export function claimDueCents(claim: Claim, rate: string | null): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
+    if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
     return rate === null ? null : dueCents(cents(claim.amount), rate);
   }
 </script>
@@ -152,6 +157,7 @@
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
+      <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>
       <span>Opened by <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span></span>
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
