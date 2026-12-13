@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index f3dee81..3fff674 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -18,7 +18,7 @@
+   import { voidReasons } from '../voidReasons.svelte';
+   import { templates, claimFromTemplate } from '../templates.svelte';
+   import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
+-  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, isReviewLate, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
++  import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, isReviewLate, overdueOf, agedOf, settledOpenOf, scoreOf, NA } from '../rates.svelte';
+ 
+   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
+ 
+@@ -35,6 +35,8 @@
+   const aged = $derived(agedOf(live, person));
+   // The dues of the counting SETTLED claims, and of the counting OPEN and PENDING ones (before the cap).
+   const settledOpen = $derived(settledOpenOf(live, person));
++  // Their score: settled figures / 100, minus 5 per overdue claim, rounded half to even.
++  const score = $derived(scoreOf(settledOpen.settled, overdue.count));
+ 
+   // The people this person names as patrons, in the order they were named, each with a share (in
+   // hundredths of a percent): 100.00 split equally, each rounded half to even to two decimals, the
+@@ -1278,6 +1280,7 @@
+       {/each}
+     </span>
+     <span>Settled <span data-testid="person-settled-total">{fig(showHundredths(settledOpen.settled))}</span></span>
++    <span>Score <span data-testid="person-score">{score.toString()}</span></span>
+     <span>Open <span data-testid="person-open-total">{fig(showHundredths(settledOpen.open))}</span></span>
+     {#each periods.list as period (period.id)}
+       <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(showHundredths(personPeriodDueCents(period, person)))}</span>
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index fec2e25..d88922c 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -332,6 +332,19 @@ export function settledOpenOf(list: Claim[], person: Person): { settled: bigint;
+   return totals;
+ }
+ 
++/** A person's score: the dues of their counting SETTLED claims (in cents) divided by 100 (as a
++ *  figure), minus 5 for every counting overdue claim, rounded half to even to a whole number. */
++export function scoreOf(settledCents: bigint, overdueCount: number): bigint {
++  // In cents of a point: settled cents / 100 figures → points are settledCents / 10000.
++  const num = settledCents - 50000n * BigInt(overdueCount);
++  const den = 10000n;
++  let q = num / den;
++  let r = num % den;
++  if (r < 0n) { q -= 1n; r += den; }
++  if (2n * r > den || (2n * r === den && q % 2n !== 0n)) q += 1n;
++  return q;
++}
++
+ /** What `pct` would change if it were the rate of `grade` on every date: how many OPEN and PENDING
+  *  claims of people on that grade (the grade in force on the claim's date) would show a different
+  *  due, and the differences (new due minus current, n/a counting as 0) added up, in cents. A claim
