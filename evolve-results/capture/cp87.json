@@ -1,0 +1,64 @@
+{
+  "checkpoint": 87,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp87_external-reference",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim may carry an external reference: a text on the claim form (surrounding spaces removed),\nshown on the claim. A reference already used on the sheet, comparing without regard to case, is\nrefused with an error on the form, and nothing is saved; a blank reference is no reference. A\npasted line gives it at the end of its note as ` #<reference>` (a space, a hash, the reference:\nthat part is the reference, not part of the note), checked the same way and refusing the whole\npaste on a repeat, within the paste too. CLAIM_ADDED gains ref=<reference> at its end when one was\ngiven.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim may carry an external reference: a text on the claim form (surrounding spaces removed),\nshown on the claim. A reference already used on the sheet, comparing without regard to case, is\nrefused with an error on the form, and nothing is saved; a blank reference is no reference. A\npasted line gives it at the end of its note as ` #<reference>` (a space, a hash, the reference:\nthat part is the reference, not part of the note), checked the same way and refusing the whole\npaste on a repeat, within the paste too. CLAIM_ADDED gains ref=<reference> at its end when one was\ngiven.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7301fcedf3bfffe14f8c75f8cfc2e38297d4ec51",
+  "reset_sha": "",
+  "preagent_sha": "355efa9cac4c49d8208aaab145d55205aa868f8b",
+  "prev_sha": "355efa9cac4c49d8208aaab145d55205aa868f8b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3615209999999998,
+    "input_tokens": 54,
+    "output_tokens": 17088,
+    "cache_read_tokens": 1651125,
+    "cache_creation_tokens": 86165,
+    "num_turns": 28,
+    "duration_ms": 282535,
+    "duration_api_ms": 191653,
+    "model": "claude-opus-5-5",
+    "session_id": "4a539411-71cb-465e-a173-4276981caa9b",
+    "stop_reason": "success",
+    "result_text": "Claims can now carry an external reference, and all 4 tests in `bin/e2e` pass on the first run.\n\n**What it does now:**\n- **Claim form:** there's a new Reference field. Spaces around it are removed and a blank one means no reference. Each claim shows its reference in its row.\n- **Repeats are refused:** a reference already used on the sheet (case doesn't matter) shows an error on the form and nothing is saved. When you edit a claim it isn't checked against itself, so keeping its own reference is fine. A refused edit leaves the editor open, as the rules require.\n- **Paste:** a note ending in ` #<reference>` gives that claim the reference, and that part is dropped from the note. If any line repeats a reference already on the sheet, or one given earlier in the same paste, the whole paste is refused and nothing is added.\n- **Audit:** `CLAIM_ADDED` gets `ref=<reference>` at the end of the line only when a reference was given. `CLAIM_EDITED` is unchanged, which is what the test expects.\n\n**Changes:**\n- **Database:** a new migration, `V54__claim_ref.sql`, adds the reference and a lower-case copy of it. A unique index on that copy also blocks repeats at the database level.\n- **Server:** the work is in `ClaimController.java`. Every claim the server sends back, including after open, defer, split and the other actions, now includes its reference. So it doesn't disappear from the row after an action.\n- **Front end:** the field and the display are in `Claims.svelte`. The paste error message for a repeated reference is in `People.svelte`.\n\n**Behaviour you might not expect:**\n- **Leading space on the note:** in a pasted line the note is trimmed before looking for ` #`. So `Ben,2.00,2026-03-01, #inv-4` keeps `#inv-4` as its note and has no reference, which is what the test expects.\n- **Old references count:** a reference used by any claim on the sheet blocks a repeat, voided claims included.\n- **Split claims:** the new claim split off from another one gets no reference, so the reference isn't duplicated.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3615209999999998,
+        "num_turns": 28,
+        "duration_ms": 282535,
+        "duration_api_ms": 191653,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp87.agent.jsonl",
+  "agent_diff_file": "cp87.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
