@@ -66,6 +66,24 @@
     }
   }
 
+  async function reopen(period: Period): Promise<void> {
+    if (closing === period.id) return;
+    delete rowErrors[period.id];
+    closing = period.id;
+    try {
+      onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${period.id}/reopen`, {}));
+    } catch (err) {
+      rowErrors[period.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Only a steward can reopen a period.'
+          : err instanceof HttpError && err.status === 409
+            ? 'The period is not closed.'
+            : 'The period could not be reopened.';
+    } finally {
+      closing = null;
+    }
+  }
+
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -124,6 +142,7 @@
         {#if !p.closed}
           <button type="button" data-testid="period-close" disabled={closing === p.id} onclick={() => close(p)}>Close</button>
         {/if}
+        <button type="button" data-testid="period-reopen" disabled={closing === p.id} onclick={() => reopen(p)}>Reopen</button>
         {#if rowErrors[p.id]}<p data-testid="period-error" role="alert">{rowErrors[p.id]}</p>{/if}
       </li>
     {/each}
