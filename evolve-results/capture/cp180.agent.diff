@@ -1,0 +1,97 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 7ea3fcf..fd1fbe4 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -5,7 +5,7 @@ import { session } from './session.svelte';
+ import { loadVoidReasons } from './voidReasons.svelte';
+ import { hundredths, showHundredths } from './rates.svelte';
+ 
+-/** A claim; `number` is given when it is opened (sheet-wide `1`, `2`, ..., or, while period numbering is on, `<period name>-<n>` / `X-<n>`; none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim); `dueBy` is its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade in force on its date; `log` is its status log, one line per status it has had, oldest first (`<STATUS> by <user> on <date> due=<due>`). */
++/** A claim; `number` is given when it is opened (sheet-wide `1`, `2`, ..., or, while period numbering is on, `<period name>-<n>` / `X-<n>`; none for a draft; a voided claim keeps the one it had, never reused); `amount` is the stored amount with two decimals, `date` is yyyy-mm-dd; `due` is the due fixed when it was settled (null while it is live); `openedBy` is the user who opened it (null if it was never opened; kept when it is voided), who cannot settle it; `stated` is whether its person's last statement bound it, to `statedDue` (null when that figure was n/a); `corrects` is, for a correction (a negative amount), the number of the SETTLED claim of the same person it corrects (null for any other claim); `dueBy` is its due-by (yyyy-mm-dd), fixed when it was created from its person's own terms, else their grade's, else the sheet's, in force on the day it was created (the sheet's today then); `log` is its status log, one line per status it has had, oldest first (`<STATUS> by <user> on <date> due=<due>`). */
+ /** A PENDING claim is one a clerk settled above the clerk limit, waiting for a steward to approve it (SETTLED) or reject it (back to OPEN); it counts like an OPEN one, at its live figure unless a statement binds it. */
+ /** A DELETED claim is a DRAFT that was deleted; it counts nowhere and can be restored to a DRAFT on the sheet's today it was deleted. */
+ /** A REVIEW claim is one opened with its due above the review threshold in force on its date: it has no number yet, counts in no total, and waits for a steward to review it (OPEN). */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index df254ad..07811c0 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -129,8 +129,8 @@ public final class ClaimController {
+     /** As {@link #insert(Connection, String, String, long, String, Fields, String)}, with the claim's tags (normalised, see {@link #tags(Map)}; null: none). */
+     static Map<String, Object> insert(Connection c, String sheet, String user, long personId, String personName,
+             Fields f, String ref, String tags) throws SQLException {
+-        // The due-by is fixed now: the claim's date plus the person's own terms, else their grade's, else the sheet's, in force on that date.
+-        int terms = PersonController.claimTerms(c, sheet, personId, f.date);
++        // The due-by is fixed now: the claim's date plus the person's own terms, else their grade's, else the sheet's, in force on the day it is created (the sheet's today).
++        int terms = PersonController.claimTerms(c, sheet, personId);
+         LocalDate dueBy = HolidayController.addBusinessDays(c, sheet, f.date, terms);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+@@ -1154,11 +1154,11 @@ public final class ClaimController {
+     /**
+      * The due-by a claim of the person dated {@code date} is fixed with when it is created: 
+      * the terms-th business day after it, the terms being the person's own, else their grade's, else
+-     * the sheet's, in force on that date. Business days skip every Saturday, Sunday and holiday of
++     * the sheet's, in force on the day it is created (the sheet's today). Business days skip every Saturday, Sunday and holiday of
+      * the sheet (as the holidays stand now). The claim belongs to the period this falls in.
+      */
+     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+-        return HolidayController.addBusinessDays(c, sheet, date, PersonController.claimTerms(c, sheet, personId, date));
++        return HolidayController.addBusinessDays(c, sheet, date, PersonController.claimTerms(c, sheet, personId));
+     }
+ 
+     /**
+@@ -1984,7 +1984,7 @@ public final class ClaimController {
+      * in a closed period) by a user whose role may open a claim: the claim keeps the rest of its amount
+      * and loses any figure a statement bound it to; a new OPEN claim with the split-off amount (more
+      * than 0.00 and less than the claim's), the same date and note, the next number, opened by the
+-     * user, its due-by fixed now from the terms in force on the date and split from the original's
++     * user, its due-by fixed now from the terms in force on the sheet's today and split from the original's
+      * number, lists as the person's newest claim. Writes CLAIM_SPLIT, CLAIM_OPENED and the rollup.
+      * Answers both claims ({@code original}, {@code split}).
+      */
+@@ -2057,7 +2057,7 @@ public final class ClaimController {
+                     throw new ConflictResponse("The claim was changed by someone else");
+                 }
+             }
+-            int terms = PersonController.claimTerms(c, sheet, personId, f.date);
++            int terms = PersonController.claimTerms(c, sheet, personId);
+             LocalDate dueBy = HolidayController.addBusinessDays(c, sheet, f.date, terms);
+             String newNumber = nextNumber(c, sheet, dueBy);
+             long newId;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 470a0e9..0b39c37 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -2777,12 +2777,14 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * The terms a claim of the person dated on the date is due by: the person's own, else those of
+-     * their grade in force on the date, else the sheet's.
++     * The terms a claim of the person created now is due by: those in force on the day it is created
++     * (the sheet's today) — the person's own, else those of the grade they have that day, else the
++     * sheet's, each looked up on that day.
+      */
+-    static int claimTerms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+-        Integer own = termsOn(c, personId, date);
+-        return own != null ? own : SettingsController.termsOf(c, sheet, gradeOn(c, personId, date), date);
++    static int claimTerms(Connection c, String sheet, long personId) throws SQLException {
++        LocalDate today = SheetController.today(c, sheet);
++        Integer own = termsOn(c, personId, today);
++        return own != null ? own : SettingsController.termsOf(c, sheet, gradeOn(c, personId, today), today);
+     }
+ 
+     /** The person's grade in force on the date. */
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 8511f11..e9dc8c8 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -44,7 +44,7 @@ public final class QuickAddController {
+                 boolean created = person == null;
+                 // The claim's period is the one its due-by would fall in: a new person is of grade A.
+                 PeriodController.refuseIfClosed(c, sheet, created
+-                        ? HolidayController.addBusinessDays(c, sheet, f.date(), SettingsController.termsOf(c, sheet, "A", f.date()))
++                        ? HolidayController.addBusinessDays(c, sheet, f.date(), SettingsController.termsOf(c, sheet, "A", SheetController.today(c, sheet)))
+                         : ClaimController.dueByFor(c, sheet, ((Number) person.get("id")).longValue(), f.date()));
+                 if (!created) {
+                     PersonController.refuseIfRetired(c, sheet, ((Number) person.get("id")).longValue(), f.date());
