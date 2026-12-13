@@ -13,6 +13,16 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
 }
 
+/** The steward's dashboard: how many claims on the sheet are PENDING, how many are in REVIEW, and how
+ *  many overdue claims count (as the rollup's overdue count). */
+export function stewardDashboard(): { pending: number; review: number; overdue: number } {
+  return {
+    pending: claims.list.filter((c) => c.status === 'PENDING').length,
+    review: claims.list.filter((c) => c.status === 'REVIEW').length,
+    overdue: sheetOverdueCents().count,
+  };
+}
+
 /** How many claims on the sheet are late for review (see isReviewLate). */
 export function reviewLateCount(): number {
   return claims.list.filter(isReviewLate).length;

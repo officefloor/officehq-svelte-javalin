@@ -190,6 +190,14 @@ export function isViewer(user: string): boolean {
   return settings.roles.some((r) => r.user === user && r.role === 'viewer');
 }
 
+/** Whether the user is a steward on the sheet's today (the as-of date when the sheet is shown as of
+ *  one): one with the steward role, or acting as one by a delegation in force today (as the store decides). */
+export function isSteward(user: string): boolean {
+  const today = session.today;
+  if (settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return true;
+  return settings.roles.some((r) => r.user === user && r.role === 'steward');
+}
+
 /** Delegates the steward role to `user` from `from` to `to` (blank from: the sheet's today; blank to: the from-date). */
 export async function delegate(user: string, from: string, to: string): Promise<void> {
   const sheet = session.sheet;
