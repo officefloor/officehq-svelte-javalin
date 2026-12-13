@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, formatCents } from '../money';
-  import Claims, { claimDueNowCents, counts, isOpen, overdue, roundingOf, type Claim } from './Claims.svelte';
+  import Claims, { claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
@@ -96,7 +96,8 @@
    */
   function countsLive(person: Person, claim: Claim): boolean {
     const bound = claim.stated && claim.status !== 'PENDING';
-    return counts(claim) && !(isOpen(claim) && !bound && heldOn(person, claim.date));
+    // a deferred claim counts in no total until the sheet's today reaches its date
+    return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && heldOn(person, claim.date));
   }
 
   function claimed(person: Person): number {
