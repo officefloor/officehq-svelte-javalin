@@ -1,0 +1,252 @@
+diff --git a/src/main/frontend/src/components/Notes.svelte b/src/main/frontend/src/components/Notes.svelte
+new file mode 100644
+index 0000000..b984d92
+--- /dev/null
++++ b/src/main/frontend/src/components/Notes.svelte
+@@ -0,0 +1,52 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { notes, addNote, loadNotes } from '../notes.svelte';
++
++  let text = $state('');
++  let formError = $state('');
++  // A submit still waiting for its answer: a second submit meanwhile is ignored.
++  let submitting = false;
++
++  // Every load of a sheet (including re-loading the same one) re-reads its notes.
++  $effect(() => {
++    void session.loadCount;
++    const sheet = session.sheet;
++    text = '';
++    formError = '';
++    loadNotes(sheet).catch(() => (formError = 'Could not read the notes on this sheet.'));
++  });
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (submitting) return;
++    formError = '';
++    const value = text.trim();
++    if (!value) {
++      formError = 'Write a note to add.';
++      return;
++    }
++    submitting = true;
++    try {
++      await addNote(value);
++      text = '';
++    } catch {
++      formError = 'Could not add the note.';
++    } finally {
++      submitting = false;
++    }
++  }
++</script>
++
++<section data-testid="notes">
++  <h2>Notes</h2>
++  <form data-testid="note-form" onsubmit={submit} oninput={() => (formError = '')}>
++    <label>Note <input data-testid="note-text" bind:value={text} /></label>
++    <button type="submit" data-testid="note-add">Add note</button>
++    {#if formError}<p data-testid="note-error" role="alert">{formError}</p>{/if}
++  </form>
++  <ul data-testid="notes-list">
++    {#each notes.list as n (n.id)}
++      <li data-testid="note-line">{n.date} {n.user}: {n.text}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3d06aa1..0b97f6d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -15,6 +15,7 @@
+   import Settings from './Settings.svelte';
+   import Holidays from './Holidays.svelte';
+   import VoidReasons from './VoidReasons.svelte';
++  import Notes from './Notes.svelte';
+   import Templates from './Templates.svelte';
+   import Pools from './Pools.svelte';
+   import Crews from './Crews.svelte';
+@@ -534,6 +535,7 @@
+ <Holidays />
+ 
+ <VoidReasons />
++<Notes />
+ 
+ <Templates />
+ 
+diff --git a/src/main/frontend/src/notes.svelte.ts b/src/main/frontend/src/notes.svelte.ts
+new file mode 100644
+index 0000000..4f16267
+--- /dev/null
++++ b/src/main/frontend/src/notes.svelte.ts
+@@ -0,0 +1,31 @@
++// The notes of the active sheet, newest first. Shared reactive state.
++import { getJson, postJson } from './api/http';
++import { session } from './session.svelte';
++
++export type Note = { id: number; date: string; user: string; text: string };
++
++export const notes = $state({ sheet: '', list: [] as Note[] });
++
++function base(sheet: string): string {
++  return `/api/sheets/${encodeURIComponent(sheet)}/notes`;
++}
++
++/** Re-read the notes of `sheet` from the store. A reply for a sheet no longer active is dropped. */
++export async function loadNotes(sheet: string): Promise<void> {
++  if (notes.sheet !== sheet) {
++    notes.sheet = sheet;
++    notes.list = [];
++  }
++  if (!sheet) return;
++  const list = await getJson<Note[]>(base(sheet));
++  if (session.sheet === sheet) notes.list = list;
++}
++
++/** Adds a note to the sheet; the store refuses a blank one. */
++export async function addNote(text: string): Promise<void> {
++  const sheet = session.sheet;
++  const n = await postJson<Note>(base(sheet), { text }, session.user);
++  if (session.sheet === sheet && !notes.list.some((x) => x.id === n.id)) {
++    notes.list = [n, ...notes.list];
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f26e795..41954df 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -127,6 +127,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/delegations", DelegationController::delegate);
+             config.routes.get("/api/sheets/{id}/holidays", AsOf.read(HolidayController::list));
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
++            config.routes.get("/api/sheets/{id}/notes", AsOf.read(NoteController::list));
++            config.routes.post("/api/sheets/{id}/notes", NoteController::add);
+             config.routes.get("/api/sheets/{id}/void-reasons", AsOf.read(VoidReasonController::list));
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+             config.routes.get("/api/sheets/{id}/periods", AsOf.read(PeriodController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/NoteController.java b/src/main/java/net/officefloor/hq/app/NoteController.java
+new file mode 100644
+index 0000000..c860a14
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/NoteController.java
+@@ -0,0 +1,104 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * The notes of a sheet: texts, each stamped with the user who added it and the sheet's today when it
++ * was added. Listed newest first; as of a date, the notes added while the sheet's today was on or
++ * before that date.
++ */
++public final class NoteController {
++
++    private NoteController() {
++    }
++
++    /** GET /api/sheets/{id}/notes — the sheet's notes, newest first: [{id, date, user, text}]. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        LocalDate asOf = AsOf.requested(ctx);
++        List<Map<String, Object>> list = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, added_on, user_name, note_text FROM sheet_note WHERE sheet_id = ? "
++                                + "AND (? IS NULL OR added_on <= ?) ORDER BY id DESC")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, asOf == null ? null : Date.valueOf(asOf));
++            ps.setDate(3, asOf == null ? null : Date.valueOf(asOf));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    list.add(row(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getString(3), rs.getString(4)));
++                }
++            }
++        }
++        ctx.json(list);
++    }
++
++    /** POST /api/sheets/{id}/notes {text} — adds a note; a blank one is refused. */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = text(ctx.header("X-User"));
++        if (sheet.isEmpty() || user.isEmpty()) {
++            throw new BadRequestResponse("A sheet id and a signed-in user are required");
++        }
++        String text = text(ctx.bodyAsClass(Map.class).get("text"));
++        if (text.isEmpty()) {
++            throw new BadRequestResponse("A note is required");
++        }
++        if (text.length() > 2000) {
++            throw new BadRequestResponse("The note is too long");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new BadRequestResponse("Load the sheet first");
++                    }
++                }
++            }
++            LocalDate today = SheetController.today(c, sheet);
++            long id;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO sheet_note (sheet_id, added_on, user_name, note_text) VALUES (?, ?, ?, ?)",
++                    PreparedStatement.RETURN_GENERATED_KEYS)) {
++                ps.setString(1, sheet);
++                ps.setDate(2, Date.valueOf(today));
++                ps.setString(3, user);
++                ps.setString(4, text);
++                ps.executeUpdate();
++                try (ResultSet rs = ps.getGeneratedKeys()) {
++                    rs.next();
++                    id = rs.getLong(1);
++                }
++            }
++            Audit.change("NOTE_ADDED", sheet, user, "text=" + text);
++            c.commit();
++            ctx.json(row(id, today, user, text));
++        }
++    }
++
++    private static Map<String, Object> row(long id, LocalDate date, String user, String text) {
++        Map<String, Object> m = new LinkedHashMap<>();
++        m.put("id", id);
++        m.put("date", date.toString());
++        m.put("user", user);
++        m.put("text", text);
++        return m;
++    }
++
++    private static String text(Object value) {
++        return value == null ? "" : value.toString().trim();
++    }
++}
+diff --git a/src/main/resources/db/migration/V103__sheet_note.sql b/src/main/resources/db/migration/V103__sheet_note.sql
+new file mode 100644
+index 0000000..848f020
+--- /dev/null
++++ b/src/main/resources/db/migration/V103__sheet_note.sql
+@@ -0,0 +1,8 @@
++-- The sheet's notes: a text, who added it and the sheet's today when it was added.
++CREATE TABLE sheet_note (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL,
++    added_on  DATE NOT NULL,
++    user_name VARCHAR(200) NOT NULL,
++    note_text VARCHAR(2000) NOT NULL
++);
