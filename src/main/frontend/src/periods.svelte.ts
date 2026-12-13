@@ -166,3 +166,20 @@ export function classicPeriodDueCents(period: Period): bigint {
   }
   return cents;
 }
+
+/** A person's carried figure for a period: the dues (as shown now) of their claims that count which
+ *  belong to a period ending before this one starts and were still OPEN or PENDING at the end of this
+ *  period (by the status log, under the same rules as the period figures), added up; a due that is
+ *  n/a adds nothing. */
+export function personPeriodCarriedCents(period: Period, person: Person): bigint {
+  let cents = 0n;
+  for (const c of claimsOf(person.id)) {
+    const home = periodOf(c.dueBy);
+    if (!home || home.to >= period.from) continue;
+    const status = statusAsOf(c, period.to);
+    if ((status === 'OPEN' || status === 'PENDING') && countsInPeriod(c, person, period)) {
+      cents += claimDueCents(c, person) ?? 0n;
+    }
+  }
+  return cents;
+}

@@ -16,7 +16,7 @@
   import { settings, isViewer } from '../settings.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, claimFromTemplate } from '../templates.svelte';
-  import { periodOf, periods, personPeriodDueCents } from '../periods.svelte';
+  import { periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
   import { claimDueCents, personDueCents, hundredths, personExcessCents, showDue, showHundredths, dueBy, isOverdue, overdueOf, agedOf, settledOpenOf, NA } from '../rates.svelte';
 
   let { person, claims, onEdit }: { person: Person; claims: Claim[]; onEdit: (p: Person) => void } = $props();
@@ -1049,7 +1049,8 @@
     <span>Settled <span data-testid="person-settled-total">{fig(showHundredths(settledOpen.settled))}</span></span>
     <span>Open <span data-testid="person-open-total">{fig(showHundredths(settledOpen.open))}</span></span>
     {#each periods.list as period (period.id)}
-      <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(showHundredths(personPeriodDueCents(period, person)))}</span></span>
+      <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(showHundredths(personPeriodDueCents(period, person)))}</span>
+        carried <span data-testid="person-period-{period.name}-carried">{fig(showHundredths(personPeriodCarriedCents(period, person)))}</span></span>
     {/each}
     {#if shows('excess')}<span>Excess <span data-testid="person-excess">{fig(excess)}</span></span>{/if}
     <span>Cut total <span data-testid="person-cut-total">{fig(showHundredths(personCutCents(person.id)))}</span></span>
