@@ -11,6 +11,7 @@
     people,
     pot,
     reload = 0,
+    oncuts,
   }: {
     sheet: string;
     /** The sheet's people (retired included): the ones a member is chosen from. */
@@ -19,6 +20,8 @@
     pot: string;
     /** Goes up when the pools must be read again (a merge moved their members). */
     reload?: number;
+    /** Told each person's cut total in cents, by person id: their cuts across every pool they are in. */
+    oncuts?: (byPerson: Record<number, number>) => void;
   } = $props();
 
   let pools = $state<Pool[]>([]);
@@ -84,6 +87,24 @@
     };
     for (const p of pools) resolve(p, new Set());
     return out;
+  });
+
+  /** Each person's cut total in cents: their cuts added up over every pool showing cuts. */
+  const personCuts = $derived.by(() => {
+    const out: Record<number, number> = {};
+    for (const pool of pools) {
+      const poolCuts = allCuts.get(pool.name);
+      if (!poolCuts) continue;
+      for (const m of pool.members) {
+        if (m.personId === null) continue;
+        out[m.personId] = (out[m.personId] ?? 0) + (poolCuts.get(key(m)) ?? 0);
+      }
+    }
+    return out;
+  });
+
+  $effect(() => {
+    oncuts?.(personCuts);
   });
 
   /**
