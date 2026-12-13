@@ -174,6 +174,7 @@
   import { formatCents, validClaimAmount } from '../money';
   import { session } from '../session.svelte';
   import { untrack } from 'svelte';
+  import type { ClaimTemplate } from './ClaimTemplates.svelte';
 
   let {
     sheet,
@@ -192,6 +193,7 @@
     people,
     onreassigned,
     voidReasons,
+    templates,
     comments,
     settleBatches,
     oncommented,
@@ -223,6 +225,8 @@
     onreassigned: (claim: Claim) => void;
     /** The sheet's void reasons: while there are any, a void needs one chosen from them. */
     voidReasons: string[];
+    /** The sheet's claim templates: the row adds a DRAFT claim from one. */
+    templates: ClaimTemplate[];
     /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
     comments: Record<number, string[]>;
     /** The batch number of each claim a bulk settle settled, by claim id (one settled alone is left out). */
@@ -671,6 +675,34 @@
     return (err.body as { error?: string } | null)?.error === 'ref';
   }
 
+  /** The template chosen on this row ('' when none). */
+  let templateChoice = $state('');
+
+  /** Add a DRAFT claim from the chosen template, as the claim form adds one with no date. */
+  async function addFromTemplate(): Promise<void> {
+    if (saving) return;
+    error = '';
+    if (templateChoice === '') {
+      error = 'Choose a template.';
+      return;
+    }
+    saving = true;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/people/${personId}/claims/from-template`, { name: templateChoice }));
+    } catch (err) {
+      error =
+        err instanceof HttpError && err.status === 423
+          ? 'A claim due in a closed period cannot be added or changed.'
+          : err instanceof HttpError && err.status === 422
+          ? 'The person is retired: a claim dated after their retirement date is refused.'
+          : err instanceof HttpError && err.status === 404
+          ? 'That template is no longer on the sheet.'
+          : 'The claim could not be added from the template.';
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     // a second submit before the first has answered is dropped, so it stores one claim, not two
@@ -728,6 +760,15 @@
     }
   }
 </script>
+
+<p>
+  <select data-testid="claim-template-select" aria-label="Claim template" bind:value={templateChoice}
+    onchange={() => (error = '')}>
+    <option value="">Template…</option>
+    {#each templates as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+  </select>
+  <button type="button" data-testid="claim-template-add" disabled={saving} onclick={addFromTemplate}>Add from template</button>
+</p>
 
 <form data-testid="claim-form" onsubmit={submit}>
   <label>Amount <input data-testid="claim-form-amount" bind:value={amount} oninput={() => (error = '')} /></label>

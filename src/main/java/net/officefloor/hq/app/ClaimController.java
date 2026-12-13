@@ -449,16 +449,22 @@ public final class ClaimController {
         ClaimForm form = ctx.bodyAsClass(ClaimForm.class);
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
-            String person = personName(c, sheet, personId);
-            Valid v = validate(form, SettingsController.claimDefaultDate(c, sheet));
-            PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
-            PersonController.refuseIfRetired(c, sheet, personId, v.date());
-            refuseBadCorrection(c, sheet, personId, v);
-            if (refusedUsedRef(ctx, c, sheet, v.ref(), null)) {
-                return;
-            }
-            ctx.status(201).json(insert(c, sheet, user, personId, person, v));
+            add(ctx, c, sheet, user, personId, form);
         });
+    }
+
+    /** Add a claim for the person from the claim form, by every rule of the form (201 with the claim). */
+    static void add(Context ctx, Connection c, String sheet, String user, long personId, ClaimForm form)
+            throws SQLException {
+        String person = personName(c, sheet, personId);
+        Valid v = validate(form, SettingsController.claimDefaultDate(c, sheet));
+        PeriodController.refuseIfClosed(c, sheet, dueByFor(c, sheet, personId, v.date()));
+        PersonController.refuseIfRetired(c, sheet, personId, v.date());
+        refuseBadCorrection(c, sheet, personId, v);
+        if (refusedUsedRef(ctx, c, sheet, v.ref(), null)) {
+            return;
+        }
+        ctx.status(201).json(insert(c, sheet, user, personId, person, v));
     }
 
     public record PasteForm(String text) {
