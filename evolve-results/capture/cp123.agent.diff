@@ -1,0 +1,208 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c13a9df..66fb243 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { HttpError, isPersonRetired } from '../api/http';
+   import { session } from '../session.svelte';
+   import {
+-    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
++    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, bulkRetire, gradeOf, type Grade, type Person,
+   } from '../people.svelte';
+   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
+   import { loadRates, personDueCents, showDue } from '../rates.svelte';
+@@ -97,6 +97,9 @@
+     bulkGradeFrom = '';
+     bulkGraded = null;
+     bulkGradeError = '';
++    bulkRetireDate = '';
++    bulkRetired = null;
++    bulkRetireError = '';
+     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
+       .catch(() => (formError = 'Could not read the people on this sheet.'));
+   });
+@@ -196,6 +199,37 @@
+     }
+   }
+ 
++  // The bulk retire: the selected people are retired from the date (blank: the sheet's today); the
++  // last count is gone while one runs.
++  let bulkRetireDate = $state('');
++  let bulkRetired = $state<number | null>(null);
++  let bulkRetireError = $state('');
++  let bulkRetiring = false;
++
++  async function retireSelected(): Promise<void> {
++    if (bulkRetiring) return;
++    bulkRetired = null;
++    bulkRetireError = '';
++    const date = bulkRetireDate.trim();
++    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      bulkRetireError = 'Type the date as yyyy-mm-dd.';
++      return;
++    }
++    const ids = shown.filter((p) => selectedPeople.has(p.id)).map((p) => p.id);
++    if (ids.length === 0) {
++      bulkRetireError = 'Select at least one person.';
++      return;
++    }
++    bulkRetiring = true;
++    try {
++      bulkRetired = await bulkRetire(ids, date);
++    } catch {
++      bulkRetireError = 'Could not retire the selected people.';
++    } finally {
++      bulkRetiring = false;
++    }
++  }
++
+   let quickName = $state('');
+   let quickAmount = $state('');
+   let quickError = $state('');
+@@ -502,6 +536,13 @@
+     {#if bulkGradeError}<span data-testid="person-error" role="alert">{bulkGradeError}</span>{/if}
+   </p>
+ 
++  <p oninput={() => (bulkRetireError = '')}>
++    <label>Retire from <input data-testid="bulk-retire-date" placeholder="today" bind:value={bulkRetireDate} /></label>
++    <button type="button" data-testid="bulk-retire" onclick={retireSelected}>Retire selected ({selectedPeople.size})</button>
++    {#if bulkRetired !== null}Retired <strong data-testid="bulk-retired">{bulkRetired}</strong>{/if}
++    {#if bulkRetireError}<span data-testid="person-error" role="alert">{bulkRetireError}</span>{/if}
++  </p>
++
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <ul data-testid="people-list">
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index ad26718..c9a7922 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -314,3 +314,16 @@ export async function bulkGrade(ids: number[], grade: Grade, gradeFrom: string):
+   }
+   return r.graded;
+ }
++
++/** Retires the selected people from `date` (blank: the sheet's today) together, each in list order
++ *  as the row's retire would. One change: a refusal writes nothing. Answers how many were retired;
++ *  the selection is cleared and the people re-read. */
++export async function bulkRetire(ids: number[], date: string): Promise<number> {
++  const sheet = session.sheet;
++  const r = await postJson<{ retired: number }>(`${base(sheet)}/retire`, { ids, date }, session.user);
++  if (session.sheet === sheet) {
++    selectedPeople.clear();
++    await loadPeople(sheet);
++  }
++  return r.retired;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8b66a9e..7fd60e5 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -64,6 +64,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/people", AsOf.read(PersonController::list));
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/grade", PersonController::bulkGrade);
++            config.routes.post("/api/sheets/{id}/people/retire", PersonController::bulkRetire);
+             config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+@@ -120,7 +121,7 @@ public class Application {
+         }).start(port);
+     }
+ 
+-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "people/grade");
++    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "people/grade", "people/retire");
+ 
+     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 01e39cf..ded66ca 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -898,6 +898,86 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/retire {ids, date} — retires the selected people together from the
++     * date (blank: the sheet's today). Each, in list order, is retired exactly as the row's retire
++     * does (the retirement date set, the version raised, PERSON_RETIRED and the rollup lines). An empty
++     * selection, an unknown person or a bad date refuses the whole change before anything is written;
++     * a viewer's is refused for every person. Answers {retired}, the number of people retired.
++     */
++    public static void bulkRetire(Context ctx) throws SQLException {
++        String sheet = sheet(ctx);
++        String user = text(ctx.header("X-User"));
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        String dateText = text(body.get("date"));
++        LocalDate date;
++        try {
++            date = dateText.isEmpty() ? null : LocalDate.parse(dateText);
++        } catch (java.time.format.DateTimeParseException e) {
++            throw new BadRequestResponse("Type the date as yyyy-mm-dd");
++        }
++        java.util.TreeSet<Long> ids = new java.util.TreeSet<>();
++        if (body.get("ids") instanceof List<?> list) {
++            for (Object o : list) {
++                try {
++                    ids.add(o instanceof Number n ? n.longValue() : Long.parseLong(text(o)));
++                } catch (NumberFormatException e) {
++                    throw new BadRequestResponse("No such person");
++                }
++            }
++        }
++        if (ids.isEmpty()) {
++            throw new BadRequestResponse("Select at least one person");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                for (long personId : ids) {
++                    if (find(c, sheet, personId) == null) {
++                        throw new NotFoundResponse("No such person");
++                    }
++                }
++                // A viewer may change nothing: every selected person is refused, and nothing is written.
++                if (SettingsController.isViewer(c, sheet, user)) {
++                    c.rollback();
++                    ctx.json(Map.of("retired", 0));
++                    return;
++                }
++                LocalDate from = date == null ? SheetController.today(c, sheet) : date;
++                List<Long> ordered = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY " + LIST_ORDER)) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            if (ids.contains(rs.getLong(1))) {
++                                ordered.add(rs.getLong(1));
++                            }
++                        }
++                    }
++                }
++                for (long personId : ordered) {
++                    Rollup.Snapshot before = Rollup.before(c, sheet);
++                    Map<String, Object> current = find(c, sheet, personId);
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                        ps.setDate(1, Date.valueOf(from));
++                        ps.setLong(2, personId);
++                        ps.setString(3, sheet);
++                        ps.executeUpdate();
++                    }
++                    Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.get("name"), "from=" + from);
++                    Rollup.audit(c, sheet, user, before);
++                }
++                c.commit();
++                ctx.json(Map.of("retired", ordered.size()));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/retire {date} — retires the person from the date (a
+      * blank date is the sheet's today). A person with a retirement date counts as retired at once.
