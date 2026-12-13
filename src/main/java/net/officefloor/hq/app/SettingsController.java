@@ -28,7 +28,8 @@ import java.util.regex.Pattern;
  * is at or below the limit (a due of n/a is within any limit); a steward settles anything. And the
  * floor (two decimals; 1.00 to start with): a claim's live due is at least the floor. And the terms
  * (whole days; 14 to start with): a claim is due by its date plus the terms. And the late percent
- * (two decimals; 0.00 to start with): an overdue claim gains it of its figure every full 30 days.
+ * (two decimals; 0.00 to start with): an overdue claim gains, for every full 30 days, the percent in
+ * force on that boundary date of its figure.
  * And the terms per grade (whole days, or blank): a claim of a person whose grade has its own terms
  * is due by its date plus those; a grade without them uses the sheet's terms. A claim's due-by is
  * fixed when it is created.
@@ -426,7 +427,7 @@ public final class SettingsController {
         return moneyOn(c, sheet, "floor", date, DEFAULT_FLOOR);
     }
 
-    /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
+    /** The late percent in force on a date: an overdue claim gains it of its figure at each 30-day boundary falling on that date. */
     static BigDecimal latePct(Connection c, String sheet, LocalDate date) throws SQLException {
         return moneyOn(c, sheet, "late-pct", date, DEFAULT_LATE_PCT);
     }

@@ -82,8 +82,8 @@
     return claim.corrects !== null ? due : Math.max(due, cents(floor));
   }
 
-  /** What an overdue claim's late charge follows: the sheet's today and its late percent. */
-  export type Late = { today: string | null; latePct: string };
+  /** What an overdue claim's late charge follows: the sheet's today and the late percent in force on a date. */
+  export type Late = { today: string | null; latePctOn: (date: string) => string };
 
   /**
    * How a claim's live figures round: half up when dated before the policy date (blank: the sheet's
@@ -102,15 +102,26 @@
     return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
   }
 
+  /** A date (YYYY-MM-DD) a number of days on. */
+  function addDays(date: string, days: number): string {
+    return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  }
+
   /**
-   * An overdue claim's late charge in cents: the late percent of its figure, rounded like a due, for
-   * every full 30 days past its due-by. Never bound by a statement: it follows the sheet's today.
+   * An overdue claim's late charge in cents: for every full 30 days past its due-by, the late percent
+   * in force on that boundary date (the due-by plus 30, 60, 90 ... days) of its figure, rounded like a
+   * due, added up; a boundary at 0.00 adds nothing. Never bound by a statement: it follows the sheet's today.
    */
   export function lateChargeCents(claim: Claim, figure: number, late: Late, rounding: Rounding): number {
     // a correction never gains a late charge
     if (claim.corrects !== null || !overdue(claim, late.today) || late.today === null) return 0;
     const periods = Math.floor(daysBetween(dueBy(claim), late.today) / 30);
-    return periods * dueCents(figure, late.latePct, rounding);
+    const from = dueBy(claim);
+    let total = 0;
+    for (let k = 1; k <= periods; k++) {
+      total += dueCents(figure, late.latePctOn(addDays(from, 30 * k)), rounding);
+    }
+    return total;
   }
 
   /**
@@ -207,7 +218,7 @@
 
   function due(claim: Claim): string {
     const rounding = roundingOf(claim, policyDate, today, correctedDate);
-    const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePct: latePctOn(claim.date) }, rounding);
+    const due = claimDueNowCents(claim, rateFor(claim.date), floorOn(claim.date), { today, latePctOn }, rounding);
     return due === null ? 'n/a' : formatCents(due);
   }
 

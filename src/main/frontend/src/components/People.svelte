@@ -44,7 +44,7 @@
   function floorOn(date: string): string {
     return sheetSettings === null ? '1.00' : settingOn(sheetSettings, 'floor', date, '1.00');
   }
-  /** The late percent in force on a date: an overdue claim of that date gains it of its figure every full 30 days. */
+  /** The late percent in force on a date: an overdue claim gains it of its figure at each 30-day boundary on that date. */
   function latePctOn(date: string): string {
     return sheetSettings === null ? '0.00' : settingOn(sheetSettings, 'late-pct', date, '0.00');
   }
@@ -72,7 +72,7 @@
   function claimDue(person: Person, c: Claim): number | null {
     const rounding = roundingOf(c, policyDate, session.today,
       (number) => person.claims.find((other) => other.number === number)?.date ?? null);
-    return claimDueNowCents(c, personRateOn(person, c.date), floorOn(c.date), { today: session.today, latePct: latePctOn(c.date) }, rounding);
+    return claimDueNowCents(c, personRateOn(person, c.date), floorOn(c.date), { today: session.today, latePctOn }, rounding);
   }
   let loadError = $state('');
   let editingId = $state<number | null>(null);
