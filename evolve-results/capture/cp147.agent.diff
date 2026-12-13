@@ -1,0 +1,244 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7ed32519..0056439d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -42,6 +42,8 @@
+     contact: string | null;
+     /** The person's tags: trimmed, lower-cased, without repeats, sorted (none: empty). */
+     tags?: string[];
++    /** The person's snapshot lines, oldest first: `<the day being left> <due-total>`. */
++    snapshots?: string[];
+     /** The person's aliases, sorted as names are compared. */
+     aliases: string[];
+     /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
+@@ -1530,6 +1532,9 @@
+           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
+           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
+           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
++          <span>Snapshots
++            {#each person.snapshots ?? [] as line, i (i)}<strong data-testid="person-snapshot-line">{line}</strong>{' '}{/each}
++          </span>
+           <span>Settled <strong data-testid="person-settled-total">{formatCents(settledTotal(person))}</strong></span>
+           <span>Open <strong data-testid="person-open-total">{formatCents(openTotal(person))}</strong></span>
+           {#each periods as period (period.id)}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 32b69b91..38291f9a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -65,22 +65,24 @@ public final class PersonController {
+      * person's own terms in days (null: none); {@code contact} their contact (null: none);
+      * {@code aliases} their aliases, sorted as names are compared; {@code clashing} whether their name
+      * or an alias is used as a name or alias on another sheet of the sheet's tree; {@code tags} the
+-     * person's tags, sorted (none: empty).
++     * person's tags, sorted (none: empty); {@code snapshots} their snapshot lines, oldest first, each
++     * as {@code <the day being left> <due-total>}.
+      */
+     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
+             String contact, List<String> aliases, boolean clashing, String origin,
+-            List<PersonRetirements.Retirement> retirements, List<String> tags) {
++            List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
+ 
+         /** The person with their holds: held when they have any. */
+         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
+                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
+                 Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+-                List<PersonRetirements.Retirement> retirements, List<String> tags) {
++                List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
+             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
+-                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags);
++                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags,
++                    snapshots);
+         }
+ 
+         /** A person with a retirement date set counts as retired, whatever the date. */
+@@ -155,7 +157,7 @@ public final class PersonController {
+             Rollup.audit(c, sheet, user, before);
+             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
+                     List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
+-                    List.of(), tags);
++                    List.of(), tags, List.of());
+         }
+     }
+ 
+@@ -1144,7 +1146,7 @@ public final class PersonController {
+                         rs.getObject(7, Integer.class), rs.getString(8), aliases,
+                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
+                         rs.getString(9), PersonRetirements.of(c, sheet, id),
+-                        ClaimController.readTags(rs.getString(10)));
++                        ClaimController.readTags(rs.getString(10)), PersonSnapshots.of(c, sheet, id));
+             }
+         }
+     }
+@@ -1240,6 +1242,7 @@ public final class PersonController {
+         var aliases = PersonAliases.bySheet(c, sheet);
+         var treeKeys = PersonAliases.treeKeys(c, sheet);
+         var retirements = PersonRetirements.bySheet(c, sheet);
++        var snapshots = PersonSnapshots.bySheet(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
+@@ -1256,7 +1259,8 @@ public final class PersonController {
+                             rs.getString(9), aliases.getOrDefault(id, List.of()),
+                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
+                             rs.getString(10), retirements.getOrDefault(id, List.of()),
+-                            ClaimController.readTags(rs.getString(11))));
++                            ClaimController.readTags(rs.getString(11)),
++                            snapshots.getOrDefault(id, List.of())));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonMerge.java b/src/main/java/net/officefloor/hq/app/PersonMerge.java
+index 32ffbe50..67b31721 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonMerge.java
++++ b/src/main/java/net/officefloor/hq/app/PersonMerge.java
+@@ -69,7 +69,7 @@ public final class PersonMerge {
+             combineStatements(c, sheet, id, sheet, intoId);
+             List<String> aliases = new ArrayList<>(PersonAliases.of(c, sheet, id));
+             for (String table : List.of("person_alias", "person_hold", "person_watch",
+-                    "person_grade", "grade_history", "retire_history", "person_retirement")) {
++                    "person_grade", "grade_history", "retire_history", "person_retirement", "person_snapshot")) {
+                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
+             }
+             execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, id);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonSnapshots.java b/src/main/java/net/officefloor/hq/app/PersonSnapshots.java
+new file mode 100644
+index 00000000..504eba70
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PersonSnapshots.java
+@@ -0,0 +1,61 @@
++package net.officefloor.hq.app;
++
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * A person's snapshot lines: one per SNAPSHOT written for them, oldest first, each as
++ * {@code <the day being left> <due-total>} (due-total {@code n/a} when they had none).
++ */
++final class PersonSnapshots {
++
++    private PersonSnapshots() {
++    }
++
++    /** Store one snapshot line for the person, for the day being left. */
++    static void record(Connection c, String sheet, long person, LocalDate day, BigDecimal dueTotal)
++            throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_snapshot (sheet_id, person_id, left_day, due_total) VALUES (?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, person);
++            ps.setDate(3, Date.valueOf(day));
++            ps.setBigDecimal(4, dueTotal);
++            ps.executeUpdate();
++        }
++    }
++
++    /** Every person's snapshot lines on the sheet, oldest first. */
++    static Map<Long, List<String>> bySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<String>> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, left_day, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(line(rs));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** One person's snapshot lines, oldest first. */
++    static List<String> of(Connection c, String sheet, long person) throws SQLException {
++        return bySheet(c, sheet).getOrDefault(person, List.of());
++    }
++
++    private static String line(ResultSet rs) throws SQLException {
++        BigDecimal due = rs.getBigDecimal(3);
++        return rs.getDate(2).toLocalDate() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonTransfer.java b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+index f610b622..8f1f3760 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonTransfer.java
++++ b/src/main/java/net/officefloor/hq/app/PersonTransfer.java
+@@ -122,7 +122,7 @@ public final class PersonTransfer {
+                 execute(c, "UPDATE person SET sheet_id = ?, version = version + 1, origin_sheet = ?, origin_name = name,"
+                         + " list_pos = (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?)"
+                         + " WHERE sheet_id = ? AND id = ?", to, sheet, to, sheet, id);
+-                for (String table : List.of("person_grade", "grade_history", "person_alias", "statement")) {
++                for (String table : List.of("person_grade", "grade_history", "person_alias", "statement", "person_snapshot")) {
+                     execute(c, "UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
+                 }
+                 moveClaims(c, sheet, to, id);
+@@ -146,7 +146,7 @@ public final class PersonTransfer {
+                             + " WHERE sheet_id = ? AND id = ?", into.id(), to, claim);
+                 }
+                 PersonMerge.combineStatements(c, sheet, id, to, into.id());
+-                for (String table : List.of("person_alias", "person_grade", "grade_history")) {
++                for (String table : List.of("person_alias", "person_grade", "grade_history", "person_snapshot")) {
+                     execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
+                 }
+                 execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, id);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 4540f52f..e85fe784 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -146,9 +146,13 @@ public final class Rollup {
+         audit(c, sheet, user, empty);
+     }
+ 
+-    /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}. */
+-    public static void auditSnapshot(String sheet, String user, Snapshot snapshot) {
+-        for (Figures f : snapshot.people().values()) {
++    /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}, each also
++     * stored as the person's snapshot line for {@code day} (the day being left). */
++    public static void auditSnapshot(Connection c, String sheet, String user, LocalDate day, Snapshot snapshot)
++            throws SQLException {
++        for (Map.Entry<Long, Figures> e : snapshot.people().entrySet()) {
++            Figures f = e.getValue();
++            PersonSnapshots.record(c, sheet, e.getKey(), day, f.dueTotal());
+             Audit.change("SNAPSHOT", sheet, user, "name=" + f.name(), "due-total=" + money(f.dueTotal()));
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 196b7367..6134c30c 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -162,7 +162,7 @@ public final class SheetController {
+             LocalDate was = today(c, id);
+             // the day being left: each person's due-total as it stood, before the change takes effect
+             if (!today.equals(was)) {
+-                Rollup.auditSnapshot(id, user, before);
++                Rollup.auditSnapshot(c, id, user, was, before);
+             }
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                 ps.setDate(1, Date.valueOf(today));
+diff --git a/src/main/resources/db/migration/V82__person_snapshot.sql b/src/main/resources/db/migration/V82__person_snapshot.sql
+new file mode 100644
+index 00000000..73b57ab8
+--- /dev/null
++++ b/src/main/resources/db/migration/V82__person_snapshot.sql
+@@ -0,0 +1,10 @@
++-- A person's snapshot lines: one per SNAPSHOT written for them when the sheet's today changes,
++-- with the day being left and their due-total as it stood then (null: n/a).
++CREATE TABLE person_snapshot (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    left_day  DATE         NOT NULL,
++    due_total DECIMAL(19, 2)
++);
++CREATE INDEX person_snapshot_person ON person_snapshot (sheet_id, person_id);
