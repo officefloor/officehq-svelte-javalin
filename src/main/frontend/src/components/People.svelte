@@ -64,6 +64,8 @@
   let gradeFrom = $state('');
   // The person's own terms in days; blank is none.
   let terms = $state('');
+  // The person's contact; blank is none.
+  let contact = $state('');
   let formError = $state('');
 
   // Every load of a sheet (including re-loading the same one) re-reads its people.
@@ -256,6 +258,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    contact = '';
     formError = '';
   }
 
@@ -266,6 +269,7 @@
     grade = gradeOf(p) ?? 'A';
     gradeFrom = '';
     terms = p.terms === null || p.terms === undefined ? '' : String(p.terms);
+    contact = p.contact ?? '';
     formError = '';
   }
 
@@ -297,9 +301,9 @@
     submitting = true;
     try {
       if (editingId === null) {
-        await addPerson(name, grade, days);
+        await addPerson(name, grade, days, contact.trim());
       } else {
-        await updatePerson(editingId, name, grade, from, days, editingVersion);
+        await updatePerson(editingId, name, grade, from, days, contact.trim(), editingVersion);
       }
       reset();
     } catch (e) {
@@ -309,11 +313,14 @@
         name = e.current.name;
         grade = gradeOf(e.current) ?? 'A';
         terms = e.current.terms === null ? '' : String(e.current.terms);
+        contact = e.current.contact ?? '';
         formError = 'Someone else has saved this person since you opened it. Open it again to edit.';
         return;
       }
       if (e instanceof HttpError && e.status === 409) {
-        refuse('That name is already in use on this sheet.');
+        const title = (e.body as { title?: string } | null)?.title ?? '';
+        refuse(/contact/i.test(title) ? 'That contact is already in use on this sheet.'
+          : 'That name is already in use on this sheet.');
         return;
       }
       refuse(editingId === null ? 'Could not add the person.' : 'Could not save the person.');
@@ -346,6 +353,9 @@
     </label>
     <label>Terms
       <input data-testid="person-form-terms" inputmode="numeric" placeholder="none" bind:value={terms} />
+    </label>
+    <label>Contact
+      <input data-testid="person-form-contact" placeholder="none" bind:value={contact} />
     </label>
     {#if editingId !== null}
       <label>Grade from
