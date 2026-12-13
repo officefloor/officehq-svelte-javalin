@@ -1,0 +1,72 @@
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index f5f5c737..04a3a985 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { getJson, postJson } from '../api/http';
+-  import { cents, dueCents, formatCents } from '../money';
++  import { cents, formatCents } from '../money';
++  import { session } from '../session.svelte';
+ 
+   /** A member: a person (personId) or another pool (pool, its name). */
+   type Member = { personId: number | null; pool: string | null; name: string; share: string; retired: boolean };
+@@ -15,7 +16,7 @@
+   }: {
+     sheet: string;
+     /** The sheet's people (retired included): the ones a member is chosen from. */
+-    people: { id: number; name: string; retiredFrom: string | null }[];
++    people: { id: number; name: string; retiredFrom: string | null; holds?: { from: string; to: string | null }[] }[];
+     /** The sheet's pot ('' when none). */
+     pot: string;
+     /** Goes up when the pools must be read again (a merge moved their members). */
+@@ -60,6 +61,24 @@
+     return p ? p.retiredFrom !== null : m.retired;
+   }
+ 
++  /** Whether a member is a person with a hold in force on the sheet's today (never a pool). */
++  function heldToday(m: Member): boolean {
++    if (m.pool !== null) return false;
++    const p = people.find((x) => x.id === m.personId);
++    const today = session.today;
++    return (p?.holds ?? []).some((h) => h.from <= today && (h.to === null || today <= h.to));
++  }
++
++  /** Whole cents times a share over the shares with a cut (all in cents), half to even. */
++  function spreadCents(potCents: number, share: number, over: number): number {
++    const product = BigInt(potCents) * BigInt(share);
++    const den = BigInt(over);
++    const whole = product / den;
++    const rest = (product % den) * 2n;
++    const up = rest > den || (rest === den && whole % 2n === 1n);
++    return Number(up ? whole + 1n : whole);
++  }
++
+   function totalCents(pool: Pool): number {
+     return pool.members.reduce((sum, m) => sum + (retired(m) ? 0 : cents(m.share)), 0);
+   }
+@@ -109,17 +128,20 @@
+ 
+   /**
+    * Each member's cut in cents, by member key, or null when the pool is unbalanced: the pot times
+-   * the share over 100, half to even (0 for a retired member), with the remainder going to the
+-   * member with the largest share, the earliest added on a tie.
++   * the share over the shares of the members with a cut, half to even (0 for a retired member or
++   * one held on the sheet's today), with the remainder going to the member with a cut with the
++   * largest share, the earliest added on a tie (every cut 0 when no member has one).
+    */
+   function cuts(pool: Pool, potCents: number): Map<string, number> | null {
+     if (totalCents(pool) !== 10000) return null;
+     const out = new Map<string, number>();
++    const shareOf = (m: Member): number => (retired(m) || heldToday(m) ? 0 : cents(m.share));
++    const over = pool.members.reduce((sum, m) => sum + shareOf(m), 0);
+     let sum = 0;
+     let largest: Member | null = null;
+     for (const m of pool.members) {
+-      const share = retired(m) ? 0 : cents(m.share);
+-      const cut = share === 0 ? 0 : dueCents(potCents, m.share);
++      const share = shareOf(m);
++      const cut = share === 0 ? 0 : spreadCents(potCents, share, over);
+       out.set(key(m), cut);
+       sum += cut;
+       if (share > 0 && (largest === null || share > cents(largest.share))) largest = m;
