@@ -2,7 +2,8 @@
   import { getJson, HttpError, postJson, putJson } from '../api/http';
   import { cents, dueCents, formatCents } from '../money';
   import Claims, { counts, type Claim } from './Claims.svelte';
-  import Rates, { type Rate } from './Rates.svelte';
+  import Rates, { rateOn, type Rate } from './Rates.svelte';
+  import { session } from '../session.svelte';
 
   type Person = { id: number; name: string; grade: string; claims: Claim[] };
 
@@ -25,13 +26,13 @@
 
   const claimedTotal = $derived(people.reduce((sum, p) => sum + claimed(p), 0));
 
-  /** Each grade's rate; a grade with none is absent, and its due shows n/a. */
-  const rateOf = $derived(new Map(rates.map((r) => [r.grade, r.rate])));
-
-  /** A person's due-total in cents: their claimed times their grade's rate, or null with no rate. */
+  /**
+   * A person's due-total in cents: their claimed times their grade's rate in force on the sheet's
+   * today, or null when no rate is in force.
+   */
   function dueTotal(person: Person): number | null {
-    const rate = rateOf.get(person.grade);
-    return rate === undefined ? null : dueCents(claimed(person), rate);
+    const rate = rateOn(rates, person.grade, session.today);
+    return rate === null ? null : dueCents(claimed(person), rate);
   }
 
   function showDue(due: number | null): string {
@@ -148,7 +149,7 @@
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
-          <Claims {sheet} personId={person.id} claims={person.claims} rate={rateOf.get(person.grade) ?? null} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>

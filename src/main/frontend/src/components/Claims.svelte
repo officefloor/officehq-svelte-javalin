@@ -13,7 +13,10 @@
     return claim.status === 'OPEN' || claim.status === 'SETTLED';
   }
 
-  /** A claim's due in cents: the figure fixed at settling, else its amount at the rate (null with none). */
+  /**
+   * A claim's due in cents: the figure fixed at settling, else its amount at the rate in force on
+   * its date (null with none).
+   */
   export function claimDueCents(claim: Claim, rate: string | null): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
     return rate === null ? null : dueCents(cents(claim.amount), rate);
@@ -28,19 +31,19 @@
     sheet,
     personId,
     claims,
-    rate,
+    rateFor,
     onsaved,
   }: {
     sheet: string;
     personId: number;
     claims: Claim[];
-    /** The rate for the person's grade, or null when the grade has none (due shows n/a). */
-    rate: string | null;
+    /** The person's grade rate in force on a date, or null when none applies (due shows n/a). */
+    rateFor: (date: string) => string | null;
     onsaved: (claim: Claim) => void;
   } = $props();
 
   function due(claim: Claim): string {
-    const due = claimDueCents(claim, rate);
+    const due = claimDueCents(claim, rateFor(claim.date));
     return due === null ? 'n/a' : formatCents(due);
   }
 

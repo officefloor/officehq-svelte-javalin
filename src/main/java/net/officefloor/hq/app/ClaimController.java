@@ -149,11 +149,10 @@ public final class ClaimController {
             SheetController.ensure(c, sheet, user);
             Claim current;
             String person;
-            BigDecimal rate;
+            String grade;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
-                            + " cl.settled_due, r.rate FROM claim cl JOIN person p ON p.id = cl.person_id"
-                            + " LEFT JOIN grade_rate r ON r.sheet_id = cl.sheet_id AND r.grade = p.grade"
+                            + " cl.settled_due, p.grade FROM claim cl JOIN person p ON p.id = cl.person_id"
                             + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
                 ps.setLong(1, id);
                 ps.setString(2, sheet);
@@ -165,7 +164,7 @@ public final class ClaimController {
                             rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
                             rs.getObject(7, Integer.class), money(rs.getBigDecimal(8)));
                     person = rs.getString(6);
-                    rate = rs.getBigDecimal(9);
+                    grade = rs.getString(9);
                 }
             }
             if (!action.from.contains(current.status())) {
@@ -186,8 +185,12 @@ public final class ClaimController {
                 case VOID -> null;
                 case SETTLE -> current.number();
             };
-            // settling fixes the due at the figure it has now; it is null when the grade has no rate
-            BigDecimal settledDue = action == Action.SETTLE && rate != null
+            // settling fixes the due at the figure it has now (at the grade's rate in force on the
+            // claim's date); it is null when no rate applies
+            BigDecimal rate = action == Action.SETTLE
+                    ? RateController.rateOn(c, sheet, grade, LocalDate.parse(current.date()))
+                    : null;
+            BigDecimal settledDue = rate != null
                     ? new BigDecimal(current.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
                             RoundingMode.HALF_UP)
                     : null;

@@ -4,19 +4,24 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The sheet's rate for each grade: a percent with two decimals, set through the rate form. A grade
- * without a rate is simply absent from the list. A claim's due (its amount times its person's grade
- * rate, divided by 100, rounded half up to cents) is worked out on screen from these rates,
- * except a settled claim's, which is fixed when it is settled (see ClaimController).
+ * The sheet's rates for each grade: a percent with two decimals, set through the rate form, each
+ * with an optional from-date (none: in force from the beginning of time). A claim uses the rate of
+ * its person's grade whose from-date is the latest on or before the claim's date; with none, its
+ * due is n/a. A claim's due (its amount times that rate, divided by 100, rounded half up to cents)
+ * is worked out on screen from these rates, except a settled claim's, which is fixed when it is
+ * settled (see ClaimController). Setting a rate for a grade and from-date already set replaces it.
  */
 public final class RateController {
 
@@ -26,11 +31,11 @@ public final class RateController {
     private RateController() {
     }
 
-    public record RateForm(String grade, String rate) {
+    public record RateForm(String grade, String rate, String from) {
     }
 
-    /** A grade's rate as the screen shows it: two decimals. */
-    public record Rate(String grade, String rate) {
+    /** A grade's rate as the screen shows it: two decimals, and its from-date (null: from the start). */
+    public record Rate(String grade, String rate, String from) {
     }
 
     public static void list(Context ctx) throws SQLException {
@@ -48,14 +53,27 @@ public final class RateController {
         Rate rate = validate(ctx.bodyAsClass(RateForm.class));
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
+            Date from = rate.from() == null ? null : Date.valueOf(rate.from());
             try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO grade_rate (sheet_id, grade, rate) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
+                    "DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, rate.grade());
+                ps.setDate(3, from);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO grade_rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, rate.grade());
                 ps.setBigDecimal(3, new BigDecimal(rate.rate()));
+                ps.setDate(4, from);
                 ps.executeUpdate();
             }
-            Audit.change("RATE_SET", sheet, user, "grade=" + rate.grade(), "rate=" + rate.rate());
+            List<String> fields = new ArrayList<>(List.of("grade=" + rate.grade(), "rate=" + rate.rate()));
+            if (rate.from() != null) {
+                fields.add("from=" + rate.from());
+            }
+            Audit.change("RATE_SET", sheet, user, fields.toArray(String[]::new));
             ctx.json(rates(c, sheet));
         });
     }
@@ -69,21 +87,47 @@ public final class RateController {
         if (!PCT.matcher(rate).matches()) {
             throw new BadRequestResponse("A rate is a percent of 0.00 or more with up to two decimals");
         }
-        return new Rate(grade, new BigDecimal(rate).setScale(2).toPlainString());
+        String fromText = form.from() == null ? "" : form.from().trim();
+        String from = null;
+        if (!fromText.isEmpty()) {
+            try {
+                from = LocalDate.parse(fromText).toString();
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
+            }
+        }
+        return new Rate(grade, new BigDecimal(rate).setScale(2).toPlainString(), from);
     }
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, rate FROM grade_rate WHERE sheet_id = ? ORDER BY grade")) {
+                "SELECT grade, rate, from_date FROM grade_rate WHERE sheet_id = ?"
+                        + " ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString()));
+                    Date from = rs.getDate(3);
+                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            from == null ? null : from.toLocalDate().toString()));
                 }
             }
         }
         return out;
+    }
+
+    /** The rate for a grade in force on a date (the latest from-date on or before it), or null. */
+    static BigDecimal rateOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT rate FROM grade_rate WHERE sheet_id = ? AND grade = ?"
+                        + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
     }
 
     private static String sheetId(Context ctx) {
