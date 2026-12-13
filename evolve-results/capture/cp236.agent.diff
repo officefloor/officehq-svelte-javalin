@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/claims.svelte.ts b/src/main/frontend/src/claims.svelte.ts
+index 854f2b5f..b36df564 100644
+--- a/src/main/frontend/src/claims.svelte.ts
++++ b/src/main/frontend/src/claims.svelte.ts
+@@ -204,11 +204,14 @@ export async function settlePartClaim(id: number, amount: string): Promise<Claim
+   return res.split;
+ }
+ 
+-/** Whether a claim is deferred: OPEN and deferred to a date after the sheet's today. Until the sheet's
+- *  today reaches that date it counts in no total, is not overdue, cannot be settled and is left unbound
+- *  by a statement; from that day on it is an OPEN claim like any other. */
++/** Whether a claim is deferred: OPEN (or SETTLED while a statement bound it), deferred to a date after
++ *  the sheet's today, and not bound by a statement. Until the sheet's today reaches that date it counts in
++ *  no total, is not overdue, cannot be settled and is left unbound by a statement; from that day on it is
++ *  an OPEN claim like any other. A claim a statement binds stays in the totals and can be settled: its
++ *  deferral takes effect only once the binding ends (the statement is cancelled, or the next statement
++ *  leaves it unbound). */
+ export function isDeferred(c: Claim): boolean {
+-  return c.status === 'OPEN' && c.deferredUntil !== null && c.deferredUntil > figureDay();
++  return (c.status === 'OPEN' || c.status === 'SETTLED') && !c.stated && c.deferredUntil !== null && c.deferredUntil > figureDay();
+ }
+ 
+ /** Defers an OPEN claim to `until` (yyyy-mm-dd), a date after the sheet's today; the store refuses a
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 4b7683b5..5e3014da 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1524,7 +1524,7 @@
+             <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button></td>
+           <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+           <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+-          <td><span data-testid="claim-deferred">{c.deferredUntil !== null && c.deferredUntil > figureDay() ? 'yes' : 'no'}</span>
++          <td><span data-testid="claim-deferred">{!c.stated && c.deferredUntil !== null && c.deferredUntil > figureDay() ? 'yes' : 'no'}</span>
+             <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></td>
+           <td><span data-testid="claim-proofs">{c.proofs}</span>
+             {#each PROOF_KINDS as k (k)}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f0a30ff3..12528891 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1249,7 +1249,9 @@ public final class ClaimController {
+     /**
+      * Defers an OPEN claim (not in a closed period) to {@code until}, a date after the sheet's today,
+      * inside the caller's transaction: until the sheet's today reaches that date it counts in no
+-     * total, is not overdue, cannot be settled and is left unbound by a statement. Writes
++     * total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement
++     * binds stays in the totals and can be settled while bound: its deferral takes effect only once the
++     * binding ends (the statement is cancelled, or the next one leaves it unbound). Writes
+      * CLAIM_DEFERRED and the rollup.
+      */
+     private static Map<String, Object> defer(Connection c, String sheet, String user, long claimId, LocalDate until)
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 907849d5..ac5a8c8c 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -868,12 +868,13 @@ public final class PersonController {
+ 
+     /**
+      * Whether a claim as it stood counted at the end of {@code date}, as {@link Rollup#COUNTS} decides
+-     * it with that date for the sheet's today: never while deferred past it; SETTLED, OPEN or PENDING bound by a
++     * it with that date for the sheet's today: never while deferred past it (and not bound by a statement); SETTLED, OPEN or PENDING bound by a
+      * statement, and other OPEN or PENDING ones not of a retired person (a hold leaves it counting).
+      */
+     private static boolean countsAsOf(History.Claim cl, LocalDate date, boolean retired) {
+         String status = cl.status();
+-        if ("OPEN".equals(status) && cl.deferredUntil() != null && cl.deferredUntil().isAfter(date)) {
++        if (("OPEN".equals(status) || "SETTLED".equals(status)) && !cl.stated() && cl.deferredUntil() != null
++                && cl.deferredUntil().isAfter(date)) {
+             return false;
+         }
+         if ("SETTLED".equals(status) || (("OPEN".equals(status) || "PENDING".equals(status)) && cl.stated())) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index e323f2ee..c79cdb9f 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -28,10 +28,12 @@ public final class Rollup {
+     }
+ 
+     /**
+-     * Whether claim {@code cl} is deferred: OPEN and deferred to a date after the sheet's today (the
+-     * real date when the sheet has none set). Declared before {@link #COUNTS}, which uses it.
++     * Whether claim {@code cl} is deferred: OPEN (or SETTLED while a statement bound it) and deferred to a
++     * date after the sheet's today (the real date when the sheet has none set), and not bound by a statement:
++     * a deferral takes effect only once the binding ends (the statement is cancelled, or the next one leaves
++     * the claim unbound). Declared before {@link #COUNTS}, which uses it.
+      */
+-    static final String DEFERRED_SQL = "(cl.status = 'OPEN' AND cl.deferred_until IS NOT NULL "
++    static final String DEFERRED_SQL = "(cl.status IN ('OPEN', 'SETTLED') AND NOT cl.stated AND cl.deferred_until IS NOT NULL "
+             + "AND cl.deferred_until > COALESCE((SELECT s.today FROM sheet s WHERE s.id = cl.sheet_id), CURRENT_DATE))";
+ 
+     /**
