@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "103a05213a01740bd0dd7ebd56f221994f9734bc",
+  "reset_sha": "",
+  "preagent_sha": "c1785bf250c0f6ed6e71551dc247ba1f981a5849",
+  "prev_sha": "c1785bf250c0f6ed6e71551dc247ba1f981a5849",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3559694,
+    "input_tokens": 14,
+    "output_tokens": 4645,
+    "cache_read_tokens": 162187,
+    "cache_creation_tokens": 28822,
+    "num_turns": 7,
+    "duration_ms": 75997,
+    "duration_api_ms": 45564,
+    "model": "claude-opus-5-5",
+    "session_id": "1fcf7199-9d42-4ac3-a2b2-54c1fe2cdd2d",
+    "stop_reason": "success",
+    "result_text": "I added sign-in and sheet loading, and the acceptance test passes when run with `bin/e2e`.\n\n**How it works on screen**\n- At `/` you type a name and press Sign in. Your name then shows on the screen. A blank name is refused with an error message.\n- After signing in, you type a sheet id and press Load. The id shows as the active sheet. A sheet id that has never been used starts an empty sheet, which shows \"Nothing here yet.\" Loading the same id again reads it back from the store.\n\n**What changed**\n- **Stored data:** a new `sheet` table (`src/main/resources/db/migration/V1__sheet.sql`). It records each sheet id the first time it's loaded and who loaded it, so later features can store their data per sheet.\n- **Server:** two endpoints registered in `Application`:\n  - `POST /api/signin` (`SessionController`): takes a name and refuses an empty one.\n  - `GET /api/sheets/{id}` (`SheetController`): loads a sheet and creates it if it's new. It requires a signed-in user.\n- **Front end:**\n  - `session.svelte.ts` holds the signed-in user and the active sheet.\n  - `api/http.ts` now sends the user's name with every request in an `X-User` header.\n  - `pages/Home.svelte` has the sign-in and sheet forms. Each form has its own error element, which clears when the field is edited or the form is submitted again.\n\nThe sign-in only lasts as long as the page is open: refreshing the browser signs you out. Also, the server takes the `X-User` header on trust, which matches \"no password\" but means any request can claim to be any user.\n\nNo audit records are written, because the test doesn't expect any for this change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3559694,
+        "num_turns": 7,
+        "duration_ms": 75997,
+        "duration_api_ms": 45564,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,212 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 2db5d7ab..7725963b 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,9 +1,13 @@
+-// The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+-// of a silent `if (res.ok)` that leaves the UI showing stale data.
+-async function send<T>(path: string, init?: RequestInit): Promise<T> {
+-  const res = await fetch(path, init);
++// The app's fetch surface. A non-2xx REJECTS, so callers surface the failure instead of a silent
++// `if (res.ok)` that leaves the UI showing stale data. The signed-in name travels as X-User.
++import { session } from '../session.svelte';
++
++async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
++  const headers = new Headers(init.headers);
++  if (session.user) headers.set('X-User', session.user);
++  const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+-    throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
++    throw new Error(`${init.method ?? 'GET'} ${path} -> ${res.status}`);
+   }
+   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+ }
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index c17bc8a5..fd7afa70 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1 +1,65 @@
+-<p data-testid="home-empty">Nothing here yet.</p>
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { getJson, postJson } from '../api/http';
++
++  let name = $state('');
++  let signinError = $state('');
++  let sheetInput = $state('');
++  let sheetError = $state('');
++  let loading = $state(false);
++
++  async function signIn(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    signinError = '';
++    try {
++      const res = await postJson<{ name: string }>('/api/signin', { name });
++      session.user = res.name;
++      session.sheet = null;
++    } catch {
++      signinError = 'Type a name to sign in.';
++    }
++  }
++
++  async function loadSheet(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    sheetError = '';
++    const id = sheetInput.trim();
++    if (!id) {
++      sheetError = 'Type a sheet id.';
++      return;
++    }
++    loading = true;
++    session.sheet = null;
++    try {
++      const res = await getJson<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}`);
++      session.sheet = res.id;
++    } catch {
++      sheetError = 'The sheet could not be loaded.';
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++{#if !session.user}
++  <form data-testid="signin-form" onsubmit={signIn}>
++    <label>Name <input data-testid="signin-name" bind:value={name} oninput={() => (signinError = '')} /></label>
++    <button type="submit" data-testid="signin-submit">Sign in</button>
++    {#if signinError}<p data-testid="signin-error" role="alert">{signinError}</p>{/if}
++  </form>
++{:else}
++  <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
++  <form data-testid="sheet-form" onsubmit={loadSheet}>
++    <label>Sheet <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
++    <button type="submit" data-testid="sheet-load" disabled={loading}>Load</button>
++    {#if sheetError}<p data-testid="sheet-error" role="alert">{sheetError}</p>{/if}
++  </form>
++  {#if session.sheet}
++    <section data-testid="sheet">
++      <h2>Sheet <span data-testid="sheet-current-id">{session.sheet}</span></h2>
++      <p data-testid="home-empty">Nothing here yet.</p>
++    </section>
++  {:else}
++    <p data-testid="sheet-none">No sheet loaded.</p>
++  {/if}
++{/if}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+new file mode 100644
+index 00000000..a423c20d
+--- /dev/null
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -0,0 +1,2 @@
++// The signed-in user and the active sheet, shared across the app.
++export const session = $state<{ user: string | null; sheet: string | null }>({ user: null, sheet: null });
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 42cae433..d0419e6b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -34,6 +34,8 @@ public class Application {
+             config.routes.get("/actuator/health", Application::health);
+ 
+             // REST endpoints.
++            config.routes.post("/api/signin", SessionController::signIn);
++            config.routes.get("/api/sheets/{id}", SheetController::load);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SessionController.java b/src/main/java/net/officefloor/hq/app/SessionController.java
+new file mode 100644
+index 00000000..b3be590e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SessionController.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.util.Map;
++
++/** Sign-in by name (no password). The client then sends the name as the X-User header. */
++public final class SessionController {
++
++    private SessionController() {
++    }
++
++    public record SignIn(String name) {
++    }
++
++    public static void signIn(Context ctx) {
++        SignIn body = ctx.bodyAsClass(SignIn.class);
++        String name = body == null || body.name() == null ? "" : body.name().trim();
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("A name is required");
++        }
++        ctx.json(Map.of("name", name));
++    }
++
++    /** The signed-in user of a request, or 400 when there is none. */
++    public static String user(Context ctx) {
++        String user = ctx.header("X-User");
++        if (user == null || user.isBlank()) {
++            throw new BadRequestResponse("Not signed in");
++        }
++        return user.trim();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+new file mode 100644
+index 00000000..c8185e48
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.Map;
++
++/** Loading a sheet by id: an id never used before starts an empty sheet. */
++public final class SheetController {
++
++    private SheetController() {
++    }
++
++    public static void load(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ?")) {
++                ps.setString(1, id);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        try (PreparedStatement ins = c.prepareStatement(
++                                "MERGE INTO sheet (id, created_by) KEY (id) VALUES (?, ?)")) {
++                            ins.setString(1, id);
++                            ins.setString(2, user);
++                            ins.executeUpdate();
++                        }
++                    }
++                }
++            }
++        }
++        ctx.json(Map.of("id", id));
++    }
++}
+diff --git a/src/main/resources/db/migration/V1__sheet.sql b/src/main/resources/db/migration/V1__sheet.sql
+new file mode 100644
+index 00000000..91346da3
+--- /dev/null
++++ b/src/main/resources/db/migration/V1__sheet.sql
+@@ -0,0 +1,6 @@
++-- A sheet: everything else in the app is kept per sheet, keyed by its id.
++CREATE TABLE sheet (
++    id         VARCHAR(200) PRIMARY KEY,
++    created_by VARCHAR(200) NOT NULL,
++    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
