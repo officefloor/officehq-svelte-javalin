@@ -74,6 +74,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/people/grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/people/retire", PersonController::bulkRetire);
+            config.routes.post("/api/sheets/{id}/people/hold", PersonController::bulkHold);
             config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
@@ -163,7 +164,7 @@ public class Application {
         }).start(port);
     }
 
-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate", "periods/generate");
+    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire", "people/hold", "plans/generate", "periods/generate");
 
     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {

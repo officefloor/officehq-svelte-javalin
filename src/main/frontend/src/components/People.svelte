@@ -5,7 +5,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, selectedPeople, bulkGrade, bulkRetire, gradeOf, gradeNow, type Grade, type Person,
+    people, view, SORT_KEYS, loadPeople, liveClaims, claimedClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, selectedPeople, bulkGrade, bulkRetire, bulkHold, gradeOf, gradeNow, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid } from '../claims.svelte';
   import { voidReasons } from '../voidReasons.svelte';
@@ -186,6 +186,10 @@
     bulkRetireDate = '';
     bulkRetired = null;
     bulkRetireError = '';
+    bulkHoldFrom = '';
+    bulkHoldTo = '';
+    bulkHeld = null;
+    bulkHoldError = '';
     // The sheet shows as loaded once its people and claims are on screen (until then, the one before).
     const load = session.loadCount;
     Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet)])
@@ -364,6 +368,39 @@
       bulkRetireError = 'Could not retire the selected people.';
     } finally {
       bulkRetiring = false;
+    }
+  }
+
+  // The bulk hold: the selected people are held from the from-date (blank: the sheet's today) to the
+  // optional to-date; the last count is gone while one runs.
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let bulkHeld = $state<number | null>(null);
+  let bulkHoldError = $state('');
+  let bulkHolding = false;
+
+  async function holdSelected(): Promise<void> {
+    if (bulkHolding) return;
+    bulkHeld = null;
+    bulkHoldError = '';
+    const from = bulkHoldFrom.trim();
+    const to = bulkHoldTo.trim();
+    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      bulkHoldError = 'Type the dates as yyyy-mm-dd.';
+      return;
+    }
+    const ids = shown.filter((p) => selectedPeople.has(p.id)).map((p) => p.id);
+    if (ids.length === 0) {
+      bulkHoldError = 'Select at least one person.';
+      return;
+    }
+    bulkHolding = true;
+    try {
+      bulkHeld = await bulkHold(ids, from, to);
+    } catch {
+      bulkHoldError = 'Could not hold the selected people.';
+    } finally {
+      bulkHolding = false;
     }
   }
 
@@ -764,6 +801,14 @@
     <button type="button" data-testid="bulk-retire" onclick={retireSelected}>Retire selected ({selectedPeople.size})</button>
     {#if bulkRetired !== null}Retired <strong data-testid="bulk-retired">{bulkRetired}</strong>{/if}
     {#if bulkRetireError}<span data-testid="person-error" role="alert">{bulkRetireError}</span>{/if}
+  </p>
+
+  <p oninput={() => (bulkHoldError = '')}>
+    <label>Hold from <input data-testid="bulk-hold-from" placeholder="today" bind:value={bulkHoldFrom} /></label>
+    <label>to <input data-testid="bulk-hold-to" placeholder="no end" bind:value={bulkHoldTo} /></label>
+    <button type="button" data-testid="bulk-hold" onclick={holdSelected}>Hold selected ({selectedPeople.size})</button>
+    {#if bulkHeld !== null}Held <strong data-testid="bulk-held">{bulkHeld}</strong>{/if}
+    {#if bulkHoldError}<span data-testid="person-error" role="alert">{bulkHoldError}</span>{/if}
   </p>
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>

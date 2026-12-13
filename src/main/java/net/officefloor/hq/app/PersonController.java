@@ -1406,6 +1406,87 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/hold {ids, from, to} — holds the selected people together from the
+     * from-date (blank: the sheet's today) to the optional to-date. Each, in list order, is held exactly
+     * as the row's hold does (the hold added, PERSON_HELD and the rollup lines). An empty selection, an
+     * unknown person, a bad date or a to-date before the from-date refuses the whole change before
+     * anything is written; a viewer's is refused for every person. Answers {held}, the number held.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String fromText = text(body.get("from"));
+        String toText = text(body.get("to"));
+        LocalDate fromDate = fromText.isEmpty() ? null : date(fromText);
+        LocalDate to = toText.isEmpty() ? null : date(toText);
+        java.util.TreeSet<Long> ids = new java.util.TreeSet<>();
+        if (body.get("ids") instanceof List<?> list) {
+            for (Object o : list) {
+                try {
+                    ids.add(o instanceof Number n ? n.longValue() : Long.parseLong(text(o)));
+                } catch (NumberFormatException e) {
+                    throw new BadRequestResponse("No such person");
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            throw new BadRequestResponse("Select at least one person");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                for (long personId : ids) {
+                    if (find(c, sheet, personId) == null) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                }
+                LocalDate from = fromDate == null ? SheetController.today(c, sheet) : fromDate;
+                if (to != null && to.isBefore(from)) {
+                    throw new BadRequestResponse("A hold cannot end before it starts");
+                }
+                // A viewer may change nothing: every selected person is refused, and nothing is written.
+                if (SettingsController.isViewer(c, sheet, user)) {
+                    c.rollback();
+                    ctx.json(Map.of("held", 0));
+                    return;
+                }
+                List<Long> ordered = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY " + LIST_ORDER)) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (ids.contains(rs.getLong(1))) {
+                                ordered.add(rs.getLong(1));
+                            }
+                        }
+                    }
+                }
+                for (long personId : ordered) {
+                    Rollup.Snapshot before = Rollup.before(c, sheet);
+                    Map<String, Object> current = find(c, sheet, personId);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, personId);
+                        ps.setDate(3, Date.valueOf(from));
+                        ps.setDate(4, to == null ? null : Date.valueOf(to));
+                        ps.executeUpdate();
+                    }
+                    Audit.change("PERSON_HELD", sheet, user, "name=" + current.get("name"), "from=" + from);
+                    Rollup.audit(c, sheet, user, before);
+                }
+                c.commit();
+                ctx.json(Map.of("held", ordered.size()));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/people/{personId}/hold {from, to} — adds a hold to the person from the
      * from-date (blank: the sheet's today) to the optional to-date, both inclusive. Their OPEN claims
      * dated within it, unless bound by a statement, count in no live total. A to-date before the

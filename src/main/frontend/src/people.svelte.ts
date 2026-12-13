@@ -422,3 +422,16 @@ export async function bulkRetire(ids: number[], date: string): Promise<number> {
   }
   return r.retired;
 }
+
+/** Holds the selected people from `from` (blank: the sheet's today) to `to` (blank: no end)
+ *  together, each in list order as the row's hold would. One change: a refusal writes nothing.
+ *  Answers how many were held; the selection is cleared and the people re-read. */
+export async function bulkHold(ids: number[], from: string, to: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ held: number }>(`${base(sheet)}/hold`, { ids, from, to }, session.user);
+  if (session.sheet === sheet) {
+    selectedPeople.clear();
+    await loadPeople(sheet);
+  }
+  return r.held;
+}
