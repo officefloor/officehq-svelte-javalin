@@ -44,6 +44,8 @@
   let graceDays = $state('');
   let escalateAfter = $state('');
   let reviewSla = $state('');
+  let scoreMid = $state('');
+  let scoreHigh = $state('');
   // The month (1 to 12) the fiscal year starts in; not dated.
   let fiscalStartMonth = $state('');
   // The entry date: blank means off (a new claim without a date takes the sheet's today).
@@ -71,7 +73,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -153,6 +155,14 @@
   $effect(() => {
     const inForce = settings.reviewSla;
     if (!touched.reviewSla) reviewSla = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.scoreMid;
+    if (!touched.scoreMid) scoreMid = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.scoreHigh;
+    if (!touched.scoreHigh) scoreHigh = inForce;
   });
   $effect(() => {
     const inForce = settings.fiscalStartMonth;
@@ -428,6 +438,22 @@
       }
       values.reviewSla = value;
     }
+    if (touched.scoreMid) {
+      const value = scoreMid.trim();
+      if (value && !/^-?\d{1,9}$/.test(value)) {
+        settingsError = 'The mid score threshold must be a whole number.';
+        return;
+      }
+      values.scoreMid = value;
+    }
+    if (touched.scoreHigh) {
+      const value = scoreHigh.trim();
+      if (value && !/^-?\d{1,9}$/.test(value)) {
+        settingsError = 'The high score threshold must be a whole number.';
+        return;
+      }
+      values.scoreHigh = value;
+    }
     if (touched.fiscalStartMonth) {
       const value = fiscalStartMonth.trim();
       if (value && !(/^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 12)) {
@@ -497,7 +523,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, scoreMid: false, scoreHigh: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -664,6 +690,16 @@
         onfocus={() => (touched.reviewSla = true)} oninput={() => (touched.reviewSla = true)} />
     </label>
     <span>In force: <strong data-testid="setting-review-sla-current">{settings.reviewSla}</strong></span>
+    <label>Mid score threshold
+      <input data-testid="setting-score-mid" inputmode="numeric" placeholder="none" bind:value={scoreMid}
+        onfocus={() => (touched.scoreMid = true)} oninput={() => (touched.scoreMid = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-score-mid-current">{settings.scoreMid}</strong></span>
+    <label>High score threshold
+      <input data-testid="setting-score-high" inputmode="numeric" placeholder="none" bind:value={scoreHigh}
+        onfocus={() => (touched.scoreHigh = true)} oninput={() => (touched.scoreHigh = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-score-high-current">{settings.scoreHigh}</strong></span>
     <label>Fiscal year start month
       <input data-testid="setting-fiscal-start-month" inputmode="numeric" placeholder="1" bind:value={fiscalStartMonth}
         onfocus={() => (touched.fiscalStartMonth = true)} oninput={() => (touched.fiscalStartMonth = true)} />

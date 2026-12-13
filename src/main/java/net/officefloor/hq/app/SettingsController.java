@@ -118,6 +118,10 @@ public final class SettingsController {
         m.put("escalateAfter", escalate == null ? "" : escalate.toString());
         Integer reviewSla = reviewSla(c, sheet);
         m.put("reviewSla", reviewSla == null ? "" : reviewSla.toString());
+        Integer scoreMid = scoreThreshold(c, sheet, "score_mid");
+        m.put("scoreMid", scoreMid == null ? "" : scoreMid.toString());
+        Integer scoreHigh = scoreThreshold(c, sheet, "score_high");
+        m.put("scoreHigh", scoreHigh == null ? "" : scoreHigh.toString());
         m.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
         LocalDate entry = entryDate(c, sheet);
         m.put("entryDate", entry == null ? "" : entry.toString());
@@ -234,7 +238,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, clerk-limit-A?, clerk-limit-B?, clerk-limit-C?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, escalateAfter?, reviewSla?, scoreMid?, scoreHigh?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -250,6 +254,10 @@ public final class SettingsController {
         boolean setGrace = body.containsKey("graceDays");
         boolean setEscalate = body.containsKey("escalateAfter");
         boolean setReviewSla = body.containsKey("reviewSla");
+        boolean setScoreMid = body.containsKey("scoreMid");
+        boolean setScoreHigh = body.containsKey("scoreHigh");
+        Integer scoreMid = setScoreMid ? wholeNumber(body.get("scoreMid"), "The mid score threshold") : null;
+        Integer scoreHigh = setScoreHigh ? wholeNumber(body.get("scoreHigh"), "The high score threshold") : null;
         boolean setFiscal = body.containsKey("fiscalStartMonth");
         int fiscal = 1;
         if (setFiscal) {
@@ -520,6 +528,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=review-sla", "value=" + (reviewSla == null ? "" : reviewSla));
             }
+            if (setScoreMid) {
+                // The score thresholds only band each person's score; they move no figure.
+                saveScoreThreshold(c, sheet, "score_mid", scoreMid);
+                Audit.change("SETTING_CHANGED", sheet, by, "key=score-mid", "value=" + (scoreMid == null ? "" : scoreMid));
+            }
+            if (setScoreHigh) {
+                saveScoreThreshold(c, sheet, "score_high", scoreHigh);
+                Audit.change("SETTING_CHANGED", sheet, by, "key=score-high", "value=" + (scoreHigh == null ? "" : scoreHigh));
+            }
             if (setFiscal) {
                 // The fiscal year start month only names fiscal years; it moves no figure.
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
@@ -703,6 +720,44 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getInt(1) >= 1 ? rs.getInt(1) : 1;
+            }
+        }
+    }
+
+    /** A whole-number setting from the body, or null when blank; refuses anything else. */
+    private static Integer wholeNumber(Object value, String what) {
+        String text = text(value);
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (!text.matches("-?\\d{1,9}")) {
+            throw new BadRequestResponse(what + " must be a whole number");
+        }
+        return Integer.parseInt(text);
+    }
+
+    private static void saveScoreThreshold(Connection c, String sheet, String column, Integer value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+            if (value == null) {
+                ps.setNull(1, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(1, value);
+            }
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** One of the sheet's score thresholds (column score_mid or score_high), or null when blank. */
+    static Integer scoreThreshold(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
             }
         }
     }

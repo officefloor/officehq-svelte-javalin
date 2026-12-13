@@ -48,7 +48,7 @@ export type PermAction = (typeof PERM_ACTIONS)[number];
 export type Permissions = Record<PermAction, string>;
 const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
 
-type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; reviewThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; gradeClerkLimit: GradeClerkLimit; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; escalateAfter: string; reviewSla: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; proofKinds: string; defaultGrade: string; parent: string };
+type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; reviewThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; gradeClerkLimit: GradeClerkLimit; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; escalateAfter: string; reviewSla: string; scoreMid: string; scoreHigh: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; proofKinds: string; defaultGrade: string; parent: string };
 
 /** Every value is the one in force on the sheet's today.
  *  `clerkLimit` is a two-decimal value, or null when there is no limit; `floor` is the two-decimal
@@ -66,7 +66,7 @@ type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | nul
  *  `reviewThreshold` likewise the figure above which a claim's due goes to REVIEW when opened;
  *  `entryDate` is the yyyy-mm-dd date a new claim takes when none is given (in place of the sheet's
  *  today), or '' when off. */
-export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, reviewThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, gradeClerkLimit: { ...NO_GRADE_CLERK_LIMIT } as GradeClerkLimit, latePct: DEFAULT_LATE_PCT, rounding: '', policyDate: '', periodNumberingFrom: '', graceDays: '', escalateAfter: '', reviewSla: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
+export const settings = $state({ sheet: '', clerkLimit: null as string | null, proofThreshold: null as string | null, noteThreshold: null as string | null, reviewThreshold: null as string | null, floor: DEFAULT_FLOOR, cap: null as string | null, terms: DEFAULT_TERMS, gradeTerms: { ...NO_GRADE_TERMS } as GradeTerms, gradeGrace: { ...NO_GRADE_GRACE } as GradeGrace, gradeProofThreshold: { ...NO_GRADE_PROOF_THRESHOLD } as GradeProofThreshold, gradeClerkLimit: { ...NO_GRADE_CLERK_LIMIT } as GradeClerkLimit, latePct: DEFAULT_LATE_PCT, rounding: '', policyDate: '', periodNumberingFrom: '', graceDays: '', escalateAfter: '', reviewSla: '', scoreMid: '', scoreHigh: '', fiscalStartMonth: '1', entryDate: '', pot: '', alertThreshold: '', proofKinds: '', defaultGrade: '', parent: '', dated: { ...NO_DATED } as Dated, permissions: { ...NO_PERMISSIONS } as Permissions, roles: [] as RoleEntry[], delegations: [] as Delegation[] });
 
 /** The value of a dated setting in force on a date: the one with the latest from-date on or before it, else `start`. */
 function inForceOn(values: DatedValues, date: string, start: string): string {
@@ -136,6 +136,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.graceDays = '';
     settings.escalateAfter = '';
     settings.reviewSla = '';
+    settings.scoreMid = '';
+    settings.scoreHigh = '';
     settings.fiscalStartMonth = '1';
     settings.entryDate = '';
     settings.pot = '';
@@ -169,6 +171,8 @@ export async function loadSettings(sheet: string): Promise<void> {
     settings.graceDays = s.graceDays;
     settings.escalateAfter = s.escalateAfter ?? '';
     settings.reviewSla = s.reviewSla ?? '';
+    settings.scoreMid = s.scoreMid ?? '';
+    settings.scoreHigh = s.scoreHigh ?? '';
     settings.fiscalStartMonth = s.fiscalStartMonth;
     settings.entryDate = s.entryDate;
     settings.pot = s.pot;
@@ -227,7 +231,7 @@ export const DATED_KEYS = ['clerkLimit', 'clerk-limit-A', 'clerk-limit-B', 'cler
 export type DatedKey = (typeof DATED_KEYS)[number];
 
 /** The settings a save carries; a dated one may carry its from-date as `<key>From`. */
-export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'fiscalStartMonth' | 'entryDate' | 'pot' | 'alertThreshold' | 'proofKinds' | 'defaultGrade' | 'parent' | `perm-${PermAction}`, string>>;
+export type SettingsValues = Partial<Record<DatedKey | `${DatedKey}From` | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'scoreMid' | 'scoreHigh' | 'fiscalStartMonth' | 'entryDate' | 'pot' | 'alertThreshold' | 'proofKinds' | 'defaultGrade' | 'parent' | `perm-${PermAction}`, string>>;
 
 /** Saves the settings given (each dated one from its from-date, blank: the sheet's today, replacing a value already recorded from that date): a blank clerk limit (of the sheet or of a grade), cap, proof, note or review threshold means none, a blank floor, terms or late percent the
  *  default, blank terms of a grade the sheet's terms, blank grace days of a grade none, a blank policy date the sheet's today, a blank period numbering from-date turns it off,
@@ -254,6 +258,8 @@ export async function saveSettings(values: SettingsValues): Promise<void> {
     settings.graceDays = r.graceDays;
     settings.escalateAfter = r.escalateAfter ?? '';
     settings.reviewSla = r.reviewSla ?? '';
+    settings.scoreMid = r.scoreMid ?? '';
+    settings.scoreHigh = r.scoreHigh ?? '';
     settings.fiscalStartMonth = r.fiscalStartMonth;
     settings.entryDate = r.entryDate;
     settings.pot = r.pot;
