@@ -3,9 +3,10 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { loadClaims } from './claims.svelte';
 
-/** A plan: a DRAFT claim of `amount` on every plan date (from `start`, every `every` days) up to
+/** A plan: a DRAFT claim of `amount` on every plan date (from `start`, every `every` days, or
+ *  monthly on day `day` of the month, falling on a shorter month's last day) up to
  *  `end` and the sheet's today, made by generating; `generated` is how many it has made so far. */
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
 
 export const plans = $state({ sheet: '', list: [] as Plan[] });
 
@@ -29,8 +30,8 @@ export function plansOf(personId: number): Plan[] {
   return plans.list.filter((p) => p.personId === personId);
 }
 
-/** Adds a plan to a person; the store refuses a bad amount or interval, or an end before the start. */
-export async function addPlan(personId: number, f: { amount: string; start: string; every: string; end: string }): Promise<void> {
+/** Adds a plan to a person; the store refuses a bad amount, interval or day of the month, or an end before the start. */
+export async function addPlan(personId: number, f: { amount: string; start: string; every: string; day: string; end: string }): Promise<void> {
   const sheet = session.sheet;
   const p = await postJson<Plan>(`${base(sheet)}/people/${personId}/plans`, f, session.user);
   if (session.sheet === sheet && !plans.list.some((x) => x.id === p.id)) plans.list.push(p);
