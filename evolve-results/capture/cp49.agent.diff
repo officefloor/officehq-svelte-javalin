@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6c9d08c3..9bd04a08 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -504,6 +504,34 @@
+     }
+   }
+ 
++  let pasteText = $state('');
++  let pasteError = $state('');
++  let pasting = $state(false);
++  /** How many claims the last paste added; null while one runs or before any. */
++  let pasteAdded = $state<number | null>(null);
++
++  /** Paste lines of name,amount,date,note: a DRAFT claim per line, all or none. */
++  async function pasteClaims(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (pasting) return;
++    pasteError = '';
++    pasteAdded = null;
++    pasting = true;
++    try {
++      const result = await postJson<{ added: number }>(
++        `/api/sheets/${encodeURIComponent(sheet)}/paste-claims`, { text: pasteText });
++      people = await getJson<Person[]>(base);
++      pasteAdded = result.added;
++    } catch (err) {
++      pasteError =
++        err instanceof HttpError && err.status === 400
++          ? 'Every line must be name,amount,date,note for a person on the sheet, by the claim form\'s rules; nothing was added.'
++          : 'The claims could not be added.';
++    } finally {
++      pasting = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     // a second submit before the first has answered is dropped, so it stores nothing twice
+@@ -586,6 +614,16 @@
+     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+   </form>
+ 
++  <form data-testid="paste-form" onsubmit={pasteClaims}>
++    <label>
++      Paste claims (name,amount,date,note per line)
++      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
++    </label>
++    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
++    {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
++    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
++  </form>
++
+   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
+   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; }} />
+   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 9cc08eb1..2b656019 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -55,6 +55,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
++            config.routes.post("/api/sheets/{id}/paste-claims", ClaimController::paste);
+             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
+             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index eee74405..f7417961 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -161,6 +161,61 @@ public final class ClaimController {
+         });
+     }
+ 
++    public record PasteForm(String text) {
++    }
++
++    public record PasteResult(int added) {
++    }
++
++    /** A checked line of a paste: the person it is for and the claim to add. */
++    private record PastedClaim(long personId, String person, Valid claim) {
++    }
++
++    /**
++     * Paste lines of {@code name,amount,date,note} (the note may hold commas or be absent; a blank
++     * date is the sheet's today): every line is checked first by the claim form's rules, for a person
++     * on the sheet by name (trimmed, case-insensitive); when one fails nothing is added (400),
++     * otherwise a DRAFT claim is added per line, in order.
++     */
++    public static void paste(Context ctx) throws SQLException {
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        PasteForm form = ctx.bodyAsClass(PasteForm.class);
++        String text = form == null || form.text() == null ? "" : form.text();
++        Database.inTransaction(c -> {
++            SheetController.ensure(c, sheet, user);
++            LocalDate today = SheetController.today(c, sheet);
++            List<PastedClaim> checked = new ArrayList<>();
++            int lineNo = 0;
++            for (String line : text.split("\\r?\\n")) {
++                lineNo++;
++                if (line.isBlank()) {
++                    continue;
++                }
++                String[] fields = line.split(",", 4);
++                if (fields.length < 3) {
++                    throw new BadRequestResponse("Line " + lineNo + ": type name,amount,date,note");
++                }
++                Long personId = PersonController.idByName(c, sheet, fields[0].trim());
++                if (personId == null) {
++                    throw new BadRequestResponse("Line " + lineNo + ": no such person on this sheet");
++                }
++                Valid v = validate(new ClaimForm(fields[1], fields[2], fields.length > 3 ? fields[3] : ""), today);
++                PeriodController.refuseIfClosed(c, sheet, v.date());
++                PersonController.refuseIfRetired(c, sheet, personId, v.date());
++                refuseBadCorrection(c, sheet, personId, v);
++                checked.add(new PastedClaim(personId, personName(c, sheet, personId), v));
++            }
++            if (checked.isEmpty()) {
++                throw new BadRequestResponse("Paste at least one line of name,amount,date,note");
++            }
++            for (PastedClaim p : checked) {
++                insert(c, sheet, user, p.personId(), p.person(), p.claim());
++            }
++            ctx.status(201).json(new PasteResult(checked.size()));
++        });
++    }
++
+     /** Add a validated DRAFT claim for the person, with its audit records. */
+     static Claim insert(Connection c, String sheet, String user, long personId, String person, Valid v)
+             throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3b851339..1b810990 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -151,7 +151,7 @@ public final class PersonController {
+     }
+ 
+     /** The id of the person on the sheet with this name (trimmed, case-insensitive), or null. */
+-    private static Long idByName(Connection c, String sheet, String name) throws SQLException {
++    static Long idByName(Connection c, String sheet, String name) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+             ps.setString(1, sheet);
