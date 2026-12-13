@@ -277,6 +277,17 @@ export async function pasteClaims(text: string): Promise<number> {
   return r.added;
 }
 
+/** The import box: lines of `name,grade,terms,contact` (the last two may be absent or blank), each
+ *  a person added in order as the person form would. One change: if any line fails the form's rules,
+ *  or repeats a name or contact of the paste, nothing is added. Answers how many were added; the
+ *  people are re-read so they show in the store's order. */
+export async function importPeople(text: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ added: number }>(`${base(sheet)}/import`, { text }, session.user);
+  if (session.sheet === sheet) await loadPeople(sheet);
+  return r.added;
+}
+
 /** Gives the selected people `grade` from `gradeFrom` (blank: the sheet's today) together, each in
  *  list order as the person form would. One change: a refusal writes nothing. Answers how many were
  *  changed; the selection is cleared and the people re-read. */

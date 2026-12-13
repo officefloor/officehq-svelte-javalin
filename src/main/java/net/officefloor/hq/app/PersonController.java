@@ -14,6 +14,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,6 +76,76 @@ public final class PersonController {
             Rollup.audit(c, sheet, user, before);
             c.commit();
             ctx.json(person);
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/import {text} — lines of {@code name,grade,terms,contact} (the last
+     * two may be absent or blank). Every line is checked by the person form's rules, and a name or
+     * contact given twice in the paste is refused, before anything is written; then each person is
+     * added in order as the form adds them. One bad line refuses the whole paste. Answers {added}.
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        String user = text(ctx.header("X-User"));
+        Object pastedValue = ctx.bodyAsClass(Map.class).get("text");
+        String pasted = pastedValue == null ? "" : pastedValue.toString();
+        List<Fields> lines = new ArrayList<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        java.util.Set<String> contacts = new java.util.HashSet<>();
+        int n = 0;
+        for (String l : pasted.split("\\r?\\n|\\r")) {
+            n++;
+            if (l.isBlank()) {
+                continue;
+            }
+            String[] parts = l.split(",", 4);
+            if (parts.length < 2) {
+                throw new BadRequestResponse("Line " + n + ": give name,grade,terms,contact");
+            }
+            Map<String, Object> input = new HashMap<>();
+            input.put("name", parts[0]);
+            input.put("grade", parts[1]);
+            input.put("terms", parts.length > 2 ? parts[2] : "");
+            input.put("contact", parts.length > 3 ? parts[3] : "");
+            Fields f;
+            try {
+                f = fields(input);
+            } catch (BadRequestResponse e) {
+                throw new BadRequestResponse("Line " + n + ": " + e.getMessage());
+            }
+            if (!names.add(f.name().toLowerCase(java.util.Locale.ROOT))) {
+                throw new BadRequestResponse("Line " + n + ": the name " + f.name() + " is given twice");
+            }
+            if (f.contact() != null && !contacts.add(f.contact())) {
+                throw new BadRequestResponse("Line " + n + ": the contact " + f.contact() + " is given twice");
+            }
+            lines.add(f);
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one line");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Audit.hold();
+            try {
+                for (Fields f : lines) {
+                    requireUniqueName(c, sheet, f.name(), null);
+                    requireUniqueContact(c, sheet, f.contact(), null);
+                }
+                for (Fields f : lines) {
+                    Rollup.Snapshot before = Rollup.before(c, sheet);
+                    insert(c, sheet, user, f.name(), f.grade(), f.terms(), f.contact());
+                    Rollup.audit(c, sheet, user, before);
+                }
+                c.commit();
+                Audit.release();
+                ctx.json(Map.of("added", lines.size()));
+            } catch (RuntimeException | SQLException e) {
+                Audit.discard();
+                c.rollback();
+                throw e;
+            }
         }
     }
 
@@ -1707,7 +1778,11 @@ public final class PersonController {
     }
 
     private static Fields fields(Context ctx) {
-        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        return fields(ctx.bodyAsClass(Map.class));
+    }
+
+    /** The person form's fields read from a body by the form's rules. */
+    private static Fields fields(Map<?, ?> body) {
         String name = text(body.get("name"));
         String grade = text(body.get("grade"));
         if (name.isEmpty()) {

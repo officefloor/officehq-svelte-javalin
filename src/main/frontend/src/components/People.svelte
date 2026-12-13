@@ -2,7 +2,7 @@
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
   import {
-    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
+    people, view, loadPeople, liveClaims, addPerson, quickAdd, pasteClaims, importPeople, updatePerson, StalePersonError, GRADES, selectedPeople, bulkGrade, gradeOf, type Grade, type Person,
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign } from '../claims.svelte';
   import { loadRates, personDueCents, showDue } from '../rates.svelte';
@@ -82,6 +82,9 @@
     pasteText = '';
     pasteAdded = null;
     pasteError = '';
+    importText = '';
+    importAdded = null;
+    importError = '';
     bulkResult = null;
     bulkError = '';
     settleResult = null;
@@ -255,6 +258,32 @@
     }
   }
 
+  // The import box: lines of name,grade,terms,contact; the last import's count is gone while one runs.
+  let importText = $state('');
+  let importAdded = $state<number | null>(null);
+  let importError = $state('');
+  let importing = false;
+
+  async function submitImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importAdded = null;
+    importError = '';
+    if (!importText.trim()) {
+      importError = 'Paste at least one line of name,grade,terms,contact.';
+      return;
+    }
+    importing = true;
+    try {
+      importAdded = await importPeople(importText);
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      importError = message ? `Nobody was imported: ${message}.` : 'Nobody was imported.';
+    } finally {
+      importing = false;
+    }
+  }
+
   function reset(): void {
     editingId = null;
     name = '';
@@ -391,6 +420,15 @@
     <button type="submit" data-testid="paste-submit">Add claims</button>
     {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
+  </form>
+
+  <form data-testid="import-box" onsubmit={submitImport} oninput={() => (importError = '')}>
+    <label>Import people (name,grade,terms,contact per line)
+      <textarea data-testid="import-people" rows="4" bind:value={importText}></textarea>
+    </label>
+    <button type="submit" data-testid="import-submit">Import people</button>
+    {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
+    {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 
   <p>Claimed total: <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
