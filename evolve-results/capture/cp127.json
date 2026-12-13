@@ -1,0 +1,64 @@
+{
+  "checkpoint": 127,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp127_my-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user's own figures when a person on the sheet has the user's name\n(by name or alias, as names are compared): that person's due-total and overdue-total; nothing when\nthere is no such person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user's own figures when a person on the sheet has the user's name\n(by name or alias, as names are compared): that person's due-total and overdue-total; nothing when\nthere is no such person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a8db5934a4b1ab5b130020fc8c8f78b4dd54cf8d",
+  "reset_sha": "",
+  "preagent_sha": "1a8a61fb64c8e38c29b8e05d6061ec18fed73740",
+  "prev_sha": "1a8a61fb64c8e38c29b8e05d6061ec18fed73740",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.35104739999999995,
+    "input_tokens": 18,
+    "output_tokens": 2868,
+    "cache_read_tokens": 260477,
+    "cache_creation_tokens": 30190,
+    "num_turns": 10,
+    "duration_ms": 146935,
+    "duration_api_ms": 37307,
+    "model": "claude-opus-5-5",
+    "session_id": "7f8846e5-5240-4682-be40-fc734778f156",
+    "stop_reason": "success",
+    "result_text": "The header now shows your own due-total and overdue-total when a person on the sheet has your name or one of their aliases matches it. When no one matches, both are blank. `bin/e2e` passes all 4 tests.\n\n- **Matching:** names and aliases are compared the way the server compares them, ignoring case and spaces at either end. In the test, a user named \"vic\" sees a person's figures once \"VIC\" is added as that person's alias.\n- **Figures:** they are worked out exactly as on that person's own row, including holds and the cap, so the header always matches the person's `person-due-total` and `person-overdue-total`.\n- **Where it changed:** `myFigures(user)` is added to `src/main/frontend/src/totals.svelte.ts`, and `components/Header.svelte` shows its result in `my-due-total` and `my-overdue-total`. This is front-end only: the server, stored data and audit file are unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.35104739999999995,
+        "num_turns": 10,
+        "duration_ms": 146935,
+        "duration_api_ms": 37307,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp127.agent.jsonl",
+  "agent_diff_file": "cp127.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
