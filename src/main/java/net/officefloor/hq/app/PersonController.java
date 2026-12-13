@@ -125,6 +125,8 @@ public final class PersonController {
             ClaimController.Valid claim = ClaimController.validate(
                     new ClaimController.ClaimForm(body.amount(), null, ""), SheetController.today(c, sheet));
             PeriodController.refuseIfClosed(c, sheet, claim.date());
+            // quick-add names no claim to correct, so a negative amount is refused
+            ClaimController.refuseBadCorrection(c, sheet, null, claim);
             Long id = idByName(c, sheet, form.name());
             String name;
             if (id == null) {

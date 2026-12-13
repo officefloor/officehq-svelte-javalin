@@ -12,7 +12,9 @@
     /** Whether the person's last statement bound this claim; then it shows and totals `statedDue`. */
     stated: boolean;
     /** The figure the last statement bound this claim to (null when that was n/a). */
-    statedDue: string | null };
+    statedDue: string | null;
+    /** The number of the settled claim this one corrects; null unless it is a correction (negative). */
+    corrects: number | null };
 
   /** Only open and settled claims count toward claimed, due-total and every total. */
   export function counts(claim: Claim): boolean {
@@ -33,12 +35,15 @@
   /**
    * A claim's due in cents: the figure fixed at settling, else the figure its statement bound it
    * to, else its amount at the rate in force on its date raised to the sheet's floor (null with no
-   * rate).
+   * rate). A correction is not raised to the floor.
    */
   export function claimDueCents(claim: Claim, rate: string | null, floor: string): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
     if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
-    return rate === null ? null : Math.max(dueCents(cents(claim.amount), rate), cents(floor));
+    if (rate === null) return null;
+    const due = dueCents(cents(claim.amount), rate);
+    // a correction's due has no floor
+    return claim.corrects !== null ? due : Math.max(due, cents(floor));
   }
 
   /** What an overdue claim's late charge follows: the terms, the sheet's today and its late percent. */
@@ -54,7 +59,8 @@
    * every full 30 days past its due-by. Never bound by a statement: it follows the sheet's today.
    */
   export function lateChargeCents(claim: Claim, figure: number, late: Late): number {
-    if (!overdue(claim, late.terms, late.today) || late.today === null) return 0;
+    // a correction never gains a late charge
+    if (claim.corrects !== null || !overdue(claim, late.terms, late.today) || late.today === null) return 0;
     const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
     return periods * dueCents(figure, late.latePct);
   }
@@ -72,7 +78,7 @@
 
 <script lang="ts">
   import { HttpError, postJson, putJson } from '../api/http';
-  import { formatCents, validAmount } from '../money';
+  import { formatCents, validClaimAmount } from '../money';
 
   let {
     sheet,
@@ -113,6 +119,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -147,6 +154,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
   }
 
   function openEditor(claim: Claim): void {
@@ -161,6 +169,7 @@
     amount = claim.amount;
     date = claim.date;
     note = claim.note;
+    corrects = claim.corrects === null ? '' : String(claim.corrects);
     error = '';
     delete rowErrors[claim.id];
   }
@@ -177,13 +186,22 @@
     if (saving) return;
     error = '';
     if (editingId !== null) delete rowErrors[editingId];
-    if (!validAmount(amount)) {
-      error = 'An amount is a number of 0.00 or more with up to two decimals.';
+    if (!validClaimAmount(amount)) {
+      error = 'An amount is a number with up to two decimals (negative for a correction).';
+      return;
+    }
+    const negative = amount.trim().startsWith('-') && cents(amount) < 0;
+    if (negative && !/^\d+$/.test(corrects.trim())) {
+      error = 'A negative amount is a correction: give the number of the settled claim it corrects.';
+      return;
+    }
+    if (!negative && corrects.trim() !== '') {
+      error = 'Only a claim with a negative amount corrects another; leave "Corrects" blank.';
       return;
     }
     saving = true;
     try {
-      const body = { amount: amount.trim(), date: date.trim(), note };
+      const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim() };
       const saved =
         editingId === null
           ? await postJson<Claim>(`${sheetBase}/people/${personId}/claims`, body)
@@ -201,6 +219,8 @@
           ? 'A claim dated in a closed period cannot be added or changed.'
           : err instanceof HttpError && err.status === 422
           ? 'The person is retired: a claim dated after their retirement date is refused.'
+          : err instanceof HttpError && err.status === 400 && cents(amount) < 0
+          ? 'A correction must name, by number, a SETTLED claim of this person.'
           : err instanceof HttpError && err.status === 400
           ? 'Check the amount and the date (YYYY-MM-DD).'
           : 'The claim could not be saved.';
@@ -217,6 +237,10 @@
     <input data-testid="claim-form-date" placeholder="YYYY-MM-DD" bind:value={date} oninput={() => (error = '')} />
   </label>
   <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} /></label>
+  <label>
+    Corrects #
+    <input data-testid="claim-form-corrects" placeholder="for a negative amount" bind:value={corrects} oninput={() => (error = '')} />
+  </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -231,6 +255,7 @@
       <span data-testid="claim-date">{claim.date}</span>
       <span>Period <span data-testid="claim-period">{periodFor(claim.date)}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
+      <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>
       <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim, terms)}</span></span>

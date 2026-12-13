@@ -1,20 +1,29 @@
 // Money on screen: amounts travel as decimal strings ("10.00") and are summed in whole cents so
 // totals never pick up floating-point error.
 
-/** An amount string as whole cents. */
+/** An amount string as whole cents (a leading minus makes it negative). */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const text = amount.trim();
+  const negative = text.startsWith('-');
+  const [whole, frac = ''] = (negative ? text.slice(1) : text).split('.');
+  const value = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -value : value;
 }
 
 /** Whole cents shown with two decimals, a dot and no grouping. */
 export function formatCents(total: number): string {
-  return `${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+  const size = Math.abs(total);
+  return `${total < 0 ? '-' : ''}${Math.floor(size / 100)}.${String(size % 100).padStart(2, '0')}`;
 }
 
 /** Whether a typed amount is a number of 0.00 or more with up to two decimals. */
 export function validAmount(text: string): boolean {
   return /^\d+(\.\d{1,2})?$/.test(text.trim());
+}
+
+/** Whether a typed claim amount is a number with up to two decimals, negative for a correction. */
+export function validClaimAmount(text: string): boolean {
+  return /^-?\d+(\.\d{1,2})?$/.test(text.trim());
 }
 
 /** Whether a typed rate is a percent of 0.00 or more with up to two decimals. */
@@ -24,10 +33,12 @@ export function validRate(text: string): boolean {
 
 /**
  * Whole cents times a percent (given as a two-decimal string, "12.50"), divided by 100, rounded
- * half to even to whole cents (1.025 becomes 1.02, 1.035 becomes 1.04). Worked in BigInt so no
+ * half to even to whole cents (a negative amount rounds like its size) (1.025 becomes 1.02, 1.035 becomes 1.04). Worked in BigInt so no
  * float error creeps in.
  */
 export function dueCents(amountCents: number, rate: string): number {
+  // a negative amount (a correction) rounds as its size does, then takes its sign back
+  if (amountCents < 0) return -dueCents(-amountCents, rate);
   const product = BigInt(amountCents) * BigInt(cents(rate)); // cents x hundredths of a percent
   const whole = product / 10000n;
   const rest = product % 10000n;
