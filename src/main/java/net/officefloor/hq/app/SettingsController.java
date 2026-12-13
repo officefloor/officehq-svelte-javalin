@@ -725,10 +725,11 @@ public final class SettingsController {
         }
     }
 
-    /** The grade a person added without one is given: the sheet's default grade, A when it is blank. */
+    /** The grade a person added without one is given: the sheet's default grade, A when it is blank or retired. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String g = defaultGradeSet(c, sheet);
-        return g == null ? "A" : g;
+        // A retired default grade cannot be chosen: the person is given A instead.
+        return g == null || GradeController.isRetired(c, sheet, g) ? "A" : g;
     }
 
     /** The sheet's pot, or null when it is blank (none; not dated). */

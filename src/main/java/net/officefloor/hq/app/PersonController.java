@@ -560,6 +560,12 @@ public final class PersonController {
                         }
                     }
                 }
+                // A retired grade cannot be chosen; a person already on it with no from-date keeps it.
+                for (long personId : ordered) {
+                    if (gradeFrom != null || !grade.equals(find(c, sheet, personId).get("grade"))) {
+                        GradeController.refuseIfRetired(c, sheet, grade);
+                    }
+                }
                 // As the person form: with no from-date, a person already on the grade records nothing.
                 for (long personId : ordered) {
                     gradeOne(c, sheet, user, personId, from, grade, gradeFrom != null);
@@ -2753,6 +2759,8 @@ public final class PersonController {
     /** Records the person's grade from the date (null: the beginning of time), replacing one recorded from it. */
     private static void recordGrade(Connection c, String sheet, long personId, LocalDate from, String grade)
             throws SQLException {
+        // Recording a grade is choosing it: a retired grade cannot be chosen.
+        GradeController.refuseIfRetired(c, sheet, grade);
         try (PreparedStatement ps = c.prepareStatement(
                 "DELETE FROM person_grade WHERE person_id = ? AND sheet_id = ? AND "
                         + (from == null ? "from_date IS NULL" : "from_date = ?"))) {

@@ -3,6 +3,7 @@
   import { fig } from '../locale.svelte';
   import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason, settleOnReason } from '../api/http';
   import { untrack } from 'svelte';
+  import { isGradeRetired } from '../grades.svelte';
   import {
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
   } from '../people.svelte';
@@ -1337,7 +1338,7 @@
     <span>Grade <span data-testid="person-grade">{gradeOf(person) ?? ''}</span></span>
     <select data-testid="person-inline-grade" aria-label="Grade" value={inlineGrade || (gradeOf(person) ?? '')}
       onchange={(e) => { inlineGrade = e.currentTarget.value as Grade; personError = ''; }}>
-      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      {#each GRADES as g (g)}<option value={g}>{g}{isGradeRetired(g) ? ' (retired)' : ''}</option>{/each}
     </select>
     <button type="button" data-testid="person-inline-grade-save" onclick={saveInlineGrade}>Save grade</button>
     {#if shows('terms')}<span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>{/if}

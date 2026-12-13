@@ -16,6 +16,7 @@
   import { loadPeriods, periodOf } from '../periods.svelte';
   import Settings from './Settings.svelte';
   import Holidays from './Holidays.svelte';
+  import Grades from './Grades.svelte';
   import VoidReasons from './VoidReasons.svelte';
   import Notes from './Notes.svelte';
   import Templates from './Templates.svelte';
@@ -30,6 +31,7 @@
   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey, visiblePeople } from '../totals.svelte';
   import { loadSettings } from '../settings.svelte';
   import { loadHolidays } from '../holidays.svelte';
+  import { isGradeRetired } from '../grades.svelte';
 
   // Retired people have no row unless "show retired" is on; once their retirement date is reached
   // only their settled claims and those bound by a statement count in the totals.
@@ -545,6 +547,7 @@
 </script>
 
 <Rates />
+<Grades />
 
 <Periods />
 
@@ -578,7 +581,7 @@
     <label>Name <input data-testid="person-form-name" bind:value={name} /></label>
     <label>Grade
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (formError = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each GRADES as g (g)}<option value={g}>{g}{isGradeRetired(g) ? ' (retired)' : ''}</option>{/each}
       </select>
     </label>
     <label>Terms

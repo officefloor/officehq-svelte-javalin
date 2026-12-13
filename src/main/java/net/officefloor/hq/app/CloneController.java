@@ -121,6 +121,7 @@ public final class CloneController {
         update(c, "INSERT INTO claim_template (sheet_id, name, amount, note) "
                 + "SELECT ?, name, amount, note FROM claim_template WHERE sheet_id = ? ORDER BY id", to, from);
         update(c, "INSERT INTO claim_tag_used (sheet_id, tag) SELECT ?, tag FROM claim_tag_used WHERE sheet_id = ?", to, from);
+        update(c, "INSERT INTO grade_retired (sheet_id, grade) SELECT ?, grade FROM grade_retired WHERE sheet_id = ?", to, from);
 
         // People, in list order, with what is kept for each of them.
         List<Long> people = ids(c, "SELECT id FROM person WHERE sheet_id = ? ORDER BY " + PersonController.LIST_ORDER, from);
