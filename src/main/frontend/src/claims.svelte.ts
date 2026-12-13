@@ -151,9 +151,11 @@ export function releaseLocks(): void {
   claims.list = claims.list.map((x) => (x.lockedBy === null ? x : { ...x, lockedBy: null }));
 }
 
+/** Changes a claim's status; `reason` is a reject's or void's reason, or the date (yyyy-mm-dd) a
+ *  settle is made as of ('' for the sheet's today). */
 export async function changeClaimStatus(id: number, action: ClaimAction, reason = ''): Promise<Claim> {
   const sheet = session.sheet;
-  const body = action === 'reject' || action === 'void' ? { reason } : {};
+  const body = action === 'reject' || action === 'void' ? { reason } : action === 'settle' && reason ? { on: reason } : {};
   const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/${action}`, body, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   // A void counts towards its reason in the summary.

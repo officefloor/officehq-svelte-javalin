@@ -588,7 +588,21 @@ public final class ClaimController {
                 Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
                 reason = text(body.get("reason"));
             }
-            Map<String, Object> claim = changeStatus(c, sheet, user, claimId, ctx.pathParam("action"), t, reason);
+            // A settle may be made as of a date: {on}, yyyy-mm-dd (blank for the sheet's today).
+            LocalDate on = null;
+            if ("settle".equals(ctx.pathParam("action"))) {
+                Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+                String onText = text(body.get("on"));
+                if (!onText.isEmpty()) {
+                    try {
+                        on = LocalDate.parse(onText, ISO_DATE);
+                    } catch (DateTimeParseException e) {
+                        throw new BadRequestResponse("The date to settle as of must be yyyy-mm-dd");
+                    }
+                }
+            }
+            Map<String, Object> claim = changeStatus(c, sheet, user, claimId, ctx.pathParam("action"), t, reason,
+                    false, on);
             c.commit();
             ctx.json(claim);
         }
@@ -797,7 +811,22 @@ public final class ClaimController {
      */
     private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
             String action, Transition t, String reason, boolean judgedElsewhere) throws SQLException {
+        return changeStatus(c, sheet, user, claimId, action, t, reason, judgedElsewhere, null);
+    }
+
+    /**
+     * As {@link #changeStatus(Connection, String, String, long, String, Transition, String, boolean)};
+     * a settle with {@code on} (a date on or before the sheet's today) freezes the claim's due as it
+     * stood at the end of that date, as the as-of view works it out, and its CLAIM_SETTLED line ends
+     * with {@code on=<date>}. A date after today, or a claim that did not exist then, is refused.
+     */
+    private static Map<String, Object> changeStatus(Connection c, String sheet, String user, long claimId,
+            String action, Transition t, String reason, boolean judgedElsewhere, LocalDate on) throws SQLException {
         SheetController.refuseArchived(c, sheet);
+        if (on != null && on.isAfter(SheetController.today(c, sheet))) {
+            throw new ConflictResponse("A claim cannot be settled as of a date after today",
+                    Map.of("reason", "SETTLE_AFTER_TODAY"));
+        }
         Rollup.Snapshot before = Rollup.before(c, sheet);
         long personId;
         String personName;
@@ -944,7 +973,7 @@ public final class ClaimController {
             boolean bound = stated;
             Late late = Late.of(c, sheet);
             // A statement binds the due as shown, late charge included: it is frozen as it is.
-            due = bound ? statedDue : dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
+            due = on != null ? dueAsOf(sheet, claimId, on) : bound ? statedDue : dueOf(liveDue(c, sheet, grade, f.amount, f.date, roundDate, claimId), f.amount,
                     lateStatus(status, waived(c, sheet, claimId)), f.date, late.lateFrom(grade, f.date, dueBy), roundDate, late);
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
@@ -982,9 +1011,14 @@ public final class ClaimController {
             }
         }
         if (settling) {
-            Audit.change(event, sheet, user, "person=" + personName,
+            List<String> fields = new ArrayList<>(List.of("person=" + personName,
                     "amount=" + f.amount.setScale(2).toPlainString(), "date=" + f.date, "number=" + auditNumber,
-                    "due=" + (due == null ? "n/a" : due.toPlainString()));
+                    "due=" + (due == null ? "n/a" : due.toPlainString())));
+            // A settle made as of a date ends with that date.
+            if (on != null) {
+                fields.add("on=" + on);
+            }
+            Audit.change(event, sheet, user, fields.toArray(new String[0]));
             PersonController.notifyWatchers(c, sheet, user, personId, personName, auditNumber);
         } else if (reversing || ("void".equals(action) && voidReason != null)) {
             // A void's line ends with the reason it was given, when one was.
@@ -1014,6 +1048,34 @@ public final class ClaimController {
         Rollup.audit(c, sheet, user, before);
         return withLog(c, sheet, withStated(claim(claimId, personId, f.amount, f.date, f.note, to, newNumber, due,
                 newOpenedBy, f.corrects, dueBy), stated, statedDue));
+    }
+
+    /**
+     * A claim's due as the screen showed it at the end of {@code on}, worked out from the sheet as it
+     * stood then (the as-of view); refuses a claim that did not exist then. Null when it is n/a.
+     */
+    private static BigDecimal dueAsOf(String sheet, long claimId, LocalDate on) throws SQLException {
+        Object[] found = AsOf.read(sheet, on, ac -> {
+            Database.readAsOf(true);
+            try {
+                try (PreparedStatement ps = ac.prepareStatement("SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            return null;
+                        }
+                    }
+                }
+                return new Object[] {shownDue(ac, sheet, claimId)};
+            } finally {
+                Database.readAsOf(false);
+            }
+        });
+        if (found == null) {
+            throw new ConflictResponse("The claim did not exist on " + on, Map.of("reason", "SETTLE_BEFORE_CLAIM"));
+        }
+        return (BigDecimal) found[0];
     }
 
     /** How many days after its settlement a steward may still void a SETTLED claim. */

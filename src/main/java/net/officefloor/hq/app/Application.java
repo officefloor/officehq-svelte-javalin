@@ -147,7 +147,7 @@ public class Application {
         }).start(port);
     }
 
-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate");
+    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/void", "claims/reassign", "claims/redate", "people/grade", "people/retire", "plans/generate");
 
     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { shows } from '../columns.svelte';
   import { fig } from '../locale.svelte';
-  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
+  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason, settleOnReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, flagPerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, displayName, selectedPeople, type Person,
@@ -459,12 +459,20 @@
   let rejectReasons = $state<Record<number, string>>({});
   // The void reason chosen for each claim, by claim id.
   let voidChoices = $state<Record<number, string>>({});
+  // The date each claim is to be settled as of, by claim id ('': the sheet's today).
+  let settleDates = $state<Record<number, string>>({});
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     rowError = null;
     personError = '';
     patronError = '';
-    const reason = action === 'void' ? (voidChoices[c.id] ?? '') : (rejectReasons[c.id] ?? '').trim();
+    const reason = action === 'void' ? (voidChoices[c.id] ?? '')
+      : action === 'settle' ? (settleDates[c.id] ?? '').trim()
+      : (rejectReasons[c.id] ?? '').trim();
+    if (action === 'settle' && reason && !/^\d{4}-\d{2}-\d{2}$/.test(reason)) {
+      rowError = { id: c.id, message: 'Type the date to settle as of as yyyy-mm-dd.' };
+      return;
+    }
     if (action === 'reject' && !reason) {
       rowError = { id: c.id, message: 'Give a reason to reject the claim.' };
       return;
@@ -477,10 +485,17 @@
       await changeClaimStatus(c.id, action, reason);
       if (action === 'reject') rejectReasons[c.id] = '';
       if (action === 'void') voidChoices[c.id] = '';
+      if (action === 'settle') delete settleDates[c.id];
     } catch (e) {
       rowError = {
         id: c.id,
-        message: isPeriodClosed(e)
+        message: settleOnReason(e) === 'SETTLE_AFTER_TODAY'
+          ? 'A claim cannot be settled as of a date after today.'
+          : settleOnReason(e) === 'SETTLE_BEFORE_CLAIM'
+          ? 'The claim did not exist on that date.'
+          : e instanceof HttpError && e.status === 400 && action === 'settle'
+          ? 'Type the date to settle as of as yyyy-mm-dd.'
+          : isPeriodClosed(e)
           ? 'The claim is due inside a closed period.'
           : isPeriodCap(e)
           ? 'The person already has as many open claims in this period as its cap allows.'
@@ -1397,6 +1412,9 @@
                 {#each voidReasons.list as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
               </select>
             {/if}
+            <input data-testid="claim-settle-date" aria-label="Settle as of" placeholder="Settle as of yyyy-mm-dd"
+              value={settleDates[c.id] ?? ''}
+              oninput={(e) => { settleDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             {#each ACTIONS as a (a.action)}
               <button type="button" data-testid="claim-{a.action}" onclick={() => act(c, a.action)}>{a.label}</button>
             {/each}

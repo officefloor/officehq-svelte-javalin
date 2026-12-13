@@ -89,6 +89,13 @@ export function isVoidWindow(e: unknown): boolean {
   return details?.reason === 'VOID_WINDOW';
 }
 
+/** Whether a failure is the store refusing a settle as of a date after today or before the claim existed. */
+export function settleOnReason(e: unknown): string | null {
+  if (!(e instanceof HttpError) || e.status !== 409) return null;
+  const reason = (e.body as { details?: { reason?: string } } | null)?.details?.reason;
+  return reason === 'SETTLE_AFTER_TODAY' || reason === 'SETTLE_BEFORE_CLAIM' ? reason : null;
+}
+
 /** Whether a failure is the store refusing an approval or rejection by a user who is not a steward. */
 export function isNotSteward(e: unknown): boolean {
   if (!(e instanceof HttpError) || e.status !== 403) return false;
