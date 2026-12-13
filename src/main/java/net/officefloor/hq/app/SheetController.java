@@ -103,10 +103,18 @@ public final class SheetController {
         Database.inTransaction(c -> {
             ensure(c, id, user);
             Rollup.Snapshot before = Rollup.snapshot(c, id);
+            LocalDate was = today(c, id);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
                 ps.setString(2, id);
                 ps.executeUpdate();
+            }
+            // a change of today lets go of every claim's editor lock
+            if (!today.equals(was)) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ?")) {
+                    ps.setString(1, id);
+                    ps.executeUpdate();
+                }
             }
             // periods past their grace days close, then the figures it moved (no record of its own)
             PeriodController.autoClose(c, id, user);

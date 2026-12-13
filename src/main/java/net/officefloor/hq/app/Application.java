@@ -70,6 +70,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
             config.routes.put("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);

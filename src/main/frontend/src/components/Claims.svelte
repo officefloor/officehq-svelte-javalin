@@ -25,7 +25,9 @@
     /** How many proofs the claim has; one above the proof threshold needs one to be settled or approved. */
     proofs: number;
     /** The number of the claim this one was split off; null unless it was split off another. */
-    splitFrom: string | null };
+    splitFrom: string | null;
+    /** The user whose open editor locks the claim for everyone else; null (or absent) when not locked. */
+    lockedBy?: string | null };
 
   /**
    * A deferred claim: OPEN and deferred until a date the sheet's today has not reached. Until then it
@@ -143,6 +145,8 @@
 <script lang="ts">
   import { HttpError, postJson, putJson } from '../api/http';
   import { formatCents, validClaimAmount } from '../money';
+  import { session } from '../session.svelte';
+  import { untrack } from 'svelte';
 
   let {
     sheet,
@@ -431,7 +435,28 @@
     corrects = '';
   }
 
-  function openEditor(claim: Claim): void {
+  function fillEditor(claim: Claim): void {
+    editingId = claim.id;
+    amount = claim.amount;
+    date = claim.date;
+    note = claim.note;
+    corrects = claim.corrects === null ? '' : claim.corrects;
+  }
+
+  // the editor this user left open (their lock on a draft) opens again when the sheet is loaded
+  untrack(() => {
+    const mine = claims.find((c) => c.status === 'DRAFT' && session.user !== null && c.lockedBy === session.user);
+    if (mine) fillEditor(mine);
+  });
+
+  /**
+   * Open a claim's editor: the server locks the claim for every other user. Refused on the claim when
+   * it cannot be edited (not a draft, in a closed period), is locked by another user, or the user's
+   * role may change nothing; a refusal takes no lock and leaves any open editor as it is.
+   */
+  async function openEditor(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
     if (claim.status !== 'DRAFT') {
       // only a draft can be edited: an open claim is voided and added again instead
       if (editingId === claim.id) resetForm();
@@ -439,17 +464,34 @@
       rowErrors[claim.id] = `A ${claim.status} claim cannot be edited; void it and add a new one.`;
       return;
     }
-    editingId = claim.id;
-    amount = claim.amount;
-    date = claim.date;
-    note = claim.note;
-    corrects = claim.corrects === null ? '' : claim.corrects;
-    error = '';
-    delete rowErrors[claim.id];
+    changing = claim.id;
+    try {
+      await postJson<void>(`${sheetBase}/claims/${claim.id}/lock`, {});
+      fillEditor(claim);
+      error = '';
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Your role may not edit a claim.'
+          : err instanceof HttpError && err.status === 423 && err.body !== null
+          ? 'Another user is editing this claim: it is locked until they save or cancel.'
+          : err instanceof HttpError && err.status === 423
+          ? 'The claim is dated in a closed period: it cannot be edited.'
+          : err instanceof HttpError && err.status === 409
+          ? 'Only a DRAFT claim can be edited; void it and add a new one.'
+          : 'The claim\'s editor could not be opened.';
+    } finally {
+      changing = null;
+    }
   }
 
   function cancel(): void {
-    if (editingId !== null) delete rowErrors[editingId];
+    const id = editingId;
+    if (id !== null) {
+      delete rowErrors[id];
+      // let go of the lock; the editor closes whatever the answer
+      postJson<void>(`${sheetBase}/claims/${id}/unlock`, {}).catch(() => undefined);
+    }
     resetForm();
     error = '';
   }
@@ -483,6 +525,10 @@
       onsaved(saved);
       resetForm();
     } catch (err) {
+      if (editingId !== null && err instanceof HttpError && err.status === 423 && err.body !== null) {
+        rowErrors[editingId] = 'Another user is editing this claim: it is locked until they save or cancel.';
+        return;
+      }
       if (editingId !== null && err instanceof HttpError && err.status === 409) {
         // the claim is no longer a draft (another user opened it): refused on the claim
         rowErrors[editingId] = 'Only a DRAFT claim can be edited; void it and add a new one.';
