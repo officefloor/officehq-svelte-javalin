@@ -1,0 +1,66 @@
+{
+  "checkpoint": 91,
+  "checkpoint_id": "cp91_claim-comments",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "8301091af34394cb25a4b9385ef5962d5422a4f1",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-12T23:01:09",
+  "seconds": 66,
+  "build_log_file": "cp91.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp91_claim-comments.spec.ts::claim comments": true,
+      "cp91_claim-comments.spec.ts::claim comments scenario 1": true,
+      "cp91_claim-comments.spec.ts::claim comments scenario 2": true,
+      "cp91_claim-comments.spec.ts::claim comments scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp91_claim-comments.spec.ts::claim comments",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 8718,
+        "failure": ""
+      },
+      {
+        "test_id": "cp91_claim-comments.spec.ts::claim comments scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11845,
+        "failure": ""
+      },
+      {
+        "test_id": "cp91_claim-comments.spec.ts::claim comments scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9316,
+        "failure": ""
+      },
+      {
+        "test_id": "cp91_claim-comments.spec.ts::claim comments scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15528,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

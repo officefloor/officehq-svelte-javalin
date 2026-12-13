@@ -1,0 +1,66 @@
+{
+  "checkpoint": 174,
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "f0ce762e32b65cdf236ea8c4daedd42fd4d6a6d8",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T06:56:31",
+  "seconds": 105,
+  "build_log_file": "cp174.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp174_late-charge-waiver.spec.ts::late charge waiver": true,
+      "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 1": true,
+      "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 2": true,
+      "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9944,
+        "failure": ""
+      },
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26240,
+        "failure": ""
+      },
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18410,
+        "failure": ""
+      },
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24057,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

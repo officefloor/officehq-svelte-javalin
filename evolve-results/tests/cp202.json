@@ -1,0 +1,66 @@
+{
+  "checkpoint": 202,
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "d053d0c4c975feca39c02bb05f010f6cb30eed9d",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T11:17:53",
+  "seconds": 98,
+  "build_log_file": "cp202.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison": true,
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 1": true,
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 2": true,
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5175,
+        "failure": ""
+      },
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18276,
+        "failure": ""
+      },
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21091,
+        "failure": ""
+      },
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 25967,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

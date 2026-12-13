@@ -1,0 +1,66 @@
+{
+  "checkpoint": 169,
+  "checkpoint_id": "cp169_person-terms-dated",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "3fac77ae4b6cbced66aacc0dc9ecdbf877f985b1",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T05:50:59",
+  "seconds": 100,
+  "build_log_file": "cp169.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp169_person-terms-dated.spec.ts::person terms dated": true,
+      "cp169_person-terms-dated.spec.ts::person terms dated scenario 1": true,
+      "cp169_person-terms-dated.spec.ts::person terms dated scenario 2": true,
+      "cp169_person-terms-dated.spec.ts::person terms dated scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp169_person-terms-dated.spec.ts::person terms dated",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 7529,
+        "failure": ""
+      },
+      {
+        "test_id": "cp169_person-terms-dated.spec.ts::person terms dated scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 30728,
+        "failure": ""
+      },
+      {
+        "test_id": "cp169_person-terms-dated.spec.ts::person terms dated scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17814,
+        "failure": ""
+      },
+      {
+        "test_id": "cp169_person-terms-dated.spec.ts::person terms dated scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24094,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

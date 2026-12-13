@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp11-x7wdk4js
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp11_rates-effective-dated.spec.ts:6:7 › rates effective dated › rates effective dated (3.0s)
+  ✓  2 [chromium] › cp11_rates-effective-dated.spec.ts:58:7 › rates effective dated › rates effective dated scenario 1 (4.8s)
+  ✓  3 [chromium] › cp11_rates-effective-dated.spec.ts:207:7 › rates effective dated › rates effective dated scenario 2 (5.4s)
+  ✓  4 [chromium] › cp11_rates-effective-dated.spec.ts:370:7 › rates effective dated › rates effective dated scenario 3 (5.2s)
+
+  Slow test file: [chromium] › cp11_rates-effective-dated.spec.ts (18.4s)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (19.5s)

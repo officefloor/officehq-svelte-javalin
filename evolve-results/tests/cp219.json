@@ -1,0 +1,66 @@
+{
+  "checkpoint": 219,
+  "checkpoint_id": "cp219_rollover-undo",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "bb6713d6c467cf9936611aa87cc5d7af3d668ab2",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T13:54:18",
+  "seconds": 131,
+  "build_log_file": "cp219.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp219_rollover-undo.spec.ts::rollover undo": true,
+      "cp219_rollover-undo.spec.ts::rollover undo scenario 1": true,
+      "cp219_rollover-undo.spec.ts::rollover undo scenario 2": true,
+      "cp219_rollover-undo.spec.ts::rollover undo scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp219_rollover-undo.spec.ts::rollover undo",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18110,
+        "failure": ""
+      },
+      {
+        "test_id": "cp219_rollover-undo.spec.ts::rollover undo scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 39494,
+        "failure": ""
+      },
+      {
+        "test_id": "cp219_rollover-undo.spec.ts::rollover undo scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 25559,
+        "failure": ""
+      },
+      {
+        "test_id": "cp219_rollover-undo.spec.ts::rollover undo scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21949,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

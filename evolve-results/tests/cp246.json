@@ -1,0 +1,66 @@
+{
+  "checkpoint": 246,
+  "checkpoint_id": "cp246_claim-counts-per-person",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "645d57d72387f66be58f22f74eae65b4b0542b4f",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T19:28:27",
+  "seconds": 94,
+  "build_log_file": "cp246.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person": true,
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 1": true,
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 2": true,
+      "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5903,
+        "failure": ""
+      },
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21632,
+        "failure": ""
+      },
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16457,
+        "failure": ""
+      },
+      {
+        "test_id": "cp246_claim-counts-per-person.spec.ts::claim counts per person scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 28036,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

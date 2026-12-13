@@ -1,0 +1,66 @@
+{
+  "checkpoint": 195,
+  "checkpoint_id": "cp195_statement-export",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "4c0145e06c5110241b787fbbbbef480c52dde771",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T09:51:07",
+  "seconds": 94,
+  "build_log_file": "cp195.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp195_statement-export.spec.ts::statement export": true,
+      "cp195_statement-export.spec.ts::statement export scenario 1": true,
+      "cp195_statement-export.spec.ts::statement export scenario 2": true,
+      "cp195_statement-export.spec.ts::statement export scenario 3": false
+    },
+    "detail": [
+      {
+        "test_id": "cp195_statement-export.spec.ts::statement export",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 3720,
+        "failure": ""
+      },
+      {
+        "test_id": "cp195_statement-export.spec.ts::statement export scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27899,
+        "failure": ""
+      },
+      {
+        "test_id": "cp195_statement-export.spec.ts::statement export scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18379,
+        "failure": ""
+      },
+      {
+        "test_id": "cp195_statement-export.spec.ts::statement export scenario 3",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 19720,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('rate-month-A-2026-04')\nExpected string: \u001b[32m\"12.50\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('rate-month-A-2026-04')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\n\n  1528 |     await expect(pg_vic.getByTestId(\"rate-month-A-2026-02\")).toHaveText(\"10.00\");\n  1529 |     await expect(pg_vic.getByTestId(\"rate-month-A-2026-03\")).toHaveText(\"10.00\");\n> 1530 |     await expect(pg_vic.getByTestId(\"rate-month-A-2026-04\")).toHaveText(\"12.50\");\n       |                                                              ^\n  1531 |     await expect(pg_vic.getByTestId(\"rate-month-A-2026-05\")).toHaveText(\"12.50\");\n  1532 |     await expect(pg_vic.getByTestId(\"rate-month-A-2026-06\")).toHaveText(\"12.50\");\n  1533 |     await expect(pg_vic.getByTestId(\"rate-month-A-2026-07\")).toHaveText(\"12.50\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp195_statement-export.spec.ts:1530:62 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('rate-month-A-2026-04')\nExpected string: \u001b[32m\"12.50\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('rate-month-A-2026-04')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"rate-month-A-2026-04\">n/a</td>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n"
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

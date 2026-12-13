@@ -1,0 +1,66 @@
+{
+  "checkpoint": 165,
+  "checkpoint_id": "cp165_escalate",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "d547ce12a15eb7a2c6738c157414ece89dc31fba",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T05:44:40",
+  "seconds": 91,
+  "build_log_file": "cp165.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp165_escalate.spec.ts::escalate": true,
+      "cp165_escalate.spec.ts::escalate scenario 1": true,
+      "cp165_escalate.spec.ts::escalate scenario 2": true,
+      "cp165_escalate.spec.ts::escalate scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp165_escalate.spec.ts::escalate",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13635,
+        "failure": ""
+      },
+      {
+        "test_id": "cp165_escalate.spec.ts::escalate scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16638,
+        "failure": ""
+      },
+      {
+        "test_id": "cp165_escalate.spec.ts::escalate scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23185,
+        "failure": ""
+      },
+      {
+        "test_id": "cp165_escalate.spec.ts::escalate scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16611,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

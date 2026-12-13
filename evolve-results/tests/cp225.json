@@ -1,0 +1,66 @@
+{
+  "checkpoint": 225,
+  "checkpoint_id": "cp225_grade-merge",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202612111-sj/just-solve/chain2",
+  "commit_sha": "bf740d0436030a47da8f7426c18fc4a77aa58412",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-13T15:36:12",
+  "seconds": 109,
+  "build_log_file": "cp225.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp225_grade-merge.spec.ts::grade merge": true,
+      "cp225_grade-merge.spec.ts::grade merge scenario 1": true,
+      "cp225_grade-merge.spec.ts::grade merge scenario 2": true,
+      "cp225_grade-merge.spec.ts::grade merge scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp225_grade-merge.spec.ts::grade merge",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11887,
+        "failure": ""
+      },
+      {
+        "test_id": "cp225_grade-merge.spec.ts::grade merge scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17676,
+        "failure": ""
+      },
+      {
+        "test_id": "cp225_grade-merge.spec.ts::grade merge scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27185,
+        "failure": ""
+      },
+      {
+        "test_id": "cp225_grade-merge.spec.ts::grade merge scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23518,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

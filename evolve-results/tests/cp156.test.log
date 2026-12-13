@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp156-pmzcmsr5
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp156_forward-only-rates.spec.ts:6:7 › forward only rates › forward only rates (8.0s)
+  ✓  2 [chromium] › cp156_forward-only-rates.spec.ts:120:7 › forward only rates › forward only rates scenario 1 (1.0m)
+  ✓  3 [chromium] › cp156_forward-only-rates.spec.ts:760:7 › forward only rates › forward only rates scenario 2 (28.9s)
+  ✓  4 [chromium] › cp156_forward-only-rates.spec.ts:1221:7 › forward only rates › forward only rates scenario 3 (16.1s)
+
+  Slow test file: [chromium] › cp156_forward-only-rates.spec.ts (1.9m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (2.0m)
