@@ -15,6 +15,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   deferredUntil: string | null;
   /** How many proofs the claim has (0 until one is added). One due above the proof threshold in force on its date cannot be settled or approved without one. */
   proofs: number;
+  /** How many of its proofs are of each kind (a proof added without a kind is a receipt). While the sheet's proof kinds are set, one due above the proof threshold needs one of each listed kind. */
+  proofsByKind: Record<ProofKind, number>;
   /** The number of the claim this one was split off (null for one that was not split off another). */
   splitFrom: string | null;
   /** The user whose open editor locks the claim for everyone else (null when it is not locked). */
@@ -37,6 +39,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lines: string[];
   /** The number of the settle batch (bulk settle) that settled the claim; null when it was settled one at a time or not settled. */
   batch: number | null };
+/** The kinds a proof may have; one added with none chosen is a receipt. */
+export const PROOF_KINDS = ['receipt', 'photo'] as const;
+export type ProofKind = (typeof PROOF_KINDS)[number];
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';
 export type ClaimInput = { amount: string; date: string; note: string; corrects: string; ref: string; tags: string };
 
@@ -201,10 +206,10 @@ export async function redateClaim(id: number, date: string): Promise<Claim> {
   return c;
 }
 
-/** Raises a claim's proofs count by one; the store refuses a SETTLED or VOID claim, or one in a closed period. */
-export async function addProof(id: number): Promise<Claim> {
+/** Raises a claim's proofs count by one, of a kind (none chosen: a receipt); the store refuses a SETTLED or VOID claim, or one in a closed period. */
+export async function addProof(id: number, kind?: ProofKind): Promise<Claim> {
   const sheet = session.sheet;
-  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/proof`, {}, session.user);
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/proof`, kind ? { kind } : {}, session.user);
   if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
   return c;
 }

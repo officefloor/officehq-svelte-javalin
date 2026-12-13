@@ -1,13 +1,13 @@
 <script lang="ts">
   import { shows } from '../columns.svelte';
   import { fig } from '../locale.svelte';
-  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
+  import { getJson, HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, neededProofKind, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
     takeStatement, cancelStatement, setPersonGrade, GRADES, type Grade, retirePerson, unretirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, waiveClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, commentClaim, addClaimLine, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims,
   } from '../claims.svelte';
   import { session } from '../session.svelte';
@@ -459,6 +459,8 @@
           ? 'A settled claim can only be voided within 7 days of its settlement.'
           : isNeedsProof(e)
           ? 'The claim is due above the proof threshold; add a proof before it is settled.'
+          : neededProofKind(e) !== null
+          ? `The claim is due above the proof threshold; add a ${neededProofKind(e)} proof before it is settled.`
           : e instanceof HttpError && e.status === 409 && action === 'restore' && c.status === 'DELETED'
           ? 'A deleted claim can only be restored on the day it was deleted.'
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(c)
@@ -479,6 +481,8 @@
   }
 
   let proving = false;
+  // The kind chosen for each claim's next proof, by claim id ('': none chosen, a receipt).
+  let proofKinds = $state<Record<number, ProofKind | ''>>({});
 
   async function proof(c: Claim): Promise<void> {
     if (proving) return;
@@ -487,7 +491,8 @@
     patronError = '';
     proving = true;
     try {
-      await addProof(c.id);
+      await addProof(c.id, proofKinds[c.id] || undefined);
+      proofKinds[c.id] = '';
     } catch (e) {
       rowError = {
         id: c.id,
@@ -1225,6 +1230,14 @@
           <td><span data-testid="claim-deferred">{c.deferredUntil !== null && c.deferredUntil > session.today ? 'yes' : 'no'}</span>
             <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></td>
           <td><span data-testid="claim-proofs">{c.proofs}</span>
+            {#each PROOF_KINDS as k (k)}
+              <span>{k}: <span data-testid="claim-proofs-{k}">{c.proofsByKind?.[k] ?? 0}</span></span>
+            {/each}
+            <select data-testid="claim-proof-kind" bind:value={() => proofKinds[c.id] ?? '', (v) => (proofKinds[c.id] = v)}
+              onchange={() => { if (rowError?.id === c.id) rowError = null; }}>
+              <option value="">kind</option>
+              {#each PROOF_KINDS as k (k)}<option value={k}>{k}</option>{/each}
+            </select>
             <button type="button" data-testid="claim-proof" onclick={() => proof(c)}>Add proof</button></td>
           <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
           <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>

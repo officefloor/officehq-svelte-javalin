@@ -4,6 +4,7 @@
   import { session } from '../session.svelte';
   import { PCT } from '../rates.svelte';
   import { GRADES, type Grade } from '../people.svelte';
+  import { PROOF_KINDS } from '../claims.svelte';
 
   let roleUser = $state('');
   let roleValue = $state('');
@@ -48,6 +49,8 @@
   let pot = $state('');
   // The alert threshold: blank means off (not dated).
   let alertThreshold = $state('');
+  // The proof kinds: a comma separated list of receipt and photo; blank means none (not dated).
+  let proofKinds = $state('');
   // The parent sheet: blank means none (not dated).
   let parent = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
@@ -63,7 +66,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -155,6 +158,10 @@
   $effect(() => {
     const inForce = settings.alertThreshold;
     if (!touched.alertThreshold) alertThreshold = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.proofKinds;
+    if (!touched.proofKinds) proofKinds = inForce;
   });
   $effect(() => {
     const inForce = settings.parent;
@@ -428,6 +435,14 @@
       }
       values.alertThreshold = value;
     }
+    if (touched.proofKinds) {
+      const kinds = proofKinds.trim() === '' ? [] : proofKinds.split(',').map((k) => k.trim());
+      if (kinds.some((k) => !(PROOF_KINDS as readonly string[]).includes(k))) {
+        settingsError = 'The proof kinds must be receipt or photo, separated by commas.';
+        return;
+      }
+      values.proofKinds = [...new Set(kinds)].join(',');
+    }
     if (touched.parent) {
       const value = parent.trim();
       if (value && value === session.sheet) {
@@ -449,7 +464,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -624,6 +639,11 @@
         onfocus={() => (touched.alertThreshold = true)} oninput={() => (touched.alertThreshold = true)} />
     </label>
     <span>In force: <strong data-testid="setting-alert-threshold-current">{fig(settings.alertThreshold)}</strong></span>
+    <label>Proof kinds
+      <input data-testid="setting-proof-kinds" placeholder="none" bind:value={proofKinds}
+        onfocus={() => (touched.proofKinds = true)} oninput={() => (touched.proofKinds = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-proof-kinds-current">{settings.proofKinds}</strong></span>
     <label>Parent sheet
       <input data-testid="setting-parent" placeholder="none" bind:value={parent}
         onfocus={() => (touched.parent = true)} oninput={() => (touched.parent = true)} />

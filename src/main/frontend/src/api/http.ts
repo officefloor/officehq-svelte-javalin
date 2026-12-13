@@ -74,6 +74,14 @@ export function isNeedsProof(e: unknown): boolean {
   return details?.reason === 'NEEDS_PROOF';
 }
 
+/** The proof kind a claim lacks when the store refuses to settle or approve it for want of a proof of
+ *  each of the sheet's proof kinds; null for any other failure. */
+export function neededProofKind(e: unknown): string | null {
+  if (!(e instanceof HttpError) || e.status !== 409) return null;
+  const details = (e.body as { details?: { reason?: string; kind?: string } } | null)?.details;
+  return details?.reason === 'NEEDS_PROOF_KIND' ? (details.kind ?? '') : null;
+}
+
 /** Whether a failure is the store refusing to void a SETTLED claim more than 7 days after its settlement. */
 export function isVoidWindow(e: unknown): boolean {
   if (!(e instanceof HttpError) || e.status !== 409) return false;

@@ -1947,10 +1947,10 @@ public final class PersonController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, opened_by, due_by, due, "
                                 + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
-                                + "corrects, split_from, stated, stated_due, escalated, waived) "
+                                + "corrects, split_from, stated, stated_due, escalated, waived, proof_photos) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, opened_by, due_by, due, deferred_until, proofs, "
                                 + "late_entry, reminded_on, tags, void_reason, edited_by, terms, corrects, split_from, "
-                                + "stated, stated_due, escalated, waived "
+                                + "stated, stated_due, escalated, waived, proof_photos "
                                 + "FROM claim WHERE id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     for (Moved m : claims) {

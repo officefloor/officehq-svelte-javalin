@@ -119,6 +119,7 @@ public final class SettingsController {
         m.put("pot", pot == null ? "" : pot.toPlainString());
         BigDecimal alert = alertThreshold(c, sheet);
         m.put("alertThreshold", alert == null ? "" : alert.toPlainString());
+        m.put("proofKinds", String.join(",", proofKinds(c, sheet)));
         // The parent is not dated: an as-of screen shows it as the store holds it now.
         String parent;
         if (Database.dataSource() == Database.store()) {
@@ -260,6 +261,24 @@ public final class SettingsController {
                 }
                 alert = new BigDecimal(text).setScale(2);
             }
+        }
+        boolean setProofKinds = body.containsKey("proofKinds");
+        String proofKinds = null;
+        if (setProofKinds) {
+            List<String> kinds = new ArrayList<>();
+            String text = text(body.get("proofKinds"));
+            if (!text.isEmpty()) {
+                for (String part : text.split(",", -1)) {
+                    String kind = part.trim();
+                    if (!ClaimController.PROOF_KINDS.contains(kind)) {
+                        throw new BadRequestResponse("The proof kinds must be a comma separated list of receipt and photo");
+                    }
+                    if (!kinds.contains(kind)) {
+                        kinds.add(kind);
+                    }
+                }
+            }
+            proofKinds = String.join(",", kinds);
         }
         boolean setParent = body.containsKey("parent");
         String parent = setParent ? text(body.get("parent")) : null;
@@ -521,6 +540,15 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, by, "key=alert-threshold",
                         "value=" + (alert == null ? "" : alert.toPlainString()));
             }
+            if (setProofKinds) {
+                // The proof kinds act only when a claim is settled or approved; they move no figure.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                    ps.setString(1, proofKinds.isEmpty() ? null : proofKinds);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=proof-kinds", "value=" + proofKinds);
+            }
             if (setParent) {
                 // The parent's rates stand in for rates this sheet lacks, so the figures it moves are told after it.
                 Rollup.Snapshot before = Rollup.before(c, sheet);
@@ -583,6 +611,17 @@ public final class SettingsController {
             try (ResultSet rs = ps.executeQuery()) {
                 BigDecimal t = rs.next() ? rs.getBigDecimal(1) : null;
                 return t == null ? null : t.setScale(2);
+            }
+        }
+    }
+
+    /** The sheet's proof kinds (not dated): the kinds a claim above the proof threshold needs a proof of each; none when blank. */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String v = rs.next() ? rs.getString(1) : null;
+                return v == null || v.isBlank() ? List.of() : List.of(v.split(","));
             }
         }
     }

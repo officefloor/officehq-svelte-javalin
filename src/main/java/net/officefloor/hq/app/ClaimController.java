@@ -497,7 +497,9 @@ public final class ClaimController {
         if ("proof".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
-                Map<String, Object> claim = addProof(c, sheet, text(ctx.header("X-User")), claimId);
+                Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+                String kind = text(body.get("kind"));
+                Map<String, Object> claim = addProof(c, sheet, text(ctx.header("X-User")), claimId, kind);
                 c.commit();
                 ctx.json(claim);
             }
@@ -897,9 +899,19 @@ public final class ClaimController {
             // A claim due above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING.
             BigDecimal threshold = SettingsController.history(c, sheet).proofThresholdOf(grade, f.date);
-            if (due != null && threshold != null && due.compareTo(threshold) > 0 && proofs(c, sheet, claimId) == 0) {
-                throw new ConflictResponse("The claim needs a proof before it can be settled",
-                        Map.of("reason", "NEEDS_PROOF"));
+            if (due != null && threshold != null && due.compareTo(threshold) > 0) {
+                if (proofs(c, sheet, claimId) == 0) {
+                    throw new ConflictResponse("The claim needs a proof before it can be settled",
+                            Map.of("reason", "NEEDS_PROOF"));
+                }
+                // While the sheet's proof kinds are set, it needs a proof of each listed kind.
+                Map<String, Integer> byKind = proofsByKind(c, sheet, claimId);
+                for (String kind : SettingsController.proofKinds(c, sheet)) {
+                    if (byKind.getOrDefault(kind, 0) == 0) {
+                        throw new ConflictResponse("The claim needs a " + kind + " proof before it can be settled",
+                                Map.of("reason", "NEEDS_PROOF_KIND", "kind", kind));
+                    }
+                }
             }
             // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within
             // any); one above it goes to PENDING for a steward to approve.
@@ -1511,12 +1523,37 @@ public final class ClaimController {
         }
     }
 
+    /** The kinds a proof may have; one added without a kind is a receipt. */
+    static final List<String> PROOF_KINDS = List.of("receipt", "photo");
+
+    /** A claim's proofs count by kind: {receipt, photo}. */
+    private static Map<String, Integer> proofsByKind(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT proofs, proof_photos FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                int all = 0;
+                int photos = 0;
+                if (rs.next()) {
+                    all = rs.getInt(1);
+                    photos = rs.getInt(2);
+                }
+                return Map.of("receipt", all - photos, "photo", photos);
+            }
+        }
+    }
+
     /**
-     * Raises a claim's proofs count by one inside the caller's transaction; refuses a SETTLED or VOID
-     * claim and one dated inside a closed period. Writes CLAIM_PROOF_ADDED ending with the new count.
+     * Raises a claim's proofs count by one, of a kind (blank: none chosen, a receipt), inside the
+     * caller's transaction; refuses an unknown kind, a SETTLED or VOID claim and one dated inside a
+     * closed period. Writes CLAIM_PROOF_ADDED ending with the new count, then the kind when one was chosen.
      */
-    private static Map<String, Object> addProof(Connection c, String sheet, String user, long claimId)
+    private static Map<String, Object> addProof(Connection c, String sheet, String user, long claimId, String kind)
             throws SQLException {
+        if (!kind.isEmpty() && !PROOF_KINDS.contains(kind)) {
+            throw new BadRequestResponse("A proof is a receipt or a photo");
+        }
         String personName;
         Fields f;
         String status;
@@ -1544,10 +1581,12 @@ public final class ClaimController {
             throw new ConflictResponse("A " + status + " claim takes no more proofs");
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?")) {
-            ps.setLong(1, claimId);
-            ps.setString(2, sheet);
-            ps.setString(3, status);
+                "UPDATE claim SET proofs = proofs + 1, proof_photos = proof_photos + ? "
+                        + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
+            ps.setInt(1, "photo".equals(kind) ? 1 : 0);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.setString(4, status);
             if (ps.executeUpdate() == 0) {
                 throw new ConflictResponse("The claim was changed by someone else");
             }
@@ -1558,6 +1597,9 @@ public final class ClaimController {
             fields.add("number=" + number);
         }
         fields.add("proofs=" + (proofs + 1));
+        if (!kind.isEmpty()) {
+            fields.add("kind=" + kind);
+        }
         Audit.change("CLAIM_PROOF_ADDED", sheet, user, fields.toArray(String[]::new));
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {
@@ -1675,6 +1717,7 @@ public final class ClaimController {
         // Each claim's deferred-until date (null when never deferred) and proofs count.
         Map<Long, String> deferred = new java.util.HashMap<>();
         Map<Long, Integer> proofs = new java.util.HashMap<>();
+        Map<Long, Integer> photos = new java.util.HashMap<>();
         Map<Long, String> splitFrom = new java.util.HashMap<>();
         Map<Long, String> lockedBy = new java.util.HashMap<>();
         java.util.Set<Long> late = new java.util.HashSet<>();
@@ -1683,7 +1726,7 @@ public final class ClaimController {
         Map<Long, String> refs = new java.util.HashMap<>();
         Map<Long, String> tagsOf = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, waived FROM claim WHERE sheet_id = ?")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, waived, proof_photos FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1692,6 +1735,7 @@ public final class ClaimController {
                         deferred.put(rs.getLong(1), until.toLocalDate().toString());
                     }
                     proofs.put(rs.getLong(1), rs.getInt(3));
+                    photos.put(rs.getLong(1), rs.getInt(11));
                     if (rs.getString(4) != null) {
                         splitFrom.put(rs.getLong(1), rs.getString(4));
                     }
@@ -1723,6 +1767,9 @@ public final class ClaimController {
             claim.put("lines", lines.getOrDefault((Long) claim.get("id"), List.of()));
             claim.put("deferredUntil", deferred.get((Long) claim.get("id")));
             claim.put("proofs", proofs.getOrDefault((Long) claim.get("id"), 0));
+            int photoCount = photos.getOrDefault((Long) claim.get("id"), 0);
+            claim.put("proofsByKind", Map.of("receipt", proofs.getOrDefault((Long) claim.get("id"), 0) - photoCount,
+                    "photo", photoCount));
             claim.put("splitFrom", splitFrom.get((Long) claim.get("id")));
             claim.put("lockedBy", lockedBy.get((Long) claim.get("id")));
             claim.put("lateEntry", late.contains((Long) claim.get("id")));
