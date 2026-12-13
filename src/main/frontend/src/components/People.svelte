@@ -755,11 +755,31 @@
     for (const p of people) {
       lines.push([p.name, gradeOn(p, session.today) ?? '', p.retiredFrom ?? '', showDue(dueTotal(p))].map(csvValue).join(','));
     }
+    downloadCsv(lines, `people-${sheet}.csv`);
+  }
+
+  /**
+   * Download every claim as a CSV file: people in list order (retired included, shown or not), each
+   * person's claims oldest first, with their figures as the screen shows them.
+   */
+  function exportClaims(): void {
+    const lines = ['person,number,date,amount,due,status,period'];
+    for (const p of people) {
+      for (const c of [...p.claims].reverse()) {
+        lines.push([p.name, c.number ?? '', c.date, c.amount, showDue(claimDue(p, c)), c.status,
+          periodOf(periods, c.dueBy)?.name ?? ''].map(csvValue).join(','));
+      }
+    }
+    downloadCsv(lines, `claims-${sheet}.csv`);
+  }
+
+  /** Download CSV lines, each ended with a line feed, as a file of the given name. */
+  function downloadCsv(lines: string[], filename: string): void {
     const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `people-${sheet}.csv`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1290,6 +1310,7 @@
   </label>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
 
   <div data-testid="bulk-people">
     <label>Grade
