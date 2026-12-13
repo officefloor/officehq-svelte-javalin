@@ -207,6 +207,8 @@
 
   /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
   let comments = $state<Record<number, string[]>>({});
+  /** The sheet's settle batches: the last batch's number (null: none) and each batch-settled claim's, by id. */
+  let settleBatches = $state<{ last: number | null; claims: Record<number, number> }>({ last: null, claims: {} });
 
   function noteTags(claim: Claim): void {
     const fresh = (claim.tags ?? []).filter((t) => !usedTags.includes(t));
@@ -659,7 +661,8 @@
       const claimIds = shownPeople.flatMap((p) => p.claims.map((c) => c.id)).filter((id) => selectedClaims[id]);
       const result = await postJson<{ settled: number; refused: number }>(
         `/api/sheets/${encodeURIComponent(sheet)}/bulk-settle`, { claimIds });
-      people = await getJson<Person[]>(base);
+      [people, settleBatches] = await Promise.all([getJson<Person[]>(base),
+        getJson<typeof settleBatches>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batches`)]);
       selectedClaims = {};
       bulkSettleResult = result;
     } catch {
@@ -719,11 +722,13 @@
     void session.user;
     const tagsUrl = `/api/sheets/${encodeURIComponent(sheet)}/tags`;
     const commentsUrl = `/api/sheets/${encodeURIComponent(sheet)}/comments`;
+    const batchesUrl = `/api/sheets/${encodeURIComponent(sheet)}/settle-batches`;
     Promise.all([getJson<Person[]>(url), getJson<Rate[]>(ratesUrl), getJson<Period[]>(periodsUrl), getJson<number[]>(watchesUrl),
-      getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl)])
-      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments]) => {
+      getJson<string[]>(tagsUrl), getJson<Record<number, string[]>>(commentsUrl), getJson<typeof settleBatches>(batchesUrl)])
+      .then(([list, loaded, loadedPeriods, watched, tags, loadedComments, batches]) => {
         if (url !== base) return;
         comments = loadedComments;
+        settleBatches = batches;
         session.shown = sheet;
         usedTags = tags;
         watchedIds = watched;
@@ -978,6 +983,7 @@
     {/if}
     {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
     <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={bulkSettle}>Settle selected</button>
+    <span>Last batch <strong data-testid="bulk-settle-batch">{settleBatches.last ?? ''}</strong></span>
     {#if bulkSettleResult}
       <span>Settled <strong data-testid="bulk-settled">{bulkSettleResult.settled}</strong></span>
       <span>refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong></span>
@@ -1069,7 +1075,7 @@
           <button type="button" data-testid="person-patron-add" disabled={addingPatron === person.id} onclick={() => addPatron(person)}>Add patron</button>
           {#if patronErrors[person.id]}<p data-testid="person-patron-error" role="alert">{patronErrors[person.id]}</p>{/if}
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {comments} oncommented={(id, lines) => (comments[id] = lines)} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => personRateOn(person, date)} {floorOn} {latePctOn} graceFor={(c) => graceOf(person, c)} {policyDate} today={session.today} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} isSelected={(id) => selectedClaims[id] === true} onselect={selectClaim} people={people} onreassigned={claimReassigned} {voidReasons} {comments} settleBatches={settleBatches.claims} oncommented={(id, lines) => (comments[id] = lines)} />
         </li>
       {/each}
     </ul>

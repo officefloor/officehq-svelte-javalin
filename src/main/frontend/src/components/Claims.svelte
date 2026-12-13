@@ -185,6 +185,7 @@
     onreassigned,
     voidReasons,
     comments,
+    settleBatches,
     oncommented,
   }: {
     sheet: string;
@@ -216,6 +217,8 @@
     voidReasons: string[];
     /** Each claim's comment lines (`<user> on <date>: <text>`), in the order written, by claim id. */
     comments: Record<number, string[]>;
+    /** The batch number of each claim a bulk settle settled, by claim id (one settled alone is left out). */
+    settleBatches: Record<number, number>;
     /** A claim was commented: its comment lines now. */
     oncommented: (claimId: number, lines: string[]) => void;
   } = $props();
@@ -811,6 +814,7 @@
       <ol data-testid="claim-log">
         {#each claim.log ?? [] as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
       </ol>
+      <span>Batch <span data-testid="claim-batch">{settleBatches[claim.id] ?? ''}</span></span>
       <ol data-testid="claim-comments">
         {#each comments[claim.id] ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
       </ol>

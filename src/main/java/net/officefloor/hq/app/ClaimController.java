@@ -19,6 +19,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -828,8 +829,75 @@ public final class ClaimController {
      * counted as refused.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
-        int[] counts = bulkChange(ctx, Action.SETTLE);
+        BulkForm form = ctx.bodyAsClass(BulkForm.class);
+        List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+        // the batch number, taken by the first claim this bulk settle settles (none: no batch)
+        Integer[] batch = {null};
+        int[] counts = bulkApply(ctx, ids, (c, sheet, user, id) -> {
+            change(c, sheet, user, id, Action.SETTLE, null);
+            if (batch[0] == null) {
+                batch[0] = nextSettleBatch(c, sheet);
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setInt(1, batch[0]);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+        });
         ctx.json(new BulkSettleResult(counts[0], counts[1]));
+    }
+
+    /** Take the sheet's next settle batch number (1, 2, ...), kept as its last batch. */
+    private static int nextSettleBatch(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE sheet SET last_settle_batch = COALESCE(last_settle_batch, 0) + 1 WHERE id = ?")) {
+            ps.setString(1, sheet);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    public record SettleBatches(Integer last, Map<Long, Integer> claims) {
+    }
+
+    /**
+     * The sheet's settle batches: the last batch's number (null: none yet) and the batch number of
+     * each claim a bulk settle settled, by claim id (a claim settled one at a time is left out).
+     */
+    public static void settleBatches(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.ensure(c, sheet, user);
+            Integer last = null;
+            try (PreparedStatement ps = c.prepareStatement("SELECT last_settle_batch FROM sheet WHERE id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = (Integer) rs.getObject(1);
+                    }
+                }
+            }
+            Map<Long, Integer> claims = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, settle_batch FROM claim WHERE sheet_id = ? AND settle_batch IS NOT NULL")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        claims.put(rs.getLong(1), rs.getInt(2));
+                    }
+                }
+            }
+            ctx.json(new SettleBatches(last, claims));
+        }
     }
 
     /** Apply one action to the selected claims by {@link #bulkApply}. */
@@ -1015,7 +1083,9 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                    "UPDATE claim SET status = ?" + (action == Action.SETTLE ? ", settle_batch = NULL" : "")
+                            + " WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                // a settle is one at a time (no batch) unless a bulk settle then marks it with its batch
                 ps.setString(1, to);
                 ps.setLong(2, id);
                 ps.setString(3, sheet);
