@@ -172,7 +172,7 @@ function roundsHalfUp(c: Claim): boolean {
 /** A claim's figure: the due fixed when it was settled, otherwise the due (late charge and floor
  *  included) its person's last statement bound it to, otherwise worked out from the rate of the grade the person had on the
  *  claim's date, in force on that date, rounded as the policy date says (a due that is n/a stays n/a).
- *  It is not floored: the floor is applied last, after the late charge (see claimDueCents). */
+ *  It is not floored: the floor is applied to it first, before the late charge (see claimDueCents). */
 function figureCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
   if (c.due !== null) return hundredths(c.due);
   if (c.stated) return c.statedDue === null ? null : hundredths(c.statedDue);
@@ -219,15 +219,15 @@ function lateCents(c: Claim, person: Person, figure: bigint): bigint {
 }
 
 /** A claim's due: a settled claim's fixed due; a stated claim's bound due; otherwise the greater of the sheet's floor in force on its
- *  date and its figure (see figureCents) with its late charge on top. A correction gains neither floor
+ *  date and its figure (see figureCents), with the late charge worked out on that floored figure on top. A correction gains neither floor
  *  nor charge; n/a stays n/a. */
 export function claimDueCents(c: Claim, person: Person, override?: RateOverride): bigint | null {
   const figure = figureCents(c, person, override);
   // A statement binds the due as shown, late charge and floor included (see figureCents).
   if (figure === null || c.due !== null || c.stated || isCorrection(c)) return figure;
-  const charged = figure + lateCents(c, person, figure);
   const floor = hundredths(floorOn(c.date));
-  return charged < floor ? floor : charged;
+  const floored = figure < floor ? floor : figure;
+  return floored + lateCents(c, person, floored);
 }
 
 /** A person's due-total, at most the sheet's cap: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.

@@ -2428,8 +2428,8 @@ public final class ClaimController {
 
     /**
      * A claim's rate figure: amount × the grade's rate on its date, rounded as the policy date says for
-     * {@code roundDate}; null with no rate. It is not floored: the floor is applied last, after the late
-     * charge (see {@link #dueOf}). A statement binds this figure.
+     * {@code roundDate}; null with no rate. It is not floored: the floor is applied to it first, before the
+     * late charge (see {@link #dueOf}).
      */
     static BigDecimal liveDue(Connection c, String sheet, String grade, BigDecimal amount, LocalDate date,
             LocalDate roundDate, long claim) throws SQLException {
@@ -2447,15 +2447,15 @@ public final class ClaimController {
 
     /**
      * A claim's live due from its (unfixed) figure — its rate figure, or the one a statement bound it to:
-     * the greater of the floor in force on its date and the figure plus its late charge (see
-     * {@link #withLate}). A correction (amount below zero) gains neither floor nor charge; n/a stays n/a.
+     * the greater of the floor in force on its date and the figure, plus the late charge worked out on
+     * that floored figure (see {@link #withLate}). A correction (amount below zero) gains neither floor nor charge; n/a stays n/a.
      */
     static BigDecimal dueOf(BigDecimal figure, BigDecimal amount, String status, LocalDate date, LocalDate dueBy,
             LocalDate roundDate, Late late) {
         if (figure == null || amount.signum() < 0) {
             return figure;
         }
-        return floored(withLate(figure, status, date, dueBy, roundDate, late), late.floor(date));
+        return withLate(floored(figure, late.floor(date)), status, date, dueBy, roundDate, late);
     }
 
     /** What a late charge needs to know of the sheet: its today, its dated settings and policy date. */
