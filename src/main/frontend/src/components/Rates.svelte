@@ -146,7 +146,7 @@
   </form>
 
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate %</th><th>Versions</th></tr></thead>
     <tbody>
       {#each GRADES as g (g)}
         {#each ratesOf(g) as r (r.from ?? 'start')}
@@ -155,6 +155,7 @@
             <td data-testid="rate-from">{r.from ?? 'start'}</td>
             <td data-testid="rate-to">{r.to ?? ''}</td>
             <td data-testid="rate-pct">{r.pct}</td>
+            <td data-testid="rate-version">{r.version ?? 1}</td>
           </tr>
         {/each}
       {/each}

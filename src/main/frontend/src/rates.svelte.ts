@@ -7,8 +7,9 @@ import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.sv
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
  *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
- *  `to` is null. */
-export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
+ *  `to` is null. A sheet's own rate carries `version`: how many versions its grade and from-date
+ *  have (the newest, in force, is the one shown). */
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version?: number };
 
 /** `list` is the sheet's own rates; `inherited` its ancestors' rates, nearest first (the parent's,
  *  then the parent's parent's, up to three levels up). */
@@ -47,7 +48,8 @@ export async function loadInheritedRates(sheet: string): Promise<void> {
 }
 
 /** Sets the rate of `grade` from `from` (blank: from the beginning of time) through `to` (blank: no
- *  end), replacing the one already set for that grade and from-date. */
+ *  end), as a new version of that grade and from-date (the one it replaces is kept as an older
+ *  version). */
 export async function setRate(grade: Grade, pct: string, from: string, to: string): Promise<Rate> {
   const sheet = session.sheet;
   const r = await postJson<Rate>(base(sheet), { grade, pct, from, to }, session.user);

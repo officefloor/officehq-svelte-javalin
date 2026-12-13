@@ -108,8 +108,12 @@ public final class CloneController {
                 + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?", to, from);
         update(c, "INSERT INTO sheet_role (sheet_id, user_name, role) "
                 + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?", to, from);
-        update(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) "
-                + "SELECT ?, grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY id", to, from);
+        update(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
+                + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY id", to, from);
+        update(c, "INSERT INTO rate_version (rate_id, version, pct, to_date) "
+                + "SELECT n.id, v.version, v.pct, v.to_date FROM rate_version v JOIN rate o ON o.id = v.rate_id "
+                + "JOIN rate n ON n.sheet_id = ? AND n.grade = o.grade AND n.from_date IS NOT DISTINCT FROM o.from_date "
+                + "WHERE o.sheet_id = ? ORDER BY v.id", to, from);
         update(c, "INSERT INTO holiday (sheet_id, holiday_date) "
                 + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id", to, from);
         update(c, "INSERT INTO void_reason (sheet_id, reason) "
