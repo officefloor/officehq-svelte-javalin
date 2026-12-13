@@ -1,0 +1,84 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0ce477f6..4ca8dddc 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -970,6 +970,27 @@
+   /** The people on screen: retired people are left out unless "show retired" is on. */
+   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
+ 
++  /** The shown people as the screen orders them (display only); equal keys keep list order. */
++  const sortedPeople = $derived.by(() => {
++    const by = session.sortBy;
++    if (by === 'added') return shownPeople;
++    const keyed = shownPeople.map((person, index) => ({ person, index, key: sortKey(person, by) }));
++    keyed.sort((a, b) => compareKeys(a.key, b.key) || a.index - b.index);
++    return keyed.map((k) => k.person);
++  });
++
++  function sortKey(person: Person, by: string): string | number | null {
++    if (by === 'name') return nameKey(person.name);
++    if (by === 'grade') return gradeOn(person, session.today);
++    return dueTotal(person);
++  }
++
++  /** Compares two sort keys ascending, with a missing key (n/a) last. */
++  function compareKeys(a: string | number | null, b: string | number | null): number {
++    if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
++    return a < b ? -1 : a > b ? 1 : 0;
++  }
++
+   function statedTotal(person: Person): string {
+     if (person.statementCount === 0) return '';
+     return person.statedTotal ?? 'n/a';
+@@ -1423,12 +1444,21 @@
+     {#if bulkReassignError}<p data-testid="bulk-reassign-error" role="alert">{bulkReassignError}</p>{/if}
+   </div>
+ 
++  <label>Sort by
++    <select data-testid="sort-by" bind:value={session.sortBy}>
++      <option value="added">added</option>
++      <option value="name">name</option>
++      <option value="grade">grade</option>
++      <option value="due-total">due-total</option>
++    </select>
++  </label>
++
+   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
+   {#if shownPeople.length === 0}
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+     <ul data-testid="people-list">
+-      {#each shownPeople as person (person.id)}
++      {#each sortedPeople as person (person.id)}
+         <li data-testid="person-row-{person.id}">
+           <input type="checkbox" data-testid="person-select" checked={selectedPeople[person.id] === true} onchange={(e) => selectPerson(person.id, e.currentTarget.checked)} />
+           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 1b0b8fc8..46358eb1 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,6 +1,7 @@
+ // The signed-in user and the active sheet, shared across the app. `today` is the active sheet's
+ // own date: every date-dependent decision and default date on screen uses it, never the clock.
+ // `showRetired` belongs to the screen: off when it is first opened, left as it is by loading a sheet.
++// `sortBy` belongs to the screen too: it orders only what the people list shows.
+ // `asOf` belongs to the screen too: while it is set (YYYY-MM-DD) the sheet is shown as it stood at
+ // the end of that date, with it as the sheet's today, and every change is refused.
+ // `shown` is the sheet whose people are on screen: the sheet's id shows once they are, so a screen
+@@ -10,6 +11,8 @@ export const session = $state<{
+   sheet: string | null;
+   today: string | null;
+   showRetired: boolean;
++  /** How the people list is ordered on this screen; display only, list order is unchanged. */
++  sortBy: 'added' | 'name' | 'grade' | 'due-total';
+   asOf: string | null;
+   /** The sheet whose people (with their claims and comments) are on screen; null while they load. */
+   shown: string | null;
+@@ -20,6 +23,7 @@ export const session = $state<{
+   sheet: null,
+   today: null,
+   showRetired: false,
++  sortBy: 'added',
+   asOf: null,
+   shown: null,
+   parent: '',
