@@ -132,6 +132,8 @@
   let gradeFrom = $state('');
   // The person's own terms in days; blank is none.
   let terms = $state('');
+  // The date the edited terms apply from; blank is the beginning of time.
+  let termsFrom = $state('');
   // The person's contact; blank is none.
   let contact = $state('');
   // The person's tags, comma separated; blank is none.
@@ -440,6 +442,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    termsFrom = '';
     terms = '';
     contact = '';
     tags = '';
@@ -452,6 +455,7 @@
     name = p.name;
     grade = gradeOf(p) ?? 'A';
     gradeFrom = '';
+    termsFrom = '';
     terms = p.terms === null || p.terms === undefined ? '' : String(p.terms);
     contact = p.contact ?? '';
     tags = (p.tags ?? []).join(', ');
@@ -478,6 +482,11 @@
       refuse('Type the from-date as yyyy-mm-dd.');
       return;
     }
+    const daysFrom = termsFrom.trim();
+    if (editingId !== null && daysFrom && !/^\d{4}-\d{2}-\d{2}$/.test(daysFrom)) {
+      refuse('Type the terms from-date as yyyy-mm-dd.');
+      return;
+    }
     const days = terms.trim();
     if (days && !/^\d+$/.test(days)) {
       refuse('The terms must be a whole number of days, 0 or more.');
@@ -488,7 +497,7 @@
       if (editingId === null) {
         await addPerson(name, grade, days, contact.trim(), tags);
       } else {
-        await updatePerson(editingId, name, grade, from, days, contact.trim(), editingVersion, tags);
+        await updatePerson(editingId, name, grade, from, days, contact.trim(), editingVersion, tags, daysFrom);
       }
       reset();
     } catch (e) {
@@ -562,6 +571,9 @@
     {#if editingId !== null}
       <label>Grade from
         <input data-testid="person-form-grade-from" placeholder="today" bind:value={gradeFrom} />
+      </label>
+      <label>Terms from
+        <input data-testid="person-form-terms-from" placeholder="the beginning" bind:value={termsFrom} />
       </label>
     {/if}
     <button type="submit" data-testid="person-form-submit">{editingId === null ? 'Add person' : 'Save'}</button>

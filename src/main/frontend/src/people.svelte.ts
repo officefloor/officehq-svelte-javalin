@@ -22,7 +22,7 @@ export type Person = {
   /** The date the person is retired from (yyyy-mm-dd); null while not retired. A person with a
    *  date set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** The person's own terms in days; null when they have none (their grade's or the sheet's apply). */
+  /** The person's own terms in days in force on the sheet's today; null when they have none (their grade's or the sheet's apply). */
   terms: number | null;
   /** The person's contact: trimmed and lower-cased, unique on the sheet; null for none. */
   contact: string | null;
@@ -257,13 +257,14 @@ function replace(sheet: string, p: Person): void {
 
 /** Saves an edit made to `version` of the person, recording `grade` from `gradeFrom` (blank: the
  *  sheet's today; a blank from-date with the grade unchanged records nothing). A stale version
- *  rejects with StalePersonError. */
+ *  rejects with StalePersonError. `terms` are recorded from `termsFrom`, keeping those recorded
+ *  from other dates (blank: from the beginning of time). */
 export async function updatePerson(id: number, name: string, grade: Grade, gradeFrom: string, terms: string,
-  contact: string, version: number, tags = ''): Promise<Person> {
+  contact: string, version: number, tags = '', termsFrom = ''): Promise<Person> {
   const sheet = session.sheet;
   let p: Person;
   try {
-    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, contact, tags, version }, session.user);
+    p = await postJson<Person>(`${base(sheet)}/${id}`, { name, grade, gradeFrom, terms, termsFrom, contact, tags, version }, session.user);
   } catch (e) {
     const body = e instanceof HttpError ? (e.body as { error?: string; person?: Person } | null) : null;
     if (e instanceof HttpError && e.status === 409 && body?.error === 'stale' && body.person) {

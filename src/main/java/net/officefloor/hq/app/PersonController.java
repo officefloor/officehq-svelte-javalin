@@ -202,7 +202,7 @@ public final class PersonController {
     private static void importUpdate(Connection c, String sheet, String user, long personId, Fields f)
             throws SQLException {
         Map<String, Object> current = find(c, sheet, personId);
-        Integer terms = f.terms() != null ? f.terms() : (Integer) current.get("terms");
+        Integer terms = f.terms() != null ? f.terms() : termsOf(c, personId);
         String contact = f.contact() != null ? f.contact() : (String) current.get("contact");
         @SuppressWarnings("unchecked")
         List<String> ownAliases = (List<String>) current.get("aliases");
@@ -227,8 +227,9 @@ public final class PersonController {
         }
         Map<String, Object> saved = find(c, sheet, personId);
         List<String> fields = new ArrayList<>(List.of("name=" + current.get("name"), "grade=" + saved.get("grade")));
-        if (!java.util.Objects.equals(terms, current.get("terms"))) {
-            fields.add("terms=" + (terms == null ? "" : terms));
+        if (f.terms() != null && !java.util.Objects.equals(f.terms(), current.get("terms"))) {
+            Object termsNow = saved.get("terms");
+            fields.add("terms=" + (termsNow == null ? "" : termsNow));
         }
         if (!java.util.Objects.equals(contact, current.get("contact"))) {
             fields.add("contact=" + (contact == null ? "" : contact));
@@ -339,20 +340,27 @@ public final class PersonController {
         } catch (java.time.format.DateTimeParseException e) {
             throw new BadRequestResponse("Type the from-date as yyyy-mm-dd");
         }
+        String termsFromText = text(ctx.bodyAsClass(Map.class).get("termsFrom"));
+        LocalDate termsFrom;
+        try {
+            termsFrom = termsFromText.isEmpty() ? null : LocalDate.parse(termsFromText);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestResponse("Type the terms from-date as yyyy-mm-dd");
+        }
         int version = version(ctx);
         String tags = ClaimController.tags(ctx.bodyAsClass(Map.class));
         String user = text(ctx.header("X-User"));
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = CASE WHEN CAST(? AS BOOLEAN) THEN CAST(? AS INT) ELSE terms END, contact = ?, tags = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, f.name);
-            ps.setObject(2, f.terms, java.sql.Types.INTEGER);
-            ps.setString(3, f.contact);
-            ps.setString(4, tags);
-            ps.setLong(5, personId);
-            ps.setString(6, sheet);
-            ps.setInt(7, version);
+            ps.setObject(3, f.terms, java.sql.Types.INTEGER);
+            ps.setString(4, f.contact);
+            ps.setString(5, tags);
+            ps.setLong(6, personId);
+            ps.setString(7, sheet);
+            ps.setInt(8, version);
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Map<String, Object> current = find(c, sheet, personId);
@@ -364,6 +372,10 @@ public final class PersonController {
                 stale(ctx, current);
                 return;
             }
+            // Undated terms are those from the beginning of time; they are written only when the save
+            // changes the terms shown (those in force on the sheet's today).
+            boolean termsChanged = !java.util.Objects.equals(f.terms, current.get("terms"));
+            ps.setBoolean(2, termsFrom == null && termsChanged);
             requireUniqueName(c, sheet, f.name, personId);
             // A person who clashes with the tree is saved only once the save leaves them clashing nowhere.
             @SuppressWarnings("unchecked")
@@ -386,13 +398,17 @@ public final class PersonController {
             }
             ClaimController.useTags(c, sheet, tags);
             LocalDate today = SheetController.today(c, sheet);
+            if (termsFrom != null) {
+                recordTerms(c, sheet, personId, termsFrom, f.terms);
+            }
             if (gradeFrom != null || !f.grade.equals(current.get("grade"))) {
                 recordGrade(c, sheet, personId, gradeFrom == null ? today : gradeFrom, f.grade);
             }
             Map<String, Object> saved = find(c, sheet, personId);
             List<String> fields = new ArrayList<>(List.of("name=" + f.name, "grade=" + saved.get("grade")));
-            if (!java.util.Objects.equals(f.terms, current.get("terms"))) {
-                fields.add("terms=" + (f.terms == null ? "" : f.terms));
+            Object termsNow = saved.get("terms");
+            if (termsChanged || !java.util.Objects.equals(termsNow, current.get("terms"))) {
+                fields.add("terms=" + (termsNow == null ? "" : termsNow));
             }
             if (!java.util.Objects.equals(f.contact, current.get("contact"))) {
                 fields.add("contact=" + (f.contact == null ? "" : f.contact));
@@ -1736,7 +1752,7 @@ public final class PersonController {
                     ps.setString(1, to);
                     // Arriving to be merged, they hold a name of their own there only until the merge.
                     ps.setString(2, into == null ? name : "\u0000transfer-" + personId);
-                    ps.setObject(3, current.get("terms"));
+                    ps.setObject(3, termsOf(c, personId));
                     ps.setString(4, into == null ? contact : null);
                     ps.setString(5, sheet);
                     @SuppressWarnings("unchecked")
@@ -1757,6 +1773,14 @@ public final class PersonController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person_grade (sheet_id, person_id, from_date, grade) "
                                 + "SELECT ?, ?, from_date, grade FROM person_grade WHERE person_id = ? ORDER BY id")) {
+                    ps.setString(1, to);
+                    ps.setLong(2, newId);
+                    ps.setLong(3, personId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_terms (sheet_id, person_id, from_date, terms) "
+                                + "SELECT ?, ?, from_date, terms FROM person_terms WHERE person_id = ? ORDER BY id")) {
                     ps.setString(1, to);
                     ps.setLong(2, newId);
                     ps.setLong(3, personId);
@@ -2413,8 +2437,17 @@ public final class PersonController {
         return sheet;
     }
 
+    /** The person's own terms in force on the sheet's today: the latest dated ones on or before it, else their terms from the beginning of time. */
+    private static final String TERMS_TODAY =
+            "CASE WHEN EXISTS (SELECT 1 FROM person_terms t WHERE t.person_id = person.id AND t.from_date <= "
+                    + "(SELECT COALESCE(s.today, CURRENT_DATE) FROM sheet s WHERE s.id = person.sheet_id)) "
+                    + "THEN (SELECT t.terms FROM person_terms t WHERE t.person_id = person.id AND t.from_date <= "
+                    + "(SELECT COALESCE(s.today, CURRENT_DATE) FROM sheet s WHERE s.id = person.sheet_id) "
+                    + "ORDER BY t.from_date DESC LIMIT 1) ELSE person.terms END";
+
     private static final String COLUMNS =
-            "id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, transferred_from, tags";
+            "id, name, version, statement_count, stated_total, statement_date, retired_from, " + TERMS_TODAY
+                    + ", contact, transferred_from, tags";
 
     /** A person read from a row of {@link #COLUMNS}; their grades are put in by the caller. */
     private static Map<String, Object> person(ResultSet rs) throws SQLException {
@@ -2504,7 +2537,42 @@ public final class PersonController {
         return found;
     }
 
-    /** The person's own terms in days, or null when they have none. */
+    /** The person's own terms in force on the date: the latest dated ones on or before it, else their terms from the beginning of time. */
+    static Integer termsOn(Connection c, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT terms FROM person_terms WHERE person_id = ? AND from_date <= ? ORDER BY from_date DESC LIMIT 1")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return (Integer) rs.getObject(1);
+                }
+            }
+        }
+        return termsOf(c, personId);
+    }
+
+    /** Records the person's own terms from the date (null terms: none), replacing those recorded from it. */
+    private static void recordTerms(Connection c, String sheet, long personId, LocalDate from, Integer terms)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM person_terms WHERE person_id = ? AND sheet_id = ? AND from_date = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(from));
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_terms (sheet_id, person_id, from_date, terms) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setDate(3, Date.valueOf(from));
+            ps.setObject(4, terms, java.sql.Types.INTEGER);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The person's own terms from the beginning of time in days, or null when they have none. */
     static Integer termsOf(Connection c, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ?")) {
             ps.setLong(1, personId);
@@ -2519,7 +2587,7 @@ public final class PersonController {
      * their grade in force on the date, else the sheet's.
      */
     static int claimTerms(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        Integer own = termsOf(c, personId);
+        Integer own = termsOn(c, personId, date);
         return own != null ? own : SettingsController.termsOf(c, sheet, gradeOn(c, personId, date), date);
     }
 

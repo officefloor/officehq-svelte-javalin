@@ -134,6 +134,8 @@ public final class CloneController {
             long now = p.getValue();
             update(c, "INSERT INTO person_grade (sheet_id, person_id, from_date, grade) "
                     + "SELECT ?, ?, from_date, grade FROM person_grade WHERE person_id = ? ORDER BY id", to, now, was);
+            update(c, "INSERT INTO person_terms (sheet_id, person_id, from_date, terms) "
+                    + "SELECT ?, ?, from_date, terms FROM person_terms WHERE person_id = ? ORDER BY id", to, now, was);
             update(c, "INSERT INTO person_alias (sheet_id, person_id, alias) "
                     + "SELECT ?, ?, alias FROM person_alias WHERE person_id = ? ORDER BY id", to, now, was);
             update(c, "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) "
