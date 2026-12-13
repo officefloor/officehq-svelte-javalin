@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatCents } from '../money';
+  import { formatCents, figure } from '../money';
 
   let {
     peopleCount,
@@ -26,8 +26,8 @@
   {#each statuses as s (s.status)}
     <span>{s.status} <strong data-testid="header-claims-{s.status}-count">{s.count}</strong></span>
   {/each}
-  <span>Due <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
-  <span>Overdue <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
-  <span>My due <strong data-testid="my-due-total">{mine.dueTotal}</strong></span>
-  <span>My overdue <strong data-testid="my-overdue-total">{mine.overdueTotal}</strong></span>
+  <span>Due <strong data-testid="header-due-total">{figure(formatCents(dueTotal))}</strong></span>
+  <span>Overdue <strong data-testid="header-overdue-total">{figure(formatCents(overdueTotal))}</strong></span>
+  <span>My due <strong data-testid="my-due-total">{figure(mine.dueTotal)}</strong></span>
+  <span>My overdue <strong data-testid="my-overdue-total">{figure(mine.overdueTotal)}</strong></span>
 </header>

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { cents } from '../money';
+  import { cents, figure } from '../money';
 
   /**
    * A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive;
@@ -256,8 +256,8 @@
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         <span data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</span>
-        Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
-        Cap <span data-testid="period-cap">{p.cap ?? ''}</span>
+        Due <strong data-testid="period-due-total">{figure(formatCents(dueTotal(p)))}</strong>
+        Cap <span data-testid="period-cap">{figure(p.cap ?? '')}</span>
         Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
         {#if !p.closed || p.soft}
           <button type="button" data-testid="period-close" disabled={closing === p.id} onclick={() => close(p)}>Close</button>

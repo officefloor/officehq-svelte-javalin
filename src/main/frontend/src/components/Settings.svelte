@@ -94,7 +94,7 @@
 
 <script lang="ts">
   import { getJson, putJson } from '../api/http';
-  import { validRate } from '../money';
+  import { validRate, figure } from '../money';
   import { session } from '../session.svelte';
   import Delegations from './Delegations.svelte';
   import Holidays from './Holidays.svelte';
@@ -931,8 +931,8 @@
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>
-  <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{current.clerkLimit}</strong></p>
-  <p>Floor now <strong data-testid="setting-floor-current">{current.floor}</strong></p>
+  <p>Clerk limit now <strong data-testid="setting-clerk-limit-current">{figure(current.clerkLimit)}</strong></p>
+  <p>Floor now <strong data-testid="setting-floor-current">{figure(current.floor)}</strong></p>
   <p>Terms now <strong data-testid="setting-terms-current">{current.terms}</strong> business days</p>
   {#each GRADES as grade (grade)}
     <p>Terms for grade {grade} now <strong data-testid="setting-terms-{grade}-current">{current.gradeTerms[grade]}</strong>
@@ -942,23 +942,23 @@
     <p>Grace for grade {grade} now <strong data-testid="setting-grace-{grade}-current">{current.gradeGrace[grade]}</strong>
       {current.gradeGrace[grade] ? 'days' : '(none)'}</p>
   {/each}
-  <p>Late percent now <strong data-testid="setting-late-pct-current">{current.latePct}</strong></p>
+  <p>Late percent now <strong data-testid="setting-late-pct-current">{figure(current.latePct)}</strong></p>
   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
   <p>Entry date <strong data-testid="setting-entry-date-current">{settings.entryDate}</strong></p>
   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
   <p>Grace days <strong data-testid="setting-grace-days-current">{settings.graceDays}</strong></p>
-  <p>Pot <strong data-testid="setting-pot-current">{settings.pot}</strong></p>
-  <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold}</strong></p>
+  <p>Pot <strong data-testid="setting-pot-current">{figure(settings.pot)}</strong></p>
+  <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{figure(settings.alertThreshold)}</strong></p>
   <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</strong></p>
   <p>Parent sheet <strong data-testid="setting-parent-current">{settings.parent}</strong></p>
-  <p>Cap now <strong data-testid="setting-cap-current">{current.cap}</strong></p>
-  <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{current.proofThreshold}</strong></p>
+  <p>Cap now <strong data-testid="setting-cap-current">{figure(current.cap)}</strong></p>
+  <p>Proof threshold now <strong data-testid="setting-proof-threshold-current">{figure(current.proofThreshold)}</strong></p>
   {#each GRADES as grade (grade)}
-    <p>Proof threshold for grade {grade} now <strong data-testid="setting-proof-threshold-{grade}-current">{current.gradeThreshold[grade]}</strong>
+    <p>Proof threshold for grade {grade} now <strong data-testid="setting-proof-threshold-{grade}-current">{figure(current.gradeThreshold[grade])}</strong>
       {current.gradeThreshold[grade] ? '' : "(the sheet's)"}</p>
   {/each}
-  <p>Note threshold now <strong data-testid="setting-note-threshold-current">{current.noteThreshold}</strong></p>
-  <p>Review threshold now <strong data-testid="setting-review-threshold-current">{current.reviewThreshold}</strong></p>
+  <p>Note threshold now <strong data-testid="setting-note-threshold-current">{figure(current.noteThreshold)}</strong></p>
+  <p>Review threshold now <strong data-testid="setting-review-threshold-current">{figure(current.reviewThreshold)}</strong></p>
   <p>Rounding mode now <strong data-testid="setting-rounding-current">{current.rounding}</strong>
     {current.rounding ? '' : '(by the policy date)'}</p>
   {#each PERMISSIONS as p (p.action)}

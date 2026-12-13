@@ -1,5 +1,6 @@
 // Money on screen: amounts travel as decimal strings ("10.00") and are summed in whole cents so
 // totals never pick up floating-point error.
+import { session } from './session.svelte';
 
 /** An amount string as whole cents (a leading minus makes it negative). */
 export function cents(amount: string): number {
@@ -14,6 +15,24 @@ export function cents(amount: string): number {
 export function formatCents(total: number): string {
   const size = Math.abs(total);
   return `${total < 0 ? '-' : ''}${Math.floor(size / 100)}.${String(size % 100).padStart(2, '0')}`;
+}
+
+/**
+ * A figure as the signed-in user's locale shows it: under 'de' a text that is wholly a number
+ * with two decimals ("1234.56") is shown as "1.234,56"; any other text, and every text under 'en',
+ * is shown as it is. Display only: entries, exports and what is sent to the server keep the dot.
+ */
+export function figure(text: string | number | null | undefined): string {
+  const value = text === null || text === undefined ? '' : String(text);
+  if (session.locale !== 'de') return value;
+  const m = /^(-?)(\d+)\.(\d{2})$/.exec(value);
+  if (!m) return value;
+  return `${m[1]}${m[2].replace(/\B(?=(\d{3})+$)/g, '.')},${m[3]}`;
+}
+
+/** Whole cents as a figure shown to the signed-in user (see {@link figure}). */
+export function showCents(total: number): string {
+  return figure(formatCents(total));
 }
 
 /** Whether a typed amount is a number of 0.00 or more with up to two decimals. */

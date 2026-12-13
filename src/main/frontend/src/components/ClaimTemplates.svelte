@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { putJson, getJson } from '../api/http';
-  import { validClaimAmount } from '../money';
+  import { validClaimAmount, figure } from '../money';
 
   let {
     sheet,
@@ -72,7 +72,7 @@
     {#each templates as t (t.name)}
       <li data-testid={`template-row-${t.name}`}>
         <span data-testid="template-name">{t.name}</span>
-        <span data-testid="template-amount">{t.amount}</span>
+        <span data-testid="template-amount">{figure(t.amount)}</span>
         <span data-testid="template-note">{t.note}</span>
       </li>
     {/each}

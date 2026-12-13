@@ -57,7 +57,7 @@
 
 <script lang="ts">
   import { HttpError, getJson, postJson, putJson } from '../api/http';
-  import { validRate } from '../money';
+  import { validRate, figure } from '../money';
   import { session } from '../session.svelte';
 
   let {
@@ -218,7 +218,7 @@
     {#if preview}
       <p>
         Claims changed: <span data-testid="rate-preview-count">{preview.count}</span>,
-        difference: <span data-testid="rate-preview-diff">{preview.diff}</span>
+        difference: <span data-testid="rate-preview-diff">{figure(preview.diff)}</span>
       </p>
     {/if}
     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
@@ -226,7 +226,7 @@
   <ul data-testid="rates-list">
     {#each grades as g (g)}
       <li>
-        Grade {g}: <strong data-testid="rate-current-{g}">{rateInherited(rates, inherited, g, session.today) ?? 'n/a'}</strong>
+        Grade {g}: <strong data-testid="rate-current-{g}">{figure(rateInherited(rates, inherited, g, session.today) ?? 'n/a')}</strong>
       </li>
     {/each}
   </ul>
@@ -234,7 +234,7 @@
     {#each rates as r (`${r.grade}-${r.from ?? 'start'}`)}
       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
         <span data-testid="rate-grade">{r.grade}</span> from {r.from ?? 'start'}:
-        <span data-testid="rate-pct">{r.rate}</span>
+        <span data-testid="rate-pct">{figure(r.rate)}</span>
         {#if r.to !== null}through <span data-testid="rate-to">{r.to}</span>{/if}
         {#if r.version != null}(version <span data-testid="rate-version">{r.version}</span>){/if}
       </li>

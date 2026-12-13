@@ -51,6 +51,8 @@ public class Application {
 
             // REST endpoints.
             config.routes.post("/api/signin", SessionController::signIn);
+            config.routes.get("/api/me/locale", SessionController::locale);
+            config.routes.put("/api/me/locale", SessionController::setLocale);
             config.routes.get("/api/sheets/{id}", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);

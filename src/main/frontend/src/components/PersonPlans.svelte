@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import { figure } from '../money';
   import { HttpError, postJson } from '../api/http';
 
   let { sheet, personId, plans, onadd }: {
@@ -60,7 +61,7 @@
   <ul>
     {#each plans as plan (plan.id)}
       <li data-testid="plan-row-{plan.id}">
-        <span data-testid="plan-amount-shown">{plan.amount}</span> from {plan.start}
+        <span data-testid="plan-amount-shown">{figure(plan.amount)}</span> from {plan.start}
         {#if plan.day != null}monthly on day {plan.day}{:else}every {plan.every} days{/if} to {plan.end};
         made <strong data-testid="plan-generated">{plan.generated}</strong>;
         next <span data-testid="plan-next-dates">{plan.nextDates}</span>

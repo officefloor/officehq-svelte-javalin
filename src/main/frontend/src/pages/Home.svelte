@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { session } from '../session.svelte';
-  import { getJson, postJson, HttpError } from '../api/http';
+  import { session, LOCALES, type Locale } from '../session.svelte';
+  import { getJson, postJson, putJson, HttpError } from '../api/http';
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
@@ -21,6 +21,26 @@
   let cloning = $state(false);
   let asOfInput = $state('');
   let asOfError = $state('');
+  let localeInput = $state<Locale>('en');
+  let localeError = $state('');
+  let savingLocale = $state(false);
+
+  /** Save the signed-in user's locale; the screen shows it once the store holds it. */
+  async function saveLocale(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingLocale) return;
+    localeError = '';
+    savingLocale = true;
+    try {
+      const res = await putJson<{ locale: Locale }>('/api/me/locale', { locale: localeInput });
+      session.locale = res.locale;
+      localeInput = res.locale;
+    } catch {
+      localeError = 'The locale could not be saved.';
+    } finally {
+      savingLocale = false;
+    }
+  }
 
   /** Re-read the loaded sheet (as of the screen's date, when one is set). */
   async function reloadSheet(): Promise<void> {
@@ -57,8 +77,11 @@
     event.preventDefault();
     signinError = '';
     try {
-      const res = await postJson<{ name: string }>('/api/signin', { name });
+      const res = await postJson<{ name: string; locale: Locale }>('/api/signin', { name });
       session.user = res.name;
+      session.locale = res.locale;
+      localeInput = res.locale;
+      localeError = '';
       session.sheet = null;
       session.shown = null;
     } catch {
@@ -175,6 +198,17 @@
   </form>
 {:else}
   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
+  <form data-testid="user-locale-form" onsubmit={saveLocale}>
+    <label>
+      Locale
+      <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
+        {#each LOCALES as l (l)}<option value={l}>{l}</option>{/each}
+      </select>
+    </label>
+    <button type="submit" data-testid="user-locale-save" disabled={savingLocale}>Save locale</button>
+    <span>Now <strong data-testid="user-locale-current">{session.locale}</strong></span>
+    {#if localeError}<p data-testid="user-locale-error" role="alert">{localeError}</p>{/if}
+  </form>
   <form data-testid="sheet-form" onsubmit={loadSheet}>
     <label>Sheet <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>
     <button type="submit" data-testid="sheet-load" disabled={loading}>Load</button>

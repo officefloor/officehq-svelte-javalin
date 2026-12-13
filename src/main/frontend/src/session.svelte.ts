@@ -1,13 +1,21 @@
+/** The locales a user may choose. */
+export const LOCALES = ['en', 'de'] as const;
+export type Locale = (typeof LOCALES)[number];
+
 // The signed-in user and the active sheet, shared across the app. `today` is the active sheet's
 // own date: every date-dependent decision and default date on screen uses it, never the clock.
 // `showRetired` belongs to the screen: off when it is first opened, left as it is by loading a sheet.
 // `sortBy` belongs to the screen too: it orders only what the people list shows.
 // `asOf` belongs to the screen too: while it is set (YYYY-MM-DD) the sheet is shown as it stood at
 // the end of that date, with it as the sheet's today, and every change is refused.
+// `locale` is the signed-in user's saved locale: under 'de' every figure on screen is shown as
+// 1.234,56; entries are still typed with a dot.
 // `shown` is the sheet whose people are on screen: the sheet's id shows once they are, so a screen
 // that shows a sheet's id shows its rows as the store holds them.
 export const session = $state<{
   user: string | null;
+  /** The signed-in user's locale ('en' unless they chose another). */
+  locale: Locale;
   sheet: string | null;
   today: string | null;
   showRetired: boolean;
@@ -20,6 +28,7 @@ export const session = $state<{
   parent: string;
 }>({
   user: null,
+  locale: 'en',
   sheet: null,
   today: null,
   showRetired: false,

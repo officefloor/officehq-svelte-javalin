@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { cents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
   import { session } from '../session.svelte';
 
@@ -286,15 +286,15 @@
       {@const poolCuts = allCuts.get(pool.name) ?? null}
       <li data-testid={`pool-row-${pool.name}`}>
         <strong data-testid="pool-name">{pool.name}</strong>
-        <span>Total share <strong data-testid="pool-total-share">{formatCents(total)}</strong></span>
+        <span>Total share <strong data-testid="pool-total-share">{figure(formatCents(total))}</strong></span>
         <span>Balanced <strong data-testid="pool-balanced">{total === 10000 ? 'yes' : 'no'}</strong></span>
         <ul>
           {#each pool.members as m (key(m))}
             <li data-testid={`pool-member-${pool.name}-${key(m)}`}>
               <span data-testid="pool-member-name">{m.name}</span>
-              <strong data-testid="pool-share">{m.share}</strong>
+              <strong data-testid="pool-share">{figure(m.share)}</strong>
               {#if m.from !== null || m.to !== null}<span>{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
-              <span>Cut <strong data-testid="pool-cut">{poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : ''}</strong></span>
+              <span>Cut <strong data-testid="pool-cut">{figure(poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : '')}</strong></span>
               {#if retired(m)}<em>(retired)</em>{/if}
             </li>
           {/each}

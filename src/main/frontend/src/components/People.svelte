@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getJson, HttpError, postJson, putJson } from '../api/http';
-  import { cents, dueCents, formatCents } from '../money';
+  import { cents, dueCents, formatCents, figure } from '../money';
   import { csvValue, downloadCsv } from '../csv';
   import Claims, { addDays, claimDueNowCents, counts, deferred, isOpen, overdue, roundingOf, statusAsOf, type Claim } from './Claims.svelte';
   import Rates, { rateInherited, type Rate } from './Rates.svelte';
@@ -1348,8 +1348,8 @@
   <Header peopleCount={people.length} statuses={statusSummary} dueTotal={dueTotalAll} overdueTotal={overdueTotalAll} mine={myFigures} />
   <p data-testid="consolidated">
     With descendant sheets: people <strong data-testid="consolidated-people-count">{consolidated.peopleCount}</strong>,
-    due <strong data-testid="consolidated-due-total">{formatCents(consolidated.dueTotal)}</strong>,
-    overdue <strong data-testid="consolidated-overdue-total">{formatCents(consolidated.overdueTotal)}</strong>
+    due <strong data-testid="consolidated-due-total">{figure(formatCents(consolidated.dueTotal))}</strong>,
+    overdue <strong data-testid="consolidated-overdue-total">{figure(formatCents(consolidated.overdueTotal))}</strong>
   </p>
   <h3>People</h3>
   <form data-testid="person-form" onsubmit={submit}>
@@ -1432,17 +1432,17 @@
   <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; session.parent = loaded.parent; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
   <Periods {sheet} {periods} fiscalStartMonth={sheetSettings?.fiscalStartMonth ?? 1} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
-  <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
-  <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
-  <p>Settled total <strong data-testid="rollup-settled-total">{formatCents(settledTotalAll)}</strong></p>
-  <p>Open total <strong data-testid="rollup-open-total">{formatCents(openTotalAll)}</strong></p>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{figure(formatCents(claimedTotal))}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{figure(formatCents(dueTotalAll))}</strong></p>
+  <p>Settled total <strong data-testid="rollup-settled-total">{figure(formatCents(settledTotalAll))}</strong></p>
+  <p>Open total <strong data-testid="rollup-open-total">{figure(formatCents(openTotalAll))}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
-    totalling <strong data-testid="rollup-overdue-total">{formatCents(overdueTotalAll)}</strong></p>
-  <p>Cut total <strong data-testid="rollup-cut-total">{formatCents(cutTotalAll)}</strong></p>
+    totalling <strong data-testid="rollup-overdue-total">{figure(formatCents(overdueTotalAll))}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{figure(formatCents(cutTotalAll))}</strong></p>
   {#if sheetTags.length > 0}
     <ul data-testid="tag-totals">
       {#each sheetTags as tag (tag)}
-        <li>Tag {tag}: due <strong data-testid="tag-{tag}-due-total">{formatCents(tagDueTotal(tag))}</strong></li>
+        <li>Tag {tag}: due <strong data-testid="tag-{tag}-due-total">{figure(formatCents(tagDueTotal(tag)))}</strong></li>
       {/each}
     </ul>
   {/if}
@@ -1450,7 +1450,7 @@
   {#if sheetMonths.length > 0}
     <ul data-testid="month-totals">
       {#each sheetMonths as month (month)}
-        <li>Month {month}: due <strong data-testid="month-{month}-due-total">{formatCents(monthDueTotal(month))}</strong></li>
+        <li>Month {month}: due <strong data-testid="month-{month}-due-total">{figure(formatCents(monthDueTotal(month)))}</strong></li>
       {/each}
     </ul>
   {/if}
@@ -1565,23 +1565,23 @@
           <button type="button" data-testid="person-alias-add" disabled={addingAlias === person.id} onclick={() => addAlias(person)}>Add alias</button>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
-          <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
-          <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
+          <span>Claimed <strong data-testid="person-claimed">{figure(formatCents(claimed(person)))}</strong></span>
+          <span>Due <strong data-testid="person-due-total">{figure(showDue(dueTotal(person)))}</strong></span>
           <span>Snapshots
             {#each person.snapshots ?? [] as line, i (i)}<strong data-testid="person-snapshot-line">{line}</strong>{' '}{/each}
           </span>
-          <span>Settled <strong data-testid="person-settled-total">{formatCents(settledTotal(person))}</strong></span>
-          <span>Open <strong data-testid="person-open-total">{formatCents(openTotal(person))}</strong></span>
+          <span>Settled <strong data-testid="person-settled-total">{figure(formatCents(settledTotal(person)))}</strong></span>
+          <span>Open <strong data-testid="person-open-total">{figure(formatCents(openTotal(person)))}</strong></span>
           {#each periods as period (period.id)}
-            <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{formatCents(personPeriodDue(person, period))}</strong></span>
+            <span>{period.name} <strong data-testid="person-period-{period.name}-due-total">{figure(formatCents(personPeriodDue(person, period)))}</strong></span>
           {/each}
-          <span>Aged 0–30 <strong data-testid="person-aged-0-30">{formatCents(agedTotal(person, 0, 30))}</strong></span>
-          <span>31–60 <strong data-testid="person-aged-31-60">{formatCents(agedTotal(person, 31, 60))}</strong></span>
-          <span>61+ <strong data-testid="person-aged-61">{formatCents(agedTotal(person, 61, null))}</strong></span>
-          <span>Cut <strong data-testid="person-cut-total">{formatCents(personCuts[person.id] ?? 0)}</strong></span>
-          <span>Excess <strong data-testid="person-excess">{formatCents(excess(person))}</strong></span>
+          <span>Aged 0–30 <strong data-testid="person-aged-0-30">{figure(formatCents(agedTotal(person, 0, 30)))}</strong></span>
+          <span>31–60 <strong data-testid="person-aged-31-60">{figure(formatCents(agedTotal(person, 31, 60)))}</strong></span>
+          <span>61+ <strong data-testid="person-aged-61">{figure(formatCents(agedTotal(person, 61, null)))}</strong></span>
+          <span>Cut <strong data-testid="person-cut-total">{figure(formatCents(personCuts[person.id] ?? 0))}</strong></span>
+          <span>Excess <strong data-testid="person-excess">{figure(formatCents(excess(person)))}</strong></span>
           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
-          <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
+          <span>totalling <strong data-testid="person-overdue-total">{figure(formatCents(overdueTotal(person)))}</strong></span>
           <label>
             Statement as of
             <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)" bind:value={statementAsOfs[person.id]} oninput={() => delete rowErrors[person.id]} />
@@ -1589,7 +1589,7 @@
           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
           <button type="button" data-testid="person-unstate" disabled={unstating === person.id} onclick={() => cancelStatement(person)}>Cancel statement</button>
           <span>Statements <strong data-testid="person-statement-count">{person.statementCount}</strong></span>
-          <span>Last stated <strong data-testid="person-stated-total">{statedTotal(person)}</strong></span>
+          <span>Last stated <strong data-testid="person-stated-total">{figure(statedTotal(person))}</strong></span>
           <span>on <strong data-testid="person-statement-date">{person.statementDate ?? ''}</strong></span>
           <span>Retired <strong data-testid="person-retired">{person.retiredFrom !== null ? 'yes' : 'no'}</strong></span>
           <span>from <strong data-testid="person-retired-from">{person.retiredFrom ?? ''}</strong></span>
@@ -1624,7 +1624,7 @@
           <span>Watched <strong data-testid="person-watched">{watchedIds.includes(person.id) ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-watch" disabled={watching === person.id} onclick={() => toggleWatch(person)}>{watchedIds.includes(person.id) ? 'Unwatch' : 'Watch'}</button>
           <span>Patrons <strong data-testid="person-patrons">{patronNames(person)}</strong></span>
-          <span>Backing <strong data-testid="person-backing">{formatCents(backing(person))}</strong></span>
+          <span>Backing <strong data-testid="person-backing">{figure(formatCents(backing(person)))}</strong></span>
           <label>
             Patron
             <select data-testid="person-patron-select" bind:value={patronPicks[person.id]} onchange={() => delete patronErrors[person.id]}>

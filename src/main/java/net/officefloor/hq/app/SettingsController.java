@@ -780,6 +780,11 @@ public final class SettingsController {
         if (last.startsWith("bulk-")) {
             return;
         }
+        // generating plans' claims when none is due changes nothing: Plans.generate refuses a
+        // viewer only once it would make a claim
+        if (parts.length == 6 && parts[4].equals("plans") && last.equals("generate")) {
+            return;
+        }
         String sheet = URLDecoder.decode(parts[3], StandardCharsets.UTF_8).trim();
         String user = ctx.header("X-User");
         if (sheet.isEmpty() || user == null || user.isBlank()) {

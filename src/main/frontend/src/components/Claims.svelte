@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { cents, dueCents, type Rounding } from '../money';
+  import { cents, dueCents, type Rounding, figure } from '../money';
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'REVIEW' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -894,7 +894,7 @@
       <input type="checkbox" data-testid="claim-select" aria-label="Select claim" checked={isSelected(claim.id)}
         onchange={(e) => onselect(claim.id, e.currentTarget.checked)} />
       <span>#<span data-testid="claim-number">{claim.number ?? ''}</span></span>
-      <span data-testid="claim-amount">{claim.amount}</span>
+      <span data-testid="claim-amount">{figure(claim.amount)}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span>Period <span data-testid="claim-period">{periodFor(claim.dueBy)}</span></span>
       <span data-testid="claim-note">{claim.note}</span>
@@ -912,7 +912,7 @@
       <span>Tags <span data-testid="claim-tags">{(claim.tags ?? []).join(', ')}</span></span>
       <span>Corrects #<span data-testid="claim-corrects">{claim.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{claim.status}</span>
-      <span>Due <span data-testid="claim-due">{due(claim)}</span></span>
+      <span>Due <span data-testid="claim-due">{figure(due(claim))}</span></span>
       <span>Due by <span data-testid="claim-due-by">{dueBy(claim)}</span></span>
       <span>Overdue <span data-testid="claim-overdue">{overdue(claim, today, graceFor(claim)) ? 'yes' : 'no'}</span></span>
       <span>Stated <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span></span>

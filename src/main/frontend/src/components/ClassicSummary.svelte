@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatCents } from '../money';
+  import { formatCents, figure } from '../money';
 
   let {
     periods,
@@ -20,10 +20,10 @@
       {#each periods as p (p.name)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="classic-period-{p.name}-due-total">{formatCents(p.dueTotal)}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{figure(formatCents(p.dueTotal))}</td>
         </tr>
       {/each}
     </tbody>
   </table>
-  <p>Due total <strong data-testid="classic-due-total">{formatCents(dueTotal)}</strong></p>
+  <p>Due total <strong data-testid="classic-due-total">{figure(formatCents(dueTotal))}</strong></p>
 </section>

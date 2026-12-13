@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -190,6 +191,7 @@ public final class Plans {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             LocalDate today = SheetController.today(c, sheet);
+            boolean viewer = SettingsController.isViewer(c, sheet, user);
             int made = 0;
             for (Plan plan : of(c, sheet)) {
                 String person = personNameOrNull(c, sheet, plan.personId());
@@ -209,6 +211,9 @@ public final class Plans {
                                 new ClaimController.ClaimForm(plan.amount(), d.toString(), ""));
                     } catch (HttpResponseException refused) {
                         continue;     // the form refuses this date: tried again next time
+                    }
+                    if (viewer) {
+                        throw new ForbiddenResponse("A viewer may change nothing");
                     }
                     ClaimController.Claim claim = ClaimController.insert(c, sheet, user, plan.personId(), person, v);
                     try (PreparedStatement ps = c.prepareStatement(
