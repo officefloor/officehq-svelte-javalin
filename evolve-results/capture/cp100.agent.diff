@@ -1,0 +1,177 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 2e301012..cdcc237c 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -8,6 +8,8 @@ import java.nio.file.Path;
+ import java.nio.file.StandardOpenOption;
+ import java.sql.Connection;
+ import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.Set;
+ 
+ /**
+@@ -28,8 +30,43 @@ public final class Audit {
+     private Audit() {
+     }
+ 
++    /** The records held back by a running {@link #deferred} block on this thread (null: none). */
++    private static final ThreadLocal<List<String>> HELD = new ThreadLocal<>();
++
++    /** Work whose audit records are held back until it completes. */
++    public interface Work {
++        void run() throws SQLException;
++    }
++
++    /**
++     * Run the work with its audit records held back: appended in order once it completes, dropped
++     * when it throws.
++     */
++    public static void deferred(Work work) throws SQLException {
++        List<String> outer = HELD.get();
++        List<String> held = new ArrayList<>();
++        HELD.set(held);
++        try {
++            work.run();
++        } finally {
++            HELD.set(outer);
++        }
++        for (String entry : held) {
++            record(entry);
++        }
++    }
++
+     /** Append one audit record. Tests assert the exact line(s) in the file. */
+-    public static synchronized void record(String entry) {
++    public static void record(String entry) {
++        List<String> held = HELD.get();
++        if (held != null) {
++            held.add(entry);
++            return;
++        }
++        append(entry);
++    }
++
++    private static synchronized void append(String entry) {
+         try {
+             Path parent = FILE.toAbsolutePath().getParent();
+             if (parent != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d6fedf18..2dcc3163 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -824,29 +824,76 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * Settle the selected claims together, in list order, each by exactly the rules of settling one
+-     * claim: one that goes to PENDING counts as settled; each that cannot be settled is left as it is,
+-     * counted as refused.
++     * Settle the selected claims together, all or nothing: when any of them cannot be settled by the
++     * signed-in user (any refusal a single settle would give; going to PENDING is not one), none is
++     * settled, every one counts as refused and nothing is written. Otherwise each is settled in list
++     * order by exactly the rules of settling one claim (one that goes to PENDING counts as settled),
++     * all taking one batch number, and a BATCH_SETTLED record follows the claims' own records.
+      */
+     public static void bulkSettle(Context ctx) throws SQLException {
+         BulkForm form = ctx.bodyAsClass(BulkForm.class);
+         List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
+-        // the batch number, taken by the first claim this bulk settle settles (none: no batch)
+-        Integer[] batch = {null};
+-        int[] counts = bulkApply(ctx, ids, (c, sheet, user, id) -> {
+-            change(c, sheet, user, id, Action.SETTLE, null);
+-            if (batch[0] == null) {
+-                batch[0] = nextSettleBatch(c, sheet);
++        String user = SessionController.user(ctx);
++        String sheet = sheetId(ctx);
++        int selected = (int) ids.stream().distinct().count();
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
++                    || AsOf.asOfOf(ctx) != null) {
++                ctx.json(new BulkSettleResult(0, selected));
++                return;
+             }
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
+-                ps.setInt(1, batch[0]);
+-                ps.setLong(2, id);
+-                ps.setString(3, sheet);
+-                ps.executeUpdate();
++        }
++        Database.inTransaction(c -> SheetController.ensure(c, sheet, user));
++        List<Long> ordered = listOrder(sheet, ids);
++        if (ordered.isEmpty() || ordered.size() < selected) {
++            // an id not on this sheet is a refusal: the whole batch is refused
++            ctx.json(new BulkSettleResult(0, selected));
++            return;
++        }
++        try {
++            // one transaction, its audit records held back until it commits: a refusal writes nothing
++            Audit.deferred(() -> Database.inTransaction(c -> {
++                int batch = nextSettleBatch(c, sheet);
++                BigDecimal total = BigDecimal.ZERO.setScale(2);
++                for (long id : ordered) {
++                    Claim claim = change(c, sheet, user, id, Action.SETTLE, null);
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
++                        ps.setInt(1, batch);
++                        ps.setLong(2, id);
++                        ps.setString(3, sheet);
++                        ps.executeUpdate();
++                    }
++                    if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
++                        total = total.add(new BigDecimal(claim.settledDue()));
++                    }
++                }
++                Audit.change("BATCH_SETTLED", sheet, user, "batch=" + batch, "count=" + ordered.size(),
++                        "total=" + total.setScale(2).toPlainString());
++            }));
++        } catch (HttpResponseException e) {
++            ctx.json(new BulkSettleResult(0, selected));
++            return;
++        }
++        ctx.json(new BulkSettleResult(ordered.size(), 0));
++    }
++
++    /** The selected claims of this sheet in list order (people as added, each newest first); other ids are dropped. */
++    private static List<Long> listOrder(String sheet, List<Long> ids) throws SQLException {
++        List<Long> ordered = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (ids.contains(rs.getLong(1))) {
++                        ordered.add(rs.getLong(1));
++                    }
++                }
+             }
+-        });
+-        ctx.json(new BulkSettleResult(counts[0], counts[1]));
++        }
++        return ordered;
+     }
+ 
+     /** Take the sheet's next settle batch number (1, 2, ...), kept as its last batch. */
+@@ -928,19 +975,7 @@ public final class ClaimController {
+         }
+         Database.inTransaction(c -> SheetController.ensure(c, sheet, user));
+         // the selected claims of this sheet in list order; any other id is refused
+-        List<Long> ordered = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement(
+-                        "SELECT id FROM claim WHERE sheet_id = ? ORDER BY person_id, list_seq DESC")) {
+-            ps.setString(1, sheet);
+-            try (ResultSet rs = ps.executeQuery()) {
+-                while (rs.next()) {
+-                    if (ids.contains(rs.getLong(1))) {
+-                        ordered.add(rs.getLong(1));
+-                    }
+-                }
+-            }
+-        }
++        List<Long> ordered = listOrder(sheet, ids);
+         int done = 0;
+         int refused = (int) ids.stream().distinct().count() - ordered.size();
+         for (long id : ordered) {
