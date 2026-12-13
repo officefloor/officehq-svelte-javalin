@@ -40,7 +40,7 @@ public final class SnapshotController {
             for (Rollup.PersonDue p : Rollup.personDues(c, sheet)) {
                 String then = thenDue.getOrDefault(p.id(), "");
                 String now = nowDue == null ? show(p.due()) : nowDue.getOrDefault(p.id(), "");
-                lines.add((p.name() + " " + then + " " + now).trim().replaceAll(" +", " "));
+                lines.add((p.name() + " " + then + " " + now).trim());
             }
         }
         ctx.json(Map.of("lines", lines));

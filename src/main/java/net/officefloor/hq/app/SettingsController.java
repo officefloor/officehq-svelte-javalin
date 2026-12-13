@@ -601,13 +601,15 @@ public final class SettingsController {
                 Audit.change("SETTING_CHANGED", sheet, by, "key=entry-date", "value=" + (entry == null ? "" : entry.toString()));
             }
             if (setPot) {
-                // The pot moves only the pools' cuts, which are worked out when the pools are read.
+                // The pot moves the pools' cuts, and through the cap the due-totals of their members.
+                Rollup.Snapshot before = Rollup.before(c, sheet);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, pot);
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=pot", "value=" + (pot == null ? "" : pot.toPlainString()));
+                Rollup.audit(c, sheet, by, before);
             }
             if (setAlert) {
                 // The alert threshold moves no figure: it is read when a later change tells its rollup.
@@ -1031,6 +1033,15 @@ public final class SettingsController {
     /** The cap in force on the sheet's today, or null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
         return history(c, sheet).cap(SheetController.today(c, sheet));
+    }
+
+    /** The cap a person's due-total is held to: the cap less their cut total, not below 0.00; no cap stays none. */
+    static BigDecimal capLess(BigDecimal cap, BigDecimal cutTotal) {
+        if (cap == null) {
+            return null;
+        }
+        BigDecimal left = cap.subtract(cutTotal);
+        return left.signum() < 0 ? BigDecimal.ZERO.setScale(2) : left;
     }
 
     /** A due-total under the cap: at most the cap; n/a (null) and no cap leave it as it is. */

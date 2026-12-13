@@ -90,6 +90,8 @@ public final class CrewController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
+            // A crew is a pool: changing it moves its cuts, and through the cap its members' due-totals.
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             String lead = personName(c, sheet, leadId);
             if (crewId(c, sheet, name) != null) {
                 throw new ConflictResponse("A crew of that name is already on the sheet", Map.of("reason", "DUPLICATE"));
@@ -104,6 +106,7 @@ public final class CrewController {
                 ps.executeUpdate();
             }
             Audit.change("CREW_ADDED", sheet, user, "name=" + name + " lead=" + lead);
+            Rollup.audit(c, sheet, user, before);
             c.commit();
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("name", name);
@@ -130,6 +133,8 @@ public final class CrewController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
+            // A crew is a pool: changing it moves its cuts, and through the cap its members' due-totals.
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Long crew = crewId(c, sheet, crewName);
             if (crew == null) {
                 throw new BadRequestResponse("No such crew");
@@ -161,6 +166,7 @@ public final class CrewController {
                 ps.executeUpdate();
             }
             Audit.change("CREW_MEMBER_ADDED", sheet, user, "crew=" + crewName + " name=" + name);
+            Rollup.audit(c, sheet, user, before);
             c.commit();
         }
         ctx.status(204);

@@ -277,6 +277,25 @@ public final class PoolController {
     }
 
     /**
+     * Each person's cut total as the pools show it now: their cuts across every pool (crews' too) they
+     * are a member of, added up; a pool that shows no cut for them adds nothing. A person with no cut is absent.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<Long, BigDecimal> cutTotals(Connection c, String sheet) throws SQLException {
+        Map<Long, BigDecimal> all = new HashMap<>();
+        for (Map<String, Object> pool : pools(c, sheet)) {
+            for (Map<String, Object> m : (List<Map<String, Object>>) pool.get("members")) {
+                Object person = m.get("personId");
+                Object cut = m.get("cut");
+                if (person != null && cut != null) {
+                    all.merge((Long) person, new BigDecimal((String) cut), BigDecimal::add);
+                }
+            }
+        }
+        return all;
+    }
+
+    /**
      * Adds each crew of the sheet as a pool (keyed by the crew's id negated, so never a stored pool's
      * id): its lead (when still on the sheet) and members at equal shares of 100.00, the remainder on the first.
      */
@@ -582,6 +601,8 @@ public final class PoolController {
                 memberName = memberPoolName;
                 checkNesting(c, sheet, pool, memberPool);
             }
+            // A new member moves the pool's cuts, and through the cap its members' due-totals.
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
@@ -602,6 +623,7 @@ public final class PoolController {
                 fields.add("to=" + to);
             }
             Audit.change("POOL_MEMBER_ADDED", sheet, user, fields.toArray(new String[0]));
+            Rollup.audit(c, sheet, user, before);
             c.commit();
         }
         ctx.status(204);

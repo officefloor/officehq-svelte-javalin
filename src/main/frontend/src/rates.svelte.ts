@@ -4,6 +4,7 @@ import { session } from './session.svelte';
 import { gradeOn, gradeOf, people, liveClaims, type Grade, type Person } from './people.svelte';
 import { claims, counts, isCorrection, isDeferred, type Claim } from './claims.svelte';
 import { settings, floorOn, latePctOn, graceOn, roundingOn } from './settings.svelte';
+import { personCutCents } from './pools.svelte';
 
 /** A grade's rate: `pct` is a percent with two decimals, in force from `from` (yyyy-mm-dd), or
  *  from the beginning of time when `from` is null, through `to` (inclusive), or with no end when
@@ -230,27 +231,31 @@ export function claimDueCents(c: Claim, person: Person, override?: RateOverride)
   return floored + lateCents(c, person, floored);
 }
 
-/** A person's due-total, at most the sheet's cap: the figures of their claims that count (OPEN, PENDING and SETTLED), added up.
+/** A person's due-total, held to the sheet's cap less their cut total (not below 0.00): the figures of their claims that count
+ *  (OPEN, PENDING and SETTLED), added up.
  *  When their grade in force today has no rate today it is null (n/a), unless a settled or stated
  *  claim, or one dated under another grade or on or before today (under a rate since ended), keeps a figure:
  *  then it is the sum of the figures there are. */
 export function personDueCents(list: Claim[], person: Person): bigint | null {
   const sum = personSumCents(list, person);
-  const cap = capCents();
+  const cap = capCents(person);
   return sum === null || cap === null || sum <= cap ? sum : cap;
 }
 
-/** How far the sum of a person's figures is above the sheet's cap: 0 when it is not (or when there is
+/** How far the sum of a person's figures is above the cap less their cut total: 0 when it is not (or when there is
  *  no cap, or the due-total is n/a). */
 export function personExcessCents(list: Claim[], person: Person): bigint {
   const sum = personSumCents(list, person);
-  const cap = capCents();
+  const cap = capCents(person);
   return sum === null || cap === null || sum <= cap ? 0n : sum - cap;
 }
 
-/** The sheet's cap in cents, or null when there is none. */
-function capCents(): bigint | null {
-  return settings.cap === null ? null : hundredths(settings.cap);
+/** The cap a person's due-total is held to, in cents: the sheet's cap less their cut total, not below 0;
+ *  null when the sheet has no cap. */
+function capCents(person: Person): bigint | null {
+  if (settings.cap === null) return null;
+  const left = hundredths(settings.cap) - personCutCents(person.id);
+  return left < 0n ? 0n : left;
 }
 
 /** The sum of a person's figures, before the cap: null when it is n/a. */

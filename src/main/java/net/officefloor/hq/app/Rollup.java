@@ -389,6 +389,7 @@ public final class Rollup {
         List<Rate> rates = rates(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         BigDecimal cap = late.settings().cap(today);
+        Map<Long, BigDecimal> cuts = cap == null ? Map.of() : PoolController.cutTotals(c, sheet);
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<PersonController.Dated>> grades = PersonController.gradesOn(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM person WHERE sheet_id = ? ORDER BY " + PersonController.LIST_ORDER)) {
@@ -481,7 +482,8 @@ public final class Rollup {
             // As the due-total is shown: n/a when the grade in force today has no rate today and no claim
             // keeps a figure (settled, stated, dated under another grade, or dated on or before today).
             BigDecimal personDue = pct(rates, gradeOn(grades, id, today), today) == null && !anyFixed.getOrDefault(id, false)
-                    ? null : SettingsController.capped(due.getOrDefault(id, BigDecimal.ZERO), cap);
+                    ? null : SettingsController.capped(due.getOrDefault(id, BigDecimal.ZERO),
+                            SettingsController.capLess(cap, cuts.getOrDefault(id, BigDecimal.ZERO)));
             BigDecimal personOverdue = overdue.getOrDefault(id, BigDecimal.ZERO);
             people.put(id, new Figures(e.getValue(), personClaimed, personDue, personOverdue,
                     settled.getOrDefault(id, BigDecimal.ZERO), overdueCount.getOrDefault(id, 0)));
