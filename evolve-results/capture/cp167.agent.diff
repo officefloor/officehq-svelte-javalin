@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index cb57cd0..b5b97b3 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { people } from '../people.svelte';
+-  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures } from '../totals.svelte';
++  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures, myCrewDueTotal } from '../totals.svelte';
+   import { session } from '../session.svelte';
+ 
+   // Counters repeating the sheet's figures: people (retired ones included), claims per status
+@@ -11,6 +11,8 @@
+   const overdueTotal = $derived(sheetOverdue().total);
+   // The signed-in user's own figures, when a person on the sheet has their name (or alias).
+   const mine = $derived(myFigures(session.user));
++  // The due-totals of the crews that person leads, added up; nothing when they lead none.
++  const myCrew = $derived(myCrewDueTotal(session.user));
+ </script>
+ 
+ <header data-testid="header" class="counters">
+@@ -22,6 +24,7 @@
+   <span>Overdue total <strong data-testid="header-overdue-total">{fig(overdueTotal)}</strong></span>
+   <span>My due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong></span>
+   <span>My overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
++  <span>My crews due <strong data-testid="my-crew-due-total">{fig(myCrew ?? '')}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/crews.svelte.ts b/src/main/frontend/src/crews.svelte.ts
+index 18fdf70..a4fe487 100644
+--- a/src/main/frontend/src/crews.svelte.ts
++++ b/src/main/frontend/src/crews.svelte.ts
+@@ -44,11 +44,16 @@ export async function addCrewMember(crew: string, personId: number): Promise<voi
+ /** A crew's due-total: its lead's and its members' due-totals added up; a person whose due-total is
+  *  n/a is skipped. */
+ export function crewDueTotal(crew: Crew): string {
++  return showHundredths(crewDueCents(crew));
++}
++
++/** A crew's due-total (see crewDueTotal) in cents. */
++export function crewDueCents(crew: Crew): bigint {
+   let cents = 0n;
+   for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
+     const p = people.list.find((x) => x.id === id);
+     if (!p) continue;
+     cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
+   }
+-  return showHundredths(cents);
++  return cents;
+ }
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index eeb7098..67ea262 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -2,6 +2,7 @@
+ // computed once here so every place that repeats one shows the same value.
+ import { people, liveClaims } from './people.svelte';
+ import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
++import { crews, crewDueCents } from './crews.svelte';
+ import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf } from './rates.svelte';
+ 
+ /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
+@@ -120,10 +121,27 @@ export function nameKey(name: string): string {
+ /** The signed-in user's own figures: the due-total and overdue-total of the person on the sheet
+  *  whose name or alias is, as names are compared, the user's name; null when there is none. */
+ export function myFigures(user: string): { due: string; overdue: string } | null {
+-  const key = nameKey(user);
+-  if (!key) return null;
+-  const p = people.list.find((q) => nameKey(q.name) === key || (q.aliases ?? []).some((a) => nameKey(a) === key));
++  const p = myPerson(user);
+   if (!p) return null;
+   const live = liveClaims(p, claimsOf(p.id));
+   return { due: showDue(personDueCents(live, p)), overdue: showHundredths(overdueOf(live, p).cents) };
+ }
++
++/** The person on the sheet whose name or alias is, as names are compared, the user's name. */
++function myPerson(user: string) {
++  const key = nameKey(user);
++  if (!key) return undefined;
++  return people.list.find((q) => nameKey(q.name) === key || (q.aliases ?? []).some((a) => nameKey(a) === key));
++}
++
++/** The signed-in user's crew total: the due-totals of the crews led by the person who has the
++ *  user's name (see myFigures), added up; null when there is no such person or they lead no crew. */
++export function myCrewDueTotal(user: string): string | null {
++  const p = myPerson(user);
++  if (!p) return null;
++  const led = crews.list.filter((c) => c.leadId === p.id);
++  if (led.length === 0) return null;
++  let cents = 0n;
++  for (const c of led) cents += crewDueCents(c);
++  return showHundredths(cents);
++}
