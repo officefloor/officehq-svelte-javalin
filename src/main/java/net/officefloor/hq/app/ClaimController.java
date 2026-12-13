@@ -161,6 +161,61 @@ public final class ClaimController {
         });
     }
 
+    public record PasteForm(String text) {
+    }
+
+    public record PasteResult(int added) {
+    }
+
+    /** A checked line of a paste: the person it is for and the claim to add. */
+    private record PastedClaim(long personId, String person, Valid claim) {
+    }
+
+    /**
+     * Paste lines of {@code name,amount,date,note} (the note may hold commas or be absent; a blank
+     * date is the sheet's today): every line is checked first by the claim form's rules, for a person
+     * on the sheet by name (trimmed, case-insensitive); when one fails nothing is added (400),
+     * otherwise a DRAFT claim is added per line, in order.
+     */
+    public static void paste(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        PasteForm form = ctx.bodyAsClass(PasteForm.class);
+        String text = form == null || form.text() == null ? "" : form.text();
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            LocalDate today = SheetController.today(c, sheet);
+            List<PastedClaim> checked = new ArrayList<>();
+            int lineNo = 0;
+            for (String line : text.split("\\r?\\n")) {
+                lineNo++;
+                if (line.isBlank()) {
+                    continue;
+                }
+                String[] fields = line.split(",", 4);
+                if (fields.length < 3) {
+                    throw new BadRequestResponse("Line " + lineNo + ": type name,amount,date,note");
+                }
+                Long personId = PersonController.idByName(c, sheet, fields[0].trim());
+                if (personId == null) {
+                    throw new BadRequestResponse("Line " + lineNo + ": no such person on this sheet");
+                }
+                Valid v = validate(new ClaimForm(fields[1], fields[2], fields.length > 3 ? fields[3] : ""), today);
+                PeriodController.refuseIfClosed(c, sheet, v.date());
+                PersonController.refuseIfRetired(c, sheet, personId, v.date());
+                refuseBadCorrection(c, sheet, personId, v);
+                checked.add(new PastedClaim(personId, personName(c, sheet, personId), v));
+            }
+            if (checked.isEmpty()) {
+                throw new BadRequestResponse("Paste at least one line of name,amount,date,note");
+            }
+            for (PastedClaim p : checked) {
+                insert(c, sheet, user, p.personId(), p.person(), p.claim());
+            }
+            ctx.status(201).json(new PasteResult(checked.size()));
+        });
+    }
+
     /** Add a validated DRAFT claim for the person, with its audit records. */
     static Claim insert(Connection c, String sheet, String user, long personId, String person, Valid v)
             throws SQLException {

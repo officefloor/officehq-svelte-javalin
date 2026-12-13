@@ -504,6 +504,34 @@
     }
   }
 
+  let pasteText = $state('');
+  let pasteError = $state('');
+  let pasting = $state(false);
+  /** How many claims the last paste added; null while one runs or before any. */
+  let pasteAdded = $state<number | null>(null);
+
+  /** Paste lines of name,amount,date,note: a DRAFT claim per line, all or none. */
+  async function pasteClaims(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pasting) return;
+    pasteError = '';
+    pasteAdded = null;
+    pasting = true;
+    try {
+      const result = await postJson<{ added: number }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/paste-claims`, { text: pasteText });
+      people = await getJson<Person[]>(base);
+      pasteAdded = result.added;
+    } catch (err) {
+      pasteError =
+        err instanceof HttpError && err.status === 400
+          ? 'Every line must be name,amount,date,note for a person on the sheet, by the claim form\'s rules; nothing was added.'
+          : 'The claims could not be added.';
+    } finally {
+      pasting = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     // a second submit before the first has answered is dropped, so it stores nothing twice
@@ -584,6 +612,16 @@
     <label>Amount <input data-testid="quick-amount" bind:value={quickAmount} oninput={() => (quickError = '')} /></label>
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+  </form>
+
+  <form data-testid="paste-form" onsubmit={pasteClaims}>
+    <label>
+      Paste claims (name,amount,date,note per line)
+      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
+    {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
+    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />

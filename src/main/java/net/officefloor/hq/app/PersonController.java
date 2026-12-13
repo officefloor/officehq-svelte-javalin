@@ -151,7 +151,7 @@ public final class PersonController {
     }
 
     /** The id of the person on the sheet with this name (trimmed, case-insensitive), or null. */
-    private static Long idByName(Connection c, String sheet, String name) throws SQLException {
+    static Long idByName(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
             ps.setString(1, sheet);
