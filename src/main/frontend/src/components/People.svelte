@@ -9,11 +9,11 @@
   } from '../people.svelte';
   import { claims, loadClaims, claimsOf, sumAmounts, AMOUNT, selectedClaims, bulkOpen, bulkSettle, bulkReassign, bulkRedate, bulkVoid } from '../claims.svelte';
   import { voidReasons } from '../voidReasons.svelte';
-  import { loadRates, personDueCents, claimDueCents, showDue } from '../rates.svelte';
+  import { loadRates, personDueCents, claimDueCents, showDue, showHundredths } from '../rates.svelte';
   import PersonRow from './PersonRow.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
-  import { loadPeriods, periodOf } from '../periods.svelte';
+  import { loadPeriods, periodOf, periods, personPeriodDueCents, personPeriodCarriedCents } from '../periods.svelte';
   import Settings from './Settings.svelte';
   import Holidays from './Holidays.svelte';
   import Grades from './Grades.svelte';
@@ -115,6 +115,22 @@
       }
     }
     downloadCsv(lines, `claims-${session.sheet}.csv`);
+  }
+
+  // Downloads each person's figure and carried figure for every period: people in list order,
+  // periods in the order they were added, with the figures their rows show.
+  async function exportPeriods(): Promise<void> {
+    if (!(await rereadForExport())) return;
+    const lines = ['person,period,figure,carried'];
+    const added = [...periods.list].sort((a, b) => a.id - b.id);
+    for (const p of people.list) {
+      for (const period of added) {
+        const figure = showHundredths(personPeriodDueCents(period, p));
+        const carried = showHundredths(personPeriodCarriedCents(period, p));
+        lines.push([p.name, period.name, figure, carried].map(csvValue).join(','));
+      }
+    }
+    downloadCsv(lines, `periods-${session.sheet}.csv`);
   }
 
   let editingId = $state<number | null>(null);
@@ -668,6 +684,7 @@
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
   {#if exportError}<p data-testid="export-error" role="alert">{exportError}</p>{/if}
 
   <p>
