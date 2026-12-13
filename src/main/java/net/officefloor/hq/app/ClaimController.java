@@ -337,7 +337,7 @@ public final class ClaimController {
     /**
      * The due figure a claim has now (as the screen shows it): the figure fixed when it was settled,
      * else the figure its statement bound it to, else its amount at its grade's rate in force on its
-     * date. Null when that is n/a.
+     * date, raised to the sheet's floor. Null when that is n/a.
      */
     static BigDecimal figure(Connection c, String sheet, String grade, Claim claim) throws SQLException {
         if (claim.settledDue() != null) {
@@ -347,9 +347,12 @@ public final class ClaimController {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         BigDecimal rate = RateController.rateOn(c, sheet, grade, LocalDate.parse(claim.date()));
-        return rate == null ? null
-                : new BigDecimal(claim.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
-                        RoundingMode.HALF_EVEN);
+        if (rate == null) {
+            return null;
+        }
+        BigDecimal due = new BigDecimal(claim.amount()).multiply(rate).divide(BigDecimal.valueOf(100), 2,
+                RoundingMode.HALF_EVEN);
+        return due.max(SettingsController.floor(c, sheet));
     }
 
     /** A money value as the screen shows it (two decimals), or null. */

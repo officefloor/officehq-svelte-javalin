@@ -21,12 +21,13 @@
 
   /**
    * A claim's due in cents: the figure fixed at settling, else the figure its statement bound it
-   * to, else its amount at the rate in force on its date (null with none).
+   * to, else its amount at the rate in force on its date raised to the sheet's floor (null with no
+   * rate).
    */
-  export function claimDueCents(claim: Claim, rate: string | null): number | null {
+  export function claimDueCents(claim: Claim, rate: string | null, floor: string): number | null {
     if (claim.settledDue !== null) return cents(claim.settledDue);
     if (claim.stated) return claim.statedDue === null ? null : cents(claim.statedDue);
-    return rate === null ? null : dueCents(cents(claim.amount), rate);
+    return rate === null ? null : Math.max(dueCents(cents(claim.amount), rate), cents(floor));
   }
 </script>
 
@@ -39,6 +40,7 @@
     personId,
     claims,
     rateFor,
+    floor,
     periodFor,
     onsaved,
   }: {
@@ -47,13 +49,15 @@
     claims: Claim[];
     /** The person's grade rate in force on a date, or null when none applies (due shows n/a). */
     rateFor: (date: string) => string | null;
+    /** The sheet's floor: no live due is below it. */
+    floor: string;
     /** The name of the period whose dates contain a date, or '' when none does. */
     periodFor: (date: string) => string;
     onsaved: (claim: Claim) => void;
   } = $props();
 
   function due(claim: Claim): string {
-    const due = claimDueCents(claim, rateFor(claim.date));
+    const due = claimDueCents(claim, rateFor(claim.date), floor);
     return due === null ? 'n/a' : formatCents(due);
   }
 

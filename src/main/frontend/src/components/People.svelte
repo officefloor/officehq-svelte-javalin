@@ -23,6 +23,8 @@
   let people = $state<Person[]>([]);
   let rates = $state<Rate[]>([]);
   let periods = $state<Period[]>([]);
+  /** The sheet's floor: no live due is below it (given by the settings once loaded). */
+  let floor = $state('1.00');
   let loadError = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded. */
@@ -55,7 +57,7 @@
     const fixed = (c: Claim) => c.settledDue !== null || (c.stated && c.statedDue !== null);
     if (!hasRateToday && !counted.some(fixed)) return null;
     return counted.reduce(
-      (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date)) ?? 0),
+      (sum, c) => sum + (claimDueCents(c, rateOn(rates, person.grade, c.date), floor) ?? 0),
       0,
     );
   }
@@ -73,7 +75,7 @@
     for (const p of people) {
       for (const c of p.claims) {
         if (!countsLive(p, c) || c.date < period.from || c.date > period.to) continue;
-        sum += claimDueCents(c, rateOn(rates, p.grade, c.date)) ?? 0;
+        sum += claimDueCents(c, rateOn(rates, p.grade, c.date), floor) ?? 0;
       }
     }
     return sum;
@@ -297,7 +299,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} />
+  <Settings {sheet} onsettings={(loaded) => (floor = loaded.floor)} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
@@ -334,7 +336,7 @@
           <span>Hold <strong data-testid="person-hold">{person.held ? 'yes' : 'no'}</strong></span>
           <button type="button" data-testid="person-hold-toggle" disabled={holding === person.id} onclick={() => toggleHold(person)}>{person.held ? 'Release' : 'Hold'}</button>
           {#if rowErrors[person.id]}<p data-testid="person-error" role="alert">{rowErrors[person.id]}</p>{/if}
-          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
+          <Claims {sheet} personId={person.id} claims={person.claims} rateFor={(date) => rateOn(rates, person.grade, date)} {floor} periodFor={(date) => periodOf(periods, date)?.name ?? ''} onsaved={claimSaved} />
         </li>
       {/each}
     </ul>
