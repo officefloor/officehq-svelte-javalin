@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "61bbfc4d2c27698231880c5bb736d1253188c642",
+  "reset_sha": "",
+  "preagent_sha": "1bb5d678e3dd7e7fb6903e8892b6eecbc3829907",
+  "prev_sha": "1bb5d678e3dd7e7fb6903e8892b6eecbc3829907",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.625381,
+    "input_tokens": 24,
+    "output_tokens": 7040,
+    "cache_read_tokens": 433025,
+    "cache_creation_tokens": 49735,
+    "num_turns": 12,
+    "duration_ms": 207667,
+    "duration_api_ms": 69020,
+    "model": "claude-opus-5-5",
+    "session_id": "297333ed-a4e3-409b-8a01-99cedf22606d",
+    "stop_reason": "success",
+    "result_text": "I've added the rate import box, and `bin/e2e` passes all 4 tests in the spec on the first run.\n\n**Server** (`RateController.java`):\n- I split the old set handler into three shared parts: checking a rate against the form's rules, locking the sheet, and writing the rate. The rate form and the import both use them, so each imported line is set exactly as the form would set it.\n- The new endpoint is `POST /api/sheets/{id}/rates/import` with `{text}`, registered in `Application.java`. It checks every line before writing anything.\n  - Blank lines are skipped.\n  - A line that breaks a rule, or has fewer than 2 or more than 4 fields, refuses the whole import with \"Line n: \u2026\".\n  - A paste with no lines at all is refused too.\n- Once every line passes, it sets them in order inside one transaction. Each line replaces any rate for the same grade and from-date. It writes its own `RATE_SET` record, followed by the `ROLLUP`/`TOTALS` lines that rate changed, which is the order the test's audit check expects. It answers `{set: n}`.\n- One behaviour change to the existing rate form: it now rolls back explicitly if something fails partway through. Before, it relied on the connection closing.\n\n**Front end:**\n- `rates.svelte.ts` has a new `importRates(text)` that posts the paste, then re-reads the sheet's rates so the dues shown on screen update.\n- `Rates.svelte` has the new form, with the test's ids `import-rates`, `import-rates-submit`, `import-rates-set` (how many were set) and `import-rates-error`. The count and any error clear whenever the box is edited or submitted again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.625381,
+        "num_turns": 12,
+        "duration_ms": 207667,
+        "duration_api_ms": 69020,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
