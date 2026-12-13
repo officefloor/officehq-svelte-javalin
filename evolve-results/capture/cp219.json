@@ -1,0 +1,64 @@
+{
+  "checkpoint": 219,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp219_rollover-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b46f79ee9029656c2c9853407021af09d30bdbc3",
+  "reset_sha": "",
+  "preagent_sha": "dcf45b7333bbf99a622c27fce6a3e6f91bc898b7",
+  "prev_sha": "dcf45b7333bbf99a622c27fce6a3e6f91bc898b7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2446468000000002,
+    "input_tokens": 66,
+    "output_tokens": 17340,
+    "cache_read_tokens": 1721314,
+    "cache_creation_tokens": 69165,
+    "num_turns": 34,
+    "duration_ms": 732918,
+    "duration_api_ms": 200016,
+    "model": "claude-opus-5-5",
+    "session_id": "c7dd3892-73c6-4c45-b9db-3c55196c3892",
+    "stop_reason": "success",
+    "result_text": "A steward can now undo the last rollover with a new \"Undo the last rollover\" button next to the rollover form. The full e2e suite passes, 4 of 4 tests.\n\n**How the undo works**\n- Each rollover is now saved in a new `rollover` table (`V119__rollover.sql`). It records who made it, the sheet-today it was made on, the fiscal year, which periods it generated and which opening balances it set.\n- The undo takes back the opening balances it set and removes the periods it generated, along with their opening, closed-total and pool-cut rows. It then marks the rollover as undone and writes `ROLLOVER_UNDONE fy=FY<year>`.\n- It is refused, with the `rollover-error` element shown and nothing written, when:\n  - there is no rollover yet, or the last one is already undone;\n  - the sheet's today is not the day the rollover was made;\n  - the caller is not a steward, or is not the person who made it;\n  - a claim's date or due-by falls in one of the generated periods. This includes voided claims, which the test requires. The app's notes disagree on whether a claim belongs to a period by its date or its due-by, so I refuse if either one falls in a generated period.\n- The new endpoint is `POST /api/sheets/{id}/periods/rollover/undo`, in `PeriodController.undoRollover`, with a matching `undoRollover()` in `periods.svelte.ts`.\n\n**Two other behaviour changes the spec required**\n1. **No double carry.** Rolling over a year that already has a rollover still in place no longer adds the open figures to the opening balances again. It still adds any missing periods and writes `ROLLOVER`. Before, every rollover added the openings again, but the test expects no second `OPENING_SET` when the same year is rolled over again on the next day.\n2. **Viewers and \"generate periods\".** Scenario 1 failed before I made any changes: it expects a viewer pressing \"generate periods\" to see a count of 0, but the app refused them with an error. Viewers can now press it and it makes nothing, the same way \"generate plans\" already behaves for them. This touches viewer permissions outside the undo feature, so you may want to check it's what you intend.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2446468000000002,
+        "num_turns": 34,
+        "duration_ms": 732918,
+        "duration_api_ms": 200016,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp219.agent.jsonl",
+  "agent_diff_file": "cp219.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
