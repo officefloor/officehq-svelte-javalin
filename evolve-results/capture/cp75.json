@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a18e6b27f083965284838c622c26a4bff5c08909",
+  "reset_sha": "",
+  "preagent_sha": "75f4fbe8a7134831427ac2a94866dead489ccb07",
+  "prev_sha": "75f4fbe8a7134831427ac2a94866dead489ccb07",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.791199,
+    "input_tokens": 36,
+    "output_tokens": 8490,
+    "cache_read_tokens": 727435,
+    "cache_creation_tokens": 59471,
+    "num_turns": 18,
+    "duration_ms": 275764,
+    "duration_api_ms": 94512,
+    "model": "claude-opus-5-5",
+    "session_id": "3c0af85b-2a52-49b9-96e5-42ae9a26f9a8",
+    "stop_reason": "success",
+    "result_text": "Bulk grading is in, and all 4 acceptance tests pass on `bin/e2e`.\n\n**What you see on screen**\n- Each person row has a checkbox (`person-select`).\n- A bulk bar has a grade picker (`bulk-grade`), a from-date (`bulk-grade-from`, blank means the sheet's today) and a \"Grade selected\" button (`bulk-grade-apply`).\n- When it finishes, the bar shows how many people were changed (`bulk-graded`). That count disappears while a new run is in progress.\n- A refusal shows an error with `person-error`, the same id the test helper watches.\n- After a run, the people list reloads and the checkboxes are cleared. Without that, a second bulk grade would include the people selected the first time.\n\n**On the server**\n- The new endpoint is `POST /api/sheets/{id}/bulk-grade` (`PersonController.bulkGrade`, registered in `Application`). It goes through the selected people in list order, all inside one transaction.\n- I moved the person form's save logic into one shared method that both the form and the bulk action use. So each person gets exactly what the form would give them: a new version, the grade recorded from the date, a `PERSON_EDITED` line, and `ROLLUP`/`TOTALS` lines only when their figures actually change.\n- The whole action is refused, and nothing is written, if the grade isn't A, B or C, the date isn't YYYY-MM-DD, or a selected person isn't on the sheet.\n- Viewers, archived sheets and as-of screens are already blocked by the existing filters that run before every change, so the bulk action is covered too.\n\nOne difference from the person form: there, a blank from-date with an unchanged grade records nothing. Here a blank from-date always means the sheet's today, so a grade is recorded for every selected person even if their grade doesn't change.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.791199,
+        "num_turns": 18,
+        "duration_ms": 275764,
+        "duration_api_ms": 94512,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
