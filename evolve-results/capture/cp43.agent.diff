@@ -1,0 +1,281 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 52f23f98..67e3d830 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -44,6 +44,8 @@
+   let latePct = $state('0.00');
+   /** The sheet's policy date ('' when blank: the sheet's today): it decides how a claim rounds. */
+   let policyDate = $state('');
++  /** The sheet's cap ('' when blank: none): a person's due-total is at most it. */
++  let cap = $state('');
+ 
+   /** The person's grade in force on a date: the one with the latest from-date on or before it, or null. */
+   function gradeOn(person: Person, date: string | null): string | null {
+@@ -103,7 +105,7 @@
+    * no rate in force on the sheet's today, unless a counting claim has a figure (a settled or stated
+    * one's fixed figure, or one at the grade in force on its date).
+    */
+-  function dueTotal(person: Person): number | null {
++  function figuresTotal(person: Person): number | null {
+     const counted = person.claims.filter((c) => countsLive(person, c));
+     const hasRateToday = personRateOn(person, session.today) !== null;
+     if (!hasRateToday && !counted.some((c) => claimDue(person, c) !== null)) return null;
+@@ -113,6 +115,20 @@
+     );
+   }
+ 
++  /** A person's due-total in cents: the sum of their figures, held to the sheet's cap (n/a is not capped). */
++  function dueTotal(person: Person): number | null {
++    const sum = figuresTotal(person);
++    if (sum === null || cap === '') return sum;
++    return Math.min(sum, cents(cap));
++  }
++
++  /** How far the sum of a person's figures is above the cap, in cents; 0 when it is not. */
++  function excess(person: Person): number {
++    const sum = figuresTotal(person);
++    const due = dueTotal(person);
++    return sum === null || due === null ? 0 : sum - due;
++  }
++
+   function showDue(due: number | null): string {
+     return due === null ? 'n/a' : formatCents(due);
+   }
+@@ -529,7 +545,7 @@
+   </form>
+ 
+   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
+-  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; latePct = loaded.latePct; policyDate = loaded.policyDate; }} />
++  <Settings {sheet} onsettings={(loaded) => { floor = loaded.floor; latePct = loaded.latePct; policyDate = loaded.policyDate; cap = loaded.cap; }} />
+   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
+ 
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+@@ -567,6 +583,7 @@
+           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
+           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
+           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
++          <span>Excess <strong data-testid="person-excess">{formatCents(excess(person))}</strong></span>
+           <span>Overdue <strong data-testid="person-overdue-count">{overdueClaims(person).length}</strong></span>
+           <span>totalling <strong data-testid="person-overdue-total">{formatCents(overdueTotal(person))}</strong></span>
+           <button type="button" data-testid="person-statement" disabled={stating === person.id} onclick={() => takeStatement(person)}>Statement</button>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 3cf47b58..e22cb399 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -14,7 +14,9 @@
+      *  after it, a claim opened is numbered within its period (P2-1; X-1 for no period). */
+     periodNumberingFrom: string;
+     /** Each grade's own terms in days ('' when the grade uses the sheet's terms). */
+-    gradeTerms: Record<string, string> };
++    gradeTerms: Record<string, string>;
++    /** The cap ("8.00"; '' when blank: none): a person's due-total is at most it. */
++    cap: string };
+ 
+   /** The grades that may have terms of their own. */
+   const GRADES = ['A', 'B', 'C'] as const;
+@@ -41,7 +43,7 @@
+   } = $props();
+ 
+   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
+-    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' } });
++    periodNumberingFrom: '', gradeTerms: { A: '', B: '', C: '' }, cap: '' });
+   let loadError = $state('');
+ 
+   let roleUser = $state('');
+@@ -63,6 +65,8 @@
+   let policyDateTyped = $state(false);
+   let periodNumberingFrom = $state('');
+   let periodNumberingFromTyped = $state(false);
++  let cap = $state('');
++  let capTyped = $state(false);
+   /** Each grade's own terms as typed, and which were touched since the last load or save. */
+   let gradeTerms = $state<Record<string, string>>({ A: '', B: '', C: '' });
+   let gradeTermsTyped = $state<Record<string, boolean>>({});
+@@ -87,6 +91,8 @@
+         policyDateTyped = false;
+         periodNumberingFrom = loaded.periodNumberingFrom;
+         periodNumberingFromTyped = false;
++        cap = loaded.cap;
++        capTyped = false;
+         clerkLimitTyped = false;
+         floorTyped = false;
+         termsTyped = false;
+@@ -165,6 +171,11 @@
+       settingsError = 'Period numbering from is a date (YYYY-MM-DD), or blank for off.';
+       return;
+     }
++    const capValue = cap.trim();
++    if (capTyped && capValue !== '' && !/^\d+(\.\d{1,2})?$/.test(capValue)) {
++      settingsError = 'A cap is an amount of 0.00 or more with up to two decimals, or blank for none.';
++      return;
++    }
+     settingsSaving = true;
+     try {
+       settings = await putJson<SheetSettings>(url, {
+@@ -175,7 +186,10 @@
+         policyDate: policyDateTyped ? policyValue : null,
+         periodNumberingFrom: periodNumberingFromTyped ? numberingValue : null,
+         gradeTerms: gradeValues,
++        cap: capTyped ? capValue : null,
+       });
++      cap = settings.cap;
++      capTyped = false;
+       gradeTerms = { ...settings.gradeTerms };
+       gradeTermsTyped = {};
+       policyDate = settings.policyDate;
+@@ -296,6 +310,19 @@
+         }}
+       />
+     </label>
++    <label>
++      Cap
++      <input
++        data-testid="setting-cap"
++        placeholder="blank: none"
++        bind:value={cap}
++        onfocus={() => (capTyped = true)}
++        oninput={() => {
++          settingsError = '';
++          capTyped = true;
++        }}
++      />
++    </label>
+     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+@@ -309,6 +336,7 @@
+   <p>Late percent now <strong data-testid="setting-late-pct-current">{settings.latePct}</strong></p>
+   <p>Policy date now <strong data-testid="setting-policy-date-current">{settings.policyDate}</strong></p>
+   <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</strong></p>
++  <p>Cap now <strong data-testid="setting-cap-current">{settings.cap}</strong></p>
+ 
+   <h4>Roles</h4>
+   <form data-testid="role-form" onsubmit={saveRole}>
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f1925f13..3b851339 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -251,7 +251,7 @@ public final class PersonController {
+             }
+             String gradeToday = PersonGrades.on(current.grades(), today);
+             boolean rateToday = gradeToday != null && RateController.rateOn(c, sheet, gradeToday, today) != null;
+-            BigDecimal dueTotal = rateToday || figured ? total : null;
++            BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? total : null);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
+                             + " WHERE id = ? AND sheet_id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 6849d3f3..2eb21a6d 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -65,7 +65,7 @@ public final class Rollup {
+                         figured |= figure != null;
+                     }
+                     boolean rateToday = grade != null && RateController.rateOn(c, sheet, grade, today) != null;
+-                    BigDecimal dueTotal = rateToday || figured ? due.setScale(2) : null;
++                    BigDecimal dueTotal = SettingsController.capped(c, sheet, rateToday || figured ? due.setScale(2) : null);
+                     people.put(id, new Figures(rs.getString(2), claimed.setScale(2), dueTotal));
+                     claimedTotal = claimedTotal.add(claimed);
+                     if (dueTotal != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 7dd2342f..de9ff3cc 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -50,7 +50,7 @@ public final class SettingsController {
+ 
+     /** The settings to save; a key left null is not saved (and not recorded). */
+     public record SettingsForm(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+-            String periodNumberingFrom, Map<String, String> gradeTerms) {
++            String periodNumberingFrom, Map<String, String> gradeTerms, String cap) {
+     }
+ 
+     public record Role(String user, String role) {
+@@ -59,7 +59,7 @@ public final class SettingsController {
+     /** The settings as the screen shows them: every role set, the clerk limit (null: none), the floor, the terms, the late percent. */
+     /** {@code gradeTerms}: each grade's own terms in days ("" when it uses the sheet's terms). */
+     public record Settings(List<Role> roles, String clerkLimit, String floor, int terms, String latePct,
+-            String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms) {
++            String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms, String cap) {
+     }
+ 
+     public static void get(Context ctx) throws SQLException {
+@@ -109,6 +109,11 @@ public final class SettingsController {
+         if (floorText != null && !floorText.isEmpty() && !LIMIT.matcher(floorText).matches()) {
+             throw new BadRequestResponse("A floor is an amount of 0.00 or more with up to two decimals");
+         }
++        String capText = form == null || form.cap() == null ? null : form.cap().trim();
++        if (capText != null && !capText.isEmpty() && !LIMIT.matcher(capText).matches()) {
++            throw new BadRequestResponse("A cap is an amount of 0.00 or more with up to two decimals, or blank");
++        }
++        BigDecimal cap = capText == null || capText.isEmpty() ? null : new BigDecimal(capText).setScale(2);
+         String termsText = form == null || form.terms() == null ? null : form.terms().trim();
+         if (termsText != null && !termsText.isEmpty() && !TERMS.matcher(termsText).matches()) {
+             throw new BadRequestResponse("Terms are a whole number of days, 0 or more");
+@@ -239,6 +244,15 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, user, "key=period-numbering-from",
+                         "value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
+             }
++            if (capText != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET cap = ? WHERE id = ?")) {
++                    ps.setBigDecimal(1, cap);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, user, "key=cap",
++                        "value=" + (cap == null ? "" : cap.toPlainString()));
++            }
+             // the floor moves every live due, and with them the figures
+             Rollup.audit(c, sheet, user, before);
+             ctx.json(settings(c, sheet));
+@@ -339,6 +353,25 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's cap, or null when there is none: a person's due-total is at most it. */
++    static BigDecimal cap(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT cap FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getBigDecimal(1) != null ? rs.getBigDecimal(1).setScale(2) : null;
++            }
++        }
++    }
++
++    /** A due-total held to the sheet's cap; n/a (null) is not capped. */
++    static BigDecimal capped(Connection c, String sheet, BigDecimal dueTotal) throws SQLException {
++        if (dueTotal == null) {
++            return null;
++        }
++        BigDecimal cap = cap(c, sheet);
++        return cap != null && dueTotal.compareTo(cap) > 0 ? cap : dueTotal;
++    }
++
+     /** The sheet's clerk limit, or null when there is none. */
+     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT clerk_limit FROM sheet WHERE id = ?")) {
+@@ -364,6 +397,7 @@ public final class SettingsController {
+         LocalDate policy = policyDateSet(c, sheet);
+         LocalDate numbering = periodNumberingFrom(c, sheet);
+         Map<String, Integer> own = gradeTerms(c, sheet);
++        BigDecimal cap = cap(c, sheet);
+         Map<String, String> gradeTerms = new LinkedHashMap<>();
+         for (String grade : GRADES) {
+             gradeTerms.put(grade, own.containsKey(grade) ? String.valueOf(own.get(grade)) : "");
+@@ -371,7 +405,8 @@ public final class SettingsController {
+         return new Settings(roles, limit == null ? null : limit.setScale(2).toPlainString(),
+                 floor(c, sheet).toPlainString(), terms(c, sheet),
+                 latePct(c, sheet).toPlainString(), policy == null ? "" : policy.toString(),
+-                numbering == null ? "" : numbering.toString(), gradeTerms);
++                numbering == null ? "" : numbering.toString(), gradeTerms,
++                cap == null ? "" : cap.toPlainString());
+     }
+ 
+     private static String sheetId(Context ctx) {
+diff --git a/src/main/resources/db/migration/V33__cap.sql b/src/main/resources/db/migration/V33__cap.sql
+new file mode 100644
+index 00000000..085f5528
+--- /dev/null
++++ b/src/main/resources/db/migration/V33__cap.sql
+@@ -0,0 +1,2 @@
++-- The sheet's cap: a person's due-total is at most this (null: no cap).
++ALTER TABLE sheet ADD COLUMN cap DECIMAL(14, 2);
