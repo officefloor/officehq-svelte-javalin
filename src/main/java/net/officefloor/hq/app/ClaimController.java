@@ -1278,9 +1278,10 @@ public final class ClaimController {
 
     /**
      * Move a DRAFT, OPEN or PENDING claim to another person on the sheet; only a steward may. It keeps
-     * its number and date, loses any figure a statement bound it to (live again until its new
-     * person's next statement), and is listed as its new person's newest claim. Refused (409) for a
-     * settled or voided claim, (403) for a user who is not a steward.
+     * its date but takes the next number of the sequence it is numbered in (a draft has none), loses
+     * any figure a statement bound it to (live again until its new person's next statement),
+     * and is listed as its new person's newest claim. Refused (409) for a settled or voided claim,
+     * (403) for a user who is not a steward.
      */
     public static void reassign(Context ctx) throws SQLException {
         String user = SessionController.user(ctx);
@@ -1355,8 +1356,20 @@ public final class ClaimController {
                 }
             }
             History.bind(c, sheet, id, false, null);
+            // a numbered claim takes the next number of the sequence it is numbered in; its old one is spent
+            String number = current.number();
+            if (number != null) {
+                number = nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, number);
+                    ps.setLong(2, id);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+            }
             Claim claim = new Claim(id, toId, current.amount(), current.date(), current.note(), current.status(),
-                    current.number(), current.settledDue(), current.openedBy(), false, null, current.corrects(),
+                    number, current.settledDue(), current.openedBy(), false, null, current.corrects(),
                     current.dueBy());
             List<String> fields = new ArrayList<>(List.of(
                     "person=" + to, "amount=" + claim.amount(), "date=" + claim.date()));
