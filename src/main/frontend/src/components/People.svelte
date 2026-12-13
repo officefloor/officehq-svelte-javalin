@@ -6,6 +6,7 @@
   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
   import Summary from './Summary.svelte';
   import VoidReasons from './VoidReasons.svelte';
+  import Pools from './Pools.svelte';
   import ClaimTemplates, { type ClaimTemplate } from './ClaimTemplates.svelte';
   import Header from './Header.svelte';
   import Settings, { settingOn, type SheetSettings } from './Settings.svelte';
@@ -1007,6 +1008,7 @@
   {/if}
 
   <VoidReasons {sheet} reasons={voidReasons} onchange={(loaded) => (voidReasons = loaded)} />
+  <Pools {sheet} {people} />
   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
 
