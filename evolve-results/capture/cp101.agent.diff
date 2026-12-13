@@ -1,0 +1,234 @@
+diff --git a/src/main/frontend/src/components/AuditViewer.svelte b/src/main/frontend/src/components/AuditViewer.svelte
+new file mode 100644
+index 0000000..d980cad
+--- /dev/null
++++ b/src/main/frontend/src/components/AuditViewer.svelte
+@@ -0,0 +1,48 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { getJson } from '../api/http';
++
++  let filter = $state('');
++  let lines = $state<string[]>([]);
++  let viewError = $state('');
++  // Each press of show supersedes the one before; only the latest answer is shown.
++  let request = 0;
++
++  // Every load of a sheet (including re-loading the same one) clears the list shown.
++  $effect(() => {
++    void session.loadCount;
++    void session.sheet;
++    lines = [];
++    viewError = '';
++    request++;
++  });
++
++  async function show(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    const mine = ++request;
++    lines = [];
++    viewError = '';
++    try {
++      const name = filter.trim();
++      const query = name ? `?name=${encodeURIComponent(name)}` : '';
++      const got = await getJson<string[]>(`/api/sheets/${encodeURIComponent(session.sheet)}/audit${query}`);
++      if (mine === request) lines = got;
++    } catch {
++      if (mine === request) viewError = 'Could not read the audit lines.';
++    }
++  }
++</script>
++
++<section data-testid="audit-viewer">
++  <h2>Audit</h2>
++  <form data-testid="audit-form" onsubmit={show} oninput={() => (viewError = '')}>
++    <label>Person <input data-testid="audit-filter" bind:value={filter} /></label>
++    <button type="submit" data-testid="audit-show">Show</button>
++    {#if viewError}<p data-testid="audit-error" role="alert">{viewError}</p>{/if}
++  </form>
++  <ul data-testid="audit-lines">
++    {#each lines as line, i (i)}
++      <li data-testid="audit-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4386637..74c3087 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -13,6 +13,7 @@
+   import Settings from './Settings.svelte';
+   import Holidays from './Holidays.svelte';
+   import VoidReasons from './VoidReasons.svelte';
++  import AuditViewer from './AuditViewer.svelte';
+   import Summary from './Summary.svelte';
+   import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals } from '../totals.svelte';
+   import { loadSettings } from '../settings.svelte';
+@@ -339,6 +340,7 @@
+ <Holidays />
+ 
+ <VoidReasons />
++<AuditViewer />
+ 
+ <Summary />
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f525f44..301bbe7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -73,6 +73,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/paste", PasteController::paste);
+             config.routes.get("/api/sheets/{id}/claims", AsOf.read(ClaimController::list));
++            config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/tags", ClaimController::usedTags);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
+@@ -104,7 +105,7 @@ public class Application {
+         }).start(port);
+     }
+ 
+-    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign");
++    private static final java.util.Set<String> VIEWER_PASSES = java.util.Set.of("load", "claims/open", "claims/settle", "claims/reassign", "people/grade");
+ 
+     private static void refuseViewer(Context ctx) throws java.sql.SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 3f60123..7e4c7dd 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -123,6 +123,18 @@ public final class Audit {
+         }
+     }
+ 
++    /** Every line the audit file holds now, oldest first (empty when there is no file). */
++    public static synchronized java.util.List<String> lines() {
++        try {
++            if (!Files.exists(FILE)) {
++                return java.util.List.of();
++            }
++            return Files.readAllLines(FILE, StandardCharsets.UTF_8).stream().filter(l -> !l.isEmpty()).toList();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+new file mode 100644
+index 0000000..a185ce9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -0,0 +1,80 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/**
++ * The audit viewer: lists a sheet's audit lines exactly as the audit file holds them, newest
++ * first, optionally only those about one person. It reads the file; it keeps no record of its own.
++ */
++public final class AuditController {
++
++    /** The start of a field: a space, then a key, then '='. */
++    private static final Pattern FIELD = Pattern.compile(" ([a-z][a-z0-9-]*)=");
++
++    private AuditController() {
++    }
++
++    /** GET /api/sheets/{id}/audit?name=... */
++    public static void list(Context ctx) {
++        String sheet = ctx.pathParam("id").trim();
++        String name = ctx.queryParam("name");
++        String want = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.lines()) {
++            if (!sheet.equals(field(line, "sheet").orElse(null))) {
++                continue;
++            }
++            if (!want.isEmpty() && !about(line, want)) {
++                continue;
++            }
++            out.add(line);
++        }
++        java.util.Collections.reverse(out);
++        ctx.json(out);
++    }
++
++    /** Whether the line carries name=<want> or person=<want>, compared as names are compared. */
++    private static boolean about(String line, String want) {
++        for (String[] f : fields(line)) {
++            if ((f[0].equals("name") || f[0].equals("person"))
++                    && f[1].trim().toLowerCase(Locale.ROOT).equals(want)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static java.util.Optional<String> field(String line, String key) {
++        for (String[] f : fields(line)) {
++            if (f[0].equals(key)) {
++                return java.util.Optional.of(f[1]);
++            }
++        }
++        return java.util.Optional.empty();
++    }
++
++    /** The line's key=value fields; a value runs up to the next field (so it may hold spaces). */
++    private static List<String[]> fields(String line) {
++        List<String[]> out = new ArrayList<>();
++        Matcher m = FIELD.matcher(line);
++        String key = null;
++        int start = -1;
++        while (m.find()) {
++            if (key != null) {
++                out.add(new String[] {key, line.substring(start, m.start())});
++            }
++            key = m.group(1);
++            start = m.end();
++        }
++        if (key != null) {
++            out.add(new String[] {key, line.substring(start)});
++        }
++        return out;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 92ed191..c42a624 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -266,6 +266,12 @@ public final class PersonController {
+                         throw new NotFoundResponse("No such person");
+                     }
+                 }
++                // A viewer may change nothing: every selected person is refused, and nothing is written.
++                if (SettingsController.isViewer(c, sheet, user)) {
++                    c.rollback();
++                    ctx.json(Map.of("graded", 0));
++                    return;
++                }
+                 LocalDate from = gradeFrom == null ? SheetController.today(c, sheet) : gradeFrom;
+                 // The people list is in the order they were added: by id.
+                 for (long personId : ids) {
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 65d186d..8511f11 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -44,7 +44,7 @@ public final class QuickAddController {
+                 boolean created = person == null;
+                 // The claim's period is the one its due-by would fall in: a new person is of grade A.
+                 PeriodController.refuseIfClosed(c, sheet, created
+-                        ? f.date().plusDays(SettingsController.termsOf(c, sheet, "A", f.date()))
++                        ? HolidayController.addBusinessDays(c, sheet, f.date(), SettingsController.termsOf(c, sheet, "A", f.date()))
+                         : ClaimController.dueByFor(c, sheet, ((Number) person.get("id")).longValue(), f.date()));
+                 if (!created) {
+                     PersonController.refuseIfRetired(c, sheet, ((Number) person.get("id")).longValue(), f.date());
