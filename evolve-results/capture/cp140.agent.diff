@@ -1,0 +1,59 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index d28e476..842a75a 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -27,8 +27,8 @@ import java.util.regex.Pattern;
+  * While the sheet has a pot, each member of a balanced pool has a cut: the pot times their share over
+  * the shares of the members with a cut added up, rounded half to even to two decimals; a retired member,
+  * and a person with a hold in force on the sheet's today, has no cut (0.00) — their share is spread over
+- * the others in proportion to their shares. The pot less the cuts added up goes to the member with a cut
+- * with the largest share (the earliest added on a tie), so the cuts total the pot (all 0.00 when no member
++ * the others in proportion to their shares. The pot less the cuts added up goes to the member with the
++ * smallest non-zero cut (the latest added on a tie; the last member with a cut when none is non-zero), so the cuts total the pot (all 0.00 when no member
+  * has a cut). A pool whose every member is retired shows no cuts (null). A hold changes neither the pool's total share nor whether it is balanced.
+  * A membership may carry a from-date and a to-date (either optional; a to-date before the from-date is
+  * refused). A member whose dates do not include the sheet's today is left out entirely: their share is not
+@@ -175,7 +175,8 @@ public final class PoolController {
+      * Puts each member's cut of the pot (null: none) on them. A retired member, and a person with a
+      * hold in force on the sheet's today, has 0.00; each other member has the pot times their share
+      * over the shares of the members with a cut added up, rounded half to even to two decimals; the
+-     * remainder goes to the member with a cut with the largest share, the earliest added on a tie.
++     * remainder goes to the member with the smallest non-zero cut, the latest added on a tie (the last
++     * member with a cut when no cut is non-zero).
+      * When no member has a cut, each has 0.00 — unless every member is retired, when none has a cut (null).
+      */
+     private static void cuts(List<Map<String, Object>> members, BigDecimal pot) {
+@@ -196,8 +197,8 @@ public final class PoolController {
+         }
+         List<BigDecimal> cuts = new ArrayList<>();
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+-        int largest = -1;
+-        BigDecimal largestShare = null;
++        int smallest = -1;
++        int last = -1;
+         for (int i = 0; i < members.size(); i++) {
+             Map<String, Object> m = members.get(i);
+             BigDecimal share = new BigDecimal((String) m.get("share"));
+@@ -206,13 +207,17 @@ public final class PoolController {
+                     : BigDecimal.ZERO.setScale(2);
+             cuts.add(cut);
+             sum = sum.add(cut);
+-            if (cutFor && (largestShare == null || share.compareTo(largestShare) > 0)) {
+-                largest = i;
+-                largestShare = share;
++            if (cutFor) {
++                last = i;
++                // The smallest non-zero cut, the latest added on a tie.
++                if (cut.signum() != 0 && (smallest < 0 || cut.compareTo(cuts.get(smallest)) <= 0)) {
++                    smallest = i;
++                }
+             }
+         }
+-        if (largest >= 0) {
+-            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
++        int to = smallest >= 0 ? smallest : last;
++        if (to >= 0) {
++            cuts.set(to, cuts.get(to).add(pot.subtract(sum)));
+         }
+         for (int i = 0; i < members.size(); i++) {
+             Map<String, Object> m = members.get(i);
