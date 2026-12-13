@@ -1,0 +1,68 @@
+{
+  "checkpoint": 232,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp232_grade-merge-retroactive",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    225
+  ],
+  "replaced_tests": [
+    "cp225_grade-merge.spec.ts::grade merge"
+  ],
+  "request": {
+    "spec": "A grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e61967b143706d7b0877e4e480a7ffe6b25190a6",
+  "reset_sha": "",
+  "preagent_sha": "a81a160b2ef41311bf7d0fd4819a8ce0d0da44e6",
+  "prev_sha": "a81a160b2ef41311bf7d0fd4819a8ce0d0da44e6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.387775,
+    "input_tokens": 24,
+    "output_tokens": 3641,
+    "cache_read_tokens": 315815,
+    "cache_creation_tokens": 31462,
+    "num_turns": 11,
+    "duration_ms": 200266,
+    "duration_api_ms": 45212,
+    "model": "claude-opus-5-5",
+    "session_id": "c7c9cc47-5aa7-407d-b6d8-619fc1a4ca1f",
+    "stop_reason": "success",
+    "result_text": "A grade merge now works backwards in time: everyone it moves gets the other grade's rates (and its terms and thresholds) on all their claims, whatever the claim's date. I ran `bin/e2e` and all 4 tests in the spec pass, including the audit-file checks.\n\nThe change is all in the merge endpoint, `GradeController.merge`, in `src/main/java/net/officefloor/hq/app/GradeController.java`:\n\n1. **First step, unchanged:** each person whose grade on the sheet's today is the merged grade is still given the other grade from today. This still writes `PERSON_EDITED` and the rollup lines for each person.\n2. **New step:** for those same people, every grade record on the merged grade is rewritten to the other grade, in the same transaction. That makes their whole grade history use the other grade, so claims dated before today are recalculated at the other grade's rates as well.\n3. **Last step, unchanged:** the rollup lines for the merge as a whole are still written at the end. These now show the full retroactive figures. In the first test, for example, the extra `ROLLUP` line has `due-total=6.00` and the extra `TOTALS` line has `due-total=8.00`, as the spec expects.\n\nI didn't add anything to protect frozen figures or figures bound by a statement. The figure calculations already handle those and leave them as they are, and the tests that cover that case pass.\n\nI didn't need to change the database schema or the front end. I also updated the method's doc comment to say the merge is retroactive.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.387775,
+        "num_turns": 11,
+        "duration_ms": 200266,
+        "duration_api_ms": 45212,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp232.agent.jsonl",
+  "agent_diff_file": "cp232.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

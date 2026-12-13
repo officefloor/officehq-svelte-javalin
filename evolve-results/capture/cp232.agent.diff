@@ -1,0 +1,36 @@
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index 8a4a5ad5..b9718cb4 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -171,7 +171,8 @@ public final class GradeController {
+      * POST /api/sheets/{id}/grades/merge {from, into} — a steward merges a grade into another: every
+      * person whose grade in force on the sheet's today is {@code from} is given {@code into} from the
+      * sheet's today, each in list order exactly as the person form would (PERSON_EDITED and the rollup
+-     * lines). The same grade twice, an unknown or retired target grade, or anyone but a steward is
++     * lines); then, retroactively, every grade record of theirs on {@code from} becomes {@code into},
++     * so all their claims, whatever their date, use {@code into}. The same grade twice, an unknown or retired target grade, or anyone but a steward is
+      * refused and nothing is written. Writes GRADE_MERGED first, then each person's lines, then the
+      * rollup lines for the merge as a whole. Answers {merged}, the number of people changed.
+      */
+@@ -230,6 +231,21 @@ public final class GradeController {
+                 for (long personId : ordered) {
+                     PersonController.gradeOne(c, sheet, user, personId, today, into);
+                 }
++                // Retroactive: every earlier grade record of a moved person on the merged grade
++                // becomes the other grade, so all their claims use it whatever their date.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?")) {
++                    for (long personId : ordered) {
++                        ps.setString(1, into);
++                        ps.setString(2, sheet);
++                        ps.setLong(3, personId);
++                        ps.setString(4, from);
++                        ps.addBatch();
++                    }
++                    if (!ordered.isEmpty()) {
++                        ps.executeBatch();
++                    }
++                }
+                 Rollup.audit(c, sheet, user, before);
+                 c.commit();
+                 ctx.json(Map.of("merged", ordered.size()));
