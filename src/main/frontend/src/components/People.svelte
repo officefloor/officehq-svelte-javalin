@@ -739,6 +739,7 @@
 
   function selectPerson(id: number, selected: boolean): void {
     bulkGradeError = '';
+    bulkRetireError = '';
     delete rowErrors[id];
     if (selected) selectedPeople[id] = true;
     else delete selectedPeople[id];
@@ -763,6 +764,35 @@
         : 'The grades could not be changed.';
     } finally {
       bulkGrading = false;
+    }
+  }
+
+  /** The date of a bulk retire (blank: the sheet's today). */
+  let bulkRetireDate = $state('');
+  let bulkRetiring = $state(false);
+  /** How many the last bulk retire retired; null while one runs or before any. */
+  let bulkRetired = $state<number | null>(null);
+  let bulkRetireError = $state('');
+
+  /** Retire every selected person from the date, in list order, as the row's retire would. */
+  async function bulkRetire(): Promise<void> {
+    if (bulkRetiring) return;
+    bulkRetired = null;
+    bulkRetireError = '';
+    bulkRetiring = true;
+    try {
+      const personIds = shownPeople.map((p) => p.id).filter((id) => selectedPeople[id]);
+      const result = await postJson<{ retired: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-retire`,
+        { personIds, date: bulkRetireDate.trim() });
+      people = await getJson<Person[]>(base);
+      selectedPeople = {};
+      bulkRetired = result.retired;
+    } catch (err) {
+      bulkRetireError = err instanceof HttpError && err.status === 400
+        ? 'Type the retirement date as YYYY-MM-DD.'
+        : 'The people could not be retired.';
+    } finally {
+      bulkRetiring = false;
     }
   }
 
@@ -1236,6 +1266,12 @@
     <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={bulkGrade}>Grade selected</button>
     {#if bulkGraded !== null}<span>Changed <strong data-testid="bulk-graded">{bulkGraded}</strong></span>{/if}
     {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+    <label>Retire from
+      <input data-testid="bulk-retire-date" placeholder="YYYY-MM-DD (blank: today)" bind:value={bulkRetireDate} oninput={() => (bulkRetireError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-retire" disabled={bulkRetiring} onclick={bulkRetire}>Retire selected</button>
+    {#if bulkRetired !== null}<span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>{/if}
+    {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
   </div>
 
   <div data-testid="bulk-claims">

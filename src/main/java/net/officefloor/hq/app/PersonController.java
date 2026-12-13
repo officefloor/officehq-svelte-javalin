@@ -718,35 +718,86 @@ public final class PersonController {
         String sheet = sheetId(ctx);
         long id = ctx.pathParamAsClass("personId", Long.class).get();
         RetireForm form = ctx.bodyAsClass(RetireForm.class);
+        String text = form == null || form.date() == null ? "" : form.date().trim();
+        LocalDate typed = retireDate(text);
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             Person current = person(c, sheet, id);
             if (current == null) {
                 throw new NotFoundResponse("No such person on this sheet");
             }
-            String text = form == null || form.date() == null ? "" : form.date().trim();
-            LocalDate from;
-            if (text.isEmpty()) {
-                from = SheetController.today(c, sheet);
-            } else {
-                try {
-                    from = LocalDate.parse(text);
-                } catch (DateTimeParseException e) {
-                    throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
-                }
-            }
-            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
-                ps.setDate(1, Date.valueOf(from));
-                ps.setLong(2, id);
-                ps.setString(3, sheet);
-                ps.executeUpdate();
-            }
-            History.retire(c, sheet, id, from);
-            Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.name(), "from=" + from);
-            Rollup.audit(c, sheet, user, before);
+            retire(c, sheet, user, current, typed == null ? SheetController.today(c, sheet) : typed);
             ctx.json(person(c, sheet, id));
+        });
+    }
+
+    /** A typed retirement date: null for blank (the sheet's today); refused (400) when not YYYY-MM-DD. */
+    private static LocalDate retireDate(String text) {
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
+        }
+    }
+
+    /** Retire the person from the date, with its PERSON_RETIRED and rollup records. */
+    private static void retire(Connection c, String sheet, String user, Person current, LocalDate from)
+            throws SQLException {
+        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setDate(1, Date.valueOf(from));
+            ps.setLong(2, current.id());
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        History.retire(c, sheet, current.id(), from);
+        Audit.change("PERSON_RETIRED", sheet, user, "name=" + current.name(), "from=" + from);
+        Rollup.audit(c, sheet, user, before);
+    }
+
+    /** The bulk retire form: the selected people and the date they retire from (blank: the sheet's today). */
+    public record BulkRetireForm(List<Long> personIds, String date) {
+    }
+
+    /** How many people a bulk retire retired. */
+    public record BulkRetireResult(int retired) {
+    }
+
+    /**
+     * Retire the selected people together from a date (blank: the sheet's today): each, in list
+     * order, is retired exactly as the row's retire does, with the same PERSON_RETIRED and rollup
+     * records. Refused (400) for a date not YYYY-MM-DD, (404) for a person not on the sheet; a
+     * refusal changes nothing. A viewer's goes through with nothing done.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        BulkRetireForm form = ctx.bodyAsClass(BulkRetireForm.class);
+        List<Long> ids = form == null || form.personIds() == null ? List.of() : form.personIds();
+        LocalDate typed = retireDate(form == null || form.date() == null ? "" : form.date().trim());
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user) || SheetController.isArchived(c, sheet)
+                    || AsOf.asOfOf(ctx) != null) {
+                ctx.json(new BulkRetireResult(0));
+                return;
+            }
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            LocalDate from = typed == null ? SheetController.today(c, sheet) : typed;
+            List<Person> chosen = people(c, sheet).stream().filter(p -> ids.contains(p.id())).toList();
+            // every one is checked before any is retired, so a refusal writes nothing
+            if (chosen.size() != ids.stream().distinct().count()) {
+                throw new NotFoundResponse("No such person on this sheet");
+            }
+            for (Person current : chosen) {
+                retire(c, sheet, user, current, from);
+            }
+            ctx.json(new BulkRetireResult(chosen.size()));
         });
     }
 
