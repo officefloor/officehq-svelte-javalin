@@ -15,12 +15,12 @@ import java.util.List;
 /**
  * Merging a person into another on the same sheet; only a steward may. The merged person's claims
  * move to the other (numbers and dates kept, listed after the other's claims in the order they were
- * added, each losing any figure a statement bound); their name and aliases become the other's
+ * added, each keeping any figure a statement bound); their name and aliases become the other's
  * aliases; their patrons are added to the other's (not the other themselves, no repeats); anyone
  * naming them as patron names the other instead (no repeats); their pool memberships move to the
  * other (shares added where the other is already a member), and their figures for closed periods
- * add to the other's. Their statements, holds, watchers, grades and contact are dropped, and the
- * person leaves the sheet.
+ * add to the other's. Their statements join the other's ({@link #combineStatements}). Their holds,
+ * watchers, grades and contact are dropped, and the person leaves the sheet.
  */
 public final class PersonMerge {
 
@@ -66,8 +66,9 @@ public final class PersonMerge {
             movePatrons(c, sheet, id, intoId);
             movePools(c, sheet, id, intoId);
             movePeriodTotals(c, sheet, id, intoId);
+            combineStatements(c, sheet, id, sheet, intoId);
             List<String> aliases = new ArrayList<>(PersonAliases.of(c, sheet, id));
-            for (String table : List.of("person_alias", "statement", "person_hold", "person_watch",
+            for (String table : List.of("person_alias", "person_hold", "person_watch",
                     "person_grade", "grade_history", "retire_history", "person_retirement")) {
                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
             }
@@ -88,7 +89,56 @@ public final class PersonMerge {
         });
     }
 
-    /** The claims, in the order they were listed (oldest first), become the other's newest; each is unbound. */
+    /**
+     * The merged person's statements join the receiving person's: the count becomes their own plus
+     * the other's, and the receiving person's last statement stays theirs (or, having none, becomes
+     * the other's). The other's statements are numbered first, so the receiving person's own
+     * statements stay the latest and cancelling goes back through them, then through the other's.
+     */
+    static void combineStatements(Connection c, String fromSheet, long fromId, String toSheet, long intoId)
+            throws SQLException {
+        int fromCount = statementCount(c, fromSheet, fromId);
+        int intoCount = statementCount(c, toSheet, intoId);
+        // the receiving person's own statements move up past the other's (highest first, keys stay unique)
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT seq FROM statement WHERE person_id = ? ORDER BY seq DESC")) {
+            ps.setLong(1, intoId);
+            List<Integer> seqs = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    seqs.add(rs.getInt(1));
+                }
+            }
+            for (int seq : seqs) {
+                execute(c, "UPDATE statement SET seq = ? WHERE person_id = ? AND seq = ?", seq + fromCount, intoId, seq);
+            }
+        }
+        execute(c, "UPDATE statement SET person_id = ?, sheet_id = ? WHERE person_id = ? AND sheet_id = ?",
+                intoId, toSheet, fromId, fromSheet);
+        if (intoCount == 0) {
+            execute(c, "UPDATE person t SET statement_count = ?,"
+                    + " stated_total = (SELECT f.stated_total FROM person f WHERE f.sheet_id = ? AND f.id = ?),"
+                    + " statement_date = (SELECT f.statement_date FROM person f WHERE f.sheet_id = ? AND f.id = ?)"
+                    + " WHERE t.sheet_id = ? AND t.id = ?",
+                    fromCount, fromSheet, fromId, fromSheet, fromId, toSheet, intoId);
+        } else {
+            execute(c, "UPDATE person SET statement_count = ? WHERE sheet_id = ? AND id = ?",
+                    intoCount + fromCount, toSheet, intoId);
+        }
+    }
+
+    private static int statementCount(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT statement_count FROM person WHERE sheet_id = ? AND id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    /** The claims, in the order they were listed (oldest first), become the other's newest; each keeps its binding. */
     private static void moveClaims(Connection c, String sheet, long id, long intoId) throws SQLException {
         List<Long> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -102,14 +152,13 @@ public final class PersonMerge {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                "UPDATE claim SET person_id = ?,"
                         + " list_seq = NEXT VALUE FOR claim_list_seq WHERE id = ? AND sheet_id = ?")) {
             for (long claim : claims) {
                 ps.setLong(1, intoId);
                 ps.setLong(2, claim);
                 ps.setString(3, sheet);
                 ps.executeUpdate();
-                History.bind(c, sheet, claim, false, null);
             }
         }
     }
