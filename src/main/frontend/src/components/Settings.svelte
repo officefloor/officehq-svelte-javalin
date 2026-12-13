@@ -3,9 +3,12 @@
   import { fig } from '../locale.svelte';
   import { settings, policyVersion, policyVersionOn, setRole, delegate, saveSettings, loadSettings, ROLES, ASSIGNABLE_ROLES, PERM_ACTIONS, type PermAction, LIMIT, DAYS, DATE, ROUNDING_MODES, type RoundingMode, type Role, type DatedKey, type SettingsValues } from '../settings.svelte';
   import { session } from '../session.svelte';
-  import { PCT } from '../rates.svelte';
-  import { GRADES, type Grade } from '../people.svelte';
-  import { PROOF_KINDS, claims } from '../claims.svelte';
+  import { PCT, loadRates, claimDueCents, showHundredths } from '../rates.svelte';
+  import { GRADES, type Grade, people, loadPeople, liveClaims } from '../people.svelte';
+  import { PROOF_KINDS, claims, loadClaims, claimsOf } from '../claims.svelte';
+  import { loadPeriods } from '../periods.svelte';
+  import { loadHolidays } from '../holidays.svelte';
+  import { csvValue, downloadCsv } from '../csv';
 
   let roleUser = $state('');
   let roleValue = $state('');
@@ -589,12 +592,43 @@
     }
     return counts;
   });
+
+  // Downloads the policy versions, in version order, each with how many claims it is the policy
+  // version of (see policyClaims) and the dues of those of them that count (see liveClaims), added up.
+  // The sheet is re-read first, so the file carries the figures the store holds now.
+  let exportPolicyError = $state('');
+  async function exportPolicy(): Promise<void> {
+    exportPolicyError = '';
+    const sheet = session.sheet;
+    try {
+      await Promise.all([loadClaims(sheet), loadPeople(sheet), loadRates(sheet), loadPeriods(sheet), loadSettings(sheet), loadHolidays(sheet)]);
+    } catch {
+      exportPolicyError = 'Could not read the policy versions of this sheet.';
+      return;
+    }
+    const dues: Record<number, bigint> = {};
+    for (const p of people.list) {
+      for (const c of liveClaims(p, claimsOf(p.id))) {
+        const cents = claimDueCents(c, p);
+        if (cents === null) continue;
+        const v = policyVersionOn(c.date);
+        dues[v] = (dues[v] ?? 0n) + cents;
+      }
+    }
+    const lines = ['version,from,key,value,claims,due-total'];
+    for (const v of settings.policyVersions) {
+      lines.push([String(v.version), v.from, v.key, v.value, String(policyClaims[v.version] ?? 0), showHundredths(dues[v.version] ?? 0n)].map(csvValue).join(','));
+    }
+    downloadCsv(lines, `policy-${sheet}.csv`);
+  }
 </script>
 
 <section data-testid="settings">
   <h2>Settings</h2>
   <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
   <button type="button" data-testid="policy-show" onclick={() => (showPolicy = true)}>Show policy versions</button>
+  <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy versions (CSV)</button>
+  {#if exportPolicyError}<p data-testid="export-policy-error" role="alert">{exportPolicyError}</p>{/if}
   {#if showPolicy}
     <ul data-testid="policy-lines">
       {#each settings.policyVersions as v (v.version)}
