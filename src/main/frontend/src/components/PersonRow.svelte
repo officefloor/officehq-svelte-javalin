@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, retirePerson, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -299,6 +299,25 @@
       personError = 'Could not put the person on hold.';
     } finally {
       holding = false;
+    }
+  }
+
+  let reordering = false;
+
+  async function move(direction: 'up' | 'down'): Promise<void> {
+    if (reordering) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    reordering = true;
+    try {
+      await movePerson(person.id, direction);
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 400
+        ? (direction === 'up' ? 'The person is already at the top of the list.' : 'The person is already at the bottom of the list.')
+        : 'Could not move the person.';
+    } finally {
+      reordering = false;
     }
   }
 
@@ -728,6 +747,7 @@
    *  edited, or that another user has open, is refused here and takes no lock. */
   function openEditor(c: Claim): void {
     rowError = null;
+    personError = '';
     patronError = '';
     const refusal = isViewer(session.user)
       ? 'A viewer may change nothing.'
@@ -779,6 +799,7 @@
     if (submitting) return;
     formError = '';
     rowError = null;
+    personError = '';
     patronError = '';
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim(), tags: tags.trim() };
     if (!input.amount) {
@@ -836,6 +857,7 @@
     if (submitting) return;
     formError = '';
     rowError = null;
+    personError = '';
     patronError = '';
     if (!templateChoice) {
       formError = 'Choose a template.';
@@ -873,6 +895,8 @@
       checked={selectedPeople.has(person.id)}
       onchange={(e) => (e.currentTarget.checked ? selectedPeople.add(person.id) : selectedPeople.delete(person.id))} />
     <span data-testid="person-name">{person.name}</span>
+    <button type="button" data-testid="person-move-up" aria-label="Move up" onclick={() => move('up')}>↑</button>
+    <button type="button" data-testid="person-move-down" aria-label="Move down" onclick={() => move('down')}>↓</button>
     <span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>
     <span>Clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span></span>
     <label>Alias <input data-testid="person-alias-input" bind:value={aliasText}

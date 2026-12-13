@@ -1,4 +1,4 @@
-// The people on the active sheet, in the order they were added. Shared reactive state.
+// The people on the active sheet, in list order (their positions; a new person goes at the end). Shared reactive state.
 import { getJson, postJson, HttpError } from './api/http';
 import { claims, loadClaims, isDeferred, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
@@ -81,6 +81,17 @@ export async function retirePerson(id: number, date: string): Promise<Person> {
   const p = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date }, session.user);
   replace(sheet, p);
   return p;
+}
+
+/** Swaps the person with the one above (`up`) or below (`down`) in the list; the store refuses
+ *  moving the top person up or the bottom one down. The list takes the order the store answers. */
+export async function movePerson(id: number, direction: 'up' | 'down'): Promise<void> {
+  const sheet = session.sheet;
+  const r = await postJson<{ order: number[] }>(`${base(sheet)}/${id}/move`, { direction }, session.user);
+  if (session.sheet !== sheet) return;
+  const place = new Map(r.order.map((pid, i) => [pid, i]));
+  people.list = [...people.list].sort((a, b) =>
+    (place.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (place.get(b.id) ?? Number.MAX_SAFE_INTEGER));
 }
 
 /** Adds a hold to the person from `from` (blank: the sheet's today) to `to` (blank: no end). */

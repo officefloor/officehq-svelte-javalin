@@ -32,13 +32,19 @@ public final class PersonController {
     private PersonController() {
     }
 
-    /** GET /api/sheets/{id}/people — every person on the sheet, in the order they were added. */
+    /** How people are ordered in the sheet's list: by their place, which a move swaps. */
+    static final String LIST_ORDER = "list_pos, id";
+
+    /** The place after every person on the sheet given as the statement's last parameter. */
+    private static final String NEXT_POS = "(SELECT COALESCE(MAX(p.list_pos), 0) + 1 FROM person p WHERE p.sheet_id = ?)";
+
+    /** GET /api/sheets/{id}/people — every person on the sheet, in list order. */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         List<Map<String, Object>> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY " + LIST_ORDER)) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -234,12 +240,13 @@ public final class PersonController {
         requireUniqueName(c, sheet, name, null);
         requireUniqueContact(c, sheet, contact, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, terms, contact) VALUES (?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, terms, contact, list_pos) VALUES (?, ?, ?, ?, " + NEXT_POS + ")",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
             ps.setObject(3, terms, java.sql.Types.INTEGER);
             ps.setString(4, contact);
+            ps.setString(5, sheet);
             try {
                 ps.executeUpdate();
             } catch (SQLException e) {
@@ -805,6 +812,81 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/{personId}/move {direction} — swaps the person's place in the list
+     * with the person above ({@code up}) or below ({@code down}). The top person cannot move up nor
+     * the bottom one down. Answers the ids of the sheet's people in their new list order.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String sheet = sheet(ctx);
+        long personId;
+        try {
+            personId = Long.parseLong(ctx.pathParam("personId"));
+        } catch (NumberFormatException e) {
+            throw new NotFoundResponse("No such person");
+        }
+        String user = text(ctx.header("X-User"));
+        String direction = text(ctx.bodyAsClass(Map.class).get("direction"));
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("Move the person up or down");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                List<Long> ids = new ArrayList<>();
+                List<Long> places = new ArrayList<>();
+                List<String> names = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, list_pos, name FROM person WHERE sheet_id = ? ORDER BY " + LIST_ORDER + " FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            ids.add(rs.getLong(1));
+                            places.add(rs.getLong(2));
+                            names.add(rs.getString(3));
+                        }
+                    }
+                }
+                int at = ids.indexOf(personId);
+                if (at < 0) {
+                    throw new NotFoundResponse("No such person");
+                }
+                int other = direction.equals("up") ? at - 1 : at + 1;
+                if (other < 0) {
+                    throw new BadRequestResponse(names.get(at) + " is already at the top of the list");
+                }
+                if (other >= ids.size()) {
+                    throw new BadRequestResponse(names.get(at) + " is already at the bottom of the list");
+                }
+                // Places may repeat (none should): the two swap the places their order gives them.
+                long mine = places.get(at);
+                long theirs = places.get(other);
+                if (mine == theirs) {
+                    mine = direction.equals("up") ? theirs + 1 : theirs - 1;
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE person SET list_pos = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, theirs);
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.addBatch();
+                    ps.setLong(1, mine);
+                    ps.setLong(2, ids.get(other));
+                    ps.setString(3, sheet);
+                    ps.addBatch();
+                    ps.executeBatch();
+                }
+                ids.set(at, ids.get(other));
+                ids.set(other, personId);
+                Audit.change("PERSON_MOVED", sheet, user, "name=" + names.get(at), "position=" + (other + 1));
+                c.commit();
+                ctx.json(Map.of("order", ids));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/people/{personId}/retire {date} — retires the person from the date (a
      * blank date is the sheet's today). A person with a retirement date counts as retired at once.
      */
@@ -1260,12 +1342,13 @@ public final class PersonController {
                 // The person, with their terms and contact, and every grade they were given.
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms, contact) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, terms, contact, list_pos) VALUES (?, ?, ?, ?, " + NEXT_POS + ")",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);
                     ps.setString(2, name);
                     ps.setObject(3, current.get("terms"));
                     ps.setString(4, contact);
+                    ps.setString(5, to);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
