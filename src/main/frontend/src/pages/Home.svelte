@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { getJson, postJson } from '../api/http';
+  import People from '../components/People.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -95,7 +96,7 @@
         </label>
         <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
       </form>
-      <p data-testid="home-empty">Nothing here yet.</p>
+      <People sheet={session.sheet} />
     </section>
   {:else}
     <p data-testid="sheet-none">No sheet loaded.</p>
