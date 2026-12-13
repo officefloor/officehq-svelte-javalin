@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0b661bfbb989bd0752f11a603319fd892894d4c9",
+  "reset_sha": "",
+  "preagent_sha": "ab7c1bb45623c2eeff6755324f0b7711fdf50276",
+  "prev_sha": "ab7c1bb45623c2eeff6755324f0b7711fdf50276",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2311006000000002,
+    "input_tokens": 58,
+    "output_tokens": 14166,
+    "cache_read_tokens": 1743383,
+    "cache_creation_tokens": 74859,
+    "num_turns": 30,
+    "duration_ms": 518968,
+    "duration_api_ms": 158322,
+    "model": "claude-opus-5-5",
+    "session_id": "34b2e1ad-0253-43be-9d0a-e425d9ac0220",
+    "stop_reason": "success",
+    "result_text": "I added the per-user locale, and all 4 tests in `bin/e2e` now pass. Getting there took two changes outside locale itself.\n\n**Locale**\n- **Storage:** a new `user_locale` table (migration `V89__user_locale.sql`) holds one locale per user name across all sheets. Anyone with nothing saved gets `en`.\n- **Server:** sign-in now also returns the user's locale. A new `POST /api/locale` (in `LocaleController`) saves `en` or `de` for the signed-in user and writes no audit line. It sits outside `/api/sheets/...`, so the viewer, archived and as-of rules don't apply to it.\n- **Front end:** `locale.svelte.ts` holds the user's locale and a `fig()` helper. Under `de`, `fig()` turns any value that is exactly a number with two decimals into the `1.234,56` form and leaves everything else as it is. Under `en` it changes nothing.\n  - I wrapped every figure display in `fig()`: amounts, dues, all the totals, aged buckets, rates, pool shares and cuts, the plan amount, the rate preview difference, and the figure settings.\n  - Inputs, exports and audit lines are unchanged.\n- **Screen:** under the \"Signed in as\" line there is now a select, a save button and the locale in use (`user-locale`, `user-locale-save`, `user-locale-current`), plus an error element, `user-locale-error`.\n\n**Larger rates**\nThe spec sets a rate of `12345.67`, but rates were capped at 4 digits before the decimals. I raised the limit to 8 digits in the client and server checks, and widened the `rate` and `rate_version` columns (`V90__rate_wider.sql`).\n\n**Viewer generating plans**\nScenario 2 failed for a reason unrelated to locale. A viewer pressed generate when no claims were due, and the spec expects \"made 0\", but the app refused every viewer outright. Now a viewer's generate goes through when it makes nothing, and it is still refused and rolled back as soon as it would make a claim (`PlanController.generate` plus an exemption in `Application`).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2311006000000002,
+        "num_turns": 30,
+        "duration_ms": 518968,
+        "duration_api_ms": 158322,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
