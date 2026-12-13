@@ -108,6 +108,8 @@ public final class SettingsController {
         m.put("entryDate", entry == null ? "" : entry.toString());
         BigDecimal pot = pot(c, sheet);
         m.put("pot", pot == null ? "" : pot.toPlainString());
+        BigDecimal alert = alertThreshold(c, sheet);
+        m.put("alertThreshold", alert == null ? "" : alert.toPlainString());
         // The parent is not dated: an as-of screen shows it as the store holds it now.
         String parent;
         if (Database.dataSource() == Database.store()) {
@@ -206,7 +208,7 @@ public final class SettingsController {
 
     /**
      * POST /api/sheets/{id}/settings {clerkLimit?, floor?, cap?, terms?, terms-A?, terms-B?, terms-C?, grace-A?, grace-B?, grace-C?,
-     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, fiscalStartMonth?, entryDate?, pot?} — sets the settings the body carries. A setting
+     * latePct?, proofThreshold?, proof-threshold-A?, proof-threshold-B?, proof-threshold-C?, policyDate?, periodNumberingFrom?, graceDays?, fiscalStartMonth?, entryDate?, pot?, alertThreshold?} — sets the settings the body carries. A setting
      * that carries a figure is recorded from its from-date, given as {@code <field>From} (blank: the
      * sheet's today); one already recorded from that date is replaced. A blank clerk limit, cap or proof
      * threshold means none from then on, a blank floor, terms or late percent the starting value (1.00, 14,
@@ -233,6 +235,17 @@ public final class SettingsController {
         }
         boolean setEntry = body.containsKey("entryDate");
         boolean setPot = body.containsKey("pot");
+        boolean setAlert = body.containsKey("alertThreshold");
+        BigDecimal alert = null;
+        if (setAlert) {
+            String text = text(body.get("alertThreshold"));
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("The alert threshold must be 0.00 or more, with up to two decimals");
+                }
+                alert = new BigDecimal(text).setScale(2);
+            }
+        }
         boolean setParent = body.containsKey("parent");
         String parent = setParent ? text(body.get("parent")) : null;
         BigDecimal pot = null;
@@ -436,6 +449,16 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, by, "key=pot", "value=" + (pot == null ? "" : pot.toPlainString()));
             }
+            if (setAlert) {
+                // The alert threshold moves no figure: it is read when a later change tells its rollup.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, alert);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, by, "key=alert-threshold",
+                        "value=" + (alert == null ? "" : alert.toPlainString()));
+            }
             if (setParent) {
                 // The parent's rates stand in for rates this sheet lacks, so the figures it moves are told after it.
                 Rollup.Snapshot before = Rollup.before(c, sheet);
@@ -487,6 +510,17 @@ public final class SettingsController {
             try (ResultSet rs = ps.executeQuery()) {
                 java.sql.Date d = rs.next() ? rs.getDate(1) : null;
                 return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The sheet's alert threshold, or null when it is blank (off; not dated). */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal t = rs.next() ? rs.getBigDecimal(1) : null;
+                return t == null ? null : t.setScale(2);
             }
         }
     }

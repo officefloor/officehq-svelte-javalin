@@ -40,6 +40,8 @@
   let entryDate = $state('');
   // The pot: blank means none (not dated).
   let pot = $state('');
+  // The alert threshold: blank means off (not dated).
+  let alertThreshold = $state('');
   // The parent sheet: blank means none (not dated).
   let parent = $state('');
   // The from-date of each dated setting: blank means the sheet's today.
@@ -55,7 +57,7 @@
     seenToday = today;
     if (!first) loadSettings(sheet).catch(() => {});
   });
-  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, parent: false });
+  let touched = $state({ limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false });
   $effect(() => {
     const inForce = settings.clerkLimit ?? '';
     if (!touched.limit) limit = inForce;
@@ -127,6 +129,10 @@
   $effect(() => {
     const inForce = settings.pot;
     if (!touched.pot) pot = inForce;
+  });
+  $effect(() => {
+    const inForce = settings.alertThreshold;
+    if (!touched.alertThreshold) alertThreshold = inForce;
   });
   $effect(() => {
     const inForce = settings.parent;
@@ -358,6 +364,14 @@
       }
       values.pot = value;
     }
+    if (touched.alertThreshold) {
+      const value = alertThreshold.trim();
+      if (value && !LIMIT.test(value)) {
+        settingsError = 'The alert threshold must be 0.00 or more, with up to two decimals.';
+        return;
+      }
+      values.alertThreshold = value;
+    }
     if (touched.parent) {
       const value = parent.trim();
       if (value && value === session.sheet) {
@@ -379,7 +393,7 @@
     try {
       await saveSettings(values);
       permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
-      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, parent: false };
+      touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, policyDate: false, periodNumberingFrom: false, graceDays: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
       gradeProofThresholdTouched = { A: false, B: false, C: false };
@@ -521,6 +535,11 @@
         onfocus={() => (touched.pot = true)} oninput={() => (touched.pot = true)} />
     </label>
     <span>In force: <strong data-testid="setting-pot-current">{settings.pot}</strong></span>
+    <label>Alert threshold
+      <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="off" bind:value={alertThreshold}
+        onfocus={() => (touched.alertThreshold = true)} oninput={() => (touched.alertThreshold = true)} />
+    </label>
+    <span>In force: <strong data-testid="setting-alert-threshold-current">{settings.alertThreshold}</strong></span>
     <label>Parent sheet
       <input data-testid="setting-parent" placeholder="none" bind:value={parent}
         onfocus={() => (touched.parent = true)} oninput={() => (touched.parent = true)} />

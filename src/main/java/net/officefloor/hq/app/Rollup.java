@@ -120,6 +120,27 @@ public final class Rollup {
             Audit.change("TOTALS", sheet, user, "claimed-total=" + show(after.claimedTotal),
                     "due-total=" + show(after.dueTotal), "overdue-total=" + show(after.overdueTotal));
         }
+        alerts(c, sheet, user, before, after);
+    }
+
+    /**
+     * Writes one ALERT line, in list order, per person whose due-total went from at or below the
+     * sheet's alert threshold (or no due-total) to above it; none while the threshold is off.
+     */
+    private static void alerts(Connection c, String sheet, String user, Snapshot before, Snapshot after)
+            throws SQLException {
+        BigDecimal threshold = SettingsController.alertThreshold(c, sheet);
+        if (threshold == null) {
+            return;
+        }
+        for (Map.Entry<Long, Figures> e : after.people.entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before == null ? null : before.people.get(e.getKey());
+            boolean wasAbove = was != null && was.due != null && was.due.compareTo(threshold) > 0;
+            if (!wasAbove && now.due != null && now.due.compareTo(threshold) > 0) {
+                Audit.change("ALERT", sheet, user, "name=" + now.name, "due-total=" + show(now.due));
+            }
+        }
     }
 
     /** Writes a ROLLUP line for every person on the sheet, in list order, then its TOTALS line. */
@@ -132,6 +153,7 @@ public final class Rollup {
         }
         Audit.change("TOTALS", sheet, user, "claimed-total=" + show(now.claimedTotal),
                 "due-total=" + show(now.dueTotal), "overdue-total=" + show(now.overdueTotal));
+        alerts(c, sheet, user, null, now);
     }
 
     /** Writes one SNAPSHOT line per person, in list order, with their due-total in {@code at}. */
