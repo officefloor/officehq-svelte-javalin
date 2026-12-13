@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shows } from '../columns.svelte';
   import { fig } from '../locale.svelte';
   import { HttpError, isPeriodClosed, isPeriodCap, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isClaimLined, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
@@ -1023,7 +1024,7 @@
     <span data-testid="person-name">{person.name}</span>
     <button type="button" data-testid="person-move-up" aria-label="Move up" onclick={() => move('up')}>↑</button>
     <button type="button" data-testid="person-move-down" aria-label="Move down" onclick={() => move('down')}>↓</button>
-    <span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>
+    {#if shows('aliases')}<span>Aliases <span data-testid="person-aliases">{aliasNames}</span></span>{/if}
     <span>Clashing <span data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</span></span>
     <label>Alias <input data-testid="person-alias-input" bind:value={aliasText}
       oninput={() => (personError = '')} /></label>
@@ -1034,12 +1035,12 @@
       {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
     </select>
     <button type="button" data-testid="person-inline-grade-save" onclick={saveInlineGrade}>Save grade</button>
-    <span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>
-    <span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>
+    {#if shows('terms')}<span>Terms <span data-testid="person-terms">{person.terms ?? ''}</span></span>{/if}
+    {#if shows('contact')}<span>Contact <span data-testid="person-contact">{person.contact ?? ''}</span></span>{/if}
     <span>Tags <span data-testid="person-tags">{(person.tags ?? []).join(', ')}</span></span>
     <span>From sheet <span data-testid="person-origin">{person.transferredFrom ?? ''}</span></span>
-    <span>Claimed <span data-testid="person-claimed">{fig(claimed)}</span></span>
-    <span>Due <span data-testid="person-due-total">{fig(dueTotal)}</span></span>
+    {#if shows('claimed')}<span>Claimed <span data-testid="person-claimed">{fig(claimed)}</span></span>{/if}
+    {#if shows('due-total')}<span>Due <span data-testid="person-due-total">{fig(dueTotal)}</span></span>{/if}
     <span>Snapshots
       {#each person.snapshots ?? [] as line, i (i)}
         <span data-testid="person-snapshot-line">{line}</span>
@@ -1050,18 +1051,18 @@
     {#each periods.list as period (period.id)}
       <span>{period.name} <span data-testid="person-period-{period.name}-due-total">{fig(showHundredths(personPeriodDueCents(period, person)))}</span></span>
     {/each}
-    <span>Excess <span data-testid="person-excess">{fig(excess)}</span></span>
+    {#if shows('excess')}<span>Excess <span data-testid="person-excess">{fig(excess)}</span></span>{/if}
     <span>Cut total <span data-testid="person-cut-total">{fig(showHundredths(personCutCents(person.id)))}</span></span>
-    <span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span>
-      totalling <span data-testid="person-overdue-total">{fig(showHundredths(overdue.cents))}</span></span>
+    {#if shows('overdue-count')}<span>Overdue <span data-testid="person-overdue-count">{overdue.count}</span></span>{/if}
+    {#if shows('overdue-total')}<span>Overdue totalling <span data-testid="person-overdue-total">{fig(showHundredths(overdue.cents))}</span></span>{/if}
     <span>Aged 0–30 <span data-testid="person-aged-0-30">{fig(showHundredths(aged.upTo30))}</span>,
       31–60 <span data-testid="person-aged-31-60">{fig(showHundredths(aged.upTo60))}</span>,
       61+ <span data-testid="person-aged-61">{fig(showHundredths(aged.over60))}</span></span>
-    <span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>
-    <span>Last stated <span data-testid="person-stated-total">{fig(person.statementCount === 0 ? '' : (person.statedTotal ?? NA))}</span>
-      on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>
-    <span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span>
-      from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
+    {#if shows('statement-count')}<span>Statements <span data-testid="person-statement-count">{person.statementCount}</span></span>{/if}
+    {#if shows('stated-total')}<span>Last stated <span data-testid="person-stated-total">{fig(person.statementCount === 0 ? '' : (person.statedTotal ?? NA))}</span></span>{/if}
+    {#if shows('statement-date')}<span>Stated on <span data-testid="person-statement-date">{person.statementDate ?? ''}</span></span>{/if}
+    {#if shows('retired')}<span>Retired <span data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</span></span>{/if}
+    <span>Retired from <span data-testid="person-retired-from">{person.retiredFrom ?? ''}</span></span>
     <ul class="retirements">
       {#each person.retirements ?? [] as r, i (i)}
         <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
@@ -1070,7 +1071,7 @@
     <span>Active <span data-testid="person-active">{isActive(person, claims) ? 'yes' : 'no'}</span></span>
     <span>Watched <span data-testid="person-watched">{person.watched ? 'yes' : 'no'}</span></span>
     <button type="button" data-testid="person-watch" onclick={watch}>{person.watched ? 'Unwatch' : 'Watch'}</button>
-    <span>Held <span data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</span></span>
+    {#if shows('hold')}<span>Held <span data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</span></span>{/if}
     <ul class="holds">
       {#each person.holds as h, i (i)}
         <li data-testid="person-hold-line">from {h.from}{h.to === null ? ' on' : ` to ${h.to}`}</li>
@@ -1090,8 +1091,8 @@
       oninput={() => (personError = '')} /></label>
     <button type="button" data-testid="person-statement" onclick={statement}>Statement</button>
     <button type="button" data-testid="person-unstate" onclick={unstate}>Cancel statement</button>
-    <span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>
-    <span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>
+    {#if shows('patrons')}<span>Patrons <span data-testid="person-patrons">{patronNames}</span></span>{/if}
+    {#if shows('backing')}<span>Backing <span data-testid="person-backing">{fig(backing)}</span></span>{/if}
     <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
       <option value="">Choose a patron…</option>
       {#each candidates as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}

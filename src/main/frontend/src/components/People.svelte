@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { COLUMNS, shows, setColumnShown } from '../columns.svelte';
   import { fig } from '../locale.svelte';
   import { HttpError, isPersonRetired } from '../api/http';
   import { session } from '../session.svelte';
@@ -515,6 +516,13 @@
 
 <section data-testid="people">
   <h2>People</h2>
+  <fieldset class="columns">
+    <legend>Columns shown</legend>
+    {#each COLUMNS as col (col)}
+      <label><input type="checkbox" data-testid="column-{col}" checked={shows(col)}
+        onchange={(e) => setColumnShown(col, e.currentTarget.checked).catch(() => {})} /> {col}</label>
+    {/each}
+  </fieldset>
   <form data-testid="person-form" onsubmit={submit} oninput={() => (formError = '')}>
     <label>Name <input data-testid="person-form-name" bind:value={name} /></label>
     <label>Grade

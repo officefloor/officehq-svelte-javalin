@@ -33,7 +33,7 @@ public final class SheetController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("A name is required");
         }
-        ctx.json(Map.of("user", name, "locale", LocaleController.of(name)));
+        ctx.json(Map.of("user", name, "locale", LocaleController.of(name), "hiddenColumns", ColumnsController.of(name)));
     }
 
     /** POST /api/sheets/{id}/load — loads a sheet, starting an empty one if never used. */
