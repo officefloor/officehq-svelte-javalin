@@ -598,6 +598,27 @@ public final class ClaimController {
             }
             return;
         }
+        if ("due-by".equals(ctx.pathParam("action"))) {
+            Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+            LocalDate newDueBy;
+            try {
+                newDueBy = LocalDate.parse(text(body.get("date")), ISO_DATE);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("The new due-by must be yyyy-mm-dd");
+            }
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    Map<String, Object> claim = setDueBy(c, sheet, text(ctx.header("X-User")), claimId, newDueBy);
+                    c.commit();
+                    ctx.json(claim);
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                }
+            }
+            return;
+        }
         if ("waive".equals(ctx.pathParam("action"))) {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
@@ -1345,6 +1366,69 @@ public final class ClaimController {
         }
         Audit.change("CLAIM_REDATED", sheet, user, withNumber(newNumber, List.of("person=" + personName,
                 "amount=" + f.amount.setScale(2).toPlainString(), "date=" + newDate), "old=" + oldDate, "new=" + newDate));
+        Rollup.audit(c, sheet, user, before);
+        return read(c, sheet, claimId);
+    }
+
+    /** The statuses a claim's due-by may be set from. */
+    private static final Set<String> DUE_BY_SETTABLE = Set.of("DRAFT", "OPEN", "PENDING");
+
+    /**
+     * A steward sets a DRAFT, OPEN or PENDING claim's due-by directly, inside the caller's transaction.
+     * Refuses anyone but a steward, any other status, and a claim whose period (by its due-by now or the
+     * new one) is closed. The due-by stays as set: a holiday added later does not move it. Overdue, the
+     * late charge, grace and the claim's period follow it. Writes CLAIM_DUE_BY_SET and the rollup.
+     */
+    private static Map<String, Object> setDueBy(Connection c, String sheet, String user, long claimId, LocalDate newDueBy)
+            throws SQLException {
+        SheetController.refuseArchived(c, sheet);
+        SettingsController.refuseViewer(c, sheet, user);
+        Rollup.Snapshot before = Rollup.before(c, sheet);
+        String personName;
+        BigDecimal amount;
+        LocalDate date;
+        String status;
+        String number;
+        LocalDate oldDueBy;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, cl.amount, cl.claim_date, cl.status, cl.number, cl.due_by "
+                        + "FROM claim cl JOIN person p ON p.id = cl.person_id "
+                        + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personName = rs.getString(1);
+                amount = rs.getBigDecimal(2);
+                date = rs.getDate(3).toLocalDate();
+                status = rs.getString(4);
+                number = rs.getString(5);
+                oldDueBy = rs.getDate(6).toLocalDate();
+            }
+        }
+        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("Only a steward can set a claim's due-by", Map.of("reason", "NOT_STEWARD"));
+        }
+        if (!DUE_BY_SETTABLE.contains(status)) {
+            throw new ConflictResponse("A " + status + " claim's due-by cannot be set", Map.of("reason", "STATUS"));
+        }
+        // The claim leaves the period its due-by is in now and joins the one the new due-by falls in.
+        PeriodController.refuseIfClosed(c, sheet, oldDueBy);
+        PeriodController.refuseIfClosed(c, sheet, newDueBy);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ?")) {
+            ps.setDate(1, Date.valueOf(newDueBy));
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.setString(4, status);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("The claim was changed by someone else");
+            }
+        }
+        Audit.change("CLAIM_DUE_BY_SET", sheet, user, withNumber(number, List.of("person=" + personName,
+                "amount=" + amount.setScale(2).toPlainString(), "date=" + date), "old=" + oldDueBy, "new=" + newDueBy));
         Rollup.audit(c, sheet, user, before);
         return read(c, sheet, claimId);
     }

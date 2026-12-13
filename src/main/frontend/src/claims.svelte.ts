@@ -230,6 +230,16 @@ export async function redateClaim(id: number, date: string): Promise<Claim> {
   return c;
 }
 
+/** A steward sets a DRAFT, OPEN or PENDING claim's due-by to `date` (yyyy-mm-dd). It stays as set: a
+ *  holiday added later does not move it; its period, overdue state, grace and late charge follow it.
+ *  The store refuses anyone but a steward, any other status, and a claim or date in a closed period. */
+export async function setClaimDueBy(id: number, date: string): Promise<Claim> {
+  const sheet = session.sheet;
+  const c = await postJson<Claim>(`${base(sheet)}/claims/${id}/due-by`, { date }, session.user);
+  if (session.sheet === sheet) claims.list = claims.list.map((x) => (x.id === c.id ? c : x));
+  return c;
+}
+
 /** A steward assigns a REVIEW claim's review to `user`. The store refuses a blank user, a claim in any
  *  other status, and anyone but a steward (by role or delegation). */
 export async function assignReview(id: number, user: string): Promise<Claim> {

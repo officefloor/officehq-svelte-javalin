@@ -8,7 +8,7 @@
     takeStatement, cancelStatement, setPersonGrade, type Grade, retirePerson, unretirePerson, flagPerson, setApprover, holdPerson, movePerson, addPatron, addAlias, toggleWatch, mergePerson, transferPerson, undoTransfer, liveClaims, claimedClaims, isActive, people, gradeOf, gradeNow, displayName, selectedPeople, type Person,
   } from '../people.svelte';
   import {
-    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
+    claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, setClaimDueBy, assignReview, splitClaim, settlePartClaim, addProof, PROOF_KINDS, type ProofKind, remindClaim, waiveClaim, toggleClaimHold, commentClaim, addClaimLine, shareClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
     selectedClaims, loadClaims,
   } from '../claims.svelte';
   import { csvValue, downloadCsv } from '../csv';
@@ -844,6 +844,40 @@
     }
   }
 
+  // The due-by typed for each claim, by claim id.
+  let dueByDates = $state<Record<number, string>>({});
+  let settingDueBy = false;
+
+  async function setDue(c: Claim): Promise<void> {
+    if (settingDueBy) return;
+    rowError = null;
+    personError = '';
+    patronError = '';
+    const date = (dueByDates[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      rowError = { id: c.id, message: 'Type the new due-by as yyyy-mm-dd.' };
+      return;
+    }
+    settingDueBy = true;
+    try {
+      await setClaimDueBy(c.id, date);
+      delete dueByDates[c.id];
+    } catch (e) {
+      rowError = {
+        id: c.id,
+        message: isPeriodClosed(e)
+          ? 'The claim, or its new due-by, is inside a closed period.'
+          : isNotSteward(e)
+          ? 'Only a steward can set a claim\'s due-by.'
+          : e instanceof HttpError && e.status === 409
+          ? `A ${c.status} claim's due-by cannot be set; only a DRAFT, OPEN or PENDING one's can.`
+          : 'Could not set the claim\'s due-by.',
+      };
+    } finally {
+      settingDueBy = false;
+    }
+  }
+
   // The person chosen to move each claim to, by claim id.
   let moveTo = $state<Record<number, string>>({});
   let moving = false;
@@ -1577,6 +1611,10 @@
               value={redateDates[c.id] ?? ''}
               oninput={(e) => { redateDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
             <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
+            <input data-testid="claim-due-by-new" aria-label="New due-by" placeholder="Due by yyyy-mm-dd"
+              value={dueByDates[c.id] ?? ''}
+              oninput={(e) => { dueByDates[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />
+            <button type="button" data-testid="claim-set-due-by" onclick={() => setDue(c)}>Set due-by</button>
             <input data-testid="claim-split-amount" aria-label="Amount to split off" placeholder="Split off"
               inputmode="decimal" value={splitAmounts[c.id] ?? ''}
               oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; if (rowError?.id === c.id) rowError = null; }} />

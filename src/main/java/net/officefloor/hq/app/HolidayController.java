@@ -95,13 +95,13 @@ public final class HolidayController {
     /**
      * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is
      * on or after the new holiday: worked out again from the claim's date, with the terms it was
-     * fixed with, over the holidays now on the sheet.
+     * fixed with, over the holidays now on the sheet. A due-by a steward set directly stays as set.
      */
     private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
         Set<LocalDate> holidays = holidaysOf(c, sheet);
         try (PreparedStatement sel = c.prepareStatement(
                 "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID') "
-                        + "AND due_by >= ? AND terms IS NOT NULL");
+                        + "AND due_by >= ? AND terms IS NOT NULL AND NOT due_by_set");
                 PreparedStatement upd = c.prepareStatement(
                         "UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?")) {
             sel.setString(1, sheet);
