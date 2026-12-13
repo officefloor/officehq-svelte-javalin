@@ -1,8 +1,8 @@
 <script lang="ts">
   import { people, liveClaims, isActive, gradeOf, GRADES } from '../people.svelte';
   import { claimsOf } from '../claims.svelte';
-  import { statusCounts } from '../totals.svelte';
-  import { periods, periodDueCents } from '../periods.svelte';
+  import { statusCounts, classicSheetDueCents } from '../totals.svelte';
+  import { periods, periodDueCents, classicPeriodDueCents } from '../periods.svelte';
   import { personDueCents, showDue, showHundredths } from '../rates.svelte';
   import { voidReasons } from '../voidReasons.svelte';
 
@@ -37,6 +37,11 @@
       return { p, total: showDue(cents), change: before === null ? '' : showHundredths(cents - before) };
     });
   });
+
+  // The classic summary: per period, its due-total counting each claim by its status now (a closed
+  // period keeps its fixed figure), and the sheet's due-total with no trimming.
+  const classicPeriods = $derived(periods.list.map((p) => ({ p, total: showDue(classicPeriodDueCents(p)) })));
+  const classicTotal = $derived(showDue(classicSheetDueCents()));
 
   // Per status: how many claims on the sheet have it.
   const byStatus = $derived(statusCounts());
@@ -91,4 +96,20 @@
       {/each}
     </tbody>
   </table>
+</section>
+
+<section data-testid="classic-summary">
+  <h2>Classic summary</h2>
+  <table data-testid="classic-periods">
+    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
+    <tbody>
+      {#each classicPeriods as { p, total } (p.id)}
+        <tr>
+          <td>{p.name}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{total}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <p>Sheet due total: <span data-testid="classic-due-total">{classicTotal}</span></p>
 </section>

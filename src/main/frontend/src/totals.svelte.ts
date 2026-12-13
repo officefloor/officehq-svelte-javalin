@@ -43,6 +43,14 @@ export function sheetDueCents(): bigint {
   return trimmedSum(figures);
 }
 
+/** The sheet's classic due-total in cents: everyone's due-total simply added up (not trimmed); a
+ *  person whose due-total is n/a adds nothing. */
+export function classicSheetDueCents(): bigint {
+  let cents = 0n;
+  for (const p of people.list) cents += personDueCents(liveClaims(p, claimsOf(p.id)), p) ?? 0n;
+  return cents;
+}
+
 /** Everyone's overdue claims that count, and their dues added up (each person's overdue-total is a
  *  figure; the total is trimmed, see trimmedSum — the count is not). */
 export function sheetOverdue(): { count: number; total: string } {
