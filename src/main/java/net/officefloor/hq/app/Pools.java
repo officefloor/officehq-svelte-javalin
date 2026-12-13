@@ -9,6 +9,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -30,14 +32,17 @@ public final class Pools {
     }
 
     /** A member to add: a person (personId) or another pool (pool, its name), with a share. */
-    public record MemberForm(Long personId, String pool, String share) {
+    public record MemberForm(Long personId, String pool, String share, String from, String to) {
     }
 
     /**
      * A member: a person (personId, pool null) or another pool (pool, its name; personId null),
-     * its name, share, and whether it is retired (a person with any date set; a pool never is).
+     * its name, share, whether it is retired (a person with any date set; a pool never is), and
+     * the membership's from- and to-dates (null when not set): a member whose dates do not
+     * include the sheet's today is left out of the pool entirely.
      */
-    public record Member(Long personId, String pool, String name, String share, boolean retired) {
+    public record Member(Long personId, String pool, String name, String share, boolean retired,
+            String from, String to) {
     }
 
     /** How deep a chain of pools may be: a pool, a pool in it, and a pool in that. */
@@ -104,8 +109,20 @@ public final class Pools {
         if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
             throw new BadRequestResponse("A share is more than 0.00 and at most 100.00");
         }
+        LocalDate from = date(form.from(), "from-date");
+        LocalDate to = date(form.to(), "to-date");
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new BadRequestResponse("The to-date cannot be before the from-date");
+        }
+        List<String> dates = new ArrayList<>();
+        if (from != null) {
+            dates.add("from=" + from);
+        }
+        if (to != null) {
+            dates.add("to=" + to);
+        }
         if (!memberPool.isEmpty()) {
-            addPoolMember(ctx, user, sheet, pool, memberPool, share);
+            addPoolMember(ctx, user, sheet, pool, memberPool, share, from, to, dates);
             return;
         }
         long personId = form.personId();
@@ -140,21 +157,26 @@ public final class Pools {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_name, person_id, share) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_name, person_id, share, from_date, to_date)"
+                            + " VALUES (?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, pool);
                 ps.setLong(3, personId);
                 ps.setBigDecimal(4, share);
+                ps.setObject(5, from);
+                ps.setObject(6, to);
                 ps.executeUpdate();
             }
-            Audit.change("POOL_MEMBER_ADDED", sheet, user,
-                    "pool=" + pool, "name=" + personName, "share=" + share.toPlainString());
+            List<String> fields = new ArrayList<>(List.of(
+                    "pool=" + pool, "name=" + personName, "share=" + share.toPlainString()));
+            fields.addAll(dates);
+            Audit.change("POOL_MEMBER_ADDED", sheet, user, fields.toArray(String[]::new));
             ctx.json(of(c, sheet));
         });
     }
 
     private static void addPoolMember(Context ctx, String user, String sheet, String pool, String member,
-            BigDecimal share) throws SQLException {
+            BigDecimal share, LocalDate from, LocalDate to, List<String> dates) throws SQLException {
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             if (!exists(c, sheet, pool) || !exists(c, sheet, member)) {
@@ -190,15 +212,20 @@ public final class Pools {
                 throw new ConflictResponse("A chain of pools is at most " + MAX_DEPTH + " deep");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_name, member_pool, share) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_name, member_pool, share, from_date, to_date)"
+                            + " VALUES (?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, pool);
                 ps.setString(3, member);
                 ps.setBigDecimal(4, share);
+                ps.setObject(5, from);
+                ps.setObject(6, to);
                 ps.executeUpdate();
             }
-            Audit.change("POOL_MEMBER_ADDED", sheet, user,
-                    "pool=" + pool, "name=" + member, "share=" + share.toPlainString());
+            List<String> fields = new ArrayList<>(List.of(
+                    "pool=" + pool, "name=" + member, "share=" + share.toPlainString()));
+            fields.addAll(dates);
+            Audit.change("POOL_MEMBER_ADDED", sheet, user, fields.toArray(String[]::new));
             ctx.json(of(c, sheet));
         });
     }
@@ -210,6 +237,19 @@ public final class Pools {
             deepest = Math.max(deepest, height(child, children));
         }
         return deepest + 1;
+    }
+
+    /** A typed date (YYYY-MM-DD), or null when blank; anything else is refused (400). */
+    private static LocalDate date(String text, String which) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(t);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("The " + which + " is a date as YYYY-MM-DD");
+        }
     }
 
     private static boolean exists(Connection c, String sheet, String name) throws SQLException {
@@ -236,7 +276,8 @@ public final class Pools {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from, m.member_pool FROM pool_member m"
+                "SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from, m.member_pool,"
+                        + " m.from_date, m.to_date FROM pool_member m"
                         + " LEFT JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -245,10 +286,15 @@ public final class Pools {
                     if (list != null) {
                         String memberPool = rs.getString(6);
                         String share = rs.getBigDecimal(4).setScale(2).toPlainString();
+                        java.sql.Date f = rs.getDate(7);
+                        java.sql.Date t = rs.getDate(8);
+                        String from = f == null ? null : f.toLocalDate().toString();
+                        String to = t == null ? null : t.toLocalDate().toString();
                         if (memberPool != null) {
-                            list.add(new Member(null, memberPool, memberPool, share, false));
+                            list.add(new Member(null, memberPool, memberPool, share, false, from, to));
                         } else {
-                            list.add(new Member(rs.getLong(2), null, rs.getString(3), share, rs.getDate(5) != null));
+                            list.add(new Member(rs.getLong(2), null, rs.getString(3), share, rs.getDate(5) != null,
+                                    from, to));
                         }
                     }
                 }

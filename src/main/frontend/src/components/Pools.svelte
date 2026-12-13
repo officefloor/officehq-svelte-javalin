@@ -3,8 +3,16 @@
   import { cents, formatCents } from '../money';
   import { session } from '../session.svelte';
 
-  /** A member: a person (personId) or another pool (pool, its name). */
-  type Member = { personId: number | null; pool: string | null; name: string; share: string; retired: boolean };
+  /** A member: a person (personId) or another pool (pool, its name), with its optional membership dates. */
+  type Member = {
+    personId: number | null;
+    pool: string | null;
+    name: string;
+    share: string;
+    retired: boolean;
+    from: string | null;
+    to: string | null;
+  };
   type Pool = { name: string; members: Member[]; totalShare: string; balanced: boolean };
 
   let {
@@ -32,6 +40,8 @@
   /** Per pool: the chosen member (a person's id, or pool:<name>), the typed share, and the pool's error. */
   let chosen = $state<Record<string, string>>({});
   let shares = $state<Record<string, string>>({});
+  let froms = $state<Record<string, string>>({});
+  let tos = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
 
   const url = $derived(`/api/sheets/${encodeURIComponent(sheet)}/pools`);
@@ -61,6 +71,17 @@
     return p ? p.retiredFrom !== null : m.retired;
   }
 
+  /** Whether a member's dates include the sheet's today: one that does not is left out entirely. */
+  function inForce(m: Member): boolean {
+    const today = session.today ?? '';
+    return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
+  }
+
+  /** The members whose dates include the sheet's today. */
+  function current(pool: Pool): Member[] {
+    return pool.members.filter(inForce);
+  }
+
   /** Whether a member is a person with a hold in force on the sheet's today (never a pool). */
   function heldToday(m: Member): boolean {
     if (m.pool !== null) return false;
@@ -80,7 +101,7 @@
   }
 
   function totalCents(pool: Pool): number {
-    return pool.members.reduce((sum, m) => sum + (retired(m) ? 0 : cents(m.share)), 0);
+    return current(pool).reduce((sum, m) => sum + (retired(m) ? 0 : cents(m.share)), 0);
   }
 
   /** Each pool's cuts by member key (null: no cuts), each pool's pot being its cut in the pool above. */
@@ -130,16 +151,18 @@
    * Each member's cut in cents, by member key, or null when the pool is unbalanced: the pot times
    * the share over the shares of the members with a cut, half to even (0 for a retired member or
    * one held on the sheet's today), with the remainder going to the member with a cut with the
-   * largest share, the earliest added on a tie (every cut 0 when no member has one).
+   * largest share, the earliest added on a tie (every cut 0 when no member has one). A member
+   * whose dates do not include the sheet's today has no cut at all.
    */
   function cuts(pool: Pool, potCents: number): Map<string, number> | null {
     if (totalCents(pool) !== 10000) return null;
     const out = new Map<string, number>();
     const shareOf = (m: Member): number => (retired(m) || heldToday(m) ? 0 : cents(m.share));
-    const over = pool.members.reduce((sum, m) => sum + shareOf(m), 0);
+    const members = current(pool);
+    const over = members.reduce((sum, m) => sum + shareOf(m), 0);
     let sum = 0;
     let largest: Member | null = null;
-    for (const m of pool.members) {
+    for (const m of members) {
       const share = shareOf(m);
       const cut = share === 0 ? 0 : spreadCents(potCents, share, over);
       out.set(key(m), cut);
@@ -197,11 +220,19 @@
       errors[pool.name] = 'A share is a percent more than 0.00 and at most 100.00, with up to two decimals.';
       return;
     }
+    const from = (froms[pool.name] ?? '').trim();
+    const to = (tos[pool.name] ?? '').trim();
+    if (from !== '' && to !== '' && to < from) {
+      errors[pool.name] = 'The to-date cannot be before the from-date.';
+      return;
+    }
     try {
       pools = await postJson<Pool[]>(`${url}/${encodeURIComponent(pool.name)}/members`, {
         personId,
         pool: memberPool,
         share,
+        from,
+        to,
       });
     } catch {
       errors[pool.name] =
@@ -232,7 +263,8 @@
             <li data-testid={`pool-member-${pool.name}-${key(m)}`}>
               <span data-testid="pool-member-name">{m.name}</span>
               <strong data-testid="pool-share">{m.share}</strong>
-              <span>Cut <strong data-testid="pool-cut">{poolCuts ? formatCents(poolCuts.get(key(m)) ?? 0) : ''}</strong></span>
+              {#if m.from !== null || m.to !== null}<span>{m.from ?? '…'} – {m.to ?? '…'}</span>{/if}
+              <span>Cut <strong data-testid="pool-cut">{poolCuts?.has(key(m)) ? formatCents(poolCuts.get(key(m)) ?? 0) : ''}</strong></span>
               {#if retired(m)}<em>(retired)</em>{/if}
             </li>
           {/each}
@@ -255,6 +287,8 @@
             {/each}
           </select>
           <label>Share <input data-testid="pool-member-share" bind:value={shares[pool.name]} /></label>
+          <label>From <input type="date" data-testid="pool-member-from" bind:value={froms[pool.name]} /></label>
+          <label>To <input type="date" data-testid="pool-member-to" bind:value={tos[pool.name]} /></label>
           <button type="submit" data-testid="pool-member-add">Add member</button>
           {#if errors[pool.name]}<p data-testid="pool-error" role="alert">{errors[pool.name]}</p>{/if}
         </form>

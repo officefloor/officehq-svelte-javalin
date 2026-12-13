@@ -188,13 +188,13 @@
   <div data-testid="rate-preview-panel">
     <label>
       Grade
-      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={() => (previewError = '')}>
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={() => { previewError = ''; preview = null; }}>
         {#each grades as g (g)}
           <option value={g}>{g}</option>
         {/each}
       </select>
     </label>
-    <label>Candidate rate % <input data-testid="rate-preview-pct" bind:value={previewPct} oninput={() => (previewError = '')} /></label>
+    <label>Candidate rate % <input data-testid="rate-preview-pct" bind:value={previewPct} oninput={() => { previewError = ''; preview = null; }} /></label>
     <button type="button" data-testid="rate-preview" disabled={previewing} onclick={runPreview}>Preview</button>
     {#if preview}
       <p>
