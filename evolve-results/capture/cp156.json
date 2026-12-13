@@ -1,0 +1,69 @@
+{
+  "checkpoint": 156,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp156_forward-only-rates",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    118
+  ],
+  "replaced_tests": [
+    "cp118_import-rates.spec.ts::import rates",
+    "cp118_import-rates.spec.ts::import rates scenario 3"
+  ],
+  "request": {
+    "spec": "A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "10ebe00e0de25b397165433741f074c10aff2722",
+  "reset_sha": "",
+  "preagent_sha": "8d3602ea9ccb462eeb90bdd30eeff1e27da55075",
+  "prev_sha": "8d3602ea9ccb462eeb90bdd30eeff1e27da55075",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.625192000000001,
+    "input_tokens": 100,
+    "output_tokens": 31875,
+    "cache_read_tokens": 4659460,
+    "cache_creation_tokens": 131925,
+    "num_turns": 51,
+    "duration_ms": 667131,
+    "duration_api_ms": 359254,
+    "model": "claude-opus-5-5",
+    "session_id": "1171a88f-9156-4047-af90-5b9cf761bf01",
+    "stop_reason": "success",
+    "result_text": "Forward-only rates are in, and `bin/e2e` passes all 4 tests in the spec. Before my changes, the main test and scenario 2 failed.\n\n**How it works.** When a rate is saved with a from-date on or after the sheet's today, the store records the highest claim id that exists at that moment. Only claims with a higher id use that rate, which covers any way of adding a claim. A rate with no from-date, or a from-date before today, applies to every claim as before.\n\nOlder claims ignore the forward-only rate and use what applied to them before. If the rate replaced an earlier version for the same grade and from-date, they keep the newest earlier version they were allowed to use. Otherwise they fall back to the rate in force for the next-earlier from-date.\n\nThe rates panel, the rate calendar and `rate-current-*` still show the rate in force regardless of claims. The rate preview compares each claim's actual current due with the candidate rate. That is how the test's expected 4 claims and 9.00 difference come out.\n\n**What changed:**\n- **Stored data:** a new migration, `V88__rate_forward_only.sql`, adds `after_claim` to `rate` and `rate_version`. It also adds `sheet_id` to `rate_version`, because the as-of copy of a sheet otherwise left out older rate versions.\n- **Server:** `RateController` marks forward-only saves and returns the extra fields. `Rollup` and `ClaimController.pct` now pick the rate per claim, and every due calculation passes the claim id: settling, re-settling, the review threshold, statements (including as-of ones), rollups and period totals. The history snapshots read by the as-of view (`History`) carry the new fields too.\n- **Front end:** `rates.svelte.ts` picks the rate per claim in the same way.\n- **Clone:** the marks are moved onto the copied claims' new ids. This is only approximate, because a clone copies claims person by person, so the new ids don't always keep the old order. The spec doesn't test cloning.\n\n**Decision for you:** I also changed something outside the request. Scenario 2 failed on `classic-period-2026-04-due-total` before I touched anything, and the cause had nothing to do with rates. The classic period total counted an open claim whose person is on hold. The test expects it left out, as the person and period totals already do. I changed `classicPeriodDueCents` in `periods.svelte.ts` to count only claims that count in the live totals, which leaves out held, retired and deferred ones. That changes what the classic summary shows, so please confirm it's what you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.625192000000001,
+        "num_turns": 51,
+        "duration_ms": 667131,
+        "duration_api_ms": 359254,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp156.agent.jsonl",
+  "agent_diff_file": "cp156.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
