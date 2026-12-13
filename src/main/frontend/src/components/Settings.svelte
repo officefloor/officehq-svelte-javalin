@@ -209,8 +209,8 @@
     if (!touched.parent) parent = inForce;
   });
   // The permission matrix: each action's roles, comma separated; blank keeps the standing rule.
-  let perms = $state<Record<PermAction, string>>({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
-  let permsTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  let perms = $state<Record<PermAction, string>>({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' });
+  let permsTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false });
   $effect(() => {
     for (const a of PERM_ACTIONS) {
       const inForce = settings.permissions[a];
@@ -562,7 +562,7 @@
     pending.settings = true;
     try {
       await saveSettings(values);
-      permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
+      permsTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false };
       touched = { limit: false, floor: false, cap: false, terms: false, latePct: false, proofThreshold: false, noteThreshold: false, reviewThreshold: false, rounding: false, policyDate: false, periodNumberingFrom: false, graceDays: false, escalateAfter: false, reviewSla: false, pendingSla: false, maxOpen: false, scoreMid: false, scoreHigh: false, scoreLog: false, fiscalStartMonth: false, entryDate: false, pot: false, alertThreshold: false, proofKinds: false, defaultGrade: false, parent: false };
       gradeTermsTouched = { A: false, B: false, C: false };
       gradeGraceTouched = { A: false, B: false, C: false };
@@ -794,7 +794,7 @@
     <p>Roles that may take each action, comma separated; blank keeps the standing rule.</p>
     {#each PERM_ACTIONS as a (a)}
       <label>{a}
-        <input data-testid="setting-perm-{a}" placeholder={a === 'reassign' || a === 'reopen' ? 'steward' : 'clerk,steward'} bind:value={perms[a]}
+        <input data-testid="setting-perm-{a}" placeholder={a === 'reassign' || a === 'reopen' ? 'steward' : a === 'today' ? 'anyone but a viewer' : 'clerk,steward'} bind:value={perms[a]}
           onfocus={() => (permsTouched[a] = true)} oninput={() => (permsTouched[a] = true)} />
       </label>
       <span>In force: <strong data-testid="setting-perm-{a}-current">{settings.permissions[a]}</strong></span>

@@ -1131,10 +1131,13 @@ public final class SettingsController {
     }
 
     /** The actions the permission matrix covers. */
-    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
 
     /** The roles that may take an action under the standing rule (a blank matrix entry). */
     static Set<String> standing(String action) {
+        if ("today".equals(action)) {
+            return Set.of(CLERK, STEWARD, RESTRICTED);   // anyone but a viewer
+        }
         return "reassign".equals(action) || "reopen".equals(action) ? Set.of(STEWARD) : ROLES;
     }
 

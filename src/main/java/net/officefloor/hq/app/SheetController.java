@@ -118,6 +118,10 @@ public final class SheetController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            // The permission matrix decides which roles may change the sheet's today.
+            if (!SettingsController.allowed(c, id, user, "today")) {
+                throw new io.javalin.http.ForbiddenResponse("Your role may not change the sheet's today", Map.of("reason", "ROLE"));
+            }
             // Setting today has no audit line of its own; the figures it moves are told.
             Rollup.Snapshot before = Rollup.before(c, id);
             LocalDate leaving = today(c, id);

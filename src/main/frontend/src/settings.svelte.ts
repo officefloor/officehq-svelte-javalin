@@ -41,12 +41,12 @@ type Dated = { floor: DatedValues; 'late-pct': DatedValues; rounding: DatedValue
 const NO_DATED: Dated = { floor: [], 'late-pct': [], rounding: [], 'grace-A': [], 'grace-B': [], 'grace-C': [] };
 
 /** The actions of the permission matrix. */
-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
 /** For each action, the roles that may take it as a comma separated list; '' keeps the standing rule
- *  (open, settle, void and close by clerk and steward; reassign and reopen by steward). */
+ *  (open, settle, void and close by clerk and steward; reassign and reopen by steward; today by anyone but a viewer). */
 export type Permissions = Record<PermAction, string>;
-const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+const NO_PERMISSIONS: Permissions = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' };
 
 type Saved = { permissions: Permissions; dated: Dated;  clerkLimit: string | null; proofThreshold: string | null; noteThreshold: string | null; reviewThreshold: string | null; floor: string; cap: string | null; terms: number; gradeTerms: GradeTerms; gradeGrace: GradeGrace; gradeProofThreshold: GradeProofThreshold; gradeClerkLimit: GradeClerkLimit; latePct: string; rounding: string; policyDate: string; periodNumberingFrom: string; graceDays: string; escalateAfter: string; reviewSla: string; pendingSla: string; maxOpen: string; scoreMid: string; scoreHigh: string; scoreLog: string; fiscalStartMonth: string; entryDate: string; pot: string; alertThreshold: string; proofKinds: string; defaultGrade: string; parent: string };
 
