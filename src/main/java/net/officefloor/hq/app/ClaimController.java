@@ -655,7 +655,7 @@ public final class ClaimController {
                 return;
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, v.amount());
                 ps.setDate(2, Date.valueOf(v.date()));
                 ps.setString(3, v.note());
@@ -663,8 +663,9 @@ public final class ClaimController {
                 ps.setString(5, v.ref());
                 ps.setString(6, refKey(v.ref()));
                 ps.setString(7, storedTags(v.tags()));
-                ps.setLong(8, id);
-                ps.setString(9, sheet);
+                ps.setString(8, user);
+                ps.setLong(9, id);
+                ps.setString(10, sheet);
                 ps.executeUpdate();
             }
             useTags(c, sheet, v.tags());
@@ -868,6 +869,18 @@ public final class ClaimController {
         return new int[] {done, refused};
     }
 
+    /** The user who last edited the claim (null: never edited). */
+    private static String editedBy(Connection c, String sheet, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
     /** Move one claim to a new status with its audit records; refused by an HTTP exception. */
     private static Claim change(Connection c, String sheet, String user, long id, Action action,
             String reason) throws SQLException {
@@ -908,6 +921,10 @@ public final class ClaimController {
             // four eyes: the user who opened a claim may not settle it
             if (action == Action.SETTLE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("The user who opened a claim cannot settle it");
+            }
+            // four eyes: nor may the user who last edited it settle or approve it
+            if ((action == Action.SETTLE || action == Action.APPROVE) && user.equals(editedBy(c, sheet, id))) {
+                throw new ForbiddenResponse("The user who last edited a claim cannot settle or approve it");
             }
             boolean steward = SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD);
             // the permission matrix: which roles may open, settle or void
