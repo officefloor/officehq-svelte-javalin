@@ -1,0 +1,132 @@
+diff --git a/src/main/frontend/src/components/SheetCompare.svelte b/src/main/frontend/src/components/SheetCompare.svelte
+new file mode 100644
+index 0000000..e8c92ab
+--- /dev/null
++++ b/src/main/frontend/src/components/SheetCompare.svelte
+@@ -0,0 +1,53 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { getJson } from '../api/http';
++  import { GRADES } from '../people.svelte';
++  import { gradeDueCents } from '../totals.svelte';
++  import { showHundredths } from '../rates.svelte';
++
++  // Compares this sheet with another: per grade of this sheet, "grade this other", each the
++  // summary's due-total for the grade (0.00 for a grade the other sheet has no one on). A sheet
++  // not in the store gives no lines. The result is cleared while a comparison runs and when
++  // another sheet is loaded.
++  let other = $state('');
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let running = false;
++
++  $effect(() => {
++    void session.loadCount;
++    lines = [];
++    error = '';
++  });
++
++  async function compare(): Promise<void> {
++    if (running) return;
++    running = true;
++    lines = [];
++    error = '';
++    const sheet = session.sheet;
++    try {
++      const res = await getJson<{ exists: boolean; gradeDue: Record<string, string> }>(
++        `/api/sheets/${encodeURIComponent(sheet)}/compare/${encodeURIComponent(other.trim())}`);
++      if (session.sheet !== sheet) return;
++      lines = res.exists
++        ? GRADES.map((g) => `${g} ${showHundredths(gradeDueCents(g))} ${res.gradeDue[g] ?? '0.00'}`)
++        : [];
++    } catch {
++      error = 'Could not compare the sheets.';
++    } finally {
++      running = false;
++    }
++  }
++</script>
++
++<section data-testid="compare-section">
++  <label>Compare with sheet <input data-testid="compare-sheet" bind:value={other} oninput={() => (error = '')} /></label>
++  <button type="button" data-testid="compare" onclick={compare}>Compare sheets</button>
++  {#if error}<p data-testid="compare-error" role="alert">{error}</p>{/if}
++  <ul>
++    {#each lines as line, i (i)}
++      <li data-testid="compare-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 5c5d906..b480a82 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -5,6 +5,7 @@
+   import Consolidated from '../components/Consolidated.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+   import SnapshotCompare from '../components/SnapshotCompare.svelte';
++  import SheetCompare from '../components/SheetCompare.svelte';
+   import { releaseLocks } from '../claims.svelte';
+   import { settings } from '../settings.svelte';
+   import { locale, LOCALES, saveLocale, type Locale } from '../locale.svelte';
+@@ -202,6 +203,7 @@
+     <Consolidated />
+     <TreeSearch />
+     <SnapshotCompare />
++    <SheetCompare />
+     <p>
+       Archived: <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+       <button type="button" data-testid="sheet-archive" onclick={submitArchive}>Archive sheet</button>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c894814..a1f0d2a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -65,6 +65,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
+             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
++            config.routes.get("/api/sheets/{id}/compare/{other}", SheetController::compare);
+             config.routes.get("/api/sheets/{id}/tree-search", SearchController::treeSearch);
+             config.routes.get("/api/sheets/{id}/snapshot-compare", SnapshotController::compare);
+             config.routes.get("/api/sheets/{id}/people", AsOf.read(PersonController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 130f8ca..9ecd009 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -258,6 +258,36 @@ public final class SheetController {
+         ctx.json(m);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/compare/{other} — the other sheet's summary figures to compare with:
++     * {@code exists}, whether the other sheet is in the store, and {@code gradeDue}, per grade the
++     * due-totals of the people on it (retired left out) as its summary shows them, 0.00 for a grade
++     * with no one on it. Sent with an as-of date, the figures are as the other sheet stood at the
++     * end of that day.
++     */
++    public static void compare(Context ctx) throws SQLException {
++        String other = ctx.pathParam("other").trim();
++        LocalDate asOf = AsOf.requested(ctx);
++        boolean exists;
++        Map<String, String> grades = new LinkedHashMap<>();
++        try (Connection c = Database.store().getConnection()) {
++            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
++                ps.setString(1, other);
++                try (ResultSet rs = ps.executeQuery()) {
++                    exists = !other.isEmpty() && rs.next();
++                }
++            }
++            if (exists) {
++                Rollup.Breakdown b = asOf == null ? Rollup.breakdown(c, other) : AsOf.read(other, asOf, ac -> Rollup.breakdown(ac, other));
++                b.gradeDue().forEach((g, v) -> grades.put(g, v.setScale(2).toPlainString()));
++            }
++        }
++        Map<String, Object> m = new LinkedHashMap<>();
++        m.put("exists", exists);
++        m.put("gradeDue", grades);
++        ctx.json(m);
++    }
++
+     private static String text(Object value) {
+         return value == null ? "" : value.toString().trim();
+     }
