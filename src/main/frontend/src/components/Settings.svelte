@@ -92,10 +92,13 @@
   let {
     sheet,
     onsettings,
+    onholiday,
   }: {
     sheet: string;
     /** Told the settings in force each time they are loaded or saved. */
     onsettings: (settings: SheetSettings) => void;
+    /** Told once a holiday is added. */
+    onholiday?: () => void;
   } = $props();
 
   let settings = $state<SheetSettings>({ roles: [], clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', policyDate: '',
@@ -796,5 +799,5 @@
     {/each}
   </ul>
   <Delegations {sheet} />
-  <Holidays {sheet} />
+  <Holidays {sheet} onadded={onholiday} />
 </section>

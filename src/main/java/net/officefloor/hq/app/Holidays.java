@@ -18,7 +18,10 @@ import java.util.Set;
 /**
  * The sheet's list of holidays. A claim's due-by, when it is fixed at creation, is the terms-th
  * business day after its date: counting forward from the day after, skipping every Saturday, Sunday
- * and holiday on the list then. A holiday added later leaves existing due-by dates as they are.
+ * and holiday on the list then; the claim keeps the terms it was fixed with. Adding a holiday re-fixes the
+ * due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after the new
+ * holiday: worked out again from the claim's date, with its kept terms, over the holidays now on the list.
+ * Figures that move as a result are recorded after HOLIDAY_ADDED as ROLLUP/TOTALS lines.
  */
 public final class Holidays {
 
@@ -54,15 +57,59 @@ public final class Holidays {
             if (of(c, sheet).contains(date)) {
                 throw new ConflictResponse("The date is already a holiday");
             }
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setDate(2, Date.valueOf(date));
                 ps.executeUpdate();
             }
+            refix(c, sheet, date);
             Audit.change("HOLIDAY_ADDED", sheet, user, "date=" + date);
+            Rollup.audit(c, sheet, user, before);
             ctx.json(list(c, sheet));
         });
+    }
+
+    /**
+     * Work out again the due-by of every claim on the sheet that is not SETTLED or VOID and is due on or
+     * after the holiday, from its date and kept terms over the sheet's holidays now.
+     */
+    private static void refix(Connection c, String sheet, LocalDate holiday) throws SQLException {
+        Set<LocalDate> holidays = of(c, sheet);
+        record Row(long id, LocalDate date, int terms) {
+        }
+        List<Row> rows = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID')"
+                        + " AND due_by >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(holiday));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(new Row(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3)));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
+            for (Row r : rows) {
+                ps.setDate(1, Date.valueOf(businessDaysAfter(holidays, r.date(), r.terms())));
+                ps.setLong(2, r.id());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /** Business days after a date up to and including a later one: the terms that date was fixed with. */
+    public static int businessDaysBetween(Set<LocalDate> holidays, LocalDate date, LocalDate dueBy) {
+        int n = 0;
+        for (LocalDate d = date.plusDays(1); !d.isAfter(dueBy); d = d.plusDays(1)) {
+            if (isBusinessDay(holidays, d)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     /** The sheet's holidays. */

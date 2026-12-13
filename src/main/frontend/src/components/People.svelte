@@ -907,7 +907,7 @@
   </form>
 
   <Rates {sheet} grades={GRADES} {rates} onsaved={(saved) => (rates = saved)} />
-  <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; }} />
+  <Settings {sheet} onsettings={(loaded) => { sheetSettings = loaded; policyDate = loaded.policyDate; }} onholiday={async () => (people = await getJson<Person[]>(base))} />
   <Periods {sheet} {periods} dueTotal={periodDueTotal} onsaved={(saved) => (periods = saved)} />
 
   <p>Claimed total <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>

@@ -1,7 +1,14 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
 
-  let { sheet }: { sheet: string } = $props();
+  let {
+    sheet,
+    onadded,
+  }: {
+    sheet: string;
+    /** Told once a holiday is added: the due-by of the sheet's claims may have been re-fixed. */
+    onadded?: () => void;
+  } = $props();
 
   /** The sheet's holidays (YYYY-MM-DD), earliest first. */
   let holidays = $state<string[]>([]);
@@ -36,6 +43,7 @@
     saving = true;
     try {
       holidays = await postJson<string[]>(url, { date: d });
+      onadded?.();
     } catch {
       error = 'The holiday could not be added: it must be a date not already on the list.';
     } finally {

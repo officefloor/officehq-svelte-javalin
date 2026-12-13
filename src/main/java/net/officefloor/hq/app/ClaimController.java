@@ -61,7 +61,8 @@ public final class ClaimController {
      * of the settled claim it corrects (null unless it is a correction: a negative amount), and its
      * due-by (YYYY-MM-DD), fixed when it was created as the terms-th business day after its date (skipping Saturdays,
      * Sundays and the sheet's holidays then) with its person's own terms, else the terms of their grade in force on
-     * its date (else the sheet's terms); it does not follow later changes to the terms or its date.
+     * its date (else the sheet's terms), which the claim keeps; it does not follow later changes to the terms, but a
+     * holiday added later re-fixes it (see {@link Holidays}).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue,
@@ -548,18 +549,24 @@ public final class ClaimController {
      * The claim belongs to the period containing this day.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return Holidays.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, date));
+    }
+
+    /** The terms a new claim of the person dated on a date is fixed with; kept on the claim. */
+    static int termsFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         String grade = PersonGrades.on(PersonGrades.of(c, sheet, personId), date);
-        return Holidays.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, grade, date));
+        return termsFor(c, sheet, personId, grade, date);
     }
 
     /** Add a validated DRAFT claim for the person, with its audit records. */
     static Claim insert(Connection c, String sheet, String user, long personId, String person, Valid v)
             throws SQLException {
         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-        LocalDate dueBy = dueByFor(c, sheet, personId, v.date());
+        int terms = termsFor(c, sheet, personId, v.date());
+        LocalDate dueBy = Holidays.businessDaysAfter(c, sheet, v.date(), terms);
         boolean late = PeriodController.softClosed(c, sheet, dueBy);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, ref_key, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, ref_key, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -572,6 +579,7 @@ public final class ClaimController {
             ps.setString(9, v.ref());
             ps.setString(10, refKey(v.ref()));
             ps.setString(11, storedTags(v.tags()));
+            ps.setInt(12, terms);
             ps.executeUpdate();
             useTags(c, sheet, v.tags());
             long id;
@@ -1578,14 +1586,15 @@ public final class ClaimController {
             Claim original = new Claim(id, current.personId(), rest.toPlainString(), current.date(), current.note(),
                     current.status(), current.number(), current.settledDue(), current.openedBy(), false, null,
                     current.corrects(), current.dueBy());
-            LocalDate dueBy = dueByFor(c, sheet, current.personId(), date);
+            int terms = termsFor(c, sheet, current.personId(), date);
+            LocalDate dueBy = Holidays.businessDaysAfter(c, sheet, date, terms);
             String number = nextNumber(c, sheet, dueBy);
             boolean late = lateEntryOf(c, sheet, id);
             List<String> originalTags = tagsOf(c, sheet, id);
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, opened_by,"
-                            + " due_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
+                            + " due_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, current.personId());
@@ -1600,6 +1609,7 @@ public final class ClaimController {
                 ps.setBoolean(10, late);
                 // the part carries the original's tags
                 ps.setString(11, storedTags(originalTags));
+                ps.setInt(12, terms);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
