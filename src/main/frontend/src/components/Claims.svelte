@@ -313,6 +313,38 @@
     }
   }
 
+  /** The new date typed to re-date each claim, by claim id. */
+  let redateDates = $state<Record<number, string>>({});
+
+  /** Re-date an OPEN or PENDING claim; only a steward may, not after retirement nor in a closed period. */
+  async function redate(claim: Claim): Promise<void> {
+    if (changing === claim.id) return;
+    delete rowErrors[claim.id];
+    const date = (redateDates[claim.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      rowErrors[claim.id] = 'Give the new date of the claim (YYYY-MM-DD).';
+      return;
+    }
+    changing = claim.id;
+    try {
+      onsaved(await postJson<Claim>(`${sheetBase}/claims/${claim.id}/redate`, { date }));
+      delete redateDates[claim.id];
+    } catch (err) {
+      rowErrors[claim.id] =
+        err instanceof HttpError && err.status === 403
+          ? 'Only a steward can re-date a claim.'
+          : err instanceof HttpError && err.status === 423
+          ? 'The claim or its new date is in a closed period.'
+          : err instanceof HttpError && err.status === 422
+          ? 'The new date is after the person\'s retirement.'
+          : err instanceof HttpError && err.status === 409
+          ? 'Only an OPEN or PENDING claim can be re-dated.'
+          : 'The claim could not be re-dated.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The amount typed to split off each claim, by claim id. */
   let splitAmounts = $state<Record<number, string>>({});
 
@@ -515,6 +547,10 @@
         value={deferDates[claim.id] ?? ''}
         oninput={(e) => { deferDates[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
       <button type="button" data-testid="claim-defer" disabled={changing === claim.id} onclick={() => defer(claim)}>Defer</button>
+      <input data-testid="claim-date-new" aria-label="New date" placeholder="YYYY-MM-DD"
+        value={redateDates[claim.id] ?? ''}
+        oninput={(e) => { redateDates[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />
+      <button type="button" data-testid="claim-redate" disabled={changing === claim.id} onclick={() => redate(claim)}>Re-date</button>
       <input data-testid="claim-split-amount" aria-label="Amount to split off" placeholder="amount"
         value={splitAmounts[claim.id] ?? ''}
         oninput={(e) => { splitAmounts[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }} />

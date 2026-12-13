@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 /** A person's claims: added from the person's row and edited through the same form. */
@@ -868,6 +869,100 @@ public final class ClaimController {
             Audit.change("CLAIM_DEFERRED", sheet, user, fields.toArray(String[]::new));
             Rollup.audit(c, sheet, user, before);
             ctx.json(current.withLog(logOf(c, sheet, id)).withDeferral(until, today).withProofs(proofsOf(c, sheet, id)).withSplitFrom(splitFromOf(c, sheet, id)));
+        });
+    }
+
+    public record RedateForm(String date) {
+    }
+
+    /**
+     * Re-date an OPEN or PENDING claim; only a steward may. Its due-by stays as it was fixed and a
+     * figure a statement bound it to stays bound; its period follows the new date. While period
+     * numbering is on and the new date is in another period than the old, the claim takes the next
+     * number of its new period's sequence (its old number is not given again). Refused (400) for a
+     * missing or bad date, (403) for a user who is not a steward, (409) for a claim that is not OPEN or
+     * PENDING, (423) when the old or the new date is in a closed period, (422) for a date after the
+     * person's retirement.
+     */
+    public static void redate(Context ctx) throws SQLException {
+        String user = SessionController.user(ctx);
+        String sheet = sheetId(ctx);
+        long id = ctx.pathParamAsClass("claimId", Long.class).get();
+        RedateForm form = ctx.body().isBlank() ? null : ctx.bodyAsClass(RedateForm.class);
+        String text = form == null || form.date() == null ? "" : form.date().trim();
+        if (text.isEmpty()) {
+            throw new BadRequestResponse("A new date for the claim is required");
+        }
+        LocalDate date;
+        try {
+            date = LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("Not a date (YYYY-MM-DD)");
+        }
+        Database.inTransaction(c -> {
+            SheetController.ensure(c, sheet, user);
+            if (!SettingsController.roleOf(c, sheet, user).equals(SettingsController.STEWARD)) {
+                throw new ForbiddenResponse("Only a steward can re-date a claim");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT cl.person_id, cl.amount, cl.claim_date, cl.note, cl.status, p.name, cl.number,"
+                            + " cl.settled_due, cl.opened_by, cl.stated, cl.stated_due, cl.corrects, cl.due_by"
+                            + " FROM claim cl JOIN person p ON p.id = cl.person_id"
+                            + " WHERE cl.id = ? AND cl.sheet_id = ?")) {
+                ps.setLong(1, id);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim on this sheet");
+                    }
+                    current = new Claim(id, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
+                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                            rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                            rs.getDate(13).toLocalDate().toString());
+                    person = rs.getString(6);
+                }
+            }
+            if (!current.open()) {
+                throw new ConflictResponse("Only an OPEN or PENDING claim can be re-dated");
+            }
+            LocalDate old = LocalDate.parse(current.date());
+            // neither the date it has nor the date it moves to may be in a closed period
+            PeriodController.refuseIfClosed(c, sheet, old);
+            PeriodController.refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, sheet, current.personId(), date);
+            // moving to another period while period numbering is on: the next number of the new
+            // period's sequence; the old number is never given again
+            String number = current.number();
+            LocalDate numberingFrom = SettingsController.periodNumberingFrom(c, sheet);
+            boolean numbering = numberingFrom != null && !today.isBefore(numberingFrom);
+            if (numbering && !Objects.equals(PeriodController.periodName(c, sheet, old),
+                    PeriodController.periodName(c, sheet, date))) {
+                number = nextNumber(c, sheet, date);
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET claim_date = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, number);
+                ps.setLong(3, id);
+                ps.setString(4, sheet);
+                ps.setString(5, current.status());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("The claim's status was changed meanwhile");
+                }
+            }
+            Claim claim = new Claim(id, current.personId(), current.amount(), date.toString(), current.note(),
+                    current.status(), number, current.settledDue(), current.openedBy(), current.stated(),
+                    current.statedDue(), current.corrects(), current.dueBy());
+            audit("CLAIM_REDATED", sheet, user, person, claim, null, "old=" + old, "new=" + date);
+            Rollup.audit(c, sheet, user, before);
+            ctx.json(claim.withLog(logOf(c, sheet, id))
+                    .withDeferral(deferredUntil(c, sheet, id), today).withProofs(proofsOf(c, sheet, id))
+                    .withSplitFrom(splitFromOf(c, sheet, id)));
         });
     }
 
