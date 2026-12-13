@@ -2,6 +2,7 @@
 import { getJson, postJson, HttpError } from './api/http';
 import { claims, loadClaims, isDeferred, type Claim } from './claims.svelte';
 import { session } from './session.svelte';
+import { loadPools } from './pools.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -108,6 +109,18 @@ export async function addPatron(id: number, patronId: number): Promise<Person> {
   const p = await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId }, session.user);
   replace(sheet, p);
   return p;
+}
+
+/** Merges the person into `intoId` (a steward only): the store moves their claims, names, patrons
+ *  and pool memberships to the other and removes them. The sheet's people, claims and pools are
+ *  re-read so every figure follows. */
+export async function mergePerson(id: number, intoId: number): Promise<void> {
+  const sheet = session.sheet;
+  await postJson<Person>(`${base(sheet)}/${id}/merge`, { intoId }, session.user);
+  if (session.sheet === sheet) {
+    selectedPeople.delete(id);
+    await Promise.all([loadPeople(sheet), loadClaims(sheet), loadPools(sheet)]);
+  }
 }
 
 /** The claims of a person that count in the live totals: SETTLED ones, OPEN ones bound by a

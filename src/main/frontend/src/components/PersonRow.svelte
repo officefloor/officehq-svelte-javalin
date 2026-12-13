@@ -2,7 +2,7 @@
   import { HttpError, isPeriodClosed, isPersonRetired, isClerkLimit, isNotSteward, isNotAllowed, isNeedsProof, isVoidWindow, isClaimLocked, isNeedsVoidReason } from '../api/http';
   import { untrack } from 'svelte';
   import {
-    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
+    takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, mergePerson, liveClaims, isActive, people, gradeOf, selectedPeople, type Person,
   } from '../people.svelte';
   import {
     claimsOf, addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, splitClaim, addProof, remindClaim, commentClaim, lockClaim, unlockClaim, isDeferred, sumAmounts, AMOUNT, SIGNED_AMOUNT, type Claim, type ClaimAction,
@@ -169,6 +169,35 @@
           : 'Could not cancel the statement.';
     } finally {
       stating = false;
+    }
+  }
+
+  // The person chosen to merge this one into.
+  let mergeChoice = $state('');
+  let merging = false;
+
+  async function merge(): Promise<void> {
+    if (merging) return;
+    personError = '';
+    patronError = '';
+    rowError = null;
+    if (!mergeChoice) {
+      personError = 'Choose the person to merge into.';
+      return;
+    }
+    merging = true;
+    try {
+      await mergePerson(person.id, Number(mergeChoice));
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can merge people.'
+        : e instanceof HttpError && e.status === 409
+          ? 'A retired person cannot be merged.'
+          : Number(mergeChoice) === person.id
+            ? 'A person cannot be merged into themselves.'
+            : 'Could not merge the person.';
+    } finally {
+      merging = false;
     }
   }
 
@@ -838,6 +867,11 @@
     </select>
     <button type="button" data-testid="person-patron-add" onclick={namePatron}>Add patron</button>
     {#if patronError}<p data-testid="person-patron-error" role="alert">{patronError}</p>{/if}
+    <select data-testid="person-merge-into" bind:value={mergeChoice} onchange={() => (personError = '')}>
+      <option value="">Merge into…</option>
+      {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+    </select>
+    <button type="button" data-testid="person-merge" onclick={merge}>Merge</button>
     {#if personError}<p data-testid="person-error" role="alert">{personError}</p>{/if}
   </div>
 
