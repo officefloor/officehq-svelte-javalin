@@ -1,0 +1,175 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 5e822402..0ec331cc 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts" module>
+-  /** A user's role on the sheet; any name not listed is a clerk. */
++  /** A user's role on the sheet (clerk, steward or viewer); any name not listed is a clerk. */
+   export type Role = { user: string; role: string };
+ 
+   /** The sheet's settings: the roles set, the clerk limit ("1.50"; null: no limit) and the floor
+@@ -174,8 +174,8 @@
+       roleError = 'Type a user name.';
+       return;
+     }
+-    if (role !== 'clerk' && role !== 'steward') {
+-      roleError = 'A role is clerk or steward.';
++    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
++      roleError = 'A role is clerk, steward or viewer.';
+       return;
+     }
+     roleSaving = true;
+@@ -562,7 +562,7 @@
+       Role
+       <input
+         data-testid="role-form-role"
+-        placeholder="clerk or steward"
++        placeholder="clerk, steward or viewer"
+         list="role-options"
+         bind:value={roleValue}
+         oninput={() => (roleError = '')}
+@@ -571,11 +571,12 @@
+     <datalist id="role-options">
+       <option value="clerk"></option>
+       <option value="steward"></option>
++      <option value="viewer"></option>
+     </datalist>
+     <button type="submit" data-testid="role-form-submit" disabled={roleSaving}>Set role</button>
+     {#if roleError}<p data-testid="role-form-error" role="alert">{roleError}</p>{/if}
+   </form>
+-  <p>Anyone not listed is a clerk.</p>
++  <p>Anyone not listed is a clerk. A viewer sees everything and may change nothing.</p>
+   <ul data-testid="role-rows">
+     {#each settings.roles as r (r.user)}
+       <li data-testid="role-row-{r.user}">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a82e2b01..d519846f 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -33,6 +33,9 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
++            // A viewer may change nothing: every change to a sheet is refused before its handler.
++            config.routes.before("/api/sheets/*", SettingsController::refuseViewer);
++
+             // REST endpoints.
+             config.routes.post("/api/signin", SessionController::signIn);
+             config.routes.get("/api/sheets/{id}", SheetController::load);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 350820af..cb2e2c6f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -431,6 +431,12 @@ public final class ClaimController {
+         String sheet = sheetId(ctx);
+         BulkForm form = ctx.bodyAsClass(BulkForm.class);
+         List<Long> ids = form == null || form.claimIds() == null ? List.of() : form.claimIds();
++        // a viewer's bulk action goes through with nothing done: every selected claim is refused
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (SettingsController.isViewer(c, sheet, user)) {
++                return new int[] {0, (int) ids.stream().distinct().count()};
++            }
++        }
+         Database.inTransaction(c -> SheetController.ensure(c, sheet, user));
+         // the selected claims of this sheet in list order; any other id is refused
+         List<Long> ordered = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 6e5f128d..c77c92cb 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -2,6 +2,10 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
++import io.javalin.http.HandlerType;
++import java.net.URLDecoder;
++import java.nio.charset.StandardCharsets;
+ import java.math.BigDecimal;
+ import java.math.RoundingMode;
+ import java.sql.Date;
+@@ -37,7 +41,12 @@ public final class SettingsController {
+ 
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
++    /** A viewer sees everything and may change nothing. */
++    static final String VIEWER = "viewer";
++    /** The roles of the permission matrix: those that may take an action. */
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    /** The roles a user may be given. */
++    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
+     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+@@ -145,8 +154,8 @@ public final class SettingsController {
+         if (name.isEmpty()) {
+             throw new BadRequestResponse("A user name is required");
+         }
+-        if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("A role is clerk or steward");
++        if (!ASSIGNABLE.contains(role)) {
++            throw new BadRequestResponse("A role is clerk, steward or viewer");
+         }
+         Database.inTransaction(c -> {
+             SheetController.ensure(c, sheet, user);
+@@ -452,6 +461,42 @@ public final class SettingsController {
+         return own != null ? own : terms(c, sheet, date);
+     }
+ 
++    /**
++     * Before every change to a sheet: a viewer's request is refused (403) before it writes
++     * anything. Reads pass, and so do the bulk actions, which answer a viewer with nothing done
++     * and every selected item refused.
++     */
++    public static void refuseViewer(Context ctx) throws SQLException {
++        if (ctx.method() == HandlerType.GET || ctx.method() == HandlerType.HEAD
++                || ctx.method() == HandlerType.OPTIONS) {
++            return;
++        }
++        String[] parts = ctx.path().split("/");
++        // /api/sheets/{id}/...
++        if (parts.length < 5) {
++            return;
++        }
++        String last = parts[parts.length - 1];
++        if (last.startsWith("bulk-")) {
++            return;
++        }
++        String sheet = URLDecoder.decode(parts[3], StandardCharsets.UTF_8).trim();
++        String user = ctx.header("X-User");
++        if (sheet.isEmpty() || user == null || user.isBlank()) {
++            return;
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (isViewer(c, sheet, user.trim())) {
++                throw new ForbiddenResponse("A viewer may change nothing");
++            }
++        }
++    }
++
++    /** Whether the user is a viewer on the sheet: one who may change nothing. */
++    static boolean isViewer(Connection c, String sheet, String user) throws SQLException {
++        return roleOf(c, sheet, user).equals(VIEWER);
++    }
++
+     /** The user's role on the sheet: clerk unless set otherwise. */
+     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/resources/db/migration/V39__role_viewer.sql b/src/main/resources/db/migration/V39__role_viewer.sql
+new file mode 100644
+index 00000000..f497142b
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__role_viewer.sql
+@@ -0,0 +1,11 @@
++-- A third role, viewer: one who sees everything and may change nothing. The role check is
++-- widened to clerk, steward or viewer by rebuilding the table (its check constraint is unnamed).
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(10)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
