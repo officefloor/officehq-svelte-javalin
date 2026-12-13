@@ -693,6 +693,7 @@ public final class PersonController {
     private static Stated statedNow(Connection c, String sheet, long personId, LocalDate today) throws SQLException {
         List<Dated> grades = gradesOf(c, personId);
         Map<Long, List<long[]>> shares = Rollup.shares(c, sheet);
+        List<Rollup.Rate> rates = Rollup.rates(c, sheet);
         java.util.Set<Long> onSheet = new java.util.HashSet<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
@@ -747,9 +748,15 @@ public final class PersonController {
                     if (shown != null) {
                         // A shared claim's holders each take their part of its due; the person keeps the rest.
                         BigDecimal own = shown;
+                        LocalDate date = rs.getDate(3).toLocalDate();
                         for (long[] h : shares.getOrDefault(id, List.of())) {
                             if (onSheet.contains(h[0])) {
-                                own = own.subtract(Rollup.part(shown, BigDecimal.valueOf(h[1], 2)));
+                                BigDecimal part = Rollup.holderPart(shown, due, rs.getBigDecimal(2), BigDecimal.valueOf(h[1], 2),
+                                        Rollup.pct(rates, gradeOn(gradesOf(c, h[0]), date), date, id),
+                                        late.rounding(rs.getDate(8).toLocalDate()));
+                                if (part != null) {
+                                    own = own.subtract(part);
+                                }
                             }
                         }
                         total = total.add(own);
@@ -787,10 +794,16 @@ public final class PersonController {
                     if (shown == null) {
                         continue;
                     }
+                    LocalDate date = rs.getDate(3).toLocalDate();
                     for (long[] h : shares.getOrDefault(id, List.of())) {
                         if (h[0] == personId) {
-                            total = total.add(Rollup.part(shown, BigDecimal.valueOf(h[1], 2)));
-                            anyFixed = true;
+                            BigDecimal part = Rollup.holderPart(shown, due, rs.getBigDecimal(2), BigDecimal.valueOf(h[1], 2),
+                                    Rollup.pct(rates, gradeOn(grades, date), date, id),
+                                    late.rounding(rs.getDate(8).toLocalDate()));
+                            if (part != null) {
+                                total = total.add(part);
+                                anyFixed = true;
+                            }
                         }
                     }
                 }

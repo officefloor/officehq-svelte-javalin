@@ -281,7 +281,7 @@ function personSumCents(list: Claim[], person: Person): bigint | null {
   return cents;
 }
 
-/** A holder's part of a claim's due (in cents): the due times their share divided by 100, rounded half to even. */
+/** A part of a due (in cents): the due times a share divided by 100, rounded half to even (a settled claim's frozen part). */
 export function partCents(due: bigint, share: string): bigint {
   const x = due * hundredths(share); // cents × 10000
   const neg = x < 0n;
@@ -297,12 +297,33 @@ function ownPartCents(c: Claim, person: Person): bigint | null {
   const due = claimDueCents(c, person);
   if (due === null) return null;
   let cents = due;
-  for (const s of c.shares ?? []) if (people.list.some((p) => p.id === s.personId)) cents -= partCents(due, s.share);
+  for (const s of c.shares ?? []) {
+    const holder = people.list.find((p) => p.id === s.personId);
+    if (holder !== undefined) cents -= holderPartCents(c, due, holder, s.share) ?? 0n;
+  }
   return cents;
 }
 
+/** A holder's part of a claim (in cents): the claim's amount times their share divided by 100, times the
+ *  rate of the holder's own grade in force on the claim's date divided by 100, rounded like the claim;
+ *  null (0.00) when their grade has no rate. A settled claim keeps its parts as frozen: its fixed due
+ *  times their share divided by 100. */
+function holderPartCents(c: Claim, due: bigint, holder: Person, share: string): bigint | null {
+  if (c.due !== null) return partCents(due, share);
+  const pct = rateOn(gradeOn(holder, c.date), c.date, c.id);
+  if (pct === undefined) return null;
+  const x = hundredths(c.amount) * hundredths(share) * hundredths(pct); // cents × 100000000
+  const neg = x < 0n;
+  const a = neg ? -x : x;
+  let r = a / 100000000n;
+  const rest = a % 100000000n;
+  if (rest > 50000000n || (rest === 50000000n && (roundsHalfUp(c) || r % 2n === 1n))) r += 1n;
+  return neg ? -r : r;
+}
+
 /** The parts a person holds of other people's claims that count (see liveClaims): each claim with
- *  their part of its due, in cents; a claim whose due is n/a gives none. */
+ *  their part of it (see holderPartCents), in cents; a claim whose due is n/a, or whose part has no
+ *  rate of their grade, gives none. */
 function heldParts(person: Person): { claim: Claim; cents: bigint }[] {
   const parts: { claim: Claim; cents: bigint }[] = [];
   for (const c of claims.list) {
@@ -312,7 +333,9 @@ function heldParts(person: Person): { claim: Claim; cents: bigint }[] {
     if (owner === undefined || liveClaims(owner, [c]).length === 0) continue;
     const due = claimDueCents(c, owner);
     if (due === null) continue;
-    parts.push({ claim: c, cents: partCents(due, s.share) });
+    const cents = holderPartCents(c, due, person, s.share);
+    if (cents === null) continue;
+    parts.push({ claim: c, cents });
   }
   return parts;
 }

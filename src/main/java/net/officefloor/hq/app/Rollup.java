@@ -453,14 +453,19 @@ public final class Rollup {
                     if ("SETTLED".equals(status) && shown != null && rs.getObject(10) == null) {
                         settled.merge(person, shown, BigDecimal::add);
                     }
-                    // A shared claim's holders each take their part of its due; its own person keeps the rest.
+                    // A shared claim's holders each take their part of it; its own person keeps the rest of its due.
                     BigDecimal own = shown == null ? BigDecimal.ZERO : shown;
                     if (shown != null) {
+                        LocalDate date = rs.getDate(3).toLocalDate();
                         for (long[] h : shares.getOrDefault(rs.getLong(11), List.of())) {
                             if (!names.containsKey(h[0])) {
                                 continue;
                             }
-                            BigDecimal part = part(shown, BigDecimal.valueOf(h[1], 2));
+                            BigDecimal part = holderPart(shown, fixed, amount, BigDecimal.valueOf(h[1], 2),
+                                    pct(rates, gradeOn(grades, h[0], date), date, rs.getLong(11)), late.rounding(roundDate));
+                            if (part == null) {
+                                continue;
+                            }
                             own = own.subtract(part);
                             due.merge(h[0], part, BigDecimal::add);
                             anyFixed.merge(h[0], true, Boolean::logicalOr);
@@ -500,6 +505,23 @@ public final class Rollup {
     /** A holder's part of a claim's due: the due times their share divided by 100, rounded half to even. */
     static BigDecimal part(BigDecimal due, BigDecimal share) {
         return due.multiply(share).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * A holder's part of a shared claim: its amount times their share divided by 100, times the rate of the
+     * holder's own grade in force on the claim's date ({@code pct}) divided by 100, rounded like the claim
+     * ({@code mode}); null (0.00) when their grade has no rate. A settled claim ({@code fixed} its fixed due)
+     * keeps its parts as frozen: its due times their share divided by 100.
+     */
+    static BigDecimal holderPart(BigDecimal shown, BigDecimal fixed, BigDecimal amount, BigDecimal share,
+            BigDecimal pct, java.math.RoundingMode mode) {
+        if (fixed != null) {
+            return part(shown, share);
+        }
+        if (pct == null) {
+            return null;
+        }
+        return amount.multiply(share).multiply(pct).movePointLeft(4).setScale(2, mode);
     }
 
     /** Each claim's shares on the sheet: {holder's person id, share in hundredths}. */
