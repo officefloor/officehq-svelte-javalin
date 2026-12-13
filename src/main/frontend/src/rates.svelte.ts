@@ -57,6 +57,16 @@ export async function setRate(grade: Grade, pct: string, from: string, to: strin
   return r;
 }
 
+/** Sets every line of `text` (grade,rate,from,to; the dates may be absent or blank) in order, as
+ *  the rate form would, or none when any line breaks its rules; then re-reads the sheet's rates.
+ *  Answers how many were set. */
+export async function importRates(text: string): Promise<number> {
+  const sheet = session.sheet;
+  const r = await postJson<{ set: number }>(`${base(sheet)}/import`, { text }, session.user);
+  await loadRates(sheet);
+  return r.set;
+}
+
 /** The rates of `grade`, earliest from-date first (one with none first of all). */
 export function ratesOf(grade: Grade): Rate[] {
   return rates.list

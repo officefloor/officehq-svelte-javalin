@@ -1,7 +1,8 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { GRADES, type Grade } from '../people.svelte';
-  import { rateOf, ratesOf, setRate, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
+  import { HttpError } from '../api/http';
+  import { rateOf, ratesOf, setRate, importRates, previewRate, showHundredths, PCT, NA } from '../rates.svelte';
 
   let grade = $state<Grade>('A');
   let pct = $state('');
@@ -36,6 +37,36 @@
       const r = previewRate(grade, value);
       preview = { count: r.count, diff: showHundredths(r.cents) };
     });
+  }
+
+  let importText = $state('');
+  let importError = $state('');
+  let importSet = $state<number | null>(null);
+  let importing = false;
+
+  /** The import box changed: its old result and error no longer apply. */
+  function importChanged(): void {
+    importError = '';
+    importSet = null;
+  }
+
+  async function runImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importChanged();
+    if (importText.trim() === '') {
+      importError = 'Paste at least one line of grade,rate,from,to.';
+      return;
+    }
+    importing = true;
+    try {
+      importSet = await importRates(importText);
+    } catch (e) {
+      const message = e instanceof HttpError ? (e.body as { title?: string } | null)?.title : undefined;
+      importError = message ? `No rate was set: ${message}.` : 'No rate was set.';
+    } finally {
+      importing = false;
+    }
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -103,6 +134,15 @@
         difference: <strong data-testid="rate-preview-diff">{preview.diff}</strong></p>
     {/if}
     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
+  </form>
+
+  <form data-testid="rate-import-form" onsubmit={runImport} oninput={importChanged}>
+    <label>Paste rates, one per line: grade,rate,from,to
+      <textarea data-testid="import-rates" rows="4" bind:value={importText}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit">Import rates</button>
+    {#if importSet !== null}Set <strong data-testid="import-rates-set">{importSet}</strong>{/if}
+    {#if importError}<p data-testid="import-rates-error" role="alert">{importError}</p>{/if}
   </form>
 
   <table data-testid="rates-list">
