@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 6ac344ba..0cb78f70 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts" module>
+   import { cents, dueCents, type Rounding } from '../money';
+ 
+-  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
++  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+     /** Given when the claim is opened; null for a draft or a voided claim. */
+     number: string | null;
+@@ -331,7 +331,7 @@
+   /** The reason typed for rejecting a pending claim, by claim id. */
+   let rejectReasons = $state<Record<number, string>>({});
+ 
+-  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void' | 'approve' | 'reject'): Promise<void> {
++  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore'): Promise<void> {
+     if (changing === claim.id) return;
+     delete rowErrors[claim.id];
+     const reason = (rejectReasons[claim.id] ?? '').trim();
+@@ -362,6 +362,10 @@
+           ? 'The claim is due in a closed period.'
+           : err instanceof HttpError && err.status === 422
+           ? 'The claim\'s due is above the proof threshold: add a proof first.'
++          : err instanceof HttpError && err.status === 409 && action === 'restore' && claim.status === 'DELETED'
++          ? 'A deleted claim can be restored only on the day it was deleted.'
++          : err instanceof HttpError && err.status === 409 && action === 'delete'
++          ? 'Only a DRAFT claim can be deleted.'
+           : err instanceof HttpError && err.status === 409 && action === 'settle' && deferred(claim, today)
+           ? `The claim is deferred until ${claim.deferredUntil}: it cannot be settled before then.`
+           : err instanceof HttpError && err.status === 409
+@@ -845,6 +849,8 @@
+         </select>
+       {/if}
+       <button type="button" data-testid="claim-void" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'void')}>Void</button>
++      <button type="button" data-testid="claim-delete" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'delete')}>Delete</button>
++      <button type="button" data-testid="claim-restore" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'restore')}>Restore</button>
+       <select data-testid="claim-reassign-to" aria-label="Move to"
+         value={reassignTo[claim.id] ?? ''}
+         onchange={(e) => { reassignTo[claim.id] = e.currentTarget.value; delete rowErrors[claim.id]; }}>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 9f5697bf..0e969a1b 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -263,7 +263,9 @@ public final class ClaimController {
+         SETTLE("SETTLED", "CLAIM_SETTLED", "OPEN"),
+         APPROVE("SETTLED", "CLAIM_APPROVED", "PENDING"),
+         REJECT("OPEN", "CLAIM_REJECTED", "PENDING"),
+-        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED");
++        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED"),
++        DELETE("DELETED", "CLAIM_DELETED", "DRAFT"),
++        RESTORE("DRAFT", "CLAIM_RESTORED", "DELETED");
+ 
+         final String to;
+         final String event;
+@@ -1059,7 +1061,7 @@ public final class ClaimController {
+                 case OPEN -> "open";
+                 case SETTLE -> "settle";
+                 case VOID -> "void";
+-                case APPROVE, REJECT -> null;
++                case APPROVE, REJECT, DELETE, RESTORE -> null;
+             };
+             if (permission != null && !SettingsController.allowed(c, sheet, user, permission)) {
+                 throw new ForbiddenResponse("Your role may not " + permission + " a claim");
+@@ -1080,6 +1082,13 @@ public final class ClaimController {
+                     throw new BadRequestResponse("A void needs a reason from the sheet's list");
+                 }
+             }
++            // a deleted claim can be restored only on the sheet's today it was deleted
++            if (action == Action.RESTORE) {
++                LocalDate deletedOn = loggedOn(c, sheet, id, "DELETED");
++                if (deletedOn == null || !SheetController.today(c, sheet).equals(deletedOn)) {
++                    throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted");
++                }
++            }
+             boolean voidSettled = action == Action.VOID && current.status().equals("SETTLED");
+             if (voidSettled) {
+                 if (!steward) {
+@@ -1137,7 +1146,7 @@ public final class ClaimController {
+             }
+             String number = switch (action) {
+                 case OPEN -> nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
+-                case VOID, SETTLE, APPROVE, REJECT -> current.number();
++                case VOID, SETTLE, APPROVE, REJECT, DELETE, RESTORE -> current.number();
+             };
+             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
+             // grade's rate in force on the claim's date) with its late charge frozen in; it is null when no
+@@ -1790,7 +1799,8 @@ public final class ClaimController {
+                     person = rs.getString(6);
+                 }
+             }
+-            if (current.status().equals("SETTLED") || current.status().equals("VOID")) {
++            if (current.status().equals("SETTLED") || current.status().equals("VOID")
++                    || current.status().equals("DELETED")) {
+                 throw new ConflictResponse("A " + current.status() + " claim takes no more proofs");
+             }
+             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+@@ -1972,10 +1982,16 @@ public final class ClaimController {
+ 
+     /** The sheet's today on which a claim was last settled, by its status log; null if never. */
+     private static LocalDate settledOn(Connection c, String sheet, long id) throws SQLException {
++        return loggedOn(c, sheet, id, "SETTLED");
++    }
++
++    /** The last date the claim's status log shows it moving to a status; null when it never did. */
++    private static LocalDate loggedOn(Connection c, String sheet, long id, String status) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
++                "SELECT MAX(on_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ?")) {
+             ps.setString(1, sheet);
+             ps.setLong(2, id);
++            ps.setString(3, status);
+             try (ResultSet rs = ps.executeQuery()) {
+                 Date d = rs.next() ? rs.getDate(1) : null;
+                 return d == null ? null : d.toLocalDate();
+diff --git a/src/main/java/net/officefloor/hq/app/Holidays.java b/src/main/java/net/officefloor/hq/app/Holidays.java
+index dab3b763..6dad3ed5 100644
+--- a/src/main/java/net/officefloor/hq/app/Holidays.java
++++ b/src/main/java/net/officefloor/hq/app/Holidays.java
+@@ -81,7 +81,7 @@ public final class Holidays {
+         }
+         List<Row> rows = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID')"
++                "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID', 'DELETED')"
+                         + " AND due_by >= ?")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(holiday));
+diff --git a/src/main/resources/db/migration/V68__claim_deleted.sql b/src/main/resources/db/migration/V68__claim_deleted.sql
+new file mode 100644
+index 00000000..608ca2c4
+--- /dev/null
++++ b/src/main/resources/db/migration/V68__claim_deleted.sql
+@@ -0,0 +1,7 @@
++-- A DRAFT claim can be deleted: its status becomes DELETED, and it counts nowhere. On the sheet's
++-- today it was deleted (its status log's DELETED date) it can be restored to a DRAFT again.
++ALTER TABLE claim ADD COLUMN status_new VARCHAR(10) NOT NULL DEFAULT 'DRAFT'
++    CHECK (status_new IN ('DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'DELETED'));
++UPDATE claim SET status_new = status;
++ALTER TABLE claim DROP COLUMN status;
++ALTER TABLE claim ALTER COLUMN status_new RENAME TO status;
