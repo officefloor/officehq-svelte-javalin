@@ -1,0 +1,83 @@
+diff --git a/src/main/frontend/src/components/ClassicSummary.svelte b/src/main/frontend/src/components/ClassicSummary.svelte
+new file mode 100644
+index 00000000..4561c005
+--- /dev/null
++++ b/src/main/frontend/src/components/ClassicSummary.svelte
+@@ -0,0 +1,29 @@
++<script lang="ts">
++  import { formatCents } from '../money';
++
++  let {
++    periods,
++    dueTotal,
++  }: {
++    /** Per period: its classic due-total in cents (each claim counted by its status now; a closed period's fixed figure). */
++    periods: { name: string; dueTotal: number }[];
++    /** The sheet's due-total in cents with no trimming: everyone's due-total added up. */
++    dueTotal: number;
++  } = $props();
++</script>
++
++<section data-testid="classic-summary">
++  <h3>Classic summary</h3>
++  <table>
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each periods as p (p.name)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{formatCents(p.dueTotal)}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <p>Due total <strong data-testid="classic-due-total">{formatCents(dueTotal)}</strong></p>
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 13d9ae5a..61c240e5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -6,6 +6,7 @@
+   import Rates, { rateInherited, type Rate } from './Rates.svelte';
+   import Periods, { periodOf, personPeriodShownCents, type Period } from './Periods.svelte';
+   import Summary from './Summary.svelte';
++  import ClassicSummary from './ClassicSummary.svelte';
+   import VoidReasons from './VoidReasons.svelte';
+   import Pools from './Pools.svelte';
+   import ClaimTemplates, { type ClaimTemplate } from './ClaimTemplates.svelte';
+@@ -395,6 +396,27 @@
+     }));
+   });
+ 
++  /**
++   * A person's classic due-total for a period in cents: the due shown now of their claims due by a day
++   * in it that count live by their status now; fixed while the period is closed.
++   */
++  function personPeriodClassic(p: Person, period: Period): number {
++    return personPeriodShownCents(period, p.id, () => p.claims
++      .filter((c) => c.dueBy >= period.from && c.dueBy <= period.to && countsLive(p, c))
++      .reduce((sum, c) => sum + (claimDue(p, c) ?? 0), 0));
++  }
++
++  /** Per period: its classic due-total, the sum of everyone's classic figures for it. */
++  const classicPeriods = $derived(
++    periods.map((period) => ({
++      name: period.name,
++      dueTotal: people.reduce((sum, p) => sum + personPeriodClassic(p, period), 0),
++    })),
++  );
++
++  /** The sheet's classic due-total: everyone's due-total (n/a is no figure) added up, not trimmed. */
++  const classicDueTotal = $derived(people.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0));
++
+   /** Per status: how many of the sheet's claims have it. */
+   const statusSummary = $derived(
+     STATUSES.map((status) => ({
+@@ -1437,6 +1459,7 @@
+   <Pools {sheet} {people} pot={sheetSettings?.pot ?? ''} reload={poolsReload} oncuts={(byPerson) => (personCuts = byPerson)} />
+   <ClaimTemplates {sheet} {templates} onchange={(loaded) => (templates = loaded)} />
+   <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} voids={voidSummary} />
++  <ClassicSummary periods={classicPeriods} dueTotal={classicDueTotal} />
+ 
+   <label>
+     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
