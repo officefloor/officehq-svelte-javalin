@@ -1873,20 +1873,63 @@ public final class ClaimController {
                 }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
-            ps.setString(1, sheet);
+        // The sheet-wide sequence is shared by the sheet's whole tree: the next after the last given on any of its sheets.
+        java.util.TreeSet<String> tree = treeOf(c, sheet);
+        long last = -1;
+        // Every sheet of the tree locked, in id order, so two openings in one tree take consecutive numbers.
+        for (String at : tree) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getLong(1));
+                    } else if (at.equals(sheet)) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
+                }
+            }
+        }
+        long next = last + 1;
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
+            ps.setLong(1, next);
+            ps.setString(2, sheet);
             if (ps.executeUpdate() == 0) {
                 throw new NotFoundResponse("No such sheet");
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return Long.toString(rs.getLong(1));
+        return Long.toString(next);
+    }
+
+    /**
+     * The sheets of the sheet's tree: its topmost ancestor (following parents, stopping at a loop)
+     * and every sheet below it, the sheet itself included.
+     */
+    static java.util.TreeSet<String> treeOf(Connection c, String sheet) throws SQLException {
+        java.util.Set<String> up = new java.util.HashSet<>();
+        String root = sheet;
+        up.add(root);
+        for (String p = RateController.parentOf(c, root); p != null && up.add(p); p = RateController.parentOf(c, p)) {
+            root = p;
+        }
+        java.util.TreeSet<String> tree = new java.util.TreeSet<>();
+        tree.add(root);
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            String at = todo.poll();
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+                ps.setString(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (tree.add(rs.getString(1))) {
+                            todo.add(rs.getString(1));
+                        }
+                    }
+                }
             }
         }
+        tree.add(sheet);
+        return tree;
     }
 
     /** A claim's fields; {@code corrects} is the number of the claim a correction corrects, null for any other. */
