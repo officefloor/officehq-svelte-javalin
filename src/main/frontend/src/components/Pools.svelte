@@ -100,8 +100,9 @@
     return Number(up ? whole + 1n : whole);
   }
 
+  /** A pool's total share in cents over its current members, a retired member's share as given. */
   function totalCents(pool: Pool): number {
-    return current(pool).reduce((sum, m) => sum + (retired(m) ? 0 : cents(m.share)), 0);
+    return current(pool).reduce((sum, m) => sum + cents(m.share), 0);
   }
 
   /** Each pool's cuts by member key (null: no cuts), each pool's pot being its cut in the pool above. */
@@ -148,17 +149,19 @@
   });
 
   /**
-   * Each member's cut in cents, by member key, or null when the pool is unbalanced: the pot times
-   * the share over the shares of the members with a cut, half to even (0 for a retired member or
-   * one held on the sheet's today), with the remainder going to the member with a cut with the
+   * Each member's cut in cents, by member key, or null when the pool is unbalanced or its every
+   * current member is retired: the pot times the share over the shares of the members with a cut,
+   * half to even (0 for a retired member or one held on the sheet's today, their share spread over
+   * the others in proportion to theirs), with the remainder going to the member with a cut with the
    * largest share, the earliest added on a tie (every cut 0 when no member has one). A member
    * whose dates do not include the sheet's today has no cut at all.
    */
   function cuts(pool: Pool, potCents: number): Map<string, number> | null {
     if (totalCents(pool) !== 10000) return null;
+    const members = current(pool);
+    if (members.every(retired)) return null;
     const out = new Map<string, number>();
     const shareOf = (m: Member): number => (retired(m) || heldToday(m) ? 0 : cents(m.share));
-    const members = current(pool);
     const over = members.reduce((sum, m) => sum + shareOf(m), 0);
     let sum = 0;
     let largest: Member | null = null;

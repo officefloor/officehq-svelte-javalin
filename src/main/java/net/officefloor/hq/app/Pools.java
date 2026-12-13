@@ -19,7 +19,8 @@ import java.util.Map;
 
 /**
  * The sheet's pools: each has a name and members, a person or another pool with a share percent.
- * A pool is balanced when its shares total exactly 100.00; a retired member's share counts as 0.00.
+ * A pool is balanced when its shares total exactly 100.00; a retired member's share counts as given
+ * (their cut is spread over the other members).
  * A pool is a member of at most one pool, never contains itself through any chain, and a chain of
  * pools is at most three deep.
  */
@@ -304,9 +305,7 @@ public final class Pools {
         for (Map.Entry<String, List<Member>> e : members.entrySet()) {
             BigDecimal total = new BigDecimal("0.00");
             for (Member m : e.getValue()) {
-                if (!m.retired()) {
-                    total = total.add(new BigDecimal(m.share()));
-                }
+                total = total.add(new BigDecimal(m.share()));
             }
             out.add(new Pool(e.getKey(), e.getValue(), total.toPlainString(), total.compareTo(HUNDRED) == 0));
         }
