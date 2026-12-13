@@ -1,6 +1,8 @@
 <script lang="ts" module>
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-  export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+  export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+    /** Given when the claim is opened; null for a draft or a voided claim. */
+    number: number | null };
 
   /** Only open and settled claims count toward claimed, due-total and every total. */
   export function counts(claim: Claim): boolean {
@@ -123,6 +125,7 @@
 <ul data-testid="claims-list">
   {#each claims as claim (claim.id)}
     <li data-testid="claim-row-{claim.id}">
+      <span>#<span data-testid="claim-number">{claim.number ?? ''}</span></span>
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
