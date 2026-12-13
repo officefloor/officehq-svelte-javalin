@@ -1,0 +1,174 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3373ae43..bf93d5af 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -96,12 +96,19 @@
+ 
+   /**
+    * Whether the person's claim counts in a live total: an OPEN or PENDING claim dated within one of
+-   * their holds does not, unless a statement binds it (a pending claim is not bound while pending).
++   * their holds, or of a person whose retirement date the sheet's today has reached, does not, unless
++   * a statement binds it (a pending claim is not bound while pending).
+    */
+   function countsLive(person: Person, claim: Claim): boolean {
+     const bound = claim.stated && claim.status !== 'PENDING';
++    const out = heldOn(person, claim.date) || retiredOn(person, session.today);
+     // a deferred claim counts in no total until the sheet's today reaches its date
+-    return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && heldOn(person, claim.date));
++    return counts(claim) && !deferred(claim, session.today) && !(isOpen(claim) && !bound && out);
++  }
++
++  /** Whether the sheet's today has reached the person's retirement date. */
++  function retiredOn(person: Person, today: string): boolean {
++    return person.retiredFrom !== null && !!today && today >= person.retiredFrom;
+   }
+ 
+   /**
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 3c76f70a..4bb19cd4 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -142,11 +142,13 @@ public final class ClaimController {
+ 
+         /**
+          * Whether the claim counts in a live total: an open claim dated within one of its person's
+-         * holds does not, unless a statement binds it; a deferred claim never does.
++         * holds, or of a person whose retirement date the sheet's today has reached, does not, unless a
++         * statement binds it; a deferred claim never does.
+          */
+-        boolean countsLive(List<PersonHolds.Hold> holds) {
+-            // a deferred claim counts in no total until the sheet's today reaches its date
+-            return counts() && !deferred && !(open() && !bound() && PersonHolds.covers(holds, date));
++        boolean countsLive(List<PersonHolds.Hold> holds, boolean retired) {
++            // a deferred claim counts in no total until the sheet's today reaches its date; an open claim
++            // of a person retired by the sheet's today leaves the totals as a held one does
++            return counts() && !deferred && !(open() && !bound() && (retired || PersonHolds.covers(holds, date)));
+         }
+ 
+         /**
+@@ -172,14 +174,14 @@ public final class ClaimController {
+          * Whether the claim counts in a period ending on a day: by the status it had at the end of that
+          * day (not at all when added after it), with the live rules for deferred and held claims.
+          */
+-        boolean countsAt(LocalDate day, List<PersonHolds.Hold> holds) {
++        boolean countsAt(LocalDate day, List<PersonHolds.Hold> holds, boolean retired) {
+             String then = statusAsOf(day);
+             if (then == null) {
+                 return false;
+             }
+             Claim asOf = new Claim(id, personId, amount, date, note, then, number, settledDue, openedBy, stated,
+                     statedDue, corrects, dueBy, log, deferredUntil, false, proofs, splitFrom);
+-            return asOf.countsLive(holds) && !deferred;
++            return asOf.countsLive(holds, retired) && !deferred;
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index dd402aa8..4ca7e3d5 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -386,6 +386,8 @@ public final class PeriodController {
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+         Map<Long, List<PersonGrades.GradeFrom>> grades = PersonGrades.bySheet(c, sheet);
+         Map<Long, List<PersonHolds.Hold>> holds = PersonHolds.bySheet(c, sheet);
++        Map<Long, LocalDate> retiredFrom = PersonController.retiredBySheet(c, sheet);
++        LocalDate today = SheetController.today(c, sheet);
+         Map<Long, BigDecimal> out = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+@@ -394,7 +396,8 @@ public final class PeriodController {
+                     BigDecimal total = BigDecimal.ZERO.setScale(2);
+                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
+                         LocalDate date = LocalDate.parse(claim.date());
+-                        if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()))) {
++                        if (date.isBefore(from) || date.isAfter(to) || !claim.countsAt(to, holds.getOrDefault(rs.getLong(1), List.of()),
++                                PersonController.retiredOn(retiredFrom.get(rs.getLong(1)), today))) {
+                             continue;
+                         }
+                         BigDecimal figure = ClaimController.due(c, sheet, grades.getOrDefault(rs.getLong(1), List.of()), claim);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3eee0e14..2a075cf8 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -68,6 +68,11 @@ public final class PersonController {
+         public boolean retired() {
+             return retiredFrom != null;
+         }
++
++        /** Whether the sheet's today has reached the person's retirement date. */
++        boolean retiredOn(LocalDate today) {
++            return retiredFrom != null && !today.isBefore(LocalDate.parse(retiredFrom));
++        }
+     }
+ 
+     /** The retire form: the date the person is retired from (blank: the sheet's today). */
+@@ -240,13 +245,14 @@ public final class PersonController {
+             }
+             Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+             LocalDate today = SheetController.today(c, sheet);
++            boolean retired = current.retiredOn(today);
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+             boolean figured = false;
+             int counted = 0;
+             try (PreparedStatement bind = c.prepareStatement(
+                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
+                 for (ClaimController.Claim claim : current.claims()) {
+-                    boolean counts = claim.countsLive(current.holds());
++                    boolean counts = claim.countsLive(current.holds(), retired);
+                     // the statement binds the figure under the claim; its late charge stays live
+                     BigDecimal figure = counts ? ClaimController.figure(c, sheet, current.grades(), claim) : null;
+                     if (counts) {
+@@ -518,6 +524,26 @@ public final class PersonController {
+         }
+     }
+ 
++    /** Every retired person's retirement date on the sheet, by person id. */
++    static Map<Long, LocalDate> retiredBySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, LocalDate> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, retired_from FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.put(rs.getLong(1), rs.getDate(2).toLocalDate());
++                }
++            }
++        }
++        return out;
++    }
++
++    /** Whether the sheet's today has reached a retirement date (null: not retired). */
++    static boolean retiredOn(LocalDate retiredFrom, LocalDate today) {
++        return retiredFrom != null && !today.isBefore(retiredFrom);
++    }
++
+     /** Refuse (422) a claim dated after the person's retirement date. */
+     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 0124165a..af2eb917 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -40,6 +40,7 @@ public final class Rollup {
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+         Map<Long, List<PersonGrades.GradeFrom>> gradesBySheet = PersonGrades.bySheet(c, sheet);
+         Map<Long, List<PersonHolds.Hold>> holdsBySheet = PersonHolds.bySheet(c, sheet);
++        Map<Long, LocalDate> retiredBySheet = PersonController.retiredBySheet(c, sheet);
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -51,12 +52,13 @@ public final class Rollup {
+                     List<PersonGrades.GradeFrom> grades = gradesBySheet.getOrDefault(id, List.of());
+                     String grade = PersonGrades.on(grades, today);
+                     List<PersonHolds.Hold> holds = holdsBySheet.getOrDefault(id, List.of());
++                    boolean retired = PersonController.retiredOn(retiredBySheet.get(id), today);
+                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                     boolean figured = false;
+                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+-                        if (!claim.countsLive(holds)) {
++                        if (!claim.countsLive(holds, retired)) {
+                             continue;
+                         }
+                         claimed = claimed.add(new BigDecimal(claim.amount()));
