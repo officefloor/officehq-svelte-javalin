@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import { cents } from '../money';
+
   /**
    * A period on the sheet: a unique name and its from and to dates (YYYY-MM-DD), both inclusive;
    * whether it is closed, and the due-total fixed when it was closed (null while open).
@@ -16,11 +18,16 @@
   export function periodOf(periods: Period[], date: string): Period | null {
     return periods.find((p) => p.from <= date && date <= p.to) ?? null;
   }
+
+  /** A period's due-total as shown, in cents: a closed one's fixed total, an open one's live figure. */
+  export function periodShownCents(period: Period, live: (period: Period) => number): number {
+    return period.closed && period.closedTotal !== null ? cents(period.closedTotal) : live(period);
+  }
 </script>
 
 <script lang="ts">
   import { HttpError, postJson } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { formatCents } from '../money';
 
   let {
     sheet,
@@ -47,7 +54,7 @@
 
   /** A closed period shows the due-total fixed when it was closed; an open one its live figure. */
   function shownTotal(period: Period): number {
-    return period.closed && period.closedTotal !== null ? cents(period.closedTotal) : dueTotal(period);
+    return periodShownCents(period, dueTotal);
   }
 
   async function close(period: Period): Promise<void> {

@@ -3,7 +3,8 @@
   import { cents, formatCents } from '../money';
   import Claims, { claimDueNowCents, counts, overdue, type Claim } from './Claims.svelte';
   import Rates, { rateOn, type Rate } from './Rates.svelte';
-  import Periods, { periodOf, type Period } from './Periods.svelte';
+  import Periods, { periodOf, periodShownCents, type Period } from './Periods.svelte';
+  import Summary from './Summary.svelte';
   import Settings from './Settings.svelte';
   import { session } from '../session.svelte';
 
@@ -26,6 +27,7 @@
   let { sheet }: { sheet: string } = $props();
 
   const GRADES = ['A', 'B', 'C'];
+  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
   let people = $state<Person[]>([]);
   let rates = $state<Rate[]>([]);
@@ -128,6 +130,27 @@
     }
     return sum;
   }
+
+  /** Per grade: the people on it today (retired people left out) and their due-totals added up, skipping n/a. */
+  const gradeSummary = $derived(
+    GRADES.map((grade) => {
+      const on = people.filter((p) => p.retiredFrom === null && gradeOn(p, session.today) === grade);
+      return { grade, count: on.length, dueTotal: on.reduce((sum, p) => sum + (dueTotal(p) ?? 0), 0) };
+    }),
+  );
+
+  /** Per period: its due-total as its row shows it. */
+  const periodSummary = $derived(
+    periods.map((period) => ({ name: period.name, dueTotal: periodShownCents(period, periodDueTotal) })),
+  );
+
+  /** Per status: how many of the sheet's claims have it. */
+  const statusSummary = $derived(
+    STATUSES.map((status) => ({
+      status,
+      count: people.reduce((sum, p) => sum + p.claims.filter((c) => c.status === status).length, 0),
+    })),
+  );
 
   /** Put a saved claim in its person's list: replaced in place, or a new one first (newest first). */
   function claimSaved(claim: Claim): void {
@@ -424,6 +447,8 @@
   <p>Due total <strong data-testid="rollup-due-total">{formatCents(dueTotalAll)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCountAll}</strong>
     totalling <strong data-testid="rollup-overdue-total">{formatCents(overdueTotalAll)}</strong></p>
+
+  <Summary grades={gradeSummary} periods={periodSummary} statuses={statusSummary} />
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
