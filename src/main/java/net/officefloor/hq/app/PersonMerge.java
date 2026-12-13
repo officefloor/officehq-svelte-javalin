@@ -69,7 +69,7 @@ public final class PersonMerge {
             combineStatements(c, sheet, id, sheet, intoId);
             List<String> aliases = new ArrayList<>(PersonAliases.of(c, sheet, id));
             for (String table : List.of("person_alias", "person_hold", "person_watch",
-                    "person_grade", "grade_history", "retire_history", "person_retirement")) {
+                    "person_grade", "grade_history", "retire_history", "person_retirement", "person_snapshot")) {
                 execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
             }
             execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, id);

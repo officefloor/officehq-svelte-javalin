@@ -122,7 +122,7 @@ public final class PersonTransfer {
                 execute(c, "UPDATE person SET sheet_id = ?, version = version + 1, origin_sheet = ?, origin_name = name,"
                         + " list_pos = (SELECT COALESCE(MAX(q.list_pos), 0) + 1 FROM person q WHERE q.sheet_id = ?)"
                         + " WHERE sheet_id = ? AND id = ?", to, sheet, to, sheet, id);
-                for (String table : List.of("person_grade", "grade_history", "person_alias", "statement")) {
+                for (String table : List.of("person_grade", "grade_history", "person_alias", "statement", "person_snapshot")) {
                     execute(c, "UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", to, sheet, id);
                 }
                 moveClaims(c, sheet, to, id);
@@ -146,7 +146,7 @@ public final class PersonTransfer {
                             + " WHERE sheet_id = ? AND id = ?", into.id(), to, claim);
                 }
                 PersonMerge.combineStatements(c, sheet, id, to, into.id());
-                for (String table : List.of("person_alias", "person_grade", "grade_history")) {
+                for (String table : List.of("person_alias", "person_grade", "grade_history", "person_snapshot")) {
                     execute(c, "DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheet, id);
                 }
                 execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, id);

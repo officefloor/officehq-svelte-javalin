@@ -146,9 +146,13 @@ public final class Rollup {
         audit(c, sheet, user, empty);
     }
 
-    /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}. */
-    public static void auditSnapshot(String sheet, String user, Snapshot snapshot) {
-        for (Figures f : snapshot.people().values()) {
+    /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}, each also
+     * stored as the person's snapshot line for {@code day} (the day being left). */
+    public static void auditSnapshot(Connection c, String sheet, String user, LocalDate day, Snapshot snapshot)
+            throws SQLException {
+        for (Map.Entry<Long, Figures> e : snapshot.people().entrySet()) {
+            Figures f = e.getValue();
+            PersonSnapshots.record(c, sheet, e.getKey(), day, f.dueTotal());
             Audit.change("SNAPSHOT", sheet, user, "name=" + f.name(), "due-total=" + money(f.dueTotal()));
         }
     }

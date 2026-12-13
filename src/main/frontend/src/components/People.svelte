@@ -42,6 +42,8 @@
     contact: string | null;
     /** The person's tags: trimmed, lower-cased, without repeats, sorted (none: empty). */
     tags?: string[];
+    /** The person's snapshot lines, oldest first: `<the day being left> <due-total>`. */
+    snapshots?: string[];
     /** The person's aliases, sorted as names are compared. */
     aliases: string[];
     /** Whether the name or an alias is used as a name or alias on another sheet of the sheet's tree. */
@@ -1530,6 +1532,9 @@
           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
           <span>Due <strong data-testid="person-due-total">{showDue(dueTotal(person))}</strong></span>
+          <span>Snapshots
+            {#each person.snapshots ?? [] as line, i (i)}<strong data-testid="person-snapshot-line">{line}</strong>{' '}{/each}
+          </span>
           <span>Settled <strong data-testid="person-settled-total">{formatCents(settledTotal(person))}</strong></span>
           <span>Open <strong data-testid="person-open-total">{formatCents(openTotal(person))}</strong></span>
           {#each periods as period (period.id)}

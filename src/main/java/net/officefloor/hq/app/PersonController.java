@@ -65,22 +65,24 @@ public final class PersonController {
      * person's own terms in days (null: none); {@code contact} their contact (null: none);
      * {@code aliases} their aliases, sorted as names are compared; {@code clashing} whether their name
      * or an alias is used as a name or alias on another sheet of the sheet's tree; {@code tags} the
-     * person's tags, sorted (none: empty).
+     * person's tags, sorted (none: empty); {@code snapshots} their snapshot lines, oldest first, each
+     * as {@code <the day being left> <due-total>}.
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin,
-            List<PersonRetirements.Retirement> retirements, List<String> tags) {
+            List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
 
         /** The person with their holds: held when they have any. */
         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
                 int statementCount, String statedTotal, String statementDate, String retiredFrom,
                 List<PersonHolds.Hold> holds, List<Long> patrons, List<PersonGrades.GradeFrom> grades,
                 Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
-                List<PersonRetirements.Retirement> retirements, List<String> tags) {
+                List<PersonRetirements.Retirement> retirements, List<String> tags, List<String> snapshots) {
             this(id, name, grade, version, claims, statementCount, statedTotal, statementDate, retiredFrom,
-                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags);
+                    !holds.isEmpty(), holds, patrons, grades, terms, contact, aliases, clashing, origin, retirements, tags,
+                    snapshots);
         }
 
         /** A person with a retirement date set counts as retired, whatever the date. */
@@ -155,7 +157,7 @@ public final class PersonController {
             Rollup.audit(c, sheet, user, before);
             return new Person(id, form.name(), form.grade(), 0, List.of(), 0, null, null, null, List.of(), List.of(),
                     List.of(new PersonGrades.GradeFrom(form.grade(), null)), form.terms(), form.contact(), List.of(), false, null,
-                    List.of(), tags);
+                    List.of(), tags, List.of());
         }
     }
 
@@ -1144,7 +1146,7 @@ public final class PersonController {
                         rs.getObject(7, Integer.class), rs.getString(8), aliases,
                         PersonAliases.clashing(PersonAliases.treeKeys(c, sheet), rs.getString(1), aliases),
                         rs.getString(9), PersonRetirements.of(c, sheet, id),
-                        ClaimController.readTags(rs.getString(10)));
+                        ClaimController.readTags(rs.getString(10)), PersonSnapshots.of(c, sheet, id));
             }
         }
     }
@@ -1240,6 +1242,7 @@ public final class PersonController {
         var aliases = PersonAliases.bySheet(c, sheet);
         var treeKeys = PersonAliases.treeKeys(c, sheet);
         var retirements = PersonRetirements.bySheet(c, sheet);
+        var snapshots = PersonSnapshots.bySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact,"
@@ -1256,7 +1259,8 @@ public final class PersonController {
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
                             PersonAliases.clashing(treeKeys, rs.getString(2), aliases.getOrDefault(id, List.of())),
                             rs.getString(10), retirements.getOrDefault(id, List.of()),
-                            ClaimController.readTags(rs.getString(11))));
+                            ClaimController.readTags(rs.getString(11)),
+                            snapshots.getOrDefault(id, List.of())));
                 }
             }
         }
