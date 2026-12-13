@@ -49,6 +49,9 @@ import java.util.regex.Pattern;
  * from the first of that month in calendar year yyyy for twelve months.
  * <p>
  * And the alert threshold (two decimals, or blank: off; not dated): see {@link Rollup#audit}.
+ * <p>
+ * And the review threshold (two decimals, or blank: none; dated, review-threshold): a claim whose due is
+ * above the threshold in force on its date goes to REVIEW when opened, for a steward to review.
  */
 public final class SettingsController {
 
@@ -69,7 +72,7 @@ public final class SettingsController {
     static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that carry a figure, and so are dated (with each grade's terms, terms-A..C). */
     private static final Set<String> DATED = Set.of("floor", "late-pct", "terms", "clerk-limit", "cap", "proof-threshold",
-            "note-threshold", "rounding");
+            "note-threshold", "rounding", "review-threshold");
     /** The rounding modes a sheet may set (dated; blank: none, the policy date decides). */
     private static final Map<String, RoundingMode> ROUNDING_MODES = Map.of("half-up", RoundingMode.HALF_UP,
             "half-even", RoundingMode.HALF_EVEN);
@@ -144,7 +147,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent, String fiscalStartMonth, String alertThreshold,
-            String rounding) {
+            String rounding, String reviewThreshold) {
     }
 
     public record Role(String user, String role) {
@@ -157,7 +160,7 @@ public final class SettingsController {
             Map<String, List<DatedValue>> history, String proofThreshold, Map<String, String> permissions,
             String graceDays, String noteThreshold, String entryDate, Map<String, String> gradeGrace,
             Map<String, String> gradeProofThreshold, String pot, String parent, int fiscalStartMonth, String alertThreshold,
-            String rounding) {
+            String rounding, String reviewThreshold) {
     }
 
     /** A dated setting's value recorded from a date (null: blank). */
@@ -232,6 +235,12 @@ public final class SettingsController {
         }
         BigDecimal noteThreshold = noteThresholdText == null || noteThresholdText.isEmpty() ? null
                 : new BigDecimal(noteThresholdText).setScale(2);
+        String reviewText = form == null || form.reviewThreshold() == null ? null : form.reviewThreshold().trim();
+        if (reviewText != null && !reviewText.isEmpty() && !LIMIT.matcher(reviewText).matches()) {
+            throw new BadRequestResponse("A review threshold is an amount of 0.00 or more with up to two decimals, or blank");
+        }
+        BigDecimal reviewThreshold = reviewText == null || reviewText.isEmpty() ? null
+                : new BigDecimal(reviewText).setScale(2);
         String potText = form == null || form.pot() == null ? null : form.pot().trim();
         if (potText != null && !potText.isEmpty() && !LIMIT.matcher(potText).matches()) {
             throw new BadRequestResponse("A pot is an amount of 0.00 or more with up to two decimals, or blank");
@@ -517,6 +526,10 @@ public final class SettingsController {
             if (noteThresholdText != null) {
                 record(c, sheet, user, "note-threshold", noteThreshold == null ? null : noteThreshold.toPlainString(),
                         fromGiven, today);
+            }
+            if (reviewText != null) {
+                record(c, sheet, user, "review-threshold",
+                        reviewThreshold == null ? null : reviewThreshold.toPlainString(), fromGiven, today);
             }
             if (roundingText != null) {
                 record(c, sheet, user, "rounding", roundingText.isEmpty() ? null : roundingText, fromGiven, today);
@@ -844,6 +857,11 @@ public final class SettingsController {
         return moneyOn(c, sheet, "note-threshold", date, null);
     }
 
+    /** The review threshold in force on a date, or null when there is none. */
+    static BigDecimal reviewThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
+        return moneyOn(c, sheet, "review-threshold", date, null);
+    }
+
     /** The clerk limit in force on the sheet's today, or null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return moneyOn(c, sheet, "clerk-limit", SheetController.today(c, sheet), null);
@@ -868,6 +886,7 @@ public final class SettingsController {
         BigDecimal cap = cap(c, sheet);
         BigDecimal threshold = proofThreshold(c, sheet, today);
         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
+        BigDecimal reviewThreshold = reviewThreshold(c, sheet, today);
         Integer grace = graceDays(c, sheet);
         BigDecimal pot = pot(c, sheet);
         BigDecimal alertThreshold = alertThreshold(c, sheet);
@@ -902,7 +921,8 @@ public final class SettingsController {
                 entry == null ? "" : entry.toString(), gradeGrace, gradeThreshold,
                 pot == null ? "" : pot.toPlainString(), parent == null ? "" : parent, fiscalStartMonth(c, sheet),
                 alertThreshold == null ? "" : alertThreshold.toPlainString(),
-                roundingName(roundingMode(c, sheet, today)));
+                roundingName(roundingMode(c, sheet, today)),
+                reviewThreshold == null ? "" : reviewThreshold.toPlainString());
     }
 
     private static String roundingName(RoundingMode mode) {

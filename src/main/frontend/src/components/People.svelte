@@ -55,7 +55,7 @@
   let { sheet }: { sheet: string } = $props();
 
   const GRADES = ['A', 'B', 'C'];
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
   let people = $state<Person[]>([]);
   let rates = $state<Rate[]>([]);

@@ -263,7 +263,9 @@ public final class ClaimController {
         SETTLE("SETTLED", "CLAIM_SETTLED", "OPEN"),
         APPROVE("SETTLED", "CLAIM_APPROVED", "PENDING"),
         REJECT("OPEN", "CLAIM_REJECTED", "PENDING"),
-        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED"),
+        /** A steward's review of a claim sent to REVIEW when opened: it becomes OPEN, numbered then. */
+        REVIEW("OPEN", "CLAIM_REVIEWED", "REVIEW"),
+        VOID("VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "REVIEW", "PENDING", "SETTLED"),
         DELETE("DELETED", "CLAIM_DELETED", "DRAFT"),
         RESTORE("DRAFT", "CLAIM_RESTORED", "DELETED");
 
@@ -1164,7 +1166,7 @@ public final class ClaimController {
                 throw new ConflictResponse("A " + current.status() + " claim cannot be moved to " + action.to);
             }
             // a period may cap how many OPEN or PENDING claims each person has in it
-            if (action == Action.OPEN) {
+            if (action == Action.OPEN || action == Action.REVIEW) {
                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
             }
             // a deferred claim cannot be settled until the sheet's today reaches its date
@@ -1186,7 +1188,7 @@ public final class ClaimController {
                 case OPEN -> "open";
                 case SETTLE -> "settle";
                 case VOID -> "void";
-                case APPROVE, REJECT, DELETE, RESTORE -> null;
+                case APPROVE, REJECT, REVIEW, DELETE, RESTORE -> null;
             };
             if (permission != null && !SettingsController.allowed(c, sheet, user, permission)) {
                 throw new ForbiddenResponse("Your role may not " + permission + " a claim");
@@ -1194,6 +1196,10 @@ public final class ClaimController {
             // only a steward approves or rejects a pending claim, and its opener may not approve it
             if ((action == Action.APPROVE || action == Action.REJECT) && !steward) {
                 throw new ForbiddenResponse("Only a steward can approve or reject a pending claim");
+            }
+            // only a steward reviews a claim held for review
+            if (action == Action.REVIEW && !steward) {
+                throw new ForbiddenResponse("Only a steward can review a claim");
             }
             if (action == Action.APPROVE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("The user who opened a claim cannot approve it");
@@ -1257,6 +1263,16 @@ public final class ClaimController {
                     event = "CLAIM_PENDING";
                 }
             }
+            // a claim whose due is above the review threshold in force on its date goes to REVIEW when
+            // opened, unnumbered, for a steward to review
+            if (action == Action.OPEN) {
+                BigDecimal threshold = SettingsController.reviewThreshold(c, sheet, LocalDate.parse(current.date()));
+                BigDecimal due = threshold == null ? null : due(c, sheet, grades, current);
+                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                    to = "REVIEW";
+                    event = "CLAIM_REVIEW";
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?" + (action == Action.SETTLE ? ", settle_batch = NULL" : "")
                             + " WHERE id = ? AND sheet_id = ? AND status = ?")) {
@@ -1270,7 +1286,8 @@ public final class ClaimController {
                 }
             }
             String number = switch (action) {
-                case OPEN -> nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
+                case OPEN -> to.equals("REVIEW") ? null : nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
+                case REVIEW -> nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
                 case VOID, SETTLE, APPROVE, REJECT, DELETE, RESTORE -> current.number();
             };
             // settling fixes the due at the figure it has now (its statement's bound figure, else at the
@@ -1318,6 +1335,12 @@ public final class ClaimController {
                 } else {
                     audit(event, sheet, user, person, claim, null, reversed, "reason=" + reason);
                 }
+            } else if (action == Action.REVIEW) {
+                // the review names the claim as it was, unnumbered; its opening carries its number
+                audit(event, sheet, user, person, new Claim(id, current.personId(), current.amount(), current.date(),
+                        current.note(), to, null, null, openedBy, current.stated(), current.statedDue(),
+                        current.corrects(), current.dueBy()));
+                audit(Action.OPEN.event, sheet, user, person, claim);
             } else {
                 audit(event, sheet, user, person, claim, reason);
             }

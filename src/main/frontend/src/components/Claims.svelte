@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { cents, dueCents, type Rounding } from '../money';
 
-  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'REVIEW' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     /** Given when the claim is opened; null for a draft or a voided claim. */
     number: string | null;
@@ -409,7 +409,7 @@
   /** The reason typed for rejecting a pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
-  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore'): Promise<void> {
+  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'review' | 'delete' | 'restore'): Promise<void> {
     if (changing === claim.id) return;
     delete rowErrors[claim.id];
     const reason = (rejectReasons[claim.id] ?? '').trim();
@@ -432,7 +432,9 @@
       // the refusal is shown on the row; an earlier refusal of the form does not stay showing
       error = '';
       rowErrors[claim.id] =
-        err instanceof HttpError && err.status === 403 && (action === 'approve' || action === 'reject')
+        err instanceof HttpError && err.status === 403 && action === 'review'
+          ? 'Only a steward may review a claim.'
+          : err instanceof HttpError && err.status === 403 && (action === 'approve' || action === 'reject')
           ? 'Only a steward may approve or reject a pending claim, and its opener may not approve it.'
           : err instanceof HttpError && err.status === 400 && action === 'reject'
           ? 'Give a reason to reject the claim.'
@@ -936,6 +938,7 @@
       <button type="button" data-testid="claim-open" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-resettle" disabled={changing === claim.id} onclick={() => resettle(claim)}>Re-settle</button>
+      <button type="button" data-testid="claim-review" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'review')}>Review</button>
       <button type="button" data-testid="claim-approve" disabled={changing === claim.id} onclick={() => changeStatus(claim, 'approve')}>Approve</button>
       <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="reason"
         value={rejectReasons[claim.id] ?? ''}
