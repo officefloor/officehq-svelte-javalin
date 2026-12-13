@@ -387,6 +387,34 @@
     }
   }
 
+  let bulkSettling = $state(false);
+  /** The last bulk settle's counts; null while one runs or before any. */
+  let bulkSettleResult = $state<{ settled: number; refused: number } | null>(null);
+  let bulkSettleError = $state('');
+
+  /**
+   * Settle every selected claim by the rules of settling one, in list order; one sent to PENDING
+   * counts as settled.
+   */
+  async function bulkSettle(): Promise<void> {
+    if (bulkSettling) return;
+    bulkSettleResult = null;
+    bulkSettleError = '';
+    bulkSettling = true;
+    try {
+      const claimIds = shownPeople.flatMap((p) => p.claims.map((c) => c.id)).filter((id) => selectedClaims[id]);
+      const result = await postJson<{ settled: number; refused: number }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/bulk-settle`, { claimIds });
+      people = await getJson<Person[]>(base);
+      selectedClaims = {};
+      bulkSettleResult = result;
+    } catch {
+      bulkSettleError = 'The claims could not be settled.';
+    } finally {
+      bulkSettling = false;
+    }
+  }
+
   /** The people on screen: retired people are left out unless "show retired" is on. */
   const shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -569,6 +597,12 @@
       <span>refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
     {/if}
     {#if bulkError}<p data-testid="bulk-open-error" role="alert">{bulkError}</p>{/if}
+    <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={bulkSettle}>Settle selected</button>
+    {#if bulkSettleResult}
+      <span>Settled <strong data-testid="bulk-settled">{bulkSettleResult.settled}</strong></span>
+      <span>refused <strong data-testid="bulk-settle-refused">{bulkSettleResult.refused}</strong></span>
+    {/if}
+    {#if bulkSettleError}<p data-testid="bulk-settle-error" role="alert">{bulkSettleError}</p>{/if}
   </div>
 
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}

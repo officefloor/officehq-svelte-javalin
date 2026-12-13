@@ -299,6 +299,28 @@ public final class ClaimController {
      * cannot is left as it is, counted as refused.
      */
     public static void bulkOpen(Context ctx) throws SQLException {
+        int[] counts = bulkChange(ctx, Action.OPEN);
+        ctx.json(new BulkResult(counts[0], counts[1]));
+    }
+
+    public record BulkSettleResult(int settled, int refused) {
+    }
+
+    /**
+     * Settle the selected claims together, in list order, each by exactly the rules of settling one
+     * claim: one that goes to PENDING counts as settled; each that cannot be settled is left as it is,
+     * counted as refused.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        int[] counts = bulkChange(ctx, Action.SETTLE);
+        ctx.json(new BulkSettleResult(counts[0], counts[1]));
+    }
+
+    /**
+     * Apply one action to the selected claims, in list order, each in its own transaction: the
+     * counts of those that went through and those refused (including ids not on this sheet).
+     */
+    private static int[] bulkChange(Context ctx, Action action) throws SQLException {
         String user = SessionController.user(ctx);
         String sheet = sheetId(ctx);
         BulkForm form = ctx.bodyAsClass(BulkForm.class);
@@ -318,18 +340,18 @@ public final class ClaimController {
                 }
             }
         }
-        int opened = 0;
+        int done = 0;
         int refused = (int) ids.stream().distinct().count() - ordered.size();
         for (long id : ordered) {
             try {
                 // each claim in its own transaction: a refused one writes nothing
-                Database.inTransaction(c -> change(c, sheet, user, id, Action.OPEN, null));
-                opened++;
+                Database.inTransaction(c -> change(c, sheet, user, id, action, null));
+                done++;
             } catch (HttpResponseException e) {
                 refused++;
             }
         }
-        ctx.json(new BulkResult(opened, refused));
+        return new int[] {done, refused};
     }
 
     /** Move one claim to a new status with its audit records; refused by an HTTP exception. */
