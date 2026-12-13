@@ -31,7 +31,9 @@
     /** The ids of the person's patrons: other people on the sheet. */
     patrons: number[];
     /** The person's own terms in days (null: none); a new claim of theirs is due by that many business days after its date. */
-    terms: number | null };
+    terms: number | null;
+    /** The person's contact, trimmed and lower-cased (null: none). */
+    contact: string | null };
 
   let { sheet }: { sheet: string } = $props();
 
@@ -94,6 +96,8 @@
   let formGradeFrom = $state('');
   /** The person's own terms in days (blank: none). */
   let formTerms = $state('');
+  /** The person's contact (blank: none). */
+  let formContact = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -748,6 +752,7 @@
     formGrade = 'A';
     formGradeFrom = '';
     formTerms = '';
+    formContact = '';
   }
 
   function openEditor(person: Person): void {
@@ -756,6 +761,7 @@
     formGrade = gradeOn(person, session.today) ?? 'A';
     formGradeFrom = '';
     formTerms = person.terms === null ? '' : String(person.terms);
+    formContact = person.contact ?? '';
     editingVersion = person.version;
     formError = '';
   }
@@ -835,7 +841,7 @@
     }
     saving = true;
     try {
-      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim() };
+      const body = { name: formName.trim(), grade: formGrade, gradeFrom: formGradeFrom.trim(), terms: formTerms.trim(), contact: formContact.trim() };
       if (editingId === null) {
         const added = await postJson<Person>(base, body);
         people.push(added);
@@ -854,6 +860,7 @@
           formGrade = gradeOn(current, session.today) ?? 'A';
           formGradeFrom = '';
           formTerms = current.terms === null ? '' : String(current.terms);
+          formContact = current.contact ?? '';
           editingVersion = current.version;
         }
         formError = 'Someone else saved this person since you opened it; these are the current values.';
@@ -861,7 +868,7 @@
       }
       formError =
         err instanceof HttpError && err.status === 409
-          ? 'That name is already in use on this sheet.'
+          ? 'That name or contact is already in use on this sheet.'
           : err instanceof HttpError && err.status === 400
             ? 'Type the grade’s from-date as YYYY-MM-DD, and terms as a whole number of days (or blank).'
             : 'The person could not be saved.';
@@ -896,6 +903,10 @@
     <label>
       Terms
       <input data-testid="person-form-terms" placeholder="days (blank: none)" bind:value={formTerms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Contact
+      <input data-testid="person-form-contact" placeholder="blank: none" bind:value={formContact} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save person'}
@@ -1013,6 +1024,7 @@
           <span data-testid="person-name" style="white-space: pre">{person.name}</span>
           <span data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</span>
           <span>Terms <strong data-testid="person-terms">{person.terms ?? ''}</strong></span>
+          <span>Contact <strong data-testid="person-contact">{person.contact ?? ''}</strong></span>
           <button type="button" data-testid="person-edit-{person.id}" onclick={() => { delete rowErrors[person.id]; delete patronErrors[person.id]; openEditor(person); }}>Edit</button>
           <span>Active <strong data-testid="person-active">{active(person) ? 'yes' : 'no'}</strong></span>
           <span>Claimed <strong data-testid="person-claimed">{formatCents(claimed(person))}</strong></span>
