@@ -1,0 +1,57 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 46325d8..1607918 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -880,7 +880,8 @@ public final class PeriodController {
+      * person's open figure at the end of the old year's last period (the dues of their claims that
+      * count, belonging to a period of the old year, OPEN or PENDING at that period's end) to their
+      * opening balance for the new year's first period with OPENING_SET records (unless the year has
+-     * already been rolled over and not undone), keeps the rollover so it can be undone, and writes ROLLOVER.
++     * already been rolled over and not undone), keeps the rollover so it can be undone, and writes ROLLOVER;
++     * then soft-closes every period of the old year still open, in start-date order (PERIOD_SOFT_CLOSED).
+      * Refused when the year is not yyyy (400), the caller is not a steward (403) or the old year has
+      * no periods (409). Answers {made}.
+      */
+@@ -982,12 +983,37 @@ public final class PeriodController {
+                     addOpening(c, sheet, e);
+                 }
+                 recordRollover(c, sheet, user, year, lastId, entries);
+-                c.commit();
+-                for (Opening e : entries) {
+-                    Audit.change("OPENING_SET", sheet, user, "name=" + e.personName(), "period=" + e.periodName(),
+-                            "amount=" + e.amount().toPlainString());
++                // Held so the soft closes below are written after ROLLOVER, and only once committed.
++                Audit.hold();
++                try {
++                    for (Opening e : entries) {
++                        Audit.change("OPENING_SET", sheet, user, "name=" + e.personName(), "period=" + e.periodName(),
++                                "amount=" + e.amount().toPlainString());
++                    }
++                    Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made);
++                    // Soft-closes every period of the old year still open, in start-date order.
++                    List<Long> stillOpen = new ArrayList<>();
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "SELECT id FROM period WHERE sheet_id = ? AND from_date BETWEEN ? AND ? "
++                                    + "AND closed = FALSE AND soft_closed = FALSE ORDER BY from_date, id")) {
++                        ps.setString(1, sheet);
++                        ps.setDate(2, Date.valueOf(oldFrom));
++                        ps.setDate(3, Date.valueOf(oldTo));
++                        try (ResultSet rs = ps.executeQuery()) {
++                            while (rs.next()) {
++                                stillOpen.add(rs.getLong(1));
++                            }
++                        }
++                    }
++                    for (long id : stillOpen) {
++                        closePeriod(c, sheet, user, id, false, true);
++                    }
++                    c.commit();
++                } catch (RuntimeException | SQLException e) {
++                    Audit.discard();
++                    throw e;
+                 }
+-                Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made);
++                Audit.release();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+                 throw e;
