@@ -1,0 +1,33 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index af2eb917..97f4bdf0 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -124,6 +124,13 @@ public final class Rollup {
+         }
+     }
+ 
++    /** One SNAPSHOT line per person, in list order, with their due-total in {@code snapshot}. */
++    public static void auditSnapshot(String sheet, String user, Snapshot snapshot) {
++        for (Figures f : snapshot.people().values()) {
++            Audit.change("SNAPSHOT", sheet, user, "name=" + f.name(), "due-total=" + money(f.dueTotal()));
++        }
++    }
++
+     private static boolean same(BigDecimal a, BigDecimal b) {
+         return a == null || b == null ? Objects.equals(a, b) : a.compareTo(b) == 0;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 2c23b93d..5735fce7 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -104,6 +104,10 @@ public final class SheetController {
+             ensure(c, id, user);
+             Rollup.Snapshot before = Rollup.snapshot(c, id);
+             LocalDate was = today(c, id);
++            // the day being left: each person's due-total as it stood, before the change takes effect
++            if (!today.equals(was)) {
++                Rollup.auditSnapshot(id, user, before);
++            }
+             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                 ps.setDate(1, Date.valueOf(today));
+                 ps.setString(2, id);
