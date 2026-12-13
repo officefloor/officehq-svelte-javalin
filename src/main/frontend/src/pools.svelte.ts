@@ -6,7 +6,8 @@ import { hundredths, showHundredths } from './rates.svelte';
 
 /** A pool member: a person of the sheet (`personId`) or another pool (`pool`, its name), and their
  *  share percent (two decimals). A retired member (a person with a retirement date set, whatever the
- *  date) counts 0.00 toward the pool's total; a held member still counts their share. `cut` is their two-decimal cut of the pool's pot, as the
+ *  date) still counts their share toward the pool's total but has no cut (0.00), their share spread over
+ *  the others like a held member's; a pool whose every member is retired shows no cuts (null). `cut` is their two-decimal cut of the pool's pot, as the
  *  store works it out; null in an unbalanced pool or when the pool has no pot. A pool that is a
  *  member of none shares out the sheet's pot; one that is a member of another shares out its cut there. */
 export type PoolMember = {
@@ -31,7 +32,7 @@ export function memberKey(m: PoolMember): string {
   return m.pool !== null ? `pool-${m.pool}` : String(m.personId);
 }
 
-/** A pool: `totalShare` is its members' shares added up (retired and inactive members' as 0.00), and it is
+/** A pool: `totalShare` is its members' shares added up (inactive members' left out), and it is
  *  `balanced` when that total is exactly 100.00. */
 export type Pool = { name: string; totalShare: string; balanced: boolean; members: PoolMember[] };
 

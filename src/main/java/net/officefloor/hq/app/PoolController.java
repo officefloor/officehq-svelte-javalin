@@ -21,14 +21,15 @@ import java.util.regex.Pattern;
 /**
  * The pools of a sheet: a name (trimmed, at most once per sheet) and members, each a person of the
  * sheet with a share percent (more than 0.00, at most 100.00, two decimals). A person is at most once
- * in a pool and may be in several. A pool's total share counts a retired member's share (a member with
- * a retirement date set, whatever the date) as 0.00; the pool is balanced when the total is exactly 100.00.
+ * in a pool and may be in several. A pool's total share counts every active member's share, a retired
+ * member's (a member with a retirement date set, whatever the date) included; the pool is balanced when the
+ * total is exactly 100.00.
  * While the sheet has a pot, each member of a balanced pool has a cut: the pot times their share over
  * the shares of the members with a cut added up, rounded half to even to two decimals; a retired member,
  * and a person with a hold in force on the sheet's today, has no cut (0.00) — their share is spread over
  * the others in proportion to their shares. The pot less the cuts added up goes to the member with a cut
  * with the largest share (the earliest added on a tie), so the cuts total the pot (all 0.00 when no member
- * has a cut). A hold changes neither the pool's total share nor whether it is balanced.
+ * has a cut). A pool whose every member is retired shows no cuts (null). A hold changes neither the pool's total share nor whether it is balanced.
  * A membership may carry a from-date and a to-date (either optional; a to-date before the from-date is
  * refused). A member whose dates do not include the sheet's today is left out entirely: their share is not
  * in the pool's total, does not count toward whether it is balanced, and they have no cut (null).
@@ -130,7 +131,7 @@ public final class PoolController {
                         @SuppressWarnings("unchecked")
                         List<Map<String, Object>> members = (List<Map<String, Object>>) p.get("members");
                         members.add(m);
-                        if (!retired && active) {
+                        if (active) {
                             totals.put(pool, totals.get(pool).add(share));
                         }
                     }
@@ -175,10 +176,13 @@ public final class PoolController {
      * hold in force on the sheet's today, has 0.00; each other member has the pot times their share
      * over the shares of the members with a cut added up, rounded half to even to two decimals; the
      * remainder goes to the member with a cut with the largest share, the earliest added on a tie.
-     * When no member has a cut, each has 0.00.
+     * When no member has a cut, each has 0.00 — unless every member is retired, when none has a cut (null).
      */
     private static void cuts(List<Map<String, Object>> members, BigDecimal pot) {
-        if (pot == null) {
+        // A pool whose every (active) member is a retired person shows no cuts.
+        boolean allRetired = members.stream().anyMatch(PoolController::isActive)
+                && members.stream().filter(PoolController::isActive).allMatch(m -> Boolean.TRUE.equals(m.get("retired")));
+        if (pot == null || allRetired) {
             for (Map<String, Object> m : members) {
                 m.put("cut", null);
             }
