@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index b5b97b3..270651f 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -1,8 +1,9 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { people } from '../people.svelte';
+-  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures, myCrewDueTotal } from '../totals.svelte';
++  import { statusCounts, sheetDueTotal, sheetOverdue, myFigures, myCrewDueTotal, stewardDashboard } from '../totals.svelte';
+   import { session } from '../session.svelte';
++  import { isSteward } from '../settings.svelte';
+ 
+   // Counters repeating the sheet's figures: people (retired ones included), claims per status
+   // (as the summary), and the due- and overdue-totals (as the rollup).
+@@ -13,6 +14,8 @@
+   const mine = $derived(myFigures(session.user));
+   // The due-totals of the crews that person leads, added up; nothing when they lead none.
+   const myCrew = $derived(myCrewDueTotal(session.user));
++  // The steward's dashboard, shown only to a user who is a steward (on the as-of date, when one is set).
++  const dash = $derived(isSteward(session.user) ? stewardDashboard() : null);
+ </script>
+ 
+ <header data-testid="header" class="counters">
+@@ -25,6 +28,9 @@
+   <span>My due <strong data-testid="my-due-total">{fig(mine?.due ?? '')}</strong></span>
+   <span>My overdue <strong data-testid="my-overdue-total">{fig(mine?.overdue ?? '')}</strong></span>
+   <span>My crews due <strong data-testid="my-crew-due-total">{fig(myCrew ?? '')}</strong></span>
++  <span>Pending <strong data-testid="dash-pending-count">{dash?.pending ?? ''}</strong></span>
++  <span>In review <strong data-testid="dash-review-count">{dash?.review ?? ''}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{dash?.overdue ?? ''}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index c840251..cd26e01 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -190,6 +190,14 @@ export function isViewer(user: string): boolean {
+   return settings.roles.some((r) => r.user === user && r.role === 'viewer');
+ }
+ 
++/** Whether the user is a steward on the sheet's today (the as-of date when the sheet is shown as of
++ *  one): one with the steward role, or acting as one by a delegation in force today (as the store decides). */
++export function isSteward(user: string): boolean {
++  const today = session.today;
++  if (settings.delegations.some((d) => d.user === user && d.from <= today && today <= d.to)) return true;
++  return settings.roles.some((r) => r.user === user && r.role === 'steward');
++}
++
+ /** Delegates the steward role to `user` from `from` to `to` (blank from: the sheet's today; blank to: the from-date). */
+ export async function delegate(user: string, from: string, to: string): Promise<void> {
+   const sheet = session.sheet;
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 4856d96..78dceeb 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -13,6 +13,16 @@ export function statusCounts(): { status: ClaimStatus; count: number }[] {
+   return STATUSES.map((status) => ({ status, count: claims.list.filter((c) => c.status === status).length }));
+ }
+ 
++/** The steward's dashboard: how many claims on the sheet are PENDING, how many are in REVIEW, and how
++ *  many overdue claims count (as the rollup's overdue count). */
++export function stewardDashboard(): { pending: number; review: number; overdue: number } {
++  return {
++    pending: claims.list.filter((c) => c.status === 'PENDING').length,
++    review: claims.list.filter((c) => c.status === 'REVIEW').length,
++    overdue: sheetOverdueCents().count,
++  };
++}
++
+ /** How many claims on the sheet are late for review (see isReviewLate). */
+ export function reviewLateCount(): number {
+   return claims.list.filter(isReviewLate).length;
