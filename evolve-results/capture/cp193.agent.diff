@@ -1,0 +1,78 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 37cb5c8..cf21397 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -24,7 +24,7 @@
+   import { loadPlans, generatePlans } from '../plans.svelte';
+   import AuditViewer from './AuditViewer.svelte';
+   import Summary from './Summary.svelte';
+-  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
++  import { sheetDueTotal, sheetOverdue, sheetSettledOpen, sheetAged, tagDueTotals, monthDueTotals, nameKey } from '../totals.svelte';
+   import { loadSettings } from '../settings.svelte';
+   import { loadHolidays } from '../holidays.svelte';
+ 
+@@ -63,6 +63,7 @@
+   const dueTotal = $derived(sheetDueTotal());
+   const overdue = $derived(sheetOverdue());
+   const settledOpen = $derived(sheetSettledOpen());
++  const aged = $derived(sheetAged());
+   const tagTotals = $derived(tagDueTotals());
+   const monthTotals = $derived(monthDueTotals());
+ 
+@@ -644,6 +645,9 @@
+   <p>Settled total: <strong data-testid="rollup-settled-total">{fig(settledOpen.settled)}</strong></p>
+   <p>Open total: <strong data-testid="rollup-open-total">{fig(settledOpen.open)}</strong></p>
+   <p>Cut total: <strong data-testid="rollup-cut-total">{fig(sheetCutTotal())}</strong></p>
++  <p>Aged 0–30 <strong data-testid="rollup-aged-0-30">{fig(aged.upTo30)}</strong>,
++    31–60 <strong data-testid="rollup-aged-31-60">{fig(aged.upTo60)}</strong>,
++    61+ <strong data-testid="rollup-aged-61">{fig(aged.over60)}</strong></p>
+   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdue.count}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{fig(overdue.total)}</strong></p>
+   {#if tagTotals.length > 0}
+diff --git a/src/main/frontend/src/totals.svelte.ts b/src/main/frontend/src/totals.svelte.ts
+index 78dceeb..eb8b301 100644
+--- a/src/main/frontend/src/totals.svelte.ts
++++ b/src/main/frontend/src/totals.svelte.ts
+@@ -3,7 +3,7 @@
+ import { people, liveClaims } from './people.svelte';
+ import { claims, claimsOf, counts, type ClaimStatus } from './claims.svelte';
+ import { crews, crewDueCents } from './crews.svelte';
+-import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, isReviewLate } from './rates.svelte';
++import { personDueCents, claimDueCents, showDue, showHundredths, overdueOf, settledOpenOf, agedOf, isReviewLate } from './rates.svelte';
+ 
+ /** Every status the summary reports, in the order it shows them; one no claim has counts 0. */
+ export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
+@@ -98,6 +98,20 @@ export function sheetSettledOpen(): { settled: string; open: string } {
+   return { settled: showHundredths(settled), open: showHundredths(open) };
+ }
+ 
++/** Everyone's age buckets (see agedOf) added up, each simply added up (not trimmed). */
++export function sheetAged(): { upTo30: string; upTo60: string; over60: string } {
++  let upTo30 = 0n;
++  let upTo60 = 0n;
++  let over60 = 0n;
++  for (const p of people.list) {
++    const a = agedOf(liveClaims(p, claimsOf(p.id)), p);
++    upTo30 += a.upTo30;
++    upTo60 += a.upTo60;
++    over60 += a.over60;
++  }
++  return { upTo30: showHundredths(upTo30), upTo60: showHundredths(upTo60), over60: showHundredths(over60) };
++}
++
+ /** Per tag ever used on the sheet, sorted: the dues of the claims that count (see liveClaims)
+  *  carrying it, or whose person carries it, added up; a claim with several tags counts in each,
+  *  and once for a tag both it and its person carry. */
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index c12dcf6..5b1204d 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -2835,7 +2835,7 @@ public final class PersonController {
+                 "SELECT s.person_id, s.statement_date, s.stated_total FROM statement s "
+                         + "JOIN person p ON p.id = s.person_id WHERE p.sheet_id = ?"
+                         + (personId == null ? "" : " AND p.id = ?")
+-                        + " ORDER BY s.person_id, s.statement_date, s.seq")) {
++                        + " ORDER BY s.person_id, s.seq")) {
+             ps.setString(1, sheet);
+             if (personId != null) {
+                 ps.setLong(2, personId);
