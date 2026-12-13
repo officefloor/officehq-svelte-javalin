@@ -333,6 +333,8 @@
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
     { action: 'resettle', label: 'Re-settle' },
+    { action: 'delete', label: 'Delete' },
+    { action: 'restore', label: 'Restore' },
   ];
 
   // The reason typed for rejecting each claim, by claim id.
@@ -368,6 +370,8 @@
           ? 'A settled claim can only be voided within 7 days of its settlement.'
           : isNeedsProof(e)
           ? 'The claim is due above the proof threshold; add a proof before it is settled.'
+          : e instanceof HttpError && e.status === 409 && action === 'restore' && c.status === 'DELETED'
+          ? 'A deleted claim can only be restored on the day it was deleted.'
           : e instanceof HttpError && e.status === 409 && action === 'settle' && isDeferred(c)
           ? `The claim is deferred until ${c.deferredUntil}; it cannot be settled before then.`
           : e instanceof HttpError && e.status === 409

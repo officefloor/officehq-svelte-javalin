@@ -328,7 +328,9 @@ public final class ClaimController {
             "settle", new Transition("SETTLED", Set.of("OPEN"), "CLAIM_SETTLED"),
             "void", new Transition("VOID", Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "CLAIM_VOIDED"),
             "approve", new Transition("SETTLED", Set.of("PENDING"), "CLAIM_APPROVED"),
-            "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"));
+            "reject", new Transition("OPEN", Set.of("PENDING"), "CLAIM_REJECTED"),
+            "delete", new Transition("DELETED", Set.of("DRAFT"), "CLAIM_DELETED"),
+            "restore", new Transition("DRAFT", Set.of("DELETED"), "CLAIM_RESTORED"));
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/{action} {reason?} — opens, settles or voids a claim, or
@@ -669,6 +671,14 @@ public final class ClaimController {
         if (!t.from().contains(status)) {
             throw new ConflictResponse("A " + status + " claim cannot be moved to " + t.to());
         }
+        // A DELETED claim is restored only on the sheet's today it was deleted (its last DELETED log line).
+        if ("restore".equals(action)) {
+            LocalDate deletedOn = loggedOn(c, sheet, claimId, "DELETED");
+            if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
+                throw new ConflictResponse("A deleted claim can only be restored on the day it was deleted",
+                        Map.of("reason", "RESTORE_WINDOW"));
+            }
+        }
         // Only a steward voids a SETTLED claim, and only within VOID_SETTLED_DAYS of its settlement
         // (the status log's last SETTLED date) by the sheet's today.
         boolean reversing = "void".equals(action) && "SETTLED".equals(status);
@@ -803,6 +813,19 @@ public final class ClaimController {
 
     /** How many days after its settlement a steward may still void a SETTLED claim. */
     private static final int VOID_SETTLED_DAYS = 7;
+
+    /** The date of a claim's last status log line with the given status (null when it has none). */
+    private static LocalDate loggedOn(Connection c, String sheet, long claimId, String status) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ? ORDER BY id DESC LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, status);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
+    }
 
     /** The date of a claim's last SETTLED status log line (null when it has none). */
     private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
