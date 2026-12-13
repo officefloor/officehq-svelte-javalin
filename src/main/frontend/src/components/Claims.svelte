@@ -438,6 +438,8 @@
           ? 'The claim\'s due is above the proof threshold: add a proof first.'
           : err instanceof HttpError && err.status === 409 && action === 'restore' && claim.status === 'DELETED'
           ? 'A deleted claim can be restored only on the day it was deleted.'
+          : err instanceof HttpError && err.status === 409 && action === 'open' && claim.status === 'DRAFT'
+          ? 'The person already has as many open claims in this claim\'s period as it allows.'
           : err instanceof HttpError && err.status === 409 && action === 'delete'
           ? 'Only a DRAFT claim can be deleted.'
           : err instanceof HttpError && err.status === 409 && action === 'settle' && deferred(claim, today)

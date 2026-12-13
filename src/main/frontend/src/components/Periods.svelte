@@ -16,6 +16,8 @@
     closedTotal: string | null;
     personTotals: Record<string, string>;
     soft: boolean;
+    /** The most OPEN or PENDING claims each person may have in the period; null for no cap. */
+    cap: number | null;
   };
 
   /** The period whose dates contain a date, or null (periods never overlap, so at most one does). */
@@ -67,6 +69,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -199,20 +202,28 @@
       error = 'A period’s from-date is on or before its to-date.';
       return;
     }
+    if (cap.trim() !== '' && (!/^\d+$/.test(cap.trim()) || Number(cap.trim()) < 1)) {
+      error = 'A claim cap is a whole number of at least 1, or blank for none.';
+      return;
+    }
     saving = true;
     try {
       onsaved(await postJson<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods`, {
         name: name.trim(),
         from: from.trim(),
         to: to.trim(),
+        cap: cap.trim(),
       }));
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch (err) {
       error =
         err instanceof HttpError && err.status === 409
           ? 'That name is in use, or the dates overlap another period.'
+          : err instanceof HttpError && err.status === 400
+          ? 'A claim cap is a whole number of at least 1, or blank for none.'
           : 'The period could not be added.';
     } finally {
       saving = false;
@@ -226,6 +237,7 @@
     <label>Name <input data-testid="period-form-name" bind:value={name} oninput={() => (error = '')} /></label>
     <label>From <input data-testid="period-form-from" placeholder="YYYY-MM-DD" bind:value={from} oninput={() => (error = '')} /></label>
     <label>To <input data-testid="period-form-to" placeholder="YYYY-MM-DD" bind:value={to} oninput={() => (error = '')} /></label>
+    <label>Claim cap <input data-testid="period-form-cap" inputmode="numeric" placeholder="none" bind:value={cap} oninput={() => (error = '')} /></label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
   </form>
@@ -245,6 +257,7 @@
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         <span data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</span>
         Due <strong data-testid="period-due-total">{formatCents(dueTotal(p))}</strong>
+        Cap <span data-testid="period-cap">{p.cap ?? ''}</span>
         Closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span>
         {#if !p.closed || p.soft}
           <button type="button" data-testid="period-close" disabled={closing === p.id} onclick={() => close(p)}>Close</button>

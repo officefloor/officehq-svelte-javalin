@@ -38,7 +38,8 @@ public final class PeriodController {
     private PeriodController() {
     }
 
-    public record PeriodForm(String name, String from, String to) {
+    /** {@code cap} is the most OPEN or PENDING claims a person may have in the period; blank for none. */
+    public record PeriodForm(String name, String from, String to, String cap) {
     }
 
     /**
@@ -47,7 +48,7 @@ public final class PeriodController {
      * each person then, by person id (empty while open).
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-            Map<Long, String> personTotals, boolean soft) {
+            Map<Long, String> personTotals, boolean soft, Integer cap) {
     }
 
     public static void list(Context ctx) throws SQLException {
@@ -72,6 +73,7 @@ public final class PeriodController {
         if (from.isAfter(to)) {
             throw new BadRequestResponse("A period's from-date is on or before its to-date");
         }
+        Integer cap = cap(form.cap());
         Database.inTransaction(c -> {
             SheetController.ensure(c, sheet, user);
             // serialise period changes on the sheet, so two overlapping adds cannot both pass
@@ -88,14 +90,19 @@ public final class PeriodController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 ps.setDate(3, Date.valueOf(from));
                 ps.setDate(4, Date.valueOf(to));
+                ps.setObject(5, cap);
                 ps.executeUpdate();
             }
-            Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + from, "to=" + to);
+            if (cap == null) {
+                Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + from, "to=" + to);
+            } else {
+                Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + from, "to=" + to, "cap=" + cap);
+            }
             ctx.json(periods(c, sheet));
         });
     }
@@ -171,7 +178,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last);
-            existing.add(new Period(0, name, first.toString(), last.toString(), false, null, new LinkedHashMap<>(), false));
+            existing.add(new Period(0, name, first.toString(), last.toString(), false, null, new LinkedHashMap<>(), false, null));
             made++;
         }
         return made;
@@ -460,6 +467,45 @@ public final class PeriodController {
         return out;
     }
 
+    /** A period's claim cap: a whole number of at least 1, or null when blank (no cap); else 400. */
+    private static Integer cap(String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (!t.matches("\\d{1,6}") || Integer.parseInt(t) < 1) {
+            throw new BadRequestResponse("A period's claim cap is a whole number of at least 1");
+        }
+        return Integer.parseInt(t);
+    }
+
+    /**
+     * Refuse (409) opening a claim of a person, due by a day, when the period containing that day
+     * caps open claims and the person already has that many OPEN or PENDING claims in it. The
+     * caller has locked the period row (see {@link #refuseIfClosed}).
+     */
+    static void refuseIfCapped(Connection c, String sheet, long personId, LocalDate dueBy) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, p.claim_cap, (SELECT COUNT(*) FROM claim cl WHERE cl.sheet_id = p.sheet_id"
+                        + " AND cl.person_id = ? AND cl.status IN ('OPEN', 'PENDING')"
+                        + " AND cl.due_by >= p.from_date AND cl.due_by <= p.to_date)"
+                        + " FROM period p WHERE p.sheet_id = ? AND p.from_date <= ? AND p.to_date >= ?"
+                        + " AND p.claim_cap IS NOT NULL")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(dueBy));
+            ps.setDate(4, Date.valueOf(dueBy));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getInt(3) >= rs.getInt(2)) {
+                        throw new ConflictResponse("The person already has " + rs.getInt(2)
+                                + " open claims in the period " + rs.getString(1));
+                    }
+                }
+            }
+        }
+    }
+
     private static LocalDate date(String text, String which) {
         try {
             return LocalDate.parse(text == null ? "" : text.trim());
@@ -471,14 +517,14 @@ public final class PeriodController {
     private static List<Period> periods(Connection c, String sheet) throws SQLException {
         List<Period> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date, closed, closed_total, soft FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
+                "SELECT id, name, from_date, to_date, closed, closed_total, soft, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new Period(rs.getLong(1), rs.getString(2),
                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
                             rs.getBigDecimal(6) == null ? null : rs.getBigDecimal(6).setScale(2).toPlainString(),
-                            new LinkedHashMap<>(), rs.getBoolean(7)));
+                            new LinkedHashMap<>(), rs.getBoolean(7), (Integer) rs.getObject(8, Integer.class)));
                 }
             }
         }

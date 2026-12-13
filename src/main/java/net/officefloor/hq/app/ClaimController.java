@@ -1057,6 +1057,10 @@ public final class ClaimController {
             if (!action.from.contains(current.status())) {
                 throw new ConflictResponse("A " + current.status() + " claim cannot be moved to " + action.to);
             }
+            // a period may cap how many OPEN or PENDING claims each person has in it
+            if (action == Action.OPEN) {
+                PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
+            }
             // a deferred claim cannot be settled until the sheet's today reaches its date
             if (action == Action.SETTLE && deferredUntil(c, sheet, id) != null
                     && SheetController.today(c, sheet).isBefore(deferredUntil(c, sheet, id))) {
